@@ -109,7 +109,8 @@ func readPixels(file api.ReadSeekerCloser, g granule, sat Satellite, boxes []bou
 		if len(dims) != 1 || dims[0] != "nfire" || v.Len() != int64(count) {
 			return decoded{}, fmt.Errorf("unexpected dimensions for %s", name)
 		}
-		column, err := pixelColumn(v)
+		keepFill := name == "FP_Confidence" || name == "FP_FireMask" || name == "FP_PixelArea"
+		column, err := pixelColumn(v, keepFill)
 		if err != nil {
 			return decoded{}, fmt.Errorf("read %s: %w", name, err)
 		}
@@ -141,7 +142,7 @@ func readPixels(file api.ReadSeekerCloser, g granule, sat Satellite, boxes []bou
 			Latitude: *lat, Longitude: *lon, ObservedAt: g.Start,
 			Satellite: strings.ToUpper(sat.Code), Instrument: "VIIRS",
 			FRP: nativeNumber(raw["FP_FireRadiativePower"]), Brightness: nativeNumber(raw["FP_BT4um"]),
-			Confidence: raw["FP_Confidence"], Raw: raw,
+			Confidence: fireConfidence(raw["FP_FireMask"]), Raw: raw,
 		}
 		switch raw["FP_Day"] {
 		case "1":
@@ -149,15 +150,62 @@ func readPixels(file api.ReadSeekerCloser, g granule, sat Satellite, boxes []bou
 		case "0":
 			pixel.DayNight = "N"
 		}
-		// NOAA gives the area of each pixel, so both dimensions are the
-		// equivalent square width. The original area is retained in raw.
-		if area := nativeNumber(raw["FP_PixelArea"]); area != nil && *area > 0 {
-			width := 1000 * math.Sqrt(*area)
-			pixel.ScanMetres, pixel.TrackMetres = &width, &width
-		}
+		pixel.ScanMetres, pixel.TrackMetres = footprintMetres(sample)
 		data.pixels = append(data.pixels, pixel)
 	}
 	return data, nil
+}
+
+// The VIIRS fire-mask class supplies the confidence even if the native
+// percentage is populated. Keep that percentage as source evidence only.
+func fireConfidence(mask string) string {
+	switch mask {
+	case "7":
+		return "low"
+	case "8":
+		return "nominal"
+	case "9":
+		return "high"
+	default:
+		return ""
+	}
+}
+
+// Project the VIIRS I-band footprint onto a spherical Earth at the centre
+// of the sample. See the connector README and migration 00044.
+func footprintMetres(sample int) (scan, track *float64) {
+	const (
+		samples         = 6400
+		threeSampleZone = 1184 // aggregated columns per half-swath
+		twoSampleZone   = 736
+		twoSampleLimit  = threeSampleZone + twoSampleZone
+		nativeSamples   = 3*threeSampleZone + 2*twoSampleZone + 1280
+		pitch           = (56.28 * math.Pi / 180) / nativeSamples
+		earthRadius     = 6378137.0
+		height          = 825200.0
+		nadirTrack      = 360.0
+	)
+	if sample < 0 || sample >= samples {
+		return nil, nil
+	}
+	fromNadir := 3199.5 - float64(min(sample, samples-1-sample))
+	nativeOffset := 3*min(fromNadir, threeSampleZone) +
+		2*min(max(fromNadir-threeSampleZone, 0), twoSampleZone) +
+		max(fromNadir-twoSampleLimit, 0)
+	aggregation := 1.0
+	switch {
+	case fromNadir < threeSampleZone:
+		aggregation = 3
+	case fromNadir < twoSampleLimit:
+		aggregation = 2
+	}
+	sin, cos := math.Sincos(nativeOffset * pitch)
+	orbitRadius := earthRadius + height
+	ratio := earthRadius / orbitRadius
+	root := math.Sqrt(ratio*ratio - sin*sin)
+	scanMetres := earthRadius * (cos/root - 1) * pitch * aggregation
+	trackMetres := orbitRadius * (cos - root) * (nadirTrack / height)
+	return &scanMetres, &trackMetres
 }
 
 const timestamp = "2006-01-02T15:04:05.999999999Z07:00"
@@ -180,8 +228,8 @@ func nativeNumber(s string) *float64 {
 }
 
 // Only the sparse record uses these three numeric types in the operational
-// files. Fill values become empty fields in the raw record.
-func pixelColumn(v api.VarGetter) ([]string, error) {
+// files. The native QA and FRP area fields retain their numeric fills in raw.
+func pixelColumn(v api.VarGetter, keepFill bool) ([]string, error) {
 	value, err := v.Values()
 	if err != nil {
 		return nil, err
@@ -191,19 +239,19 @@ func pixelColumn(v api.VarGetter) ([]string, error) {
 	switch values := value.(type) {
 	case []int16:
 		for i, n := range values {
-			if any(n) != fill {
+			if keepFill || any(n) != fill {
 				out[i] = strconv.FormatInt(int64(n), 10)
 			}
 		}
 	case []int32:
 		for i, n := range values {
-			if any(n) != fill {
+			if keepFill || any(n) != fill {
 				out[i] = strconv.FormatInt(int64(n), 10)
 			}
 		}
 	case []float32:
 		for i, n := range values {
-			if any(n) != fill && !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0) {
+			if (keepFill || any(n) != fill) && !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0) {
 				out[i] = strconv.FormatFloat(float64(n), 'g', -1, 32)
 			}
 		}

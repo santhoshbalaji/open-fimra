@@ -3,6 +3,7 @@ package nodd
 import (
 	"bytes"
 	"encoding/xml"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,9 +81,15 @@ func TestFetchGranules(t *testing.T) {
 	pixel, fill := observationSets[0][0], observationSets[0][1]
 	if pixel.NativeID != "n20_s202611270001100:5:118" || pixel.Satellite != "N20" ||
 		pixel.ObservedAt.Format(time.RFC3339) != "2026-11-27T00:01:10Z" ||
-		pixel.DayNight != "D" || pixel.Confidence != "75" || pixel.Raw["FP_FireMask"] != "8" ||
-		pixel.FRP == nil || *pixel.FRP != 11 || pixel.ScanMetres == nil || *pixel.ScanMetres != 500 ||
-		fill.FRP != nil || fill.Raw["object_last_modified"] != "2026-11-27T00:41:00Z" {
+		pixel.DayNight != "D" || pixel.Confidence != "nominal" ||
+		pixel.Raw["FP_FireMask"] != "8" || pixel.Raw["FP_Confidence"] != "-99" || pixel.Raw["FP_PixelArea"] != "2.125" ||
+		pixel.FRP == nil || *pixel.FRP != 11 ||
+		pixel.ScanMetres == nil || math.Round(*pixel.ScanMetres) != 720 ||
+		pixel.TrackMetres == nil || math.Round(*pixel.TrackMetres) != 753 ||
+		fill.FRP != nil || fill.Confidence != "high" ||
+		fill.Raw["FP_Confidence"] != "90" || fill.Raw["FP_PixelArea"] != "-9999" ||
+		fill.ScanMetres == nil || fill.TrackMetres == nil ||
+		fill.Raw["object_last_modified"] != "2026-11-27T00:41:00Z" {
 		t.Fatalf("incorrect pixel metadata: %+v, %+v", pixel, fill)
 	}
 	before := downloads.Load()
@@ -91,5 +98,39 @@ func TestFetchGranules(t *testing.T) {
 	}
 	if downloads.Load() != before {
 		t.Fatal("replay downloaded unchanged granules")
+	}
+}
+
+func TestFireConfidence(t *testing.T) {
+	for mask, want := range map[string]string{"7": "low", "8": "nominal", "9": "high", "6": "", "-99": "", "": ""} {
+		if got := fireConfidence(mask); got != want {
+			t.Errorf("mask %q: got %q, want %q", mask, got, want)
+		}
+	}
+}
+
+func TestFootprintMetres(t *testing.T) {
+	for _, tc := range []struct {
+		sample      int
+		scan, track float64
+	}{
+		{0, 823, 790},
+		{1279, 322, 546},
+		{1280, 644, 545},
+		{2015, 386, 434},
+		{2016, 578, 434},
+		{3199, 386, 360},
+	} {
+		for _, sample := range []int{tc.sample, 6399 - tc.sample} {
+			scan, track := footprintMetres(sample)
+			if scan == nil || track == nil || math.Round(*scan) != tc.scan || math.Round(*track) != tc.track {
+				t.Errorf("unexpected rounded dimensions for sample %d, want %.0f × %.0f m", sample, tc.scan, tc.track)
+			}
+		}
+	}
+	for _, sample := range []int{-1, 6400} {
+		if scan, track := footprintMetres(sample); scan != nil || track != nil {
+			t.Errorf("unexpected dimensions for invalid sample %d", sample)
+		}
 	}
 }
