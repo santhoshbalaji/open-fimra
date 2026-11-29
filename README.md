@@ -7,11 +7,14 @@
 
 **Fire Information for Monitoring, Reporting and Analysis**
 
-Open FIMRA is an open-source platform for forest fire monitoring, field reporting and geospatial analysis in India. National forest agencies and State Forest Departments can run it on their own servers.
+Open FIMRA is an open-source platform for fire monitoring in India. One codebase supports two editions.
 
-> **Status: early development. Not ready for real use.** A working skeleton runs end to end on synthetic data: sign-in, a map of a made-up demo state, NASA FIRMS ingestion, matching of each detection to forest and beat, and a fire map with alert queues and a control-room dashboard filtered by each user's grants. State administrators can import, review and publish layers. Publishing re-matches recent detections while keeping past alert routing and workflow history. Users can export what they may see to GeoPackage, Shapefile, KML, GeoJSON, FlatGeobuf, CSV or Excel. Responsible officers receive in-app notifications, with optional email. A first-run wizard takes a fresh install to a working alert map: hierarchy, layers, an encrypted NASA FIRMS key and officer invitations. See [CONTRIBUTING.md](CONTRIBUTING.md) to run it.
+- **Open FIMRA Fire Map** is the planned public service, hosted by the project. It will provide read-only satellite detection, monitoring and prevention intelligence without login or field data.
+- **Agency edition** is the existing system for field reporting, fire monitoring and geospatial analysis. National and state agencies run it on their own servers and keep their internal data there. They can poll satellite sources directly and will be able to use the Open FIMRA Fire Map feed.
 
-## What it will do
+> **Agency edition status — early development. Not ready for real use.** A working skeleton runs end to end on synthetic data: sign-in, a map of a made-up demo state, NASA FIRMS ingestion, matching of each detection to forest and beat, and a fire map with alert queues and a control-room dashboard filtered by each user's grants. State administrators can import, review and publish layers. Publishing re-matches recent detections while keeping past alert routing and workflow history. Users can export what they may see to GeoPackage, Shapefile, KML, GeoJSON, FlatGeobuf, CSV or Excel. Responsible officers receive in-app notifications, with optional email. A first-run wizard takes a fresh install to a working alert map: hierarchy, layers, an encrypted NASA FIRMS key and officer invitations. See [CONTRIBUTING.md](CONTRIBUTING.md) to run it.
+
+## What the agency edition will do
 
 - Collect satellite fire detections automatically, with NASA FIRMS as the default source and connectors for FSI, Bhuvan/NRSC and file uploads.
 - Keep only the detections that fall inside the forest layers a department uploads, and attach the department's own hierarchy (for example Circle → Division → Range → Beat) to each one.

@@ -1,10 +1,10 @@
 # Open FIMRA — Implementation Plan
 
-**Open FIMRA** stands for **Fire Information for Monitoring, Reporting and Analysis**. It is an open-source platform for forest fire monitoring, field reporting and geospatial analysis, built for India's national forest agencies and State Forest Departments to run on their own servers.
+**Open FIMRA** stands for **Fire Information for Monitoring, Reporting and Analysis**. It is an open-source platform for fire monitoring in India. One codebase supports two editions.
 
 | | |
 |---|---|
-| Status | Draft v0.1, 24 November 2026. Planning stage: no code yet. |
+| Status | The agency edition runs on synthetic demo data. Open FIMRA Fire Map is planned. |
 | Tech stack | Confirmed (see [section 4.2](#42-tech-stack)) |
 | Licence | AGPL-3.0 |
 
@@ -14,6 +14,14 @@ Open FIMRA is an independent open-source project. It is not an official Governme
 
 ## 1. What the platform does
 
+### Open FIMRA Fire Map
+
+The project hosts Open FIMRA Fire Map as a public, read-only service with no sign-in. It covers satellite-based detection, monitoring and prevention intelligence only. It holds no field data. People can explore satellite hotspots, check source freshness and read or download the published data.
+
+### Agency edition
+
+National and state agencies self-host the existing system for monitoring and field work. The agency edition can consume the Open FIMRA Fire Map feed or poll satellite sources directly. Internal data stays on the agency's own servers.
+
 1. **Collects fire detections** from satellites automatically. NASA FIRMS is the default source and works with a free key. FSI, Bhuvan/NRSC and file uploads plug in through the same connector interface.
 2. **Filters detections against forest layers** that each department uploads (Reserved Forest, Protected Forest, Reserved Land, protected areas and similar). Only points inside those layers, or near their edge, reach the operational queue.
 3. **Attaches the department's hierarchy** to every point (for example Circle → Division → Range → Beat), along with attributes from the layers it falls in.
@@ -22,7 +30,7 @@ Open FIMRA is an independent open-source project. It is not an official Governme
 6. **Exports to GIS formats** and offers live links so QGIS, ArcGIS and other GIS platforms can use the data.
 7. **Analyses fires against other layers**: forest type, roads, settlements, terrain, weather, past burns.
 
-The first release must prove one loop end to end:
+The agency edition must prove one loop end to end.
 
 > satellite detection → match against forest boundaries → route to the responsible officer → verify in the field, including offline → review the report → see it on the dashboard and export it to QGIS
 
@@ -33,7 +41,7 @@ These rules shape every module.
 - **Configuration, not code.** Hierarchy levels, forms, workflow steps, alert rules and roles are settings a department changes in the admin screens. A second state must be able to adopt the platform without a code change.
 - **Nothing is deleted at filtering.** Every detection is kept and tagged as inside forest, near the edge, or outside. Views are filtered; raw observations stay for audit and analysis.
 - **Three separate records.** A *detection* is what a satellite saw. An *alert* is a detection that met a department's forest and routing rules. An *incident* is the case a team investigates, which can group many detections over time.
-- **History does not change when boundaries change.** Every boundary layer is versioned with dates. Each alert stores the boundary version and hierarchy it was matched against.
+- **History does not change when boundaries change.** Every boundary layer records when each version applies. Each alert stores the boundary version and hierarchy it was matched against.
 - **One permission rule everywhere.** A user's role and jurisdiction apply identically to screens, API calls, map tiles, exports, attachments and background jobs.
 - **Honest labels.** A satellite hotspot is a possible fire, not a confirmed one, and no detection does not mean no fire. Hotspot counts are never presented as burned area.
 - **Runs without outside services.** No licence keys, no paid map services, no data leaving the agency's server unless the agency turns that on.
@@ -50,25 +58,35 @@ These rules shape every module.
 | Supervising officers (circle, division, range) | Monitor their jurisdiction, assign, review and approve reports |
 | Field staff (forester, forest guard, fire watcher) | Receive alerts, travel to the point, report from a phone, often offline |
 | GIS cell and analysts | Manage layers, run analysis, export, connect desktop GIS |
-| Public and researchers (optional) | Read-only aggregated dashboard with no personal data |
+| Public and researchers | Use Open FIMRA Fire Map to explore satellite hotspots, summaries, methods and downloads |
 
 ### 3.2 Deployment models
 
-One codebase supports all three.
+The agency edition supports three deployment models.
 
 | Model | Description | Who controls the data |
 |---|---|---|
 | **State standalone** | One state runs its own installation. Expected to be the most common. | The state |
 | **National shared installation** | One installation hosts many states as separate workspaces, for states that do not want to run servers. | Each state controls its own layers, forms and staff; national roles see what states grant |
-| **National view across state installations** | Separately hosted states send approved summaries to a national hub on a schedule. | Each state approves the measures and detail level it shares |
+| **National view across state installations** | Separately hosted states send signed, approved extracts to the receiving workspace called the national portal (`db/migrations/00039_national_portal.sql`). | Each state approves the measures and detail level it shares |
 
-Every state-owned row carries a workspace (tenant) identifier from day one, so a standalone install is simply one workspace. For the third model, each state and reporting period has one designated source, so no fire is counted twice.
+Every state-owned row carries a workspace (tenant) identifier, so a standalone install is simply one workspace. For the third model, each state and reporting period has one designated source, so no fire is counted twice.
 
 Forest jurisdiction and civil administration are independent hierarchies. A district can cross several forest divisions and a division can cross several districts, so a point can belong to a beat, a village and a tiger reserve at once.
 
 ## 4. Architecture
 
 ### 4.1 Overview
+
+Both editions share connectors and normalisation. Ingestion runs independently of workspaces and inserts and links detections. Workspace matching, routing and alerts run separately, preserving agency behaviour.
+
+Open FIMRA Fire Map ingests detections across India. A publisher writes versioned static files to disk. The CDN serves these files and the Astro site. The beta has no public dynamic API. The public deployment has its own database, credentials, queues, storage and backups, separate from all agency data.
+
+Build reference data outside the repository because the repository guard blocks map-data files. Version each build and keep its manifest. Reference data includes boundaries, Local Government Directory codes, land-cover fractions, coastline and basemap data.
+
+Show the last successful poll, newest observation, age of the published data and known coverage gaps for each source. If a source fails, keep the last snapshot and show its original age.
+
+The agency edition uses the following stack.
 
 ```
             External sources
@@ -77,7 +95,7 @@ Forest jurisdiction and civil administration are independent hierarchies. A dist
                         ▼
 ┌───────────────────────────────────────────────────────────┐
 │ Core API (Go)                                             │
-│  ingestion scheduler · spatial matching · alerts and      │
+│  ingestion · workspace matching · alerts and              │
 │  incidents · workflow · forms · permissions · exports API │
 │  vector tiles · OGC API Features · notifications          │
 └───────┬──────────────────────┬──────────────────┬─────────┘
@@ -103,15 +121,16 @@ Optional add-ons, each switched on only when needed: a raster tile server for im
 
 ### 4.2 Tech stack
 
-Every component is open source and self-hostable.
+The software is open source and self-hostable. The following defaults apply to the agency edition unless a row refers to the public site.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Database | PostgreSQL 17 or later with PostGIS; `ltree` for hierarchy paths; monthly partitions for detections | The standard open spatial database. Data volume is a few million detections a year nationally, which needs no extra time-series engine. |
+| Database | PostgreSQL 17 or later with PostGIS, `ltree` for hierarchy paths and partitions for detections | The standard open spatial database. No extra time-series engine is needed. |
 | Core API | Go (`pgx`, `chi`, `sqlc`) | One small binary with low memory use on government virtual machines; good at concurrent ingestion during peak season. |
 | Background jobs | A job queue stored in PostgreSQL (River for Go jobs; the geo worker claims its jobs from the same database) | No separate message broker to install, secure and monitor. |
 | Geo worker | Python with GDAL/OGR, GeoPandas, Shapely, rasterio, exactextract, PySAL | Python has the strongest tools for reading GIS formats, coordinate systems, rasters and spatial statistics. It is confined to layer import, export and analysis. |
-| Web app | Angular, TypeScript, Tailwind CSS | Strongly typed and maintainable by long-lived teams. |
+| Agency web app | Angular, TypeScript, Tailwind CSS | Strongly typed and maintainable by long-lived teams. |
+| Public site | Astro and MapLibre GL JS | Serve static public pages and load the map where needed. |
 | Web components | Spartan UI for controls; TanStack Table for data tables; ngx-formly for forms rendered from JSON Schema; Angular CDK for drag and drop; Lucide icons | All free and open source. The drag-and-drop form designer is built in-house on these, because no free ready-made one exists. |
 | Maps and charts | MapLibre GL JS; deck.gl for large point sets and time animation; Apache ECharts | No map licence keys; handles hundreds of thousands of points. |
 | Mobile app | Flutter, Android first; SQLite on the device; offline map packages | Works offline with GPS and camera, which browser apps do poorly in the field. |
@@ -134,7 +153,7 @@ A default single-server install is about seven containers: proxy, web, core API,
 | Decision | Choice | Reason |
 |---|---|---|
 | Backend | Go core API; Python only where its GIS libraries are needed | Keeps server load low |
-| Web | Angular with Spartan UI | Free, open components with little custom work |
+| Web | Astro for the public site. Angular with Spartan UI for the agency edition. | Static public pages and open agency controls |
 | Mobile | Flutter | One codebase, works offline with GPS and camera |
 | Map server | None in the first version | Analysis runs in PostGIS and the geo worker, and files plus OGC API – Features cover GIS links. A map server for WMS/WFS can be added later. |
 | Licence | AGPL-3.0 | Anyone who runs a changed version for users must share those changes and keep the project's credit |
@@ -157,6 +176,25 @@ The interface is deliberately calm so that colour is reserved for data.
 
 Tokens are in [docs/design-system/tokens.json](docs/design-system/tokens.json), with a visual reference in [docs/design-system/preview.html](docs/design-system/preview.html).
 
+### 4.5 Public site
+
+The public site lives in `apps/site` and uses Astro. The Angular app in `apps/web` is agency-only. Shared packages hold data formats, design tokens, map style and wording.
+
+| Route | Purpose |
+|---|---|
+| `/` | Home with two ways in. Explore Open FIMRA Fire Map or learn about the agency edition. |
+| `/map` | Open FIMRA Fire Map, with an accessible list of detections |
+| `/agency` | Agency edition overview |
+| `/agency/deploy` | Self-hosting guide |
+| `/agency/integrate` | Feed and integration guide |
+| `/methods` | Sources, methods and limitations |
+| `/data` | Downloads, freshness, licences and credits |
+| `/design` | Design system and component examples |
+
+Use one design system and one token source for the public site, agency app, map styles and charts. Build world-class, well-crafted pages and components. Use illustrations and animations to explain concepts and workflows. Prefer 3D illustrations where applicable. Provide still and reduced-motion fallbacks and text descriptions.
+
+Meet WCAG 2.2 AA in light and dark themes. On a phone, the first load is at most 250 KB for the page frame and 650 KB in total for the map page.
+
 ## 5. Modules
 
 ### 5.1 Fire data ingestion
@@ -165,10 +203,10 @@ Tokens are in [docs/design-system/tokens.json](docs/design-system/tokens.json), 
 
 | Source | How it connects |
 |---|---|
-| **NASA FIRMS** (default) | Area API polled with a configurable cadence and product list over a two-day rolling window. NOAA-20 and NOAA-21 VIIRS are primary. The combined MODIS product continues with Aqua. Suomi NPP delivery has ended, and NASA is retiring Terra delivery. Both remain supported for historical imports and linking. Standard-processing data is used for multi-year backfill. Feed health reports the delay from observation to first sighting and workspace match by satellite. |
+| **NASA FIRMS** (default) | Area API polled with a configurable cadence and product list over a rolling window. NOAA-20 and NOAA-21 VIIRS are primary. The combined MODIS product continues with Aqua. Suomi NPP delivery has ended, and NASA is retiring Terra delivery. Both remain supported for historical imports and linking. Standard-processing data is used for backfill. Feed health reports the delay from observation to first sighting and workspace match by satellite. |
 | **NOAA VIIRS Enterprise Fire** | Optional anonymous NODD feed for the NOAA-20 and NOAA-21 375 m I-band products. Link matching FIRMS records to the first arrival and measure observation-to-first-seen latency by source. |
 | **Copernicus Sentinel-3 SLSTR** | Optional near-real-time Standard MWIR fire radiative power feed from Sentinel-3A/B via the Copernicus Data Space Ecosystem. Adds morning and night passes, with separate observations grouped into existing incidents and feed latency measured per satellite. |
-| **Meteosat-9 SEVIRI** | Optional EUMETSAT LSA SAF MSG-IODC FRP-PIXEL Demonstration feed. List new 15-minute scans every five minutes. Show coarse forest fire candidates as search footprints, and link corroborating polar or field observations to the same case. |
+| **Meteosat-9 SEVIRI** | Optional EUMETSAT LSA SAF MSG-IODC FRP-PIXEL Demonstration feed. Poll for new scans. Show coarse forest fire candidates as search footprints, and link corroborating polar or field observations to the same case. |
 | **FSI** | No open self-service API. Three modes: a feed under an agreement with FSI, a parser for FSI's alert emails (KML/CSV), and manual file upload. Large-fire references are kept where supplied. |
 | **Bhuvan / NRSC** | Enabled once the agency has confirmed access and usage terms with NRSC. File import and map overlays until then. |
 | **Files and field reports** | CSV, KML, GeoJSON and GeoPackage upload with saved column mappings. Field staff can also report a fire they see before any satellite does; later detections are linked to it. |
@@ -178,9 +216,9 @@ Tokens are in [docs/design-system/tokens.json](docs/design-system/tokens.json), 
 1. Request a free MAP_KEY at `https://firms.modaps.eosdis.nasa.gov/api/map_key/` using a department mailbox, not a personal address. The key arrives by email.
 2. Paste the key into *Settings → Data sources → NASA FIRMS*. It is stored encrypted and never shown again. The key appears in the request URL, so it is removed from all logs.
 3. Choose the satellites and press *Test connection*. The platform works out the bounding box from the agency's boundary, fetches by that box, then clips precisely in the database.
-4. Each installation uses its own key. No shared key ships with the code. NASA's limit is 5,000 transactions per 10 minutes per key, far above what 15-minute polling uses.
+4. Each installation uses its own key. No shared key ships with the code. Keep polling within NASA's per-key transaction limit.
 
-Before a key is entered, an installation can show recent fires from NASA's public regional files, so a new agency sees live data within minutes of installing.
+Before a key is entered, an installation can show recent fires from NASA's public regional files.
 
 **Safe to repeat.** Every import can be re-run without creating duplicate detections, alerts or notifications. Detections from different sources are all kept. Where two sources report the same satellite observation, they are linked and shown as "also reported by", not as independent confirmation, because FSI, NRSC and NASA often process the same satellite pass.
 
@@ -199,11 +237,11 @@ Before a key is entered, an installation can show recent fires from NASA's publi
 3. **Check geometry.** Invalid shapes are repaired, and overlaps or gaps between neighbouring units are listed for review.
 4. **Give it a role.** Forest eligibility layer (decides which points count), hierarchy layer (decides who is responsible), exclusion layer (known heat sources such as kilns and factories) or analysis layer.
 5. **Map the attributes.** Choose the name, code and parent-code fields, and any other attributes to copy onto each fire point.
-6. **Preview, then publish.** Past detections are replayed against the draft so the officer sees what would be included, excluded or reassigned. Publishing creates a dated version.
+6. **Preview, then publish.** Past detections are replayed against the draft so the officer sees what would be included, excluded or reassigned. Publishing creates a new version with a record of when it applies.
 
 **Hierarchy.** Each workspace defines its own levels with local-language labels. Presets cover common patterns, such as `State → Circle → Division → Range → Beat` and variants with Sub-Division, Section or Compartment. Several hierarchies run side by side (territorial, revenue, protected area). Where a layer has no parent code, the parent is worked out from the map and conflicts go to a review queue.
 
-**Basemaps.** India's external boundaries must follow Survey of India depiction, and some global map data does not. The default basemap ships with compliant boundaries, and the repository blocks non-compliant boundary files from being committed.
+**Basemaps.** The default agency basemap uses compliant boundaries. Open FIMRA Fire Map draws no political lines. The repository guard blocks map-data files outside synthetic data and test fixture folders.
 
 ### 5.3 Spatial filtering and enrichment
 
@@ -277,17 +315,56 @@ Delivered in stages.
 
 Every analysis run saves its inputs, layer versions and settings so it can be reproduced. Burned hectares come only from field-drawn perimeters or validated burnt-area products.
 
+### 5.8 Fire tracking on Open FIMRA Fire Map
+
+Compute tree-cover share across each satellite pixel's footprint. Compare the share with a threshold calibrated on the backfill. Use the label “Tree cover (ESA WorldCover 2021)”. The agency edition keeps its existing point-based routing and can use these shares as extra evidence.
+
+VIIRS leads event tracking. Group adjacent pixels within each pass. Link each cluster to an event using a distance allowance for spread between passes. Calibrate the distance and gap thresholds on the backfill and test for chains that merge unrelated fires. A coarse pixel can join a unique match, but can never bridge events or shape their outlines.
+
+Use orbit predictions for expected passes. Until there is clear-sky evidence, report “not seen in N expected passes, cloud unknown”.
+
+Open FIMRA Fire Map assigns authoritative event IDs and publishes revisions and merges. Agencies using direct sources keep provisional IDs and reconcile them when the feed is available.
+
+Run imagery analysis only for events above a size threshold. Keep the evidence crops, masks, outputs and checksummed manifests. The manifest records source IDs, processing baselines, retrieval times and code and settings versions. Apply the 30-day rule only to regenerable full scenes after storing the evidence.
+
 ## 6. Permissions, security and compliance
+
+### 6.1 Agency safeguards
 
 - **Access.** Roles are granted at a point in the hierarchy. The rule is enforced in the API and again inside the database, and is tested across screens, tiles, exports and attachments.
 - **Audit.** Logins, changes, workflow steps and exports are recorded in an append-only log.
-- **Personal data.** Staff names and phone numbers are personal data under the Digital Personal Data Protection Act 2023. They are kept to a minimum, access-logged and never included in public or national summaries. Location data is stripped from photos before any public release.
+- **Personal data.** Staff names and phone numbers are personal data under the Digital Personal Data Protection Act. They are kept to a minimum, access-logged and never included in public or national summaries. Location data is stripped from photos before any public release.
 - **Hosting.** Designed for State Data Centres, NIC and approved cloud providers. No usage data is sent anywhere.
-- **Government requirements.** The operations guide covers CERT-In directions (180-day log retention, synchronised clocks, six-hour incident reporting), a pre-launch security audit and GIGW 3.0 accessibility. The deploying agency confirms which rules apply to it.
+- **Government requirements.** The operations guide covers CERT-In directions for log retention, synchronised clocks and incident reporting, a pre-launch security audit and GIGW 3.0 accessibility. The deploying agency confirms which rules apply to it.
 - **Software supply chain.** Signed container images, a published component list for each release and automated dependency scanning.
 - **Backup.** Database backups with point-in-time recovery, file storage backup and a rehearsed restore of both together.
 
+### 6.2 Publication policy and rights register
+
+- Clip detections to India on the server. Publish points for detections in tree cover and only aggregates for other fires.
+- Draw no political lines on public maps. Use Survey of India boundaries only on the server to assign state and district names. Publish names and Local Government Directory codes without Survey of India geometry.
+- Use “satellite hotspot” in public. Reserve “alert” for agency workflows. Every public page carries a non-official notice such as “Independent satellite monitor. For official guidance, consult the responsible authorities.” Get legal review before issuing public notices.
+- Publish in English first and add Hindi in v1.
+- License the project's own derived output under CC BY 4.0. Preserve source provenance and include per-dataset licences and credits with the relevant displays and downloads. Follow source terms for any content drawn from them.
+- Keep the protected-area layer out until its publisher permits its use. Keep public access logs for 30–90 days and state the retention in the privacy notice.
+
+| Dataset | Licence or terms | What Open FIMRA Fire Map may publish |
+|---|---|---|
+| NASA FIRMS | Open, with citation | Detections and derived products with the required citation |
+| NOAA VIIRS via NOAA Open Data Dissemination (NODD) | Public domain | Detections and derived products with source credit |
+| Copernicus Sentinel | Free to use with attribution | Modified output with the credit “Contains modified Copernicus Sentinel data” |
+| EUMETSAT LSA SAF | CC BY 4.0 | Permitted products and derivatives with attribution. Add Meteosat after the initial setup. |
+| ESA WorldCover | CC BY 4.0 | Tree-cover fractions and derived products with attribution |
+| OpenStreetMap | ODbL | Use in the basemap with attribution and follow ODbL share-alike requirements for derived databases |
+| Google Open Buildings | CC BY 4.0 or ODbL | Publish derived products with attribution under the chosen licence and its terms |
+| World Database on Protected Areas (WDPA) | Display only, no redistribution | Keep off Open FIMRA Fire Map until the publisher permits display. Exclude source data from downloads and feeds. |
+| Survey of India | No sharing with foreign individuals or entities except as permitted by law | Server-side only. Publish the assigned names and codes. |
+
 ## 7. Deployment and operations
+
+Open FIMRA Fire Map starts on a single machine run by the project, with a CDN in front. Keep its public environment separate from agency installations. Test a restore and a cold-cache load before launch.
+
+Agency deployment options follow.
 
 | Target | What ships |
 |---|---|
@@ -299,7 +376,7 @@ Every analysis run saves its inputs, layer versions and settings so it can be re
 
 **Starting sizes**, to be confirmed by load testing: a small state on one server with 8 CPU cores, 32 GB memory and 500 GB of fast disk; a large state on separate application and database servers.
 
-**Releases.** One long-term-support release a year, timed before the fire season, with the previous one still supported. Hierarchy, forms, workflows and notification rules export as configuration packs, so one state can start from another's setup.
+**Releases.** Keep the previous long-term-support release supported. Hierarchy, forms, workflows and notification rules export as configuration packs, so one state can start from another's setup.
 
 ## 8. Data model outline
 
@@ -308,7 +385,7 @@ workspaces, settings
 hierarchies, hierarchy_levels, units (path, geometry, valid from/to)
 layers, layer_versions, layer_features, remote_layer_sources
 connectors, connector_settings (encrypted), ingest_runs
-detections (monthly partitions), detection_links (same observation, other source)
+detections (partitioned), detection_links (same observation, other source)
 detection_matches (workspace, forest class, unit, hierarchy snapshot, attributes)
 alerts, incidents, incident_members
 workflow_templates, workflow_steps, workflow_instances, step_log
@@ -327,7 +404,8 @@ Detections are shared; matches are per workspace. This lets one national install
 ```
 open-fimra/
 ├── apps/
-│   ├── web/            Angular web app
+│   ├── site/           Astro public site and Open FIMRA Fire Map
+│   ├── web/            Angular agency web app
 │   └── mobile/         Flutter field app
 ├── services/
 │   ├── api/            Go core API, ingestion, matching, workflow, tiles
@@ -344,16 +422,18 @@ open-fimra/
 
 ## 10. Roadmap
 
+### 10.1 Agency edition
+
 The phases run in order. Each one ends when its condition is met.
 
 | Phase | Delivers | Done when |
 |---|---|---|
 | **0. Foundations** | Repository, build pipeline, sign-in, base data model, install skeleton, synthetic demo data | A fresh install gives a login and an empty map |
 | **1. Detect, filter, notify** | FIRMS connector and backfill, layer upload with versions, hierarchy, classification, alert map and queue, default workflow, notifications, basic dashboard, file exports, first-run wizard | A pilot state runs it beside its current system and the two agree on which beat each fire belongs to |
-| **2. Field reporting** | Form builder, starter pack, mobile app with offline sync, FSI and Bhuvan connectors, incident grouping, live GIS link, situation reports | Field staff in two or three divisions file reports offline through a full fire season |
+| **2. Field reporting** | Form builder, starter pack, mobile app with offline sync, FSI and Bhuvan connectors, incident grouping, live GIS link, situation reports | Field staff in two or three divisions validate offline reporting in a pilot |
 | **3. Realistic operations and national view** | Configurable jurisdiction and duty coverage, incident response and reporting, a richer synthetic demo, approved state extracts and a national portal | A pilot state validates routing and response against its agreed sample, and national recipients validate an approved extract, a correction and the access rules |
 | **4. Second state and analysis** | Thematic and raster layers, first two analysis stages, national shared installation, configuration packs | A second state with a different hierarchy goes live with no code change |
-| **5. Hardening and 1.0** | Offline bundle, Helm chart, load tests, security audit and a hardened public dashboard | Version 1.0 long-term-support is released |
+| **5. Hardening and 1.0** | Offline bundle, Helm chart, load tests and security audit | Version 1.0 long-term-support is released |
 
 **Release gates.** No release ships unless:
 
@@ -362,12 +442,24 @@ The phases run in order. Each one ends when its condition is met.
 - permission tests pass for detail views, tiles, exports and attachments;
 - an offline submission interrupted mid-sync arrives as one report;
 - a restored installation recovers both case history and its photos;
-- 95% of newly published FIRMS records are processed within 20 minutes.
+- FIRMS processing meets its latency target at the 95th percentile.
+
+### 10.2 Open FIMRA Fire Map
+
+| Release | Phases added | Delivers |
+|---|---|---|
+| Beta | 0 and 1 | Foundations and live satellite hotspots from NOAA, FIRMS and Sentinel-3, with summaries, freshness and downloads. |
+| v1 | 2 and 3 | Fire events, the agency feed link and Hindi. Add Meteosat for monitoring large fires after the beta. |
+| v1.x | 4 and 5 | Imagery evidence, public notices and prevention intelligence. |
+
+The beta uses published files only. Event data, the dynamic API, notices, webhooks, imagery, protected areas, buildings and Meteosat are outside beta scope.
+
+Before beta, check that map, summaries and downloads come from the same snapshot and match the database. Measure the delay from ingestion to publication and meet the phone load budgets. Show stale sources and coverage gaps. Test recovery from a backup.
 
 ## 11. Testing
 
 - **Spatial reference tests:** synthetic polygons and points with known expected results.
-- **Connector tests:** recorded responses from each source, plus a nightly live check against FIRMS.
+- **Connector tests:** recorded responses from each source, plus a live check against FIRMS.
 - **Offline tests:** interruption, duplicate retries, conflicting edits, form updates while a device is offline.
 - **Load tests:** peak-season ingestion and concurrent dashboard users.
 - **Field trials:** each release is tried by forest guards on low-end Android phones with poor signal.
@@ -384,11 +476,11 @@ The phases run in order. Each one ends when its condition is met.
 
 | Risk | Response |
 |---|---|
-| FSI or Bhuvan access is delayed | FIRMS, email parsing and file upload keep the platform useful from day one |
+| FSI or Bhuvan access is delayed | FIRMS, email parsing and file upload support initial use |
 | Poor-quality state layers | Import checks, preview before publishing, versioning, and GIS support during onboarding |
 | Non-compliant map boundaries | Compliant default basemap and a block on committing other boundary files |
 | Weak field connectivity | Offline-first mobile app, SMS, small data transfers |
-| Agencies lack server staff | One-command install, offline bundle, national shared installation, yearly long-term releases |
+| Agencies lack server staff | One-command install, offline bundle, national shared installation and long-term-support releases |
 | Silent ingestion failure in peak season | Feed-health alerts and more than one source |
 | Too many alerts for field staff | Edge detections go to review by default; exclusion layers; incident grouping |
 | Scope growth | A small core plus optional modules. Patrolling, equipment and watcher registers are modules, not core. |
@@ -409,7 +501,9 @@ These are not yet verified and are checked before Phase 1 starts.
 
 Work is built in thin slices. Each slice is a separate pull request and ends when its condition is met.
 
-### Walking skeleton (complete)
+### 15.1 Agency edition
+
+#### Walking skeleton (complete)
 
 A fresh install gives a login and a map with a synthetic forest, and fills that map with classified detections.
 
@@ -422,7 +516,7 @@ A fresh install gives a login and a map with a synthetic forest, and fills that 
 | 5 | Web shell | Angular app with Tailwind, Spartan UI, the design tokens, the logo, sign-in and a MapLibre map of the demo layers | A fresh install gives a login and a map (Phase 0 complete) |
 | 6 | Core loop | FIRMS area connector, de-duplication, classification (inside, near the edge, outside, and the beat), permission-filtered vector tiles, and the alert map styled by fire age | Replaying a feed creates no duplicates, and every reference point lands in its expected beat |
 
-### Rest of Phase 1 (built)
+#### Rest of Phase 1 (built)
 
 These slices finish building roadmap phase 1 (section 10). All nine are built. They ran in three waves. Slices in the same wave were independent of each other. Phase 1 itself ends only when its condition in section 10 is met: a pilot state runs the platform beside its current system and the two agree on which beat each fire belongs to.
 
@@ -435,7 +529,7 @@ These slices finish building roadmap phase 1 (section 10). All nine are built. T
 | 11 | C | Notifications | Notification rules; in-app and email channels (a local mail catcher in development); one notification per alert and recipient | A new alert notifies the responsible officers once, and a replayed feed notifies no one again |
 | 12 | B | Control-room dashboard | Detections today by class, active alerts, alerts past their time limit, feed health per source, and the map and queue sharing the same filters | The dashboard's numbers match direct database counts for the demo data, for each demo user |
 | 13 | B | File exports | Export of any filtered view to GeoPackage, Shapefile, KML, GeoJSON and CSV through the geo worker, with hierarchy fields and a note of source, filters and time; permission checks and audit | An export opens in QGIS with the expected fields, and contains only what the user may see |
-| 14 | A | FIRMS backfill and feed health | Multi-year backfill from FIRMS standard-processing data, feed-health checks, and an alert to administrators when a source goes quiet in fire season | A backfill of the demo fixtures is safe to repeat, and a silent source raises a feed-health alert |
+| 14 | A | FIRMS backfill and feed health | Backfill from FIRMS standard-processing data, feed-health checks, and an alert to administrators when a source goes quiet in fire season | A backfill of the demo fixtures is safe to repeat, and a silent source raises a feed-health alert |
 | 15 | C | First-run wizard | Encrypted settings (including the FIRMS key), and the wizard from section 7: mode, hierarchy preset, layer upload, FIRMS connection, starter forms switched off for now, and inviting officers | A fresh install reaches a working alert map using only the wizard |
 
 Wave A started together. Wave B needed slice 7 for slices 8 and 13, and slice 9 for slices 10, 12 and 13. Wave C needed wave B. Migrations are numbered in the order the slices were merged, and a new migration always takes the next number after the highest on `main`.
@@ -447,9 +541,9 @@ Alongside the build:
 - Write the form format specification, using the starter-pack forms as the first examples (slice 16 in phase 2).
 - Agree with a pilot state how the side-by-side comparison with its current system will be run, since that is the condition for finishing phase 1.
 
-### Phase 2: field reporting (planned)
+#### Phase 2: field reporting (planned)
 
-These slices build roadmap phase 2 (section 10). They run in four waves. Slices in the same wave are independent of each other. Phase 2 itself ends only when its condition in section 10 is met: field staff in two or three divisions file reports offline through a full fire season.
+These slices build agency roadmap phase 2 (section 10). They run in four waves. Slices in the same wave are independent of each other. Phase 2 ends when field staff in two or three divisions validate offline reporting in a pilot.
 
 | # | Wave | Slice | Delivers | Done when |
 |---|---|---|---|---|
@@ -464,14 +558,14 @@ These slices build roadmap phase 2 (section 10). They run in four waves. Slices 
 | 24 | C | Form designer | Drag-and-drop form designer in the web app with sections, repeating groups, conditions, preview and publishing; national, state and division templates that extend each other where allowed | A state extends a national template, publishes it, and an earlier submission still shows with the version it used |
 | 25 | C | Forms in the web app | Filling forms on workflow steps, viewing and approving submissions, and listing submissions with the same filters and exports as alerts | A division officer approves a first report, and an export of submissions contains only what the officer may see |
 | 26 | C | Offline field reporting | Forms, assigned alerts and jurisdiction layers stored on the phone; submissions and photos queued separately and synced when a signal returns, with server-decided workflow state and attachments that are never overwritten | An offline submission interrupted mid-sync arrives as one report with all its photos, which is a release gate in section 10 |
-| 27 | D | Situation reports | Printable daily and period reports for any unit: counts, incidents, response times, report status and a map, as PDF and as a web page | A report's numbers match the dashboard and the database for each demo user |
+| 27 | D | Situation reports | Printable reports by reporting period for any unit: counts, incidents, response times, report status and a map, as PDF and as a web page | A report's numbers match the dashboard and the database for each demo user |
 | 28 | D | FSI and Bhuvan connectors | Connectors for the FSI and Bhuvan fire products in their confirmed formats, with de-duplication against FIRMS through detection links | Recorded responses in each confirmed format ingest, link to the matching FIRMS records, and a replay creates no duplicates |
 
 Wave A starts together. Wave B needs slice 16 for slices 20 and 21, and slice 19 for slice 22. Wave C needs slice 20, and slice 26 also needs slices 19 and 22. Wave D needs slices 17 and 20. Slice 28 also waits for the FSI and NRSC access and formats in section 14. Until then, staff can record a fire reported by another source with the manual fire report form. Migrations keep the rule from phase 1: a new migration always takes the next number after the highest on `main`.
 
 All form, field and report data in the repository, including the starter pack, the tests and screenshots, stays synthetic.
 
-### Phase 3: realistic operations and national view (planned)
+#### Phase 3: realistic operations and national view (planned)
 
 These slices build roadmap phase 3 (section 10). A control room can follow one case from the first report through response and assessment, and the state can approve what goes to the national workspace in section 3.2. Workspaces opt in to the extended workflow. The existing hierarchy presets, workflow steps, published form versions, submissions and starter pack continue to work. The public starter forms and demo data stay generic and synthetic.
 
@@ -482,7 +576,7 @@ These slices build roadmap phase 3 (section 10). A control room can follow one c
 | 31 | C | Intake and incident response | Extend manual fire reports, `alerts`, `incidents` and `incident_members` so reports by phone, radio, staff and the public can open or join the same case as later satellite alerts. Keep source records and per-alert dispositions. Extend `workflow_templates`, `workflow_transitions`, `workflow_instances`, `step_log` and notification rules for acknowledgement, assignment, dispatch with estimated arrival, arrival and a short flash update while active, repeated updates, separate *Controlled* and *Extinguished* steps, watch and authorised reopening. Record actual, estimated and sync times separately. Configure response targets and overdue escalation by season. Give false alarm, duplicate, non-forest, controlled burn, not reachable, unsafe and outside jurisdiction distinct outcomes. Extend grouping with officer-led merges and splits that record reasons and preserve earlier IDs and history. | A radio report before the first overpass and later alerts share one case. Officers can follow the milestones, get an overdue notice once per escalation, and merge, split or reopen with a reason. A late offline update preserves the actual or estimated time, and an existing starter-pack case can still finish on its original workflow. |
 | 32 | D | Response forms and source feedback | Use `forms`, `form_versions`, `form_assignments`, `submissions`, `attachments` and `approvals` for intake, dispatch and arrival, flash and repeated updates, action taken and damage assessment. Capture source and location, threats, resources and help needed, and surveyed or estimated area, method, uncertainty and impacts. Link revised assessments to their provisional submissions and keep the evidence and approvals for each. Map whether fire was seen, land class, fire type and cause to the Forest Survey of India's approved choices. Keep the external alert reference, any attributable area and remarks, and record submission and acceptance. | An authorised reviewer can return a report for correction and approve a revised area while the provisional figures remain visible to authorised staff. Several alerts in one case can each produce the correct feedback, with acceptance recorded where the provider supplies it. |
 | 33 | D | Referrals and preparedness | Extend the same form versions, submissions, attachment access and approvals with restricted offence and relief referrals linked to the case. Use references for enforcement evidence and beneficiary or payment records. Allow records without an alert for preparedness work, training and readiness, prescribed-burn authorisation and completion, and after-action findings with an owner for each action. Keep the optional patrol log. | Staff can follow a referral after case closure, and users without the required grants see only approved summaries. A planned burn can be linked to an alert and a preparedness action can be tracked to completion. |
-| 34 | E | Daily situation return | Extend `situation_reports` and saved report snapshots with expected units, the local reporting cutoff, source and verification counts, incident and response totals, assistance, affected area by method, overdue work, remarks, approval and revision. Record a submitted nil return and a missing return separately. Keep daily snapshots and cumulative figures distinct. | A division's nil return shows zero and another division's missing return shows a reporting gap. The approved screen and PDF use the same saved figures, and a correction leaves the earlier return available. |
+| 34 | E | Situation return | Extend `situation_reports` and saved report snapshots with expected units, the local reporting cutoff, source and verification counts, incident and response totals, assistance, affected area by method, overdue work, remarks, approval and revision. Record a submitted nil return and a missing return separately. Keep snapshots for each reporting period and cumulative figures distinct. | A division's nil return shows zero and another division's missing return shows a reporting gap. The approved screen and PDF use the same saved figures, and a correction leaves the earlier return available. |
 | 35 | F | State-approved aggregate export | Extend `exports`, `export_rows` and the audit trail with a versioned, authenticated CSV or JSON extract and a validation receipt. Include state and agreed unit codes, season, reporting window, time zone and cutoff, coverage expected and reported, boundary version, source, generation time, approving authority, schema version and revision with the earlier extract it supersedes. Include source and deduplicated detection counts, alert dispositions, new and active confirmed fires, control and closure totals, backlog and assistance, and response times with denominators and unknowns. Include approved hectares by land class and method, coverage, provisional or final status, and impact summaries where approved. Keep preparedness and grant returns for targets, work done, training and expenditure separate. Use one producing authority per geography and period, unique totals, labelled overlapping breakdowns and each state's own affected hectares for cross-border fires. | Validation distinguishes zero, not reported and incomplete. A correction gets a receipt and supersedes the earlier version without counting it again. Overlapping geography is counted once in totals, and detection, alert and confirmed incident counts can be checked independently. |
 | 36 | G | National portal | Add a receiving workspace using `workspaces`, scoped `roles` and `role_assignments`, the dashboard and `audit_log`. Accept state-approved extracts and apply access by state and shared record. Show state totals separately from national satellite measures. Give the national forest ministry aggregate and scheme returns, the Forest Survey of India detection comparison and feedback, and disaster management authorities including NDMA access to authorised major incidents and assistance requests. Use a restricted channel for state-authorised updates with a stable incident reference, any FSI large-fire ID, status, severity, agreed location precision, spread or threats, aid requested or accepted, provisional impacts and the next update. Use a shared event ID to count a cross-border incident once. Publish approved aggregate views with generalised geography and small counts suppressed where needed. | A state correction updates the agreed aggregate once, comparison views show provenance and reporting coverage, and tests show that each role can see only the states and records it is granted. A public user sees only approved aggregates. |
 | 37 | G | Synthetic operations demo | Extend `seed/generate.py`, the reference checks and demo role grants. Keep the fictional state with two circles, four divisions, eight ranges, 24 beats and the deliberate geometry defects. Add 16 sections with a branch that skips the level, a wildlife division, a core and buffer reserve and civil and committee coverage crossing response boundaries. Add a duty officer, circle reviewer, division delegate, range officer, section forester, beat guard and alternate, seasonal squad leader, community caller and read-only district liaison. | The replay covers a duty handover and cross-division aid, a manual or radio report before the overpass, repeated VIIRS and other source alerts, no fire found, a prescribed burn, an out-of-jurisdiction heat source, an inaccessible point, a boundary transfer and a cross-unit large fire. It also shows a flash update, a report returned for correction, later sync of an offline GPS point and photo, provisional and revised area, a restricted referral, nil and missing returns, and an approved aggregate-only extract. |
@@ -496,7 +590,7 @@ Before enabling these parts on live data, confirm the following with a pilot sta
 - **Provider exchange.** Confirm with FSI and NRSC/Bhuvan the authorised alert and large-fire samples, identifiers, observation clocks, access routes, map and burn-product coverage and usage terms. Agree the FSI feedback choices, submission route and receipts with the state nodal officer and FSI.
 - **State returns and national access.** Agree the signing authority, reporting definitions and coverage, correction and cross-border counting rules, and the acceptance checks with state nodal officers and national recipients. Confirm accepted returns and receipts for the national action plan on forest fires, the central fire prevention scheme and CAMPA, and who can grant emergency access or coordinate help. Use a written sharing agreement covering purpose, custodians, permitted reuse, geographic precision, retention and deletion, corrections, access logs and emergency grants. Review applicable Digital Personal Data Protection rules and geospatial guidelines, including sensitive attributes, with authorised officers. Authenticate state exporters and national consumers separately. Keep precise staff movements, caller contacts, photo metadata, sensitive wildlife locations, and witness, household, relief and enforcement records under state control.
 
-### Interface polish (planned)
+#### Interface polish (planned)
 
 A review of every screen, for each demo role, in both themes and at desktop and phone widths, found that the base is sound but the product does not yet feel finished. Navigation is spread across three levels of view switching, so people lose their place between map, alert, incident and report. Loading and failure states do not always say what happened or offer Retry. Focus handling and confirmations are inconsistent. The field app needs visible offline states. These slices fix that. Foundation slices come first, and the screen slices then adopt what they deliver. Each slice owns the files named, so slices in the same wave can run side by side.
 
@@ -523,3 +617,74 @@ Every screen slice checks its screen with synthetic data in both themes at 1440�
 | U17 | 2 | Field app readability | Larger operational text, stronger control outlines, a map key with Close, and checks on a real Android phone | A real phone confirms 48 px targets, 200% text, screen reader order and readability in bright light |
 
 Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. Wave 2 needs U1, U2 and U4, and U3 for the screens that use tables, filters or timelines. Wave 3 needs U5 for U6 and U10 for U11 and U12. The field app's offline freshness and outbox screens are part of slice 26 and its follow-up.
+
+### 15.2 Open FIMRA Fire Map
+
+#### Phase 0. Decisions and foundations
+
+| Slice | Delivers | Depends on |
+|---|---|---|
+| 0.1 | Record the two editions, owner decisions, publication policy and rights register in this plan. | Owner decisions |
+| 0.2 | Fix NOAA VIIRS confidence and pixel sizes. Merged in #100. | |
+| 0.3 | Make ingestion independent of workspaces. Insert and link detections over an India-wide area. Run workspace matching and alerts separately and check agency behaviour. | 0.1 |
+| 0.4 | Share Meteosat pixels and footprints across workspaces. Remove the workspace prefix from source keys and fix duplicates in overlapping workspaces. | 0.3 |
+| 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. | 0.3 |
+| 0.6 | Build and version reference data outside the repository. Include server-only boundaries, Local Government Directory codes, WorldCover fractions, coastline and basemap data. | 0.1 |
+| 0.7 | Stage the separate public stack behind access control to test the deployment. | 0.5 |
+
+#### Design track
+
+| Slice | Delivers |
+|---|---|
+| D1 | Set the visual direction for the public pages and shared design system. |
+| D2 | Extend the shared tokens and apply them to the site, agency app, map styles and charts. |
+| D3 | Build the public components and document them at `/design`. |
+| D4 | Create illustrations and 3D motion with still and reduced-motion fallbacks. |
+| D5 | Align agency app components with the shared design system. |
+
+#### Phase 1. Beta satellite hotspots
+
+| Slice | Delivers | Depends on |
+|---|---|---|
+| 1.0 | Restructure `apps/site` around the two editions. Add the routes in section 4.5 and use the shared packages. | 0.1, D1, D2 |
+| 1.1 | Backfill India from the FIRMS standard-processing archive in a background job. | 0.3 |
+| 1.2 | Store footprints and tree-cover shares. Calibrate classification thresholds and identify fixed heat sources from the backfill. | 0.2, 0.6, 1.1 |
+| 1.3 | Publish versioned snapshots, source freshness, CSV and GeoParquet downloads and change files. Include rights and credits for each dataset. | 0.5, 1.2 |
+| 1.4 | Build the map and accessible list from published files. Include detection and source details, state and district summaries, freshness and the non-official notice. | 0.6, 1.0, 1.3, D3 |
+| 1.5 | Launch the separate public stack behind the CDN. Check access controls, rate limits, backup and restore, monitoring, cold-cache load and accessibility. Review public wording and publish the privacy notice and terms. | 0.7, 1.4 |
+
+#### Phase 2. Fire events
+
+| Slice | Delivers | Depends on |
+|---|---|---|
+| 2.0 | Calibrate event grouping on the backfill. Check for unrelated fires joined in chains and publish the settings on the methods page. | 1.1, 1.2 |
+| 2.1 | Predict overpasses by location and choose a source of clear-sky evidence. | |
+| 2.2 | Cluster each pass and link clusters across sensors. Lead with VIIRS and allow coarse pixels to join only on a unique match. | 2.0 |
+| 2.3 | Add authoritative event IDs, merge and supersession records, status from the pass model and revisions for late data. Validate before publishing. | 2.1, 2.2 |
+| 2.4 | Show event outlines from VIIRS footprints, apparent progression where evidence supports it and fire radiative power separately by sensor. Add Meteosat for large-fire monitoring. | 0.4, 2.3 |
+| 2.5 | Publish a pull change feed with merge records and Atom/RSS. Add a bounded OGC API with fixed query buckets and caps. | 2.3 |
+
+#### Phase 3. Agency integration
+
+| Slice | Delivers |
+|---|---|
+| 3.1 | Read the Open FIMRA Fire Map feed using original source keys. Fall back to direct polling and reconcile overlapping records and provisional IDs. Test both arrival orders. |
+| 3.2 | Link events and incidents. Each can link to multiple records of the other type. |
+| 3.3 | Support optional agency-approved sharing through existing agency exchanges. Use `source_feedback` for outcomes and signed state extracts for aggregates. |
+
+#### Phase 4. Imagery
+
+| Slice | Delivers |
+|---|---|
+| 4.1 | Show true-colour GIBS snapshots for events above the size threshold. |
+| 4.2 | Read Sentinel-2 and Landsat crops from cloud-optimised mirrors. Mask cloud, shadow and smoke. Label dNBR as an unvalidated burn-scar estimate and explain the effect of leaf fall. Keep evidence as described in section 5.8. |
+
+#### Phase 5. Notices and prevention
+
+| Slice | Delivers |
+|---|---|
+| 5.1 | Publish area notices through ntfy and Atom/RSS after legal review. |
+| 5.2 | Use clear-sky evidence from the LSA SAF quality product or NOAA FireMask to improve event status. |
+| 5.3 | Map detection recurrence from the backfill. Label it as detection recurrence and show burned area separately where validated. |
+| 5.4 | Calibrate a fire-danger outlook locally using GFS. Check GWIS rights before use. |
+| 5.5 | Identify priority areas for preparedness and publish prevention briefs. |
