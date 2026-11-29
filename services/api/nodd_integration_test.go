@@ -69,11 +69,11 @@ func TestNODDIntegration(t *testing.T) {
 	}
 	client := nodd.NewClient(server.Client())
 	const csv = "latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,confidence,frp,daynight\n"
-	firmsResult := func(satellite, kind string, at time.Time, lat, lon float64, wantLinked int) {
+	firmsResult := func(satellite, kind string, at time.Time, lat, lon float64, dimensions string, wantLinked int) {
 		t.Helper()
 		product := "VIIRS_NOAA" + satellite + "_" + kind
-		rows := fmt.Sprintf("%s%f,%f,300,0.4,0.4,%s,%s,N%s,n,3,D\n",
-			csv, lat, lon, at.Format("2006-01-02"), at.Format("1504"), satellite)
+		rows := fmt.Sprintf("%s%f,%f,300,%s,%s,%s,N%s,n,3,D\n",
+			csv, lat, lon, dimensions, at.Format("2006-01-02"), at.Format("1504"), satellite)
 		counts, err := runIngest(ctx, tx, ingestRun{Source: firms.Source, Product: product}, func(context.Context) ([]firms.Observation, error) {
 			return firms.Parse(strings.NewReader(rows), product)
 		})
@@ -83,14 +83,17 @@ func TestNODDIntegration(t *testing.T) {
 	}
 	firmsTime := observed.Truncate(time.Minute).Add(time.Minute)
 	// NOAA-21 reaches FIRMS first. NOAA-20 arrives in NOAA first.
-	firmsResult("21", "NRT", firmsTime, 16.418669, 86.297480, 0)
+	firmsResult("21", "NRT", firmsTime, 16.418669, 86.297480, "0.4,0.4", 0)
 	if err := pollNODD(ctx, tx, client, sats[:], now); err != nil {
 		t.Fatal(err)
 	}
-	firmsResult("20", "NRT", firmsTime, 16.418669, 86.297480, 1)
-	firmsResult("20", "SP", firmsTime, 16.418669, 86.297480, 1)
+	firmsResult("20", "NRT", firmsTime, 16.418669, 86.297480, "0.4,0.4", 1)
+	// With FIRMS dimensions blank, a point ~500 m away falls outside the
+	// 377 m I-band radius. The old area-based radius was 729 m.
+	firmsResult("20", "SP", firmsTime, 16.418669, 86.30216, ",", 0)
+	firmsResult("20", "SP", firmsTime, 16.418669, 86.297480, ",", 1)
 	// A later observation of the same spot must keep an independent alert.
-	firmsResult("20", "NRT", firmsTime.Add(5*time.Minute), 16.418669, 86.297480, 0)
+	firmsResult("20", "NRT", firmsTime.Add(5*time.Minute), 16.418669, 86.297480, "0.4,0.4", 0)
 	if err := pollNODD(ctx, tx, client, sats[:], now.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
