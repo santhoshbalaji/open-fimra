@@ -1,0 +1,14 @@
+.atlas-control {
+  min-block-size: var(--site-touch);
+  border: var(--site-rule) solid var(--site-boundary);
+  border-radius: var(--site-radius-control);
+  background: var(--site-surface);
+  color: var(--site-ink);
+  padding: var(--space-8) var(--space-12);
+  font: var(--type-control-weight) var(--type-control-size)/var(--type-control-line-height) var(--type-family);
+  transition: background-color var(--motion-control) var(--ease-control);
+}
+.atlas-control:hover:not(:disabled) { background: var(--role-surface-hover); }
+.atlas-control:active:not(:disabled) { background: var(--site-selected); }
+.atlas-control:disabled { background: var(--site-subtle); color: var(--site-muted); }
+.atlas-control[aria-invalid="true"] { border-color: var(--site-heat); }

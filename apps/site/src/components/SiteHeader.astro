@@ -1,0 +1,57 @@
+---
+import Brand from "./Brand.astro";
+import { asset } from "../lib/paths";
+import { source } from "../lib/credits";
+
+interface Props {
+  homeHref?: string;
+  current?: "home" | "methods" | "design";
+  story?: boolean;
+}
+const { homeHref = asset(""), current, story = false } = Astro.props;
+const pages = [
+  { key: "home", href: asset(""), label: "Home" },
+  { key: "methods", href: asset("methods/"), label: "Methods" },
+  { key: "design", href: asset("design/"), label: "Design" },
+];
+---
+<header class:list={["site-header", !story && "atlas-header"]}>
+  <div class="wrap header-inner">
+    <Brand href={homeHref} />
+    {Astro.slots.has("navigation") ? <slot name="navigation" /> :
+      <nav class="chapter-nav" aria-label="Main">
+        {pages.map(({ key, href, label }) =>
+          <a href={href} aria-current={key === current ? "page" : undefined}>{label}</a>)}
+      </nav>}
+    <div class="header-actions">
+      <label class="theme-selector" hidden>
+        <span class="sr-only">Colour theme</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 1 0 16z" fill="currentColor"/></svg>
+        <select data-theme-picker><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+      {story && <a class="source-link" href={source}>Source <span aria-hidden="true">↗</span></a>}
+    </div>
+  </div>
+  {story && <div class="reading-progress" aria-hidden="true"></div>}
+</header>
+
+<script>
+  for (const select of document.querySelectorAll<HTMLSelectElement>("[data-theme-picker]")) {
+    const root = document.documentElement;
+    select.value = root.dataset.theme ?? "system";
+    select.closest("label")!.hidden = false;
+    select.addEventListener("change", () => {
+      if (select.value === "system") delete root.dataset.theme;
+      else root.dataset.theme = select.value;
+      try {
+        localStorage.setItem("fimra-site-theme", select.value);
+      } catch {}
+    });
+  }
+</script>
+<style>
+  .atlas-header { position: relative; }
+  .atlas-header .header-inner { min-height: var(--space-64); }
+  .theme-selector select:hover { background: var(--role-surface-hover); }
+  .theme-selector select:active { background: var(--site-selected); }
+</style>

@@ -1,12 +1,13 @@
 ---
 import Raster from "../components/Raster.astro";
 import { asset } from "../lib/paths";
-import { firms, source } from "../lib/credits";
+import { firms } from "../lib/credits";
 import { seasonHeat } from "../lib/heat";
 import { live, snapshotLabel } from "../lib/live";
 import SiteHead from "../components/SiteHead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import Brand from "../components/Brand.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SkipLink from "../components/SkipLink.astro";
 import LiveChapter from "../components/LiveChapter.astro";
 import Operations from "../components/Operations.astro";
 import Project from "../components/Project.astro";
@@ -58,28 +59,16 @@ const upcoming = [
     <SiteHead title="Open FIMRA — Forest fires from above" description="Explore forest-fire detections across India, follow an alert from orbit to the field, and meet the open-source platform." />
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner">
-        <Brand href="#opening" />
-        <nav class="chapter-nav" aria-label="Story chapters">
-          <a href="#scale">The scale</a><a href="#space">Seen from space</a>
-          <details class="upcoming">
-            <summary>More <span aria-hidden="true">⌄</span></summary>
-            <ul>{upcoming.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
-          </details>
-        </nav>
-        <div class="header-actions">
-          <label class="theme-selector">
-            <span class="sr-only">Colour theme</span>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 1 0 16z" fill="currentColor"/></svg>
-            <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-          </label>
-          <a class="source-link" href={source}>Source <span aria-hidden="true">↗</span></a>
-        </div>
-      </div>
-      <div class="reading-progress" aria-hidden="true"></div>
-    </header>
+    <SkipLink />
+    <SiteHeader story homeHref="#opening">
+      <nav slot="navigation" class="chapter-nav" aria-label="Story chapters">
+        <a href="#scale">The scale</a><a href="#space">Seen from space</a>
+        <details class="upcoming">
+          <summary>More <span aria-hidden="true">⌄</span></summary>
+          <ul>{upcoming.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
+        </details>
+      </nav>
+    </SiteHeader>
     <main id="main" tabindex="-1">
       <section class="wrap opening" id="opening" aria-labelledby="hero-title">
         <div class="hero-copy">

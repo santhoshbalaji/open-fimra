@@ -1,0 +1,10 @@
+---
+interface Props { class?: string }
+const { class: className } = Astro.props;
+---
+<div class:list={["atlas-prose", className]}><slot /></div>
+
+<style>
+  .atlas-prose { max-width: 62ch; color: var(--site-secondary); }
+  .atlas-prose > :global(* + *) { margin-block-start: var(--space-12); }
+</style>

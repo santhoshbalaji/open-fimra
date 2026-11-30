@@ -2,14 +2,19 @@
 import { asset } from "../lib/paths";
 import { blackMarble, firms, source, wc } from "../lib/credits";
 import Brand from "./Brand.astro";
+
+interface Props { current?: "methods" | "design" }
+const { current } = Astro.props;
 ---
 <footer>
   <div class="wrap footer-grid">
     <div>
       <Brand href={asset("")} lazy />
       <p>Fire Information for Monitoring, Reporting and Analysis.</p>
+      <p>Independent open-source project, not an official Government of India system.</p>
       <div class="footer-links">
-        <a href={asset("methods/")}>Data and methods</a>
+        <a href={asset("methods/")} aria-current={current === "methods" ? "page" : undefined}>Data and methods</a>
+        <a href={asset("design/")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
         <a href={asset("#open-source")}>Independence</a>
         <a href={source}>Source</a>
         <a href={source + "/blob/main/LICENSE"}>AGPL‑3.0</a>

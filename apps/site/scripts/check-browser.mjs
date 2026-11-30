@@ -64,6 +64,162 @@ function collectProblems(page) {
   return errors;
 }
 
+async function checkDesign(page, size, colorScheme) {
+  const label = `design ${size} ${colorScheme}`;
+  await load(page, url + "design/");
+  await page.waitForLoadState("networkidle");
+  const initial = await transfers(page);
+  const budget = size === "phone" ? 250_000 : 300_000;
+  assert.ok(initial <= budget, `${label} uses ${initial} bytes (budget ${budget})`);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} reflows`);
+  assert.equal(await page.getByRole("link", { name: "Design system" }).getAttribute("href"), new URL("design/", url).pathname);
+  assert.ok(!await page.evaluate(() => performance.getEntriesByType("resource").some(entry => entry.name.includes("maplibre"))));
+  const theme = page.getByRole("combobox", { name: "Colour theme" });
+  const opposite = colorScheme === "light" ? "dark" : "light";
+  assert.equal(await theme.inputValue(), "system");
+  await theme.selectOption(opposite);
+  await page.waitForFunction(value => document.documentElement.dataset.theme === value, opposite);
+  await page.reload();
+  assert.equal(await theme.inputValue(), opposite);
+  await theme.selectOption("system");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
+  await axe(page, label);
+  if (captures) {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].filter(image => image.getClientRects().length).map(async image => {
+        image.loading = "eager";
+        await image.decode();
+      }));
+    });
+    await page.screenshot({
+      path: join(captures, `design-${size}-${colorScheme}.png`),
+      fullPage: size === "desktop",
+    });
+  }
+
+  const tabs = page.getByRole("tablist", { name: "Observation format" });
+  await tabs.getByRole("tab", { name: "Summary" }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.locator(":focus").innerText(), "Record");
+  assert.equal(await tabs.getByRole("tab", { name: "Record" }).getAttribute("aria-selected"), "true");
+  assert.equal(await page.getByRole("tabpanel").count(), 1);
+  await page.keyboard.press("Tab");
+  assert.match(await page.locator(":focus").innerText(), /Sample fp-01/);
+  await tabs.getByRole("tab", { name: "Record" }).focus();
+  await page.keyboard.press("Home");
+  assert.equal(await page.locator(":focus").innerText(), "Summary");
+
+  const view = page.getByRole("group", { name: "View" });
+  await view.getByRole("radio", { name: "Map" }).focus();
+  const segmentFocus = await view.getByRole("radio", { name: "Map" }).evaluate(input => {
+    const style = getComputedStyle(input.nextElementSibling);
+    return [input.matches(":focus-visible"), style.outlineStyle, style.outlineWidth, style.transitionDuration];
+  });
+  assert.deepEqual(segmentFocus, [true, "solid", "3px", "0s"]);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await view.getByRole("radio", { name: "List" }).isChecked(), true);
+  assert.equal(await page.getByRole("region", { name: "Schematic of the Satpura Range" }).isVisible(), false);
+  assert.equal(await page.locator("[data-result-row]:visible").count(), 3);
+  await page.keyboard.press("ArrowLeft");
+
+  const layerPanel = page.locator("[data-map-layers]");
+  await layerPanel.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  const tree = layerPanel.getByRole("switch", { name: "Tree cover (ESA WorldCover 2021)" });
+  assert.equal(await tree.evaluate(input => input.matches(":focus-visible")), true);
+  await page.keyboard.press("Space");
+  assert.equal(await tree.isChecked(), false);
+  assert.equal(await page.locator(".cartography .tree-layer").isVisible(), false);
+  await page.keyboard.press("Space");
+  assert.equal(await tree.isChecked(), true);
+  await layerPanel.locator("summary").focus();
+  await page.keyboard.press("Enter");
+
+  const time = page.getByRole("group", { name: "Time window" });
+  await time.getByRole("radio", { name: "24 h" }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await time.getByRole("radio", { name: "7 d" }).isChecked(), true);
+  const slider = page.getByRole("slider", { name: "Observation age" });
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await slider.getAttribute("aria-valuetext"), "1 h before latest observation");
+  assert.equal(await page.locator("[data-result-row]").first().getAttribute("aria-pressed"), "true");
+  await page.clock.install();
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await play.focus();
+  await page.keyboard.press("Enter");
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  await pause.waitFor();
+  await page.clock.runFor(750);
+  assert.notEqual(await slider.inputValue(), "1");
+  await page.keyboard.press("Enter");
+  await play.waitFor();
+  await slider.focus();
+  await page.keyboard.press("End");
+  assert.equal(await page.locator("[data-map-marker]:visible").count(), 0);
+  await page.keyboard.press("Home");
+
+  const sheet = page.locator("[data-sheet]");
+  const handle = sheet.locator("[data-sheet-handle]");
+  if (size === "phone") {
+    await handle.focus();
+    assert.equal(await sheet.getAttribute("data-snap"), "peek");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await sheet.getAttribute("data-snap"), "half");
+    assert.equal(await sheet.locator("[data-sheet-body]").evaluate(node => getComputedStyle(node).transitionDuration), "0s");
+    if (captures) await sheet.screenshot({ path: join(captures, `design-sheet-390-${colorScheme}.png`) });
+    await page.keyboard.press("End");
+    assert.equal(await sheet.getAttribute("data-snap"), "full");
+    await page.keyboard.press("Escape");
+    assert.equal(await sheet.getAttribute("data-snap"), "peek");
+    assert.equal(await handle.evaluate(node => node === document.activeElement), true);
+    await page.keyboard.press("Space");
+    assert.equal(await sheet.getAttribute("data-snap"), "half");
+  } else {
+    assert.equal(await handle.isVisible(), false);
+  }
+
+  const markers = page.locator("[data-map-marker] button");
+  await markers.first().focus();
+  assert.equal(await page.getByRole("tooltip").isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("tooltip").count(), 0);
+  await page.keyboard.press("Enter");
+  const rows = page.locator("[data-result-row]");
+  assert.equal(await rows.first().getAttribute("aria-pressed"), "true");
+  await rows.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await markers.nth(1).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("link", { name: /NASA FIRMS · sample fp-02/ }).isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator('[data-hotspot-target][aria-pressed="true"]').count(), 0);
+  if (size === "phone") {
+    // The first Escape clears the row selection. From the handle it closes the sheet.
+    await handle.focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await sheet.getAttribute("data-snap"), "peek");
+  }
+
+  const statePicker = page.getByRole("combobox", { name: "Map state to preview" });
+  for (const state of ["loading", "empty", "delayed", "no-results", "error"]) {
+    await statePicker.selectOption(state);
+    const specimen = page.locator(`[data-map-state="${state}"]`);
+    assert.equal(await specimen.isVisible(), true);
+    if (captures && size === "desktop") await page.locator("[data-state-specimen]").screenshot({
+      path: join(captures, `design-map-${state}-${colorScheme}.png`),
+    });
+  }
+  const retry = page.getByRole("button", { name: "Retry" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await statePicker.inputValue(), "loading");
+  assert.equal(await statePicker.evaluate(select => select === document.activeElement), true);
+  console.log(`${label}: ${initial} bytes first view`);
+}
+
 try {
   for (const [size, viewport] of Object.entries(sizes)) {
     for (const colorScheme of ["light", "dark"]) {
@@ -136,9 +292,15 @@ try {
       await page.keyboard.press("ArrowRight");
       assert.match(await page.locator("#cell-status").textContent(), /cell centre/);
       await load(page, url + "methods/");
+      await page.waitForLoadState("networkidle");
+      const methodsInitial = await transfers(page);
+      assert.ok(methodsInitial <= budget, `methods ${size} ${colorScheme} first view uses ${methodsInitial} bytes`);
+      console.log(`methods ${size} ${colorScheme}: ${methodsInitial} bytes first view`);
       await axe(page, `methods ${size} ${colorScheme}`);
       assert.deepEqual(issues, []);
       if (captures) await page.screenshot({ path: join(captures, `${size}-${colorScheme}-methods.png`) });
+      await checkDesign(page, size, colorScheme);
+      assert.deepEqual(issues, []);
       await context.close();
     }
   }
@@ -159,7 +321,7 @@ try {
   await playback.close();
 
   const zoom = await browser.newPage({ viewport: { width: 320, height: 700 }, reducedMotion: "reduce" });
-  for (const path of ["", "methods/"]) {
+  for (const path of ["", "methods/", "design/"]) {
     await load(zoom, url + path);
     await zoom.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const width = await zoom.evaluate(() => document.documentElement.scrollWidth);
@@ -190,7 +352,28 @@ try {
   assert.equal(await staticPage.locator("#journey + #fire-sources .feed-list li:visible").count(), 6);
   assert.equal(await staticPage.locator("#fire-sources .fire-timeline li:visible").count(), 3);
   assert.equal(await staticPage.locator(".globe-toggle").isVisible(), false);
+  await load(staticPage, url + "design/");
+  assert.equal(await staticPage.locator("[data-tab-panel]:visible").count(), 2);
+  assert.equal(await staticPage.locator("[data-result-row]:visible").count(), 3);
+  assert.equal(await staticPage.locator("[data-map-state]:visible").count(), 5);
+  assert.equal(await staticPage.getByRole("combobox", { name: "Colour theme" }).count(), 0);
   await staticPage.close();
+
+  const tablet = await browser.newPage({ viewport: { width: 768, height: 1024 }, colorScheme: "dark" });
+  await load(tablet, url + "design/");
+  assert.equal(await tablet.locator(".column-sample > div:visible").count(), 8);
+  const primary = tablet.getByRole("button", { name: "Apply filters" });
+  const controlStyle = () => primary.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.backgroundColor, style.transitionDuration];
+  });
+  const [background, duration] = await controlStyle();
+  assert.equal(duration, "0.12s");
+  await primary.hover();
+  await tablet.waitForFunction(original => getComputedStyle(document.querySelector(".button-samples .primary")).backgroundColor !== original, background);
+  assert.equal(await tablet.locator("[data-sheet-handle]").isVisible(), false);
+  assert.ok(await tablet.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+  await tablet.close();
 
   const missingArchive = await browser.newPage({ viewport: sizes.phone });
   await missingArchive.route("**/data/hexagons.json", route => route.abort());

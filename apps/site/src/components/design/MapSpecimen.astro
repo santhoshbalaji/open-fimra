@@ -1,0 +1,139 @@
+---
+import BottomSheet from "../map/BottomSheet.astro";
+import HotspotDetail from "../map/HotspotDetail.astro";
+import HotspotMarker from "../map/HotspotMarker.astro";
+import HotspotSelection from "../map/HotspotSelection.astro";
+import LayerPanel from "../map/LayerPanel.astro";
+import Legend from "../map/Legend.astro";
+import MapFrame from "../map/MapFrame.astro";
+import MapHud from "../map/MapHud.astro";
+import ResultRow from "../map/ResultRow.astro";
+import TimeScrubber from "../map/TimeScrubber.astro";
+import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
+import SegmentedControl from "../ui/SegmentedControl.astro";
+import { sourceLabels, treeLayerLabel, type SymbolSpec } from "../../lib/map-symbols";
+interface Props { datetime: string }
+const { datetime } = Astro.props;
+const observedAt = (ageHours: number) => new Date(Date.parse(datetime) - ageHours * 3_600_000).toISOString();
+const hotspots = [
+  { id: "fp-01", label: "Satpura Range", source: "noaa", confidence: "high", age: 0, ageHours: 2, x: 31, y: 53, coordinates: "22.46° N, 78.38° E", power: "18.6 MW", treeCover: "76%" },
+  { id: "fp-02", label: "Satpura foothills", source: "firms", confidence: "nominal", age: 1, ageHours: 8, x: 59, y: 41, coordinates: "22.55° N, 78.49° E", power: "8.2 MW", treeCover: "62%" },
+  { id: "fp-03", label: "Central Highlands", source: "sentinel3", confidence: "low", age: 1, ageHours: 17, x: 78, y: 66, coordinates: "22.42° N, 78.59° E", power: "4.7 MW", treeCover: "55%" },
+] as const;
+function symbol(item: typeof hotspots[number]): Extract<SymbolSpec, { kind: "hotspot" }> {
+  return { kind: "hotspot", source: item.source, confidence: item.confidence, age: item.age };
+}
+const ridge = "M-70 151Q50 114 98 79T192 69T310 55T426 18Q490-3 527 30T644 57T769 13Q824-6 880 1";
+---
+<div class="map-specimen" data-design-map>
+  <div class="toolbar">
+    <IllustrativeLabel />
+    <SegmentedControl name="specimen-view" label="View" value="map" options={[{label:"Map",value:"map"},{label:"List",value:"list"}]} />
+  </div>
+  <HotspotSelection label="Illustrative hotspot selection">
+    <div class="map-layout">
+      <div class="stage">
+        <div class="map-tools">
+          <LayerPanel layers={[
+            {id:"specimen-tree",label:treeLayerLabel,checked:true},
+            {id:"specimen-water",label:"Surface water",checked:true},
+            {id:"specimen-contours",label:"Elevation contours",checked:true},
+          ]} />
+        </div>
+        <MapFrame label="Schematic of the Satpura Range" credits={[{label:"Open FIMRA schematic · Illustrative data"}]}>
+          <div class="cartography">
+            <svg viewBox="0 0 800 360" preserveAspectRatio="none" aria-hidden="true">
+              <rect width="800" height="360" fill="var(--map-land)" />
+              <g class="tree-layer" fill="var(--map-forest)" fill-opacity=".25">
+                <path d="M0 127Q80 67 151 85T313 75Q362 65 402 24T510 21L523 63Q479 103 431 106T344 146T251 159T170 134T0 187Z"/>
+                <path d="M133 240Q191 186 244 201T348 191T460 163T584 138Q652 162 716 112L800 80V174Q727 162 679 229T562 203T451 226T348 249T236 243T133 278Z"/>
+                <path d="M0 286Q48 259 101 286T190 302T302 276T442 266L487 296Q395 315 315 334T157 337T0 351Z"/>
+              </g>
+              <g class="contours" fill="none" stroke="var(--map-contour-major)" stroke-width="1">
+                {Array.from({ length: 13 }, (_, n) => <path d={ridge} transform={`translate(0 ${n * 19}) skewX(${n * -0.65})`} />)}
+              </g>
+              <g class="water" fill="none" stroke="var(--map-river)">
+                <path stroke-width="3" d="M0 195Q56 160 95 178T166 175T242 162T314 185T397 167T459 142T530 141T587 110T642 92T717 64T800 69"/>
+                <path d="M72 95q11 24 44 39t19 43m407-36q-33 32-17 62t-48 63m221-190q-44-1-52-37t-29-38" />
+              </g>
+            </svg>
+            <span class="place">Satpura Range</span>
+            {hotspots.map(item => <div data-observation-age={item.ageHours}>
+              <HotspotMarker id={`marker-${item.id}`} hotspot={item.id} label={item.label} x={item.x} y={item.y} spec={symbol(item)}
+                age={`${item.ageHours} h`} power={item.power} treeCover={item.treeCover} selected={item.id === "fp-01"} />
+            </div>)}
+          </div>
+          <Fragment slot="controls">
+            <MapHud coordinates="22.46° N, 78.38° E" source="NOAA VIIRS direct" freshness="current" {datetime} />
+            <TimeScrubber id="specimen-age" />
+          </Fragment>
+        </MapFrame>
+      </div>
+      <div class="map-results">
+        <BottomSheet id="specimen-results" title="Hotspots">
+          <ul class="result-list">
+            {hotspots.map(item => <ResultRow ageHours={item.ageHours} hotspot={item.id} title={item.label} summary={`${sourceLabels[item.source]} · ${item.ageHours} h old`} selected={item.id === "fp-01"} />)}
+          </ul>
+          <p class="result-summary" data-time-empty hidden>No observations at this age.</p>
+          <div class="details">
+            {hotspots.map(item => <HotspotDetail hotspot={item.id} title={item.label} coordinates={item.coordinates} datetime={observedAt(item.ageHours)}
+              records={[{ label: `${sourceLabels[item.source]} · sample ${item.id}`, href: `#record-${item.id}` }]} selected={item.id === "fp-01"} />)}
+          </div>
+        </BottomSheet>
+      </div>
+    </div>
+  </HotspotSelection>
+  <div class="legend"><Legend /></div>
+</div>
+
+<script>
+  for (const demo of document.querySelectorAll("[data-design-map]")) {
+    const sheet = demo.querySelector<HTMLElement>("[data-sheet]")!;
+    demo.querySelectorAll<HTMLInputElement>('[name="specimen-view"]').forEach(option => {
+      option.addEventListener("change", () => {
+        sheet.dispatchEvent(new CustomEvent("sheet-static", { detail: option.value === "list" }));
+      });
+    });
+    demo.addEventListener("hotspot-selection-change", event => {
+      if (event instanceof CustomEvent && event.detail.hotspot) sheet.dispatchEvent(new Event("sheet-reveal"));
+    });
+    const empty = demo.querySelector<HTMLElement>("[data-time-empty]")!;
+    const observations = [...demo.querySelectorAll<HTMLElement>("[data-observation-age]")];
+    demo.addEventListener("map-time-change", event => {
+      if (!(event instanceof CustomEvent)) return;
+      for (const item of observations) item.hidden = Number(item.dataset.observationAge) < event.detail.ageHours;
+      empty.hidden = observations.some(item => !item.hidden);
+      const selection = demo.querySelector("[data-hotspot-selection]");
+      selection?.dispatchEvent(new Event("map-results-change"));
+    });
+  }
+</script>
+
+<style>
+  .toolbar { display: flex; justify-content: space-between; align-items: end; gap: var(--space-12); padding-block-end: var(--space-12); }
+  .map-layout { display: grid; gap: var(--space-12); }
+  .stage, .map-results { min-inline-size: 0; }
+  .map-tools { margin-block-end: var(--space-8); }
+  .cartography { position: relative; min-block-size: 17rem; }
+  .cartography > svg { position: absolute; width: 100%; height: 100%; }
+  .place {
+    position: absolute; top: 28%; left: 26%; color: var(--map-physical-label);
+    font: var(--type-telemetry-size)/var(--type-telemetry-line-height) var(--type-mono);
+    text-shadow: 0 0 var(--space-4) var(--map-label-halo);
+  }
+  .map-specimen:has(input[name="specimen-tree"]:not(:checked)) .tree-layer,
+  .map-specimen:has(input[name="specimen-water"]:not(:checked)) .water,
+  .map-specimen:has(input[name="specimen-contours"]:not(:checked)) .contours,
+  .map-specimen:has(input[name="specimen-view"][value="list"]:checked) .stage { display: none; }
+  .result-list { margin: 0; padding: 0; list-style: none; }
+  .details, .result-summary { padding: var(--space-8); }
+  .legend { margin-block-start: var(--space-12); }
+  @media (min-width: 768px) {
+    .map-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .cartography { min-block-size: 22rem; }
+    .map-specimen:has(input[name="specimen-view"][value="list"]:checked) .map-results { grid-column: 1 / -1; }
+  }
+  @media (width < 768px) {
+    .map-layout { gap: 0; }
+  }
+</style>

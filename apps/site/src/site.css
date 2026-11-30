@@ -418,8 +418,6 @@ footer .brand { margin-bottom: 7px; }
   :root { scroll-padding-top: 12px; }
   .chapter { scroll-margin-top: 0; }
 }
-.methods-header { display: flex; padding-top: 0; }
-.methods-header .source-link { white-space: normal; }
 .method-page { padding-block: clamp(42px, 8vw, 110px); }
 .method-page h1 { max-width: 15ch; }
 .method-body { width: min(100%, 74ch); margin-top: 40px; }
@@ -430,7 +428,6 @@ footer .brand { margin-bottom: 7px; }
 .method-table caption { text-align: left; font-weight: 650; margin-bottom: .55em; }
 .method-table :is(th, td) { border-top: var(--site-rule) solid var(--site-divider); padding: .55em .4em; text-align: right; }
 .method-table :is(th, td):first-child { text-align: left; }
-@media (max-width: 370px) { .methods-header .source-link { display: inline-flex; } }
 
 .product-tour { padding: 0; margin: clamp(30px, 5vw, 60px) 0 14px; list-style: none; }
 .tour { display: grid; grid-template-columns: minmax(0, .68fr) minmax(0, 1.32fr); gap: clamp(20px, 4.5vw, 64px); align-items: center; border-top: var(--site-rule) solid var(--site-divider); padding-block: clamp(24px, 4vw, 56px); }

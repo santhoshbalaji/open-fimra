@@ -1,0 +1,67 @@
+---
+interface Props { id: string; label: string; items: readonly { id: string; label: string }[] }
+const { id, label, items } = Astro.props;
+const panels = await Promise.all(items.map(item => Astro.slots.render(item.id)));
+---
+<div data-atlas-tabs>
+  <div class="tabs" data-tab-list aria-label={label}>
+    {items.map(item => <a id={`${id}-tab-${item.id}`} href={`#${id}-${item.id}`} data-tab>{item.label}</a>)}
+  </div>
+  {items.map((item, index) => <div class="panel" id={`${id}-${item.id}`} data-tab-panel>
+    <Fragment set:html={panels[index]} />
+  </div>)}
+</div>
+
+<script>
+  for (const container of document.querySelectorAll<HTMLElement>("[data-atlas-tabs]")) {
+    const list = container.querySelector<HTMLElement>(":scope > [data-tab-list]")!;
+    const tabs = [...list.querySelectorAll<HTMLAnchorElement>("[data-tab]")];
+    const panels = [...container.querySelectorAll<HTMLElement>(":scope > [data-tab-panel]")];
+    function select(index: number, focus = false) {
+      tabs.forEach((tab, position) => {
+        const active = position === index;
+        tab.tabIndex = active ? 0 : -1;
+        tab.setAttribute("aria-selected", String(active));
+        panels[position].hidden = !active;
+      });
+      if (focus) tabs[index].focus();
+    }
+    list.setAttribute("role", "tablist");
+    tabs.forEach((tab, index) => {
+      const panel = panels[index];
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", panel.id);
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      panel.tabIndex = 0;
+      tab.addEventListener("click", event => {
+        event.preventDefault();
+        select(index, true);
+      });
+      tab.addEventListener("keydown", event => {
+        const next = {
+          ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          Home: 0, End: tabs.length - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        select(next, true);
+      });
+    });
+    select(Math.max(0, tabs.findIndex(tab => tab.hash === location.hash)));
+  }
+</script>
+
+<style>
+  .tabs { display: flex; flex-wrap: wrap; border-bottom: var(--site-rule) solid var(--site-divider); gap: var(--space-8); }
+  a {
+    display: inline-flex; align-items: center; min-block-size: var(--site-touch);
+    padding-inline: var(--space-12); font-size: var(--type-control-size); transition: background-color var(--motion-control) var(--ease-control);
+  }
+  a:hover { background: var(--role-surface-hover); }
+  a[role="tab"] { text-decoration: none; }
+  a[aria-selected="true"] { box-shadow: inset 0 calc(-1 * var(--focus-offset)) var(--site-accent); }
+  a:active { background: var(--site-selected); }
+  .panel { padding-block: var(--space-12); }
+</style>

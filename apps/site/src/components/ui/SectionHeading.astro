@@ -1,0 +1,26 @@
+---
+interface Props { title: string; id: string; index?: string }
+const { title, id, index } = Astro.props;
+---
+<header>
+  <h2 id={id}>{title}</h2>
+  {index && <span class="mono" aria-hidden="true">{index}</span>}
+</header>
+
+<style>
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-16);
+    border-top: var(--site-rule) solid var(--site-boundary);
+    padding-block: var(--space-16);
+  }
+  h2 {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line-height);
+    letter-spacing: var(--type-heading-tracking-em);
+  }
+  span { color: var(--site-muted); }
+</style>

@@ -1,0 +1,27 @@
+---
+import Link from "../ui/Link.astro";
+import Timestamp from "../ui/Timestamp.astro";
+interface Props {
+  hotspot: string;
+  title: string;
+  coordinates: string;
+  datetime: string;
+  records: readonly { label: string; href: string }[];
+  selected?: boolean;
+}
+const { hotspot, title, coordinates, datetime, records, selected = false } = Astro.props;
+---
+<section data-hotspot-detail={hotspot} hidden={!selected} aria-label={title}>
+  <h4>{title}</h4>
+  <p class="mono">{coordinates}</p>
+  <Timestamp {datetime} />
+  <p>Source records</p>
+  <ul>{records.map(record => <li><Link href={record.href}>{record.label}</Link></li>)}</ul>
+</section>
+
+<style>
+  section { background: var(--site-raised); border: var(--site-rule) solid var(--site-divider); border-radius: var(--site-radius-panel); padding: var(--space-12); font-size: var(--type-control-size); }
+  h4 { margin: 0 0 var(--space-4); font-size: var(--type-ui-title-size); }
+  p:not(.mono) { margin-block-start: var(--space-8); font-weight: var(--type-ui-title-weight); }
+  ul { margin: var(--space-4) 0 0; padding-inline-start: var(--space-16); }
+</style>

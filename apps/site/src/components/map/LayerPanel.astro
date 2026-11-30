@@ -1,0 +1,23 @@
+---
+import Toggle from "../ui/Toggle.astro";
+interface Props {
+  label?: string;
+  open?: boolean;
+  layers: readonly { id: string; label: string; checked?: boolean; disabled?: boolean }[];
+}
+const { label = "Layers", open, layers } = Astro.props;
+---
+<details {open} data-map-layers>
+  <summary>{label}</summary>
+  <div>
+    {layers.map(layer => <Toggle name={layer.id} label={layer.label} checked={layer.checked} disabled={layer.disabled} />)}
+  </div>
+</details>
+
+<style>
+  details { padding-inline: var(--space-12); background: var(--site-surface); border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control); }
+  summary { min-block-size: var(--site-touch); align-content: center; cursor: pointer; font-size: var(--type-control-size); font-weight: var(--type-ui-title-weight); }
+  summary:hover { color: var(--site-accent); }
+  summary:active { background: var(--site-selected); }
+  div { border-top: var(--site-rule) solid var(--site-divider); }
+</style>
