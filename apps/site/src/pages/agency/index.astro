@@ -1,0 +1,63 @@
+---
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import Product from "../../components/Product.astro";
+import AgencyScene from "../../components/illustration/AgencyScene.astro";
+import AtlasSection from "../../components/ui/AtlasSection.astro";
+import Grid from "../../components/ui/Grid.astro";
+import GridCell from "../../components/ui/GridCell.astro";
+import Link from "../../components/ui/Link.astro";
+import Notice from "../../components/ui/Notice.astro";
+import PageHeading from "../../components/ui/PageHeading.astro";
+import Prose from "../../components/ui/Prose.astro";
+import SpecTable from "../../components/ui/SpecTable.astro";
+import { source } from "../../lib/credits";
+import { pageHref } from "../../lib/pages";
+
+const title = "Agency edition";
+const description = "A self-hosted system for forest agencies to monitor possible fires, assign field checks and review reports. Internal records stay on the agency’s own servers.";
+const implemented = [
+  ["Monitoring and routing", "Match satellite detections to published forest and beat layers. Route cases to the responsible unit or to a review queue."],
+  ["Notifications and dashboard", "Notify officers in the app, with optional email. Dashboard totals, the map and the queue follow each user’s permissions."],
+  ["Field reporting", "Acknowledge assigned cases in the field app. Use forms for first and final reports. Save reports offline and sync when connected."],
+  ["Situation reports", "Review a report by unit and period in the web app or export it as a PDF."],
+  ["GIS and file exports", "Open the read-only workspace service in desktop GIS or export permitted records, including GeoPackage, GeoJSON, CSV and Excel."],
+];
+const planned = [
+  ["More sources", "Connect Forest Survey of India and Bhuvan feeds, and add the option to pull the published Fire Map feed."],
+  ["Analysis", "Compare fires with thematic layers such as terrain and weather."],
+  ["Deployment", "Package an offline installation and a Kubernetes deployment."],
+];
+---
+<AtlasPage page="agency" {title} {description}>
+  <PageHeading {title} {description} />
+  <Notice title="Early development"><p>The agency edition runs end to end on synthetic data. It is not ready for real use.</p></Notice>
+  <div class="page-actions">
+    <Link href={pageHref("deploy")} variant="primary">Self-hosting guide</Link>
+    <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
+  </div>
+
+  <div class="page-content">
+    <AtlasSection id="product" title="Product tour">
+      <Product />
+    </AtlasSection>
+
+    <div id="roles">
+      <AtlasSection id="workflow" title="From detection to field review">
+        <Grid contained={false}>
+          <GridCell tablet={3} desktop={4}>
+            <Prose><p>Follow a case from a satellite detection or a manual report through review in the control room, a check by a field crew and closure by a reviewer.</p></Prose>
+          </GridCell>
+          <GridCell tablet={5} desktop={8}><AgencyScene scene="workflow" /></GridCell>
+        </Grid>
+      </AtlasSection>
+    </div>
+
+    <AtlasSection id="implementation" title="Implementation status">
+      <Grid contained={false}>
+        <GridCell desktop={7}><SpecTable caption="Implemented" rows={implemented} /></GridCell>
+        <GridCell desktop={5}><SpecTable caption="Planned" rows={planned} /></GridCell>
+      </Grid>
+      <div class="page-actions"><Link href={source + "/blob/main/PLAN.md#101-agency-edition"} external>Read the agency roadmap</Link></div>
+    </AtlasSection>
+  </div>
+</AtlasPage>

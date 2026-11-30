@@ -15,7 +15,7 @@ const { title, description } = Astro.props;
 <link rel="preload" as="font" type="font/woff2" href={headlineFont} crossorigin="anonymous" />
 <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin="anonymous" />
 <link rel="icon" href={asset("media/icon.svg")} type="image/svg+xml" />
-<noscript><style is:inline>.map-controls[hidden],.month-strip[hidden],.theme-selector{display:none!important}</style></noscript>
+<noscript><style is:inline>.theme-selector{display:none!important}</style></noscript>
 <script is:inline>
   try {
     const theme = localStorage.getItem("fimra-site-theme");

@@ -82,7 +82,9 @@ Satellite.js propagates the orbit, searches for the first estimated daytime
 pass within a nominal half-swath of central India, then samples the track and
 its cross-track footprint. If the elements are over seven days from their
 epoch, the site depicts a historical simulation anchored to that epoch.
-The window, lighting and nominal swath approximations serve story illustration.
+The generated orbit file remains available at `data/orbit.json`. The current site
+illustrations and playback use a separate archived pass, documented in
+[the illustration pipeline](../scripts/art/README.md).
 
 `make site-build` installs from the site lockfile and writes static files to
 `apps/site/dist`. `make site-dev` starts Astro's local development server.
@@ -114,8 +116,8 @@ the script replaces the snapshot. The workflow runs every three hours, on
 changes to the site on main and on manual dispatch. On failure it annotates the
 run and uses the newest saved or publicly deployed snapshot, preserving its
 original time. The committed sample is the bootstrap fallback. The page shows
-the date even with scripting disabled and flags snapshots at least seven hours
-old when scripting is available.
+the snapshot date and flags a delayed refresh even with scripting disabled.
+With scripting, the display switches to delayed when the snapshot is seven hours old.
 
 After merging, a maintainer selects **Settings → Pages → Build and deployment →
 Source → GitHub Actions**, then runs **Public site** from the Actions tab. The
@@ -126,7 +128,7 @@ requires no API keys or configured secrets.
 ## Product media and browser checks
 
 The tour captures use the project's seeded demo workspace and synthetic replay.
-The phone shows the Flutter browser test build in a device frame. Each silent
+The phone shows the Flutter browser test build. Each silent
 clip records a short sequence of real UI states and plays on request. Original
 screenshots and review captures are kept outside the repository. The site ships
 compressed WebP stills and WebM clips only.
@@ -134,5 +136,5 @@ compressed WebP stills and WebM clips only.
 To check the published path locally, install the locked site dependencies,
 build with `SITE_BASE=/open-fimra/`, install Chromium with
 `pnpm exec playwright install chromium`, and run `pnpm test:browser` from
-`apps/site`. Set `SITE_CAPTURES` to an outside directory to save chapter
-captures while running the checks.
+`apps/site`. Set `SITE_CAPTURES` to an outside directory to save full-page
+screenshots of each route at 390 and 1440 px in both themes.

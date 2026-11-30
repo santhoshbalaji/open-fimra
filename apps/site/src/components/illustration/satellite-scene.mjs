@@ -426,8 +426,11 @@ export async function createGlobe({ textureUrl, dark, colours, hero = false, com
   }
 
   function draw(fraction) {
-    progress.value = hero ? 1 : fraction;
-    const position = track(hero ? -0.15 : fraction);
+    // Frame the hero near the end of the descending pass, with the completed
+    // swath trailing north of the spacecraft as it does during playback.
+    const positionAlongPass = hero ? 0.9 : fraction;
+    progress.value = positionAlongPass;
+    const position = track(positionAlongPass);
     satellite.position.copy(position.centre).multiplyScalar(1 + position.altitude / earthRadius);
     satellite.up.copy(position.along).negate();
     satellite.lookAt(0, 0, 0);

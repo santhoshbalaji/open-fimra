@@ -1,0 +1,64 @@
+---
+import { asset } from "../lib/paths";
+import Button from "./ui/Button.astro";
+import Grid from "./ui/Grid.astro";
+import GridCell from "./ui/GridCell.astro";
+import Prose from "./ui/Prose.astro";
+
+interface Props {
+  tour: {
+    id: string;
+    label: string;
+    summary: string;
+    alt: string;
+    caption: string;
+    clipLabel?: string;
+    width: number;
+    height: number;
+  };
+}
+const { tour } = Astro.props;
+---
+<Grid contained={false}>
+  <GridCell tablet={3} desktop={4}>
+    <Prose><p>{tour.summary}</p></Prose>
+  </GridCell>
+  <GridCell tablet={5} desktop={8}>
+    <figure class="tour-figure">
+      <div class:list={["tour-frame", tour.id === "review" && "phone-frame"]}>
+        <div class="tour-screen">
+          <img loading="lazy" decoding="async" width={tour.width} height={tour.height} src={asset(`media/tour/${tour.id}.webp`)} alt={tour.alt} />
+          <video hidden muted loop playsinline preload="none" width={tour.width} height={tour.height}
+            data-src={asset(`media/tour/${tour.id}.webm`)} aria-label={tour.clipLabel ?? tour.alt}></video>
+        </div>
+      </div>
+      <figcaption>
+        <span>{tour.caption}</span>
+        <Button variant="quiet" hidden aria-label={`Play clip (${tour.label.toLowerCase()})`}><span data-clip-label>Play clip</span> <span data-clip-icon aria-hidden="true">▶</span></Button>
+        <span class="sr-only" role="status"></span>
+      </figcaption>
+    </figure>
+  </GridCell>
+</Grid>
+
+<style>
+  .tour-frame {
+    background: var(--site-subtle);
+    border: var(--site-rule) solid var(--site-divider);
+    padding: var(--space-8);
+  }
+  .tour-screen { position: relative; }
+  img { width: 100%; height: auto; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .phone-frame .tour-screen { max-width: 16rem; margin-inline: auto; }
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    color: var(--site-secondary);
+    font-size: var(--type-meta-size);
+    padding-block: var(--space-8);
+  }
+</style>

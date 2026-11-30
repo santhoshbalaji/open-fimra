@@ -1,0 +1,14 @@
+---
+import SectionHeading from "./SectionHeading.astro";
+
+interface Props { id: string; title: string }
+const { id, title } = Astro.props;
+---
+<section {id} aria-labelledby={`${id}-heading`}>
+  <SectionHeading id={`${id}-heading`} {title} />
+  <slot />
+</section>
+
+<style>
+  section { padding-block-end: var(--space-48); }
+</style>

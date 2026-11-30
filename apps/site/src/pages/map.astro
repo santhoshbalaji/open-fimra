@@ -1,0 +1,43 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import AtlasSection from "../components/ui/AtlasSection.astro";
+import Link from "../components/ui/Link.astro";
+import Notice from "../components/ui/Notice.astro";
+import PageHeading from "../components/ui/PageHeading.astro";
+import Prose from "../components/ui/Prose.astro";
+import MapSpecimen from "../components/design/MapSpecimen.astro";
+import { independence, officialGuidance } from "../lib/credits";
+import { treeLayerLabel } from "../lib/map-symbols";
+import { pageHref } from "../lib/pages";
+
+const title = "Open FIMRA Fire Map";
+const description = "The public Fire Map is in preparation. The preview below uses made-up satellite observations.";
+---
+<AtlasPage page="map" {title} {description}>
+  <PageHeading {title} {description} />
+  <Notice><p>{independence} {officialGuidance}</p></Notice>
+  <div class="page-content">
+    <AtlasSection id="preview" title="Map and list preview">
+      <MapSpecimen datetime="2026-04-14T10:00:00Z" />
+      <details class="reading-note">
+        <summary>Sample source records</summary>
+        <ul>
+          <li id="record-fp-01">fp-01 · NOAA VIIRS direct · 18.6 MW</li>
+          <li id="record-fp-02">fp-02 · NASA FIRMS · 8.2 MW</li>
+          <li id="record-fp-03">fp-03 · Copernicus Sentinel-3 SLSTR · 4.7 MW</li>
+        </ul>
+      </details>
+    </AtlasSection>
+    <AtlasSection id="beta" title="What the beta will show">
+      <Prose>
+        <p>The beta will be a read-only map and list of satellite hotspots in India. You will be able to use it without signing in.</p>
+        <p>Individual points will appear only in tree cover. Elsewhere, the map will show counts grouped into cells. The map will label the land-cover layer “{treeLayerLabel}”.</p>
+        <p>Each satellite source will show its own update time and whether it is delayed. A hotspot marks a possible fire. The map will have no agency field reports or official notices.</p>
+        <div class="page-actions">
+          <Link href={pageHref("methods")}>Methods and limitations</Link>
+          <Link href={pageHref("data")}>Data and licences</Link>
+        </div>
+      </Prose>
+    </AtlasSection>
+  </div>
+</AtlasPage>

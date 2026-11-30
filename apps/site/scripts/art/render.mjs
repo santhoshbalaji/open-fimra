@@ -35,7 +35,7 @@ try {
     const file = join(site, roots[root], pathname.slice(root.length));
     await route.fulfill({ path: file, contentType: types[extname(file)] });
   });
-  for (const job of jobs) {
+  for (const job of jobs.filter(job => !process.argv.includes("--hero-only") || job.hero)) {
     await page.setViewportSize({ width: job.width, height: job.height });
     for (const theme of ["light", "dark"]) {
       const filename = join(cache, "renders", `${job.name}-${theme}.png`);

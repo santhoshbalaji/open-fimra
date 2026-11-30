@@ -1,0 +1,65 @@
+---
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import AtlasSection from "../../components/ui/AtlasSection.astro";
+import Grid from "../../components/ui/Grid.astro";
+import GridCell from "../../components/ui/GridCell.astro";
+import Link from "../../components/ui/Link.astro";
+import PageHeading from "../../components/ui/PageHeading.astro";
+import Prose from "../../components/ui/Prose.astro";
+import SpecTable from "../../components/ui/SpecTable.astro";
+import SourceFreshness from "../../components/SourceFreshness.astro";
+import { asset } from "../../lib/paths";
+import { pageHref } from "../../lib/pages";
+import { ccBy, firms, lsaSaf, noaa, sentinel, source, wc } from "../../lib/credits";
+
+const title = "Fire Map data";
+const description = "Publication plans, source freshness and the terms that apply to satellite observations, derived data and map layers.";
+const rights = [
+  { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Credit LANCE FIRMS, operated by NASA’s ESDIS. Observations and derived products may be published with the citation." },
+  { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: "Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination." },
+  { dataset: "Copernicus Sentinel-3", url: sentinel, terms: "Free to use with attribution", use: "Credit modified output as “Contains modified Copernicus Sentinel data” and include the observation year." },
+  { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted products and derivatives. Meteosat is planned after beta." },
+  { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
+  { dataset: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright", terms: "ODbL", use: "Credit OpenStreetMap contributors for basemap use and apply share-alike terms to derived databases." },
+  { dataset: "Google Open Buildings", url: "https://sites.research.google/open-buildings/", terms: "CC BY 4.0 or ODbL", use: "Credit Google Open Buildings and follow the terms of the chosen licence. Outside beta scope." },
+  { dataset: "World Database on Protected Areas", url: "https://www.protectedplanet.net/en/legal", terms: "Display only, no redistribution", use: "Keep off the map until the publisher permits display. Omit source data from downloads and feeds." },
+  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "Use permitted geometry on the server only. The publication policy allows assigned names and Local Government Directory codes." },
+];
+---
+<AtlasPage page="data" {title} {description}>
+  <PageHeading {title} {description} />
+
+  <AtlasSection id="downloads" title="Downloads and freshness">
+    <Grid contained={false}>
+      <GridCell tablet={4} desktop={5}>
+        <Prose>
+          <p>Versioned Fire Map downloads are in preparation. The beta will publish CSV and GeoParquet downloads that match the map and its summaries, with source records and licence information.</p>
+          <p>The existing weekly snapshot on the home page uses NASA FIRMS only. The time below is when the snapshot was produced, in Indian Standard Time and UTC.</p>
+          <Link href={pageHref("home") + "#live"}>View the seven-day snapshot</Link>
+        </Prose>
+      </GridCell>
+      <GridCell tablet={4} desktop={7}><SourceFreshness /></GridCell>
+    </Grid>
+  </AtlasSection>
+
+  <AtlasSection id="rights" title="Licences and publication rights">
+    <Prose>
+      <p>Open FIMRA’s own derived data will be licensed under <Link href={ccBy}>Creative Commons Attribution 4.0 (CC BY 4.0)</Link>. Displays and downloads will retain the provenance and credit of each input dataset. The source terms still apply to material drawn from those datasets.</p>
+      <p>Public maps will show no political boundaries. Detections will be clipped to India during processing. Only detections in tree cover will be published as points. Other detections will be published as counts grouped into cells.</p>
+    </Prose>
+    <div class="reading-note">
+      <SpecTable caption="Upstream sources and terms" columns={["Dataset", "Terms", "Publication and credit"]}>
+        {rights.map(({ dataset, url, terms, use }) => <tr>
+          <th scope="row"><Link href={url}>{dataset}</Link></th><td>{terms}</td><td>{use}</td>
+        </tr>)}
+      </SpecTable>
+    </div>
+  </AtlasSection>
+
+  <AtlasSection id="credits" title="Imagery and terrain credits">
+    <Prose>
+      <p>The illustrations use NASA Earth Observatory Blue Marble and Black Marble imagery, Copernicus DEM GLO-30 terrain, ESA WorldCover and CelesTrak orbital elements. Physical geography for the archived maps comes from Natural Earth.</p>
+      <p><Link href={asset("licenses/illustration.txt")}>Illustration credits and licence terms</Link> · <Link href={pageHref("methods")}>Processing methods</Link></p>
+    </Prose>
+  </AtlasSection>
+</AtlasPage>

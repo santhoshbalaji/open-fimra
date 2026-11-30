@@ -1,6 +1,6 @@
 # Public site components
 
-- The header, footer, skip link and page head live here. The story can supply its own navigation through the header slot.
+- The header, footer, skip link and page head live here. Public routes compose them through `src/layouts/AtlasPage.astro` and use the route labels and paths in `src/lib/pages.ts`.
 - `ui/` contains layout, editorial, control and data-display components.
 - `map/` contains map chrome. Pass observation data and attribution as props or slots. Use `HotspotSelection` around markers, result rows and detail cards with matching hotspot IDs. Selection changes emit `hotspot-selection-change` from the wrapper. The scrubber emits `map-time-change` for the host to apply the time filter.
 - `illustration/` contains themed stills, motion and diagrams. Use `HeroGlobe eager` only in the first view and set `sizes` to match its layout. Mount one `SatellitePass` per page. Pass unique IDs to the satellite and terrain steppers.

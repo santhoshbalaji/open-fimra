@@ -1,5 +1,6 @@
 """Encode responsive illustrations from the cached full-resolution renders."""
 from pathlib import Path
+import sys
 
 from PIL import Image
 
@@ -7,7 +8,11 @@ SITE = Path(__file__).resolve().parents[2]
 CACHE = SITE / ".art-cache/renders"
 OUT = SITE / "public/media/illustration"
 
-for prefix in ["hero", "hero-compact", "pass-approach", "pass-scan", "pass-hotspot", "terrain-1", "terrain-2", "terrain-3"]:
+prefixes = ["hero", "hero-compact"]
+if "--hero-only" not in sys.argv:
+    prefixes += ["pass-approach", "pass-scan", "pass-hotspot", "terrain-1", "terrain-2", "terrain-3"]
+
+for prefix in prefixes:
     for theme in ["light", "dark"]:
         with Image.open(CACHE / f"{prefix}-{theme}.png") as image:
             widths = {
