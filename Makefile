@@ -452,6 +452,44 @@ web-lint: ## Lint the web app and its templates
 site-lint: ## Check the public site's generated design tokens and contrast pairs
 	cd apps/site && $(PNPM) run lint
 
+REFERENCE_IMAGE ?= open-fimra-reference-tools
+REFERENCE_CONTAINER = docker run --rm --cpus 2 --memory 2g -e PYTHONDONTWRITEBYTECODE=1 \
+	-v "$(CURDIR)/tools/reference-data:/tool:ro" --entrypoint python
+
+.PHONY: reference-image reference-build reference-verify reference-test reference-admin-test
+reference-image: ## Build the geo-worker image for reference data commands
+	docker build --build-context form-schema=packages/form-schema \
+		--build-context design-system=docs/design-system --build-context report-locales=apps/web/public/locales \
+		-t "$(REFERENCE_IMAGE)" services/geo-worker
+
+reference-build reference-verify: export REFERENCE_IMAGE := $(REFERENCE_IMAGE)
+reference-build reference-verify: export REF_VERSION := $(REF_VERSION)
+reference-build reference-verify: export FIMRA_REFERENCE_ROOT := $(FIMRA_REFERENCE_ROOT)
+reference-build reference-verify: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
+reference-build reference-verify:
+	bash tools/reference-data/run.sh $(@:reference-%=%)
+
+reference-build: ## Build public-sourced reference data outside Git (set REF_VERSION)
+reference-verify: ## Verify REF_VERSION or the current reference build
+
+reference-test: ## Test synthetic tree-cover footprints and public output validation
+	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_reference.py
+
+reference-admin-test: ## Test the private administrative loader on synthetic polygons in an owned worktree database
+ifeq ($(FIMRA_SHARED),1)
+reference-admin-test: export PGDATABASE := $(FIMRA_DB_NAME)
+reference-admin-test: export PGUSER := $(FIMRA_DB_USER)
+reference-admin-test: export PGPASSWORD := $(FIMRA_DB_PASSWORD)
+reference-admin-test: | worktree-db-owned
+	$(REFERENCE_CONTAINER) --network open-fimra-shared_default -e PGHOST=db \
+		-e PGDATABASE -e PGUSER -e PGPASSWORD -e FIMRA_REFERENCE_DATABASE_URL= \
+		"$(REFERENCE_IMAGE)" /tool/test_admin.py
+else
+reference-admin-test:
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
 .PHONY: geo-worker-up geo-worker-down geo-test geo-test-integration export-test-integration submission-export-test-integration situation-report-test-integration
 # The XLSForm tests round-trip the example forms from packages/form-schema.
 FORM_EXAMPLES_MOUNT = -v "$(CURDIR)/packages/form-schema/examples:/form-examples:ro"

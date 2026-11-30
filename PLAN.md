@@ -82,7 +82,7 @@ Both editions share connectors and normalisation. Each installation polls one co
 
 Open FIMRA Fire Map ingests detections across India. A publisher writes versioned static files to disk. The CDN serves these files and the Astro site. The beta has no public dynamic API. The public deployment has its own database, credentials, queues, storage and backups, separate from all agency data.
 
-Build reference data outside the repository because the repository guard blocks map-data files. Version each build and keep its manifest. Reference data includes boundaries, Local Government Directory codes, land-cover fractions, coastline and basemap data.
+Build reference data outside the repository because the repository guard blocks map-data files. Version each build and keep its manifest. The [reference pipeline](tools/reference-data/README.md) builds tree-cover fractions and the physical basemap. A separate loader versions Survey of India boundaries with Local Government Directory codes in private PostGIS.
 
 Show the last successful poll, newest observation, age of the published data and known coverage gaps for each source. If a source fails, keep the last snapshot and show its original age.
 
@@ -355,6 +355,8 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 | Copernicus Sentinel | Free to use with attribution | Modified output with the credit “Contains modified Copernicus Sentinel data” |
 | EUMETSAT LSA SAF | CC BY 4.0 | Permitted products and derivatives with attribution. Add Meteosat after the initial setup. |
 | ESA WorldCover | CC BY 4.0 | Tree-cover fractions and derived products with attribution |
+| Natural Earth physical vectors | Public domain | Land, coastline, water features and physical labels |
+| NOAA NCEI ETOPO | CC0 1.0 | Derived hillshade with source credit |
 | OpenStreetMap | ODbL | Use in the basemap with attribution and follow ODbL share-alike requirements for derived databases |
 | Google Open Buildings | CC BY 4.0 or ODbL | Publish derived products with attribution under the chosen licence and its terms |
 | World Database on Protected Areas (WDPA) | Display only, no redistribution | Keep off Open FIMRA Fire Map until the publisher permits display. Exclude source data from downloads and feeds. |

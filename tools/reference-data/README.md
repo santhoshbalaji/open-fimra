@@ -1,0 +1,180 @@
+# Fire Map reference data
+
+The pipeline builds versioned reference data for the public Fire Map outside Git.
+It runs in the geo-worker image and needs Docker and GNU Make (`gmake` on macOS
+when the system Make is older). The build downloads public sources anonymously.
+No database or sign-in service is needed for the public assets and tree-cover raster.
+
+```sh
+make reference-image
+make reference-test
+make reference-build REF_VERSION=india-v1
+make reference-verify
+```
+
+Set `FIMRA_REFERENCE_ROOT` to change the default `~/fimra-data/reference`.
+Set `FIMRA_INGEST_BOUNDS` to the public ingestion box in WGS 84
+`west,south,east,north` order. The default, `66,5,100,39`, includes broad regional
+coverage around India. An existing geo-worker image can be used by setting
+`REFERENCE_IMAGE` to its tag.
+
+Each build verifies a staged directory before renaming it to
+`<root>/<version>/` and atomically replacing `<root>/current` with the version
+name. Use a fresh version for each rebuild. Readers should resolve `current`
+once per batch and keep that version for the batch. To check a historical build,
+use `make reference-verify REF_VERSION=<version>`. The manifest records coverage,
+source URLs, retrieval dates, terms and attribution, SHA-256 checksums and sizes
+for inputs and outputs, processing steps, and tool versions. The manifest has
+no self-checksum.
+
+The container is capped at two CPUs and 2 GiB RAM. GDAL uses one thread and a
+128 MiB cache. The builder streams compressed WorldCover COGs and aggregates in
+strips. The whole intersecting source tile is read from a temporary compressed
+file to capture its SHA-256 without issuing repeated range requests for a dense
+scan. It prefetches at most two tiles while aggregating the current tile, then
+deletes each processed tile. NOAA's compressed
+elevation input is also temporary. Under the default coverage the uncompressed
+fraction grid is about 1.55 GiB, storage is compressed, and the largest single
+temporary download is 478 MB. Successful and failed builds clean up their staging
+directories during normal process exit. After a forced kill, remove the abandoned
+hidden staging directory before retrying.
+
+## Tree cover for footprint enrichment
+
+Use the display label **Tree cover (ESA WorldCover 2021)**. The COG at
+`analysis/tree-cover.tif` uses the native WGS 84 grid aggregated in 10 × 10
+blocks. Each valid cell is the exact count of class 10 source pixels, expressed
+as a percentage. The cells are about 93 m north–south and 72–92 m east–west
+over the default box. NoData 255 flags missing source pixels or unlisted source
+tiles. A value of zero indicates observed land cover with zero tree pixels.
+
+Slice 1.2 can open the raster once per batch and call
+`tree_cover.tree_cover_share(dataset, footprint)` with a valid Shapely Polygon
+or MultiPolygon in longitude/latitude order (EPSG:4326). The function reads only
+the footprint's bounding window, intersects its cells with the footprint, and
+weights intersection areas by the cosine of each cell's latitude. It returns a
+number from 0 to 100, or `None` if the footprint extends beyond available
+coverage. Store the build version with the derived share. Derive the threshold
+from the fire backfill.
+
+`analysis/tree-cover-accuracy.json` contains the comparison against direct
+overlap with the native class raster. Both grids are measured with the same
+area weighting. A seeded sample draws up to three covered cell centers and up
+to three mixed centers (5–95% tree cover) per downloaded tile, away from tile
+edges. Each gets a rotated 375 m and 1 km square. Footprints with missing
+coverage are omitted. The report gives the number of samples, mean, 95th
+percentile, and maximum absolute differences in percentage points. These
+nominal square sizes sample aggregation error. Backfill calibration should use
+the actual sensor polygons and evaluate classification near the selected
+threshold. The coarse product averages edges within cells. An aligned 5 × 5
+grid would reduce that error, at four times the raster cell count, with exact counts still representable in whole percentage points. The 10 m
+grid remains the reference if calibration needs more detail.
+
+## Public basemap for the site
+
+Serve only the assets from `public/` for a pinned build. The five GeoJSON
+files provide land, coastline, rivers, lakes, and physical labels. The label
+points include named landforms and water bodies. Build the site without
+political lines or layers. Add `hillshade.png` as a MapLibre image source using
+`coordinates` from `hillshade.json` in upper-left, upper-right, lower-right,
+lower-left order. The hillshade is on a 2 km Web Mercator grid. Output sizes
+are recorded per file in the manifest.
+
+| Source | Terms | Display credit |
+| --- | --- | --- |
+| [ESA WorldCover 2021 v200 Map](https://esa-worldcover.org/en/data-access), [anonymous AWS bucket](https://registry.opendata.aws/esa-worldcover/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Identify the transformation as tree-cover aggregation by Open FIMRA. |
+| [Natural Earth 1:10 million physical vectors](https://www.naturalearthdata.com/downloads/10m-physical-vectors/) | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) | Made with Natural Earth. |
+| [NOAA NCEI ETOPO 2022 v1](https://doi.org/10.25921/fd45-gt74), 60 arc-second bedrock elevations | [CC0 1.0](https://www.ncei.noaa.gov/metadata/geoportal/rest/metadata/item/gov.noaa.ngdc.mgg.dem%3Aetopo_2022/html) | NOAA National Centers for Environmental Information, ETOPO 2022. Hillshade by Open FIMRA. |
+
+Verification checks the exact asset inventory, SHA-256 digests, CRS,
+extents, geometry types and property allowlists, and raster value ranges.
+The public vectors are compiled exclusively from the listed Natural Earth
+physical sources. The separate administrative loader has no path to the
+public output directory.
+
+## Private administrative reference for the public stack
+
+The deployment owner must supply the following files on a private host outside
+all Git worktrees. Load them only into the separate public installation's
+server database. Development uses synthetic inputs.
+
+1. From the [Survey of India Online Maps catalog](https://onlinemaps.surveyofindia.gov.in/Digital_Product_Show.aspx/Home.aspx),
+   download **Administrative Boundary Database, Entire country Upto Distt. level
+   with HQ**, product **OVSF/1M/7**, a nationwide 1:1,000,000 shapefile product
+   listed at ₹0. The [portal guide](https://onlinemaps.surveyofindia.gov.in/User_Manual/User_Guide_online_maps_portal.pdf)
+   describes sign-in and download. Extract the state/UT and district polygon
+   shapefiles with their `.shp`, `.shx`, `.dbf`, `.prj`, and `.cpg` files
+   where provided. Record the release, retrieval date, and stable ID field
+   in each shapefile. Keep the original archive and its terms privately.
+   The [cart terms](https://onlinemaps.surveyofindia.gov.in/addtocart.aspx)
+   require Survey of India attribution, compliance with the geospatial
+   guidelines and National Geospatial Policy, and restrict sharing with foreign
+   individuals and entities except as permitted by law. Use the geometry
+   solely for server-side point assignment. Keep it out of snapshots, browser
+   assets, and development and shared databases.
+2. At [LGD → Download Directory](https://lgdirectory.gov.in/downloadDirectory.do),
+   select **Download Directory (one entity at a time)**. Generate **All States of
+   India** and **All Districts of India** as XLS reports, completing the CAPTCHA
+   for each. Keep copies of both exports and their terms. Prepare a UTF-8 CSV
+   with header `level,lgd_code,name,state_lgd_code`. Use the English LGD name,
+   the active state/UT or district LGD code, and the parent state's LGD code for
+   each district. Leave the parent empty for state/UT rows. Use `state` and
+   `district` in the first column. Publish names and codes with credit to
+   **Local Government Directory, Ministry of Panchayati Raj, Government of India**.
+   The Copyright Policy in the [LGD home page footer](https://lgdirectory.gov.in/)
+   allows accurate reproduction with prominent attribution and excludes
+   third-party content from that permission.
+3. Provide a reviewed UTF-8 crosswalk with header
+   `level,source_id,lgd_code`. Reference the stable source ID from each
+   shapefile and the matching LGD code. Use a row per feature, including when
+   its source ID is already the LGD code. Use one feature per state/UT or
+   district, with multipart geometry when appropriate. Reconcile naming,
+   boundary vintages and reorganisations before loading. The loader rejects
+   duplicate, missing and unmatched IDs or codes instead of guessing by name.
+
+The loader uses a transaction and keeps each imported version and its source
+manifest in `ref_admin`. The manifest records checksums for the exact
+shapefile components, normalised LGD CSV and reviewed crosswalk. Keep the
+original exports and archives alongside those inputs for audit. Preinstall
+PostGIS in `public` and run as the private schema owner. Supply
+`FIMRA_REFERENCE_DATABASE_URL` through the deployment's secret environment.
+For a Docker deployment, attach the geo-worker image to the private database
+network and mount the inputs read-only. For example, from this repository
+on the deployment host:
+
+```sh
+docker run --rm --network "$PRIVATE_DB_NETWORK" \
+  --env FIMRA_REFERENCE_DATABASE_URL \
+  --volume "$PWD/tools/reference-data:/tool:ro" \
+  --volume "$PRIVATE_REFERENCE_INPUTS:/inputs:ro" \
+  --entrypoint python open-fimra-reference-tools /tool/admin.py \
+  --source-version "$ADMIN_VERSION" \
+  --states /inputs/states.shp --districts /inputs/districts.shp \
+  --state-id-field "$SOI_STATE_ID_FIELD" --district-id-field "$SOI_DISTRICT_ID_FIELD" \
+  --lgd /inputs/lgd.csv --crosswalk /inputs/crosswalk.csv \
+  --soi-retrieved "$SOI_RETRIEVED" --lgd-retrieved "$LGD_RETRIEVED"
+```
+
+Retrieval dates use ISO `YYYY-MM-DD`. Pin the administrative version separately
+from the public asset version. The publisher's lookup role needs schema usage
+and execution of the names-and-codes function. The shape tables have no public
+grants. Replace `fimra_reference_reader` below with the publisher's server role.
+
+```sql
+GRANT USAGE ON SCHEMA ref_admin TO fimra_reference_reader;
+GRANT EXECUTE ON FUNCTION ref_admin.assign_point(text, double precision, double precision)
+    TO fimra_reference_reader;
+
+SELECT * FROM ref_admin.assign_point($1, $2, $3);
+```
+
+Bind the source version, longitude and latitude in that order. An outside
+point returns no row. A state without a covering district returns null
+district fields. A shared edge prefers an interior match, then the lowest LGD
+code. Districts are looked up only within the chosen state. Publish only the
+returned names and codes for the state and district summaries in slices 1.3
+and 1.4.
+
+To exercise the loader with synthetic inputs, set up an owned shared-stack
+worktree as described in [CONTRIBUTING.md](../../CONTRIBUTING.md), then run
+`make worktree-db`, `make reference-admin-test`, and `make worktree-db-drop`.

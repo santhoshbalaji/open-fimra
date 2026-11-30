@@ -1,0 +1,6 @@
+level,lgd_code,name,state_lgd_code
+state,9001,Demo State,
+state,9002,Other Demo State,
+district,9101,Demo West,9001
+district,9102,Demo East,9001
+district,9201,Other Demo District,9002
