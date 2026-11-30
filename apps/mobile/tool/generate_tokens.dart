@@ -119,6 +119,12 @@ String generate(Map<String, dynamic> tokens) {
     ..writeln('    mapForest: neutralMark,')
     ..writeln('    mapAgeOutline: card,')
     ..writeln('    mapSelection: brand,')
+    ..writeln('    textMuted: textSecondary,')
+    ..writeln('    surfaceSubtle: brandSoft,')
+    ..writeln('    surfaceHover: brandSoft,')
+    ..writeln('    actionHover: brand,')
+    ..writeln('    warningText: text,')
+    ..writeln('    treeCover: neutralMark,')
     ..writeln('  );')
     ..writeln()
     ..writeln('  const FimraPalette._roles({')
@@ -168,7 +174,17 @@ String generate(Map<String, dynamic> tokens) {
   final steps = ageTokens['steps'] as List;
   out.writeln('/// Labels for the fire-age steps, in the same order as the colours.');
   out.writeln('const fireAgeSteps = [${steps.map((s) => "'$s'").join(', ')}];');
+  final hours = ageTokens['hours'] as List;
+  out.writeln('const fireAgeCutoffs = [${hours.join(', ')}];');
   out.writeln();
+  final fonts = _at(tokens, 'primitives.font.families') as Map<String, dynamic>;
+  out
+    ..writeln('abstract final class FimraFonts {')
+    ..writeln("  static const ui = '${fonts['ui']}';")
+    ..writeln("  static const data = '${fonts['data']}';")
+    ..writeln("  static const numeric = [FontFeature.tabularFigures(), FontFeature('lnum')];")
+    ..writeln('}')
+    ..writeln();
   final type = _at(tokens, 'semantic.type') as Map<String, dynamic>;
   out
     ..writeln('/// One step of the type scale.')

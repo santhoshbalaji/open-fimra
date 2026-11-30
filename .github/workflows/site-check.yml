@@ -5,6 +5,8 @@ on:
     paths:
       - apps/site/**
       - docs/design-system/tokens.json
+      - docs/design-system/map-tokens.json
+      - apps/web/scripts/theme*.mjs
       - .github/workflows/site-check.yml
       - .github/workflows/site-pages.yml
 
@@ -31,6 +33,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - run: pnpm build
       - run: pnpm check
       - run: pnpm exec playwright install --with-deps chromium

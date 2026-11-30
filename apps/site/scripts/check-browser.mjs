@@ -73,7 +73,8 @@ try {
       await load(page);
       await page.waitForLoadState("networkidle");
       const initial = await transfers(page);
-      assert.ok(initial <= 300_000, `First view uses ${initial} bytes`);
+      const budget = size === "phone" ? 250_000 : 300_000;
+      assert.ok(initial <= budget, `${size} ${colorScheme} first view uses ${initial} bytes (budget ${budget})`);
 
       await page.keyboard.press("Tab");
       assert.equal(await page.locator(":focus").innerText(), "Skip to content");
@@ -174,6 +175,14 @@ try {
 
   const staticPage = await browser.newPage({ javaScriptEnabled: false, viewport: sizes.phone });
   await load(staticPage);
+  for (const name of ["season", "live"]) {
+    const response = await staticPage.request.get(url + `data/${name}-map.svg`);
+    assert.equal(response.status(), 200);
+    assert.ok(await staticPage.evaluate(svg => {
+      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      return doc.documentElement.localName === "svg" && !doc.querySelector("parsererror");
+    }, await response.text()), `${name} map has valid SVG markup`);
+  }
   assert.equal(await staticPage.locator(".hex-poster").isVisible(), true);
   assert.equal(await staticPage.locator("#month").isVisible(), false);
   assert.equal(await staticPage.locator(".static-frame:visible").count(), 4);

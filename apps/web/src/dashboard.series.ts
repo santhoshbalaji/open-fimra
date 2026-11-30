@@ -3,7 +3,7 @@ import { classes } from './detections';
 
 // The first four slots follow the forest classes, away from the map's forest and age colours.
 export const detectionSeriesColors = [
-  '--color-chart-1', '--color-chart-7', '--color-text-secondary', '--color-chart-4',
+  '--color-chart-1', '--color-chart-7', '--color-chart-3', '--color-chart-4',
   '--color-chart-5', '--color-chart-6', '--color-chart-2', '--color-chart-8'
 ];
 const seriesSlots = detectionSeriesColors.length;

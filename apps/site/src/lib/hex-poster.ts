@@ -1,4 +1,7 @@
+import mapTokens from "../../../../docs/design-system/map-tokens.json";
 import { heat } from "./heat";
+
+const { densityRamp, mapColours } = mapTokens;
 
 export const cellPath = (vertices: number[][]) =>
   vertices.map(([lon, lat], i) => `${i ? "L" : "M"}${((lon - 63) * 20).toFixed(1)} ${((42 - lat) * 20).toFixed(1)}`).join("") + "Z";
@@ -10,8 +13,9 @@ export function hexPoster(cells: { path: string; count: number }[], scale: Param
     if (!bands.has(color)) bands.set(color, []);
     bands.get(color)!.push(path);
   }
-  const paths = [...bands].map(([color, paths]) => `<path fill="${color}" d="${paths.join("")}"/>`);
-  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 780">${paths.join("")}</svg>`, {
+  const paths = [...bands].map(([color, paths]) =>
+    `<path vector-effect="non-scaling-stroke" fill="${color}" d="${paths.join("")}"/>`);
+  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 780"><g fill-opacity="${densityRamp.opacity}" stroke="${mapColours.dark.densityOutline}">${paths.join("")}</g></svg>`, {
     headers: { "Content-Type": "image/svg+xml" },
   });
 }

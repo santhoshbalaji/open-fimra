@@ -73,7 +73,7 @@ export function referenceGroups(info: WorkspaceMap, theme: Theme): ReferenceGrou
       groups.push({ id: labelId, label: name + ' names', optional: true, minZoom: labelZoom, swatch: { kind: 'label' }, layers: [
         { id: labelId, type: 'symbol', ...units, 'source-layer': 'unit_labels', filter, minzoom: labelZoom,
           layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14 },
-          paint: { 'text-color': color.text, 'text-halo-color': color.surface, 'text-halo-width': 1 } }
+          paint: { 'text-color': map.physicalLabel, 'text-halo-color': map.labelHalo, 'text-halo-width': 1 } }
       ] });
     }
   }

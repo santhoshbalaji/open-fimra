@@ -45,9 +45,23 @@ const palette = theme => [
 const px = value => `${value}px`;
 const rem = value => `${value / tokens.web.remBasePx}rem`;
 const ms = value => `${value}ms`;
-const componentEntries = Object.entries(tokens.components).flatMap(([name, values]) =>
+const componentEntries = Object.entries(tokens.components).filter(([name]) => name !== 'site').flatMap(([name, values]) =>
   entries(kebab(name), values, reference));
 const densityScoped = componentEntries.filter(([, value]) => value.startsWith('var(--density-'));
+const byTheme = fn => Object.fromEntries(themes.map(theme => [theme, fn(theme)]));
+const fontEntries = [
+  ['type-family', tokens.primitives.font.sans],
+  ['type-mono', tokens.primitives.font.mono],
+  ['type-numeric', tokens.primitives.font.numeric],
+];
+const spaceEntries = entries('space', Object.fromEntries(tokens.primitives.spacePx.steps.map(step => [step, step])), px);
+const motionEntries = [
+  ...entries('primitive-motion', tokens.primitives.motionMs, ms),
+  ...entries('motion', tokens.semantic.motionMs, reference),
+  ...entries('ease', tokens.primitives.motionEasing),
+];
+const reducedMotion = Object.keys(tokens.semantic.motionMs).filter(name => name !== 'reduced')
+  .map(name => [`motion-${kebab(name)}`, variable('motion-reduced')]);
 
 function css() {
   return [
@@ -57,18 +71,17 @@ function css() {
       ...entries('primitive-status', tokens.primitives.status),
       ...entries('primitive-radius', tokens.primitives.radiusPx, px),
       ...entries('primitive-focus', tokens.primitives.focusPx, px),
-      ...entries('primitive-motion', tokens.primitives.motionMs, ms),
+      ...motionEntries,
       ...entries('primitive-shadow', tokens.primitives.elevation),
       ...entries('role', tokens.semantic.color, reference),
       ...entries('role-status', tokens.semantic.status, reference),
       ...entries('role-radius', tokens.semantic.radiusPx, reference),
       ...entries('role-shadow', tokens.semantic.elevation, reference),
       ...entries('target', tokens.density.touchTargetMinPx, px),
-      ['type-family', tokens.primitives.font.sans],
+      ...fontEntries,
       ['page-max', rem(tokens.web.pageMaxPx)],
       ...entries('focus', tokens.semantic.focusPx, reference),
-      ...entries('motion', tokens.semantic.motionMs, reference),
-      ...entries('space', Object.fromEntries(tokens.primitives.spacePx.steps.map(step => [step, step])), px),
+      ...spaceEntries,
       ['map-forest-opacity', tokens.map.forestOpacity],
       ...componentEntries.filter(entry => !densityScoped.includes(entry)),
     ]),
@@ -88,7 +101,8 @@ function css() {
       ...entries('shadow', tokens.compatibility.shadow, reference),
       ...entries('radius', tokens.semantic.radiusPx, (_, key) => variable(`role-radius-${kebab(key)}`)),
       ['font-sans', variable('type-family')],
-      ['font-mono', variable('font-sans')],
+      ['font-mono', variable('type-mono')],
+      ['default-transition-timing-function', variable('ease-control')],
       ...Object.entries(tokens.semantic.type).flatMap(([key, path]) => {
         const name = `text-${kebab(key)}`;
         const step = resolve(path, 'light');
@@ -104,8 +118,7 @@ function css() {
       ['default-transition-duration', variable('motion-control')],
     ]),
     '@media (prefers-reduced-motion: reduce) {',
-    ...rule(':root', Object.keys(tokens.semantic.motionMs).filter(name => name !== 'reduced')
-      .map(name => [`motion-${kebab(name)}`, variable('motion-reduced')])).map(line => '  ' + line),
+    ...rule(':root', reducedMotion).map(line => '  ' + line),
     '}',
     '/* Paper is light, so printed pages always use the light colours. */',
     '@media print {',
@@ -114,29 +127,123 @@ function css() {
   ].join('\n');
 }
 
-function values() {
-  const byTheme = fn => Object.fromEntries(themes.map(theme => [theme, fn(theme)]));
-  const exports = {
-    interfaceColours: byTheme(theme => Object.fromEntries(Object.entries(tokens.semantic.color)
-      .map(([name, path]) => [name, resolve(path, theme)]))),
+function siteCss() {
+  const { primitives, semantic, components, density, map, chart } = tokens;
+  const themeEntries = theme => [
+    ...entries('primitive-palette', primitives.palette[theme]),
+    ...entries('map', map[theme]),
+    ...numbered('map-age', map.age[theme]),
+    ...numbered('map-density', map.density[theme]),
+    ...numbered('chart-series', chart.series[theme]),
+  ];
+  const grid = ({ columns, gutterPx, marginPx }) => [
+    ['grid-columns', columns], ['grid-gutter', px(gutterPx)], ['grid-margin', px(marginPx)],
+  ];
+  return [
+    '/* Generated from tokens.json by apps/web/scripts/theme.mjs. */',
+    ':root { color-scheme: light; }',
+    ...rule(':root', [
+      ...themeEntries('light'),
+      ...entries('role', semantic.color, reference),
+      ...entries('primitive-radius', primitives.radiusPx, px),
+      ...entries('primitive-focus', primitives.focusPx, px),
+      ...entries('focus', semantic.focusPx, reference),
+      ...entries('site', components.site, path => path === 'primitives.hairlinePx' ? px(primitives.hairlinePx) : reference(path)),
+      ...fontEntries,
+      ...spaceEntries,
+      ...motionEntries,
+      ...Object.entries(primitives.font.siteSteps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {
+        ...step, trackingEm: `${step.trackingEm}em`,
+      })),
+      ['type-editorial', primitives.font.editorial],
+      ['site-touch', px(density.touchTargetMinPx.web)],
+      ['grid-max', px(primitives.grid.maxPx)],
+      ...grid(primitives.grid.phone),
+      ['map-density-opacity', map.density.opacity],
+      ...entries('orbital', {
+        background: primitives.orbital,
+        surface: resolve('semantic.color.surface', 'dark'),
+        subtle: resolve('semantic.color.surfaceSubtle', 'dark'),
+        text: resolve('semantic.color.text', 'dark'),
+        muted: resolve('semantic.color.textSecondary', 'dark'),
+        divider: resolve('semantic.color.divider', 'dark'),
+        boundary: resolve('semantic.color.controlBoundary', 'dark'),
+        accent: resolve('semantic.color.action', 'dark'),
+        onAccent: resolve('semantic.color.actionText', 'dark'),
+        selected: resolve('semantic.color.selected', 'dark'),
+        heat: map.age.dark[0],
+      }),
+      ...numbered('orbital-density', map.density.dark),
+      ['orbital-water', map.dark.canvas],
+      ['orbital-forest', map.dark.forest],
+      ['orbital-hex-outline', map.dark.densityOutline],
+    ]),
+    ':root[data-theme=dark] { color-scheme: dark; }',
+    ...rule(':root[data-theme=dark]', themeEntries('dark')),
+    '@media (prefers-color-scheme: dark) {',
+    '  :root:not([data-theme]), :root[data-theme=system] { color-scheme: dark; }',
+    ...rule(':root:not([data-theme]), :root[data-theme=system]', themeEntries('dark')).map(line => '  ' + line),
+    '}',
+    ...['tablet', 'desktop'].flatMap(size => [
+      `@media (min-width: ${px(primitives.grid[size].minPx)}) {`,
+      ...rule(':root', grid(primitives.grid[size])).map(line => '  ' + line),
+      '}',
+    ]),
+    '@media (prefers-reduced-motion: reduce) {',
+    ...rule(':root', reducedMotion).map(line => '  ' + line),
+    '  *, *::before, *::after {',
+    '    animation-duration: var(--motion-reduced) !important;',
+    '    animation-iteration-count: 1 !important;',
+    '    transition-duration: var(--motion-reduced) !important;',
+    '    scroll-behavior: auto !important;',
+    '  }',
+    '}', '',
+  ].join('\n');
+}
+
+function mapValues() {
+  return JSON.stringify({
     mapColours: byTheme(theme => tokens.map[theme]),
     ageColours: byTheme(theme => tokens.map.age[theme]),
     ageLabels: tokens.map.age.steps,
+    ageCutoffs: tokens.map.age.hours,
     forestOpacity: tokens.map.forestOpacity,
+    densityRamp: tokens.map.density,
+    orbitalColours: tokens.map.orbital,
+    sourceShapes: tokens.map.sources,
+    confidenceMarks: tokens.map.confidence,
+  }, null, 2) + '\n';
+}
+
+function values() {
+  const exports = {
+    interfaceColours: byTheme(theme => Object.fromEntries(Object.entries(tokens.semantic.color)
+      .map(([name, path]) => [name, resolve(path, theme)]))),
     chartSeries: tokens.chart.series,
     typeScale: Object.fromEntries(Object.entries(tokens.semantic.type).map(([name, path]) => [name, resolve(path, 'light')])),
     radii: tokens.primitives.radiusPx,
     density: Object.fromEntries(modes.map(mode => [mode, tokens.density[mode]])),
   };
-  return ['// Generated from tokens.json by scripts/theme.mjs.',
-    ...Object.entries(exports).map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)};`), ''].join('\n');
+  return [
+    '// Generated from tokens.json by scripts/theme.mjs.',
+    "import mapTokens from '../../../docs/design-system/map-tokens.json';",
+    '',
+    'export const { mapColours, ageColours, ageLabels, forestOpacity } = mapTokens;',
+    ...Object.entries(exports).map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)};`),
+    '',
+  ].join('\n');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [name, output] of [['tokens.css', css()], ['token-values.ts', values()]]) {
-    const file = new URL(`../src/${name}`, import.meta.url);
+  for (const [path, output] of [
+    ['../src/tokens.css', css()],
+    ['../src/token-values.ts', values()],
+    ['../../site/src/tokens.css', siteCss()],
+    ['../../../docs/design-system/map-tokens.json', mapValues()],
+  ]) {
+    const file = new URL(path, import.meta.url);
     if (process.argv.includes('--check')) {
-      if (readFileSync(file, 'utf8') !== output) throw new Error(`Run node apps/web/scripts/theme.mjs to refresh ${name}`);
+      if (readFileSync(file, 'utf8') !== output) throw new Error(`Run node apps/web/scripts/theme.mjs to refresh ${fileURLToPath(file)}`);
     } else writeFileSync(file, output);
   }
 }

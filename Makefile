@@ -413,6 +413,10 @@ web-test: ## Run the web unit tests
 web-lint: ## Lint the web app and its templates
 	cd apps/web && $(PNPM) run lint
 
+.PHONY: site-lint
+site-lint: ## Check the public site's generated design tokens and contrast pairs
+	cd apps/site && $(PNPM) run lint
+
 .PHONY: geo-worker-up geo-worker-down geo-test geo-test-integration export-test-integration submission-export-test-integration situation-report-test-integration
 # The XLSForm tests round-trip the example forms from packages/form-schema.
 FORM_EXAMPLES_MOUNT = -v "$(CURDIR)/packages/form-schema/examples:/form-examples:ro"

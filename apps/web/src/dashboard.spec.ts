@@ -285,7 +285,7 @@ describe('Control-room dashboard', () => {
 describe('Detection chart series', () => {
   it('uses fixed blue, purple, grey and amber slots for the four forest classes', () => {
     expect(detectionSeries({}).map(({ slot }) => detectionSeriesColors[slot - 1])).toEqual([
-      '--color-chart-1', '--color-chart-7', '--color-text-secondary', '--color-chart-4'
+      '--color-chart-1', '--color-chart-7', '--color-chart-3', '--color-chart-4'
     ]);
   });
 

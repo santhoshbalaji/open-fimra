@@ -21,7 +21,7 @@ class FimraColours extends ThemeExtension<FimraColours> {
 }
 
 TextStyle _style(FimraTypeStep step, Color colour) => TextStyle(
-  fontFamily: 'Inter',
+  fontFamily: FimraFonts.ui,
   fontSize: step.size,
   height: step.lineHeight / step.size,
   fontWeight: FontWeight.values.firstWhere((w) => w.value >= step.weight, orElse: () => FontWeight.w700),
@@ -84,7 +84,7 @@ ThemeData fimraTheme(Brightness brightness, {FimraDensity density = FimraDensity
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
-    fontFamily: 'Inter',
+    fontFamily: FimraFonts.ui,
     textTheme: text,
     scaffoldBackgroundColor: p.canvas,
     materialTapTargetSize: MaterialTapTargetSize.padded,

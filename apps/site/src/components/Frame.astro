@@ -1,4 +1,5 @@
 ---
+import Raster from "./Raster.astro";
 import { asset } from "../lib/paths";
 import Satellite from "./Satellite.astro";
 import Ground from "./Ground.astro";
@@ -15,7 +16,7 @@ const labels = ["NOAA-20 in low Earth orbit", "Predicted ground track and VIIRS 
 ---
 <div class:list={["frame", `frame-${step}`]} role="img" aria-label={labels[step]}>
   {step === 0 && <>
-    <img class="frame-earth" src={asset("media/earth-night.webp")} width="768" height="768" loading="lazy" alt="" />
+    <Raster name="earth-night" class="frame-earth" />
     <svg class="frame-orbit" viewBox="0 0 780 510" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <ellipse cx="406" cy="325" rx="310" ry="110" transform="rotate(-26 406 325)" fill="none" stroke="#92aebf" stroke-dasharray="6 7"/>
       <path d="M521 121h68l39-35h56" fill="none" stroke="#b1cbd7"/>
@@ -24,7 +25,7 @@ const labels = ["NOAA-20 in low Earth orbit", "Predicted ground track and VIIRS 
     <div class="frame-satellite"><Satellite /></div>
   </>}
   {step === 1 && <div class="frame-map">
-    <img src={asset("media/terrain.webp")} width="640" height="640" loading="lazy" alt="" />
+    <Raster name="terrain" />
     <svg viewBox="0 0 780 780" aria-hidden="true">
       <polygon points={swath} fill="#84d5ee" fill-opacity=".22" stroke="#a7d7e6" stroke-width="1.8"/>
       <polyline points={track} fill="none" stroke="#d3e6ee" stroke-width="2.5" stroke-dasharray="7 7"/>

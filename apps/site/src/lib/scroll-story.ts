@@ -52,6 +52,7 @@ story.setAttribute("data-enhanced", "");
 update();
 window.addEventListener("scroll", schedule, { passive: true });
 window.addEventListener("resize", schedule);
+window.addEventListener("hashchange", schedule);
 
 const seasonStage = document.querySelector<HTMLElement>("#scale .map-stage")!;
 const seasonObserver = new IntersectionObserver(async ([entry], observer) => {
