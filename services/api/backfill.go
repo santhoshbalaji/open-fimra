@@ -266,7 +266,7 @@ func (w *firmsBackfillWorker) Work(ctx context.Context, job *river.Job[firmsBack
 	}
 	fetch, available := w.fetch, w.available
 	if w.keys != nil {
-		fetch, available, err = w.keys.backfillClient(ctx, req.WorkspaceID)
+		fetch, available, err = w.keys.backfillClient(ctx)
 		if err != nil {
 			return fmt.Errorf("choose the FIRMS key: %w", err)
 		}

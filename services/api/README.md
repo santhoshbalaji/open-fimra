@@ -24,7 +24,8 @@ The integration tests check sign-in with all four demo users. They also exercise
 | `FIMRA_OIDC_DISCOVERY_URL` | The issuer. Where the API reads the identity provider's settings and keys. Set it to the provider's local address when the issuer is a public address the API cannot reach itself, for example behind an access gateway. |
 | `FIMRA_OIDC_EXTRA_ISSUERS` | Empty. Other addresses of the same identity provider whose tokens are also accepted, separated by commas, for example the local address while people also sign in through a public one. |
 | `FIMRA_HTTP_ADDR` | `127.0.0.1:18090` |
-| `FIMRA_FIRMS_MAP_KEY` | Empty. Workspaces can still poll with their own saved key. |
+| `FIMRA_FIRMS_MAP_KEY` | Empty. The installation can poll with its encrypted key saved in settings. |
+| `FIMRA_INGEST_BOUNDS` | Empty. Uses the union of enabled workspace boundaries and their configured margins. Set a WGS 84 box as `west,south,east,north` for an installation-wide area. |
 | `FIMRA_FIRMS_POLL_INTERVAL` | `5m`. A Go duration of at least `1m`. |
 | `FIMRA_FIRMS_POLL_PRODUCTS` | `VIIRS_NOAA20_NRT,VIIRS_NOAA21_NRT,MODIS_NRT` |
 | `FIMRA_FIRMS_BACKFILL_PRODUCTS` | `VIIRS_NOAA20_SP,VIIRS_NOAA21_SP,MODIS_SP` |
@@ -190,15 +191,23 @@ curl -H "Authorization: Bearer $TOKEN" \
   -o /tmp/detections.mvt
 ```
 
+## Installation ingestion and workspace matching
+
+Live connectors poll the installation coverage once per product. The default coverage is the union of workspace boundaries and their configured area margins. Rectangular source requests use the envelope and the database clips records to coverage. Set `FIMRA_INGEST_BOUNDS` to a WGS 84 box such as `66,5,100,39` for a broad India-wide area. Explicit coverage works with zero workspaces.
+
+FIRMS, NOAA NODD and Sentinel-3 insert one shared detection per source and record key. FIRMS standard-processing and NOAA records that report the same observation link to the first record. File imports and existing backfills use the same insertion and linking step. Meteosat stores a shared scan and pixel manifest first. The agency footprint projection still uses its existing workspace-prefixed keys.
+
+The matcher runs after the ingest transaction commits. It applies each workspace's area, forest class, hierarchy and routing rules. The existing alert transactions open workflows, group incidents and create notifications. A River job retries a committed batch if matching fails. Replaying a batch preserves existing alerts. Publishing a layer can match detections that arrived before the workspace or layer existed, within the selected replay window. A workspace can pause matching with `"matchingEnabled": false` in its settings. Historical records remain available, and shared detections can outlive a workspace.
+
 ## FIRMS ingestion
 
-A River job polls on startup and every five minutes by default. Each request covers today and yesterday in UTC. Change the cadence with `FIMRA_FIRMS_POLL_INTERVAL` or set `FIMRA_FIRMS_POLL_PRODUCTS` to a comma-separated list of distinct products from the live defaults. River deduplicates each interval, and a database lock allows only one FIRMS poll across API replicas. A tick that is already an interval late, or runs while a previous poll is still working, is skipped. A poll has up to 14 minutes to finish processing its workspaces.
+A River job polls on startup and every five minutes by default. Each request covers today and yesterday in UTC. Change the cadence with `FIMRA_FIRMS_POLL_INTERVAL` or set `FIMRA_FIRMS_POLL_PRODUCTS` to a comma-separated list of distinct products from the live defaults. River deduplicates each interval, and a database lock allows only one FIRMS poll across API replicas. A tick that is already an interval late, or runs while a previous poll is still working, is skipped. A poll has up to 14 minutes to finish.
 
-Each poll reads the workspace's saved key, falling back to `FIMRA_FIRMS_MAP_KEY`. Workspaces need a boundary and a key. An unreadable saved key fails each of that workspace's runs. Identical requests within one poll (key, product, bounds and days) share a response and its fetch timestamp. Each workspace still gets its own run. The database keeps one detection per feed observation and matches it to every workspace in range.
+Each poll uses the installation's encrypted saved key, with `FIMRA_FIRMS_MAP_KEY` as a deployment fallback. An unreadable saved key fails the installation's FIRMS runs. Each request records a single fetch time and outcome. Existing installations adopt the most recently saved workspace key when applying migration 45.
 
 The live defaults are NOAA-20 and NOAA-21 VIIRS and the combined MODIS product. NASA ended Suomi NPP delivery on 2 November 2026 and announced the end of new Terra observations on 1 December 2026. The MODIS query continues for Aqua and accepts Terra rows from the overlap and historical files. [NASA FIRMS transition notices](https://firms.modaps.eosdis.nasa.gov/content/notifications/firms/news.html)
 
-The process-local limiter allows 5,000 transactions per 10 minutes per key across polls, key tests and queued backfill. It budgets one transaction per requested day and one per availability check. With three products, two days and a five-minute cadence, budget 12 transactions per 10 minutes per distinct bounding box for each key. At a one-minute cadence that is 60. Allow headroom for backfill, tests and other processes using the same key. Each poll, backfill chunk or import records its kind, time window, counts and outcome in `ingest_runs`.
+The process-local limiter allows 5,000 transactions per 10 minutes per key across polls, key tests and queued backfill. It budgets one transaction per requested day and one per availability check. With three products, two days and a five-minute cadence, budget 12 transactions per 10 minutes for the installation coverage. At a one-minute cadence that is 60. Allow headroom for backfill, tests and other processes using the same key. Each poll, backfill chunk or import records its kind, time window, counts and outcome in `ingest_runs`.
 
 The poller, backfill and connection test share one rate limiter for each key. NASA allows 5,000 transactions in each 10 minutes per key, and says a larger request may count as more than one. The limiter counts one transaction for each day a request asks for, which overestimates on purpose. It counts only the requests of its own process, so a backfill run from the command line has its own share.
 
@@ -326,7 +335,7 @@ FIRMS near-real-time and standard-processing records match within half a pixel f
 
 Set `FIMRA_NOAA_NODD_ENABLED=true` to start the River poller alongside FIRMS. It is off by default. `FIMRA_NOAA_NODD_POLL_INTERVAL` defaults to `5m` and accepts durations from `1m` to `30m`. `FIMRA_NOAA_NODD_SATELLITES` defaults to `n20,n21` and can be set to either satellite alone. The API reads anonymously from the public NOAA buckets. No access key or geo worker is needed.
 
-Each poll lists the last six hours of observations, across UTC days as needed, so late or retried files in that window can be picked up. The poller shares granule downloads across workspaces. It checks the swath bounds when available, then filters fire pixels by workspace bounding boxes and uses the normal workspace classification and alert rules. A valid empty swath is a successful fetch. A download or decode error fails that product's poll and preserves records from successfully decoded granules. The next poll retries the failed granule until it leaves the window. Feed-health history remains visible when polling is turned off.
+Each poll lists the last six hours of observations, across UTC days as needed, so late or retried files in that window can be picked up. The poller checks the swath bounds when available and filters fire pixels to the installation coverage. Workspace classification and alert rules run on the stored points. A valid empty swath is a successful fetch. A download or decode error fails that product's poll and preserves records from successfully decoded granules. The next poll retries the failed granule until it leaves the window. Feed-health history remains visible when polling is turned off.
 
 NOAA records use `noaa_nodd` with product `VIIRS_NOAA20_EFIRE` or `VIIRS_NOAA21_EFIRE`. The source key combines the satellite, granule start and native line/sample indices. The observation timestamp is the granule start because the sparse pixel table supplies no per-pixel acquisition time. The fire mask supplies the stored confidence class (7 low, 8 nominal, 9 high). Other mask values leave confidence unknown. The raw record retains `FP_Confidence`, including fill values or any valid percentage, as source evidence. Scan and track come from the 375 m I-band geometry at `FP_Sample`. The reported `FP_PixelArea` stays in raw as the fire radiative power reference area, along with the other native pixel fields and S3 object metadata. [NOAA VIIRS I-band fire ATBD, section 2.3.2.10 and Table 2-2](https://www.star.nesdis.noaa.gov/atmospheric-composition-training/documents/VIIRS_AF_Iband_ATBD.pdf) · [Connector notes and geometry](../../packages/connectors/README.md#noaa-viirs-i-band-enterprise-fire)
 
@@ -336,9 +345,9 @@ Run `make noaa-nodd-test-integration` on a migrated database. The test uses a fa
 
 Set `FIMRA_CDSE_ENABLED=true` to poll Sentinel-3A and Sentinel-3B alongside FIRMS. The connector is off by default. `FIMRA_CDSE_POLL_INTERVAL` defaults to `10m` and accepts durations from `1m` to `30m`.
 
-Give the API CDSE S3 credentials as `FIMRA_CDSE_S3_ACCESS_KEY` and `FIMRA_CDSE_S3_SECRET_KEY`. Either key can instead be read from a mounted secret file using the corresponding `_FILE` variable. Use absolute paths with `make api-run`. CDSE keys have expiration dates. The public OData catalogue needs no credentials, and requests for the CSV go to the CDSE S3 endpoint. [CDSE S3 setup](https://documentation.dataspace.copernicus.eu/APIs/S3.html).
+Give the API CDSE S3 credentials as `FIMRA_CDSE_S3_ACCESS_KEY` and `FIMRA_CDSE_S3_SECRET_KEY`. Either key can instead be read from a mounted secret file using the corresponding `_FILE` variable. Mount these files from the installation’s encrypted secrets store in production. Use absolute paths with `make api-run`. CDSE keys have expiration dates. The public OData catalogue needs no credentials, and requests for the CSV go to the CDSE S3 endpoint. [CDSE S3 setup](https://documentation.dataspace.copernicus.eu/APIs/S3.html).
 
-The first poll looks back 24 hours by catalogue publication time. Later polls continue from the last successful window for that workspace and product, with a 30-minute overlap for late catalogue entries. Catch-up is bounded to 30 days and depends on the near-real-time archive retaining the files. Downloads are shared across workspaces after checking the granule footprint against their boundaries. Empty responses and empty CSVs count as successful polls. A failure keeps that workspace and product's cursor in place, and valid granules can still be ingested from a partial poll.
+The first poll looks back 24 hours by catalogue publication time. Later polls continue from the last successful window for that installation coverage and product, with a 30-minute overlap for late catalogue entries. Catch-up is bounded to 30 days and depends on the near-real-time archive retaining the files. The poller checks granule footprints against the installation coverage before downloading. Empty responses and empty CSVs count as successful polls. A failure keeps the cursor in place. Valid granules can still be ingested from a partial poll.
 
 Records use source `cdse` and products `SLSTR_S3A_FRP` and `SLSTR_S3B_FRP`. Only near-real-time editions are polled. The native key uses satellite, sensing granule start, pixel acquisition time and exported coordinates. This makes replay and unchanged pixels in rebuilt NR granules idempotent. The raw record stores the CSV fields, native ID, catalogue ID, object key and ETag, processing baseline, sensing interval and CDSE publication time. [Product choice and measured delay](../../packages/connectors/README.md#copernicus-sentinel-3-slstr).
 
@@ -350,7 +359,7 @@ Contains modified Copernicus Sentinel data [year of observation].
 
 ## Meteosat-9 fire watch
 
-Enable the LSA SAF job with `FIMRA_LSASAF_ENABLED=true` and a registered `FIMRA_LSASAF_USERNAME`. Supply either `FIMRA_LSASAF_PASSWORD` or a mounted secret at `FIMRA_LSASAF_PASSWORD_FILE`. Basic Auth stays in the HTTPS request header. Auth and transport errors report the operation or HTTP status without exposing credentials. Polling defaults to five minutes via `FIMRA_LSASAF_POLL_INTERVAL` (1–15 minutes). The worker checks the last 24 hours of UTC slots. It retries missing or unreadable files inside that window and skips validated files, including valid empty scans.
+Enable the LSA SAF job with `FIMRA_LSASAF_ENABLED=true` and a registered `FIMRA_LSASAF_USERNAME`. Supply either `FIMRA_LSASAF_PASSWORD` or a mounted secret at `FIMRA_LSASAF_PASSWORD_FILE`. Basic Auth stays in the HTTPS request header. Auth and transport errors report the operation or HTTP status without exposing credentials. Polling defaults to five minutes via `FIMRA_LSASAF_POLL_INTERVAL` (1–15 minutes). The worker checks the last 24 hours of UTC slots once for the installation. It retries missing or unreadable files inside that window and skips validated files for the same coverage, including valid empty scans. Workspace watches are built from the stored scans.
 
 A footprint intersecting the workspace and its forest or near-edge buffer can open a **Possible fire · Meteosat · ~4 km** watch. Footprint size varies with viewing angle. The control-room watch stores every intersected beat, the provider's FRP and confidence, and the source record. Only a known heat-source polygon covering the entire footprint excludes the hit automatically. A hit never means the entire pixel is burning. A valid scan without a hit contributes to the scan sequence without clearing a watch.
 
@@ -366,7 +375,7 @@ Credit **EUMETSAT LSA SAF**, MSG-IODC FRP-PIXEL (**Demonstration**), [CC BY 4.0]
 
 `GET /api/v1/workspaces/{slug}/feeds` takes a bearer token. Only a role at the root of one of the workspace's hierarchies, such as the state administrator, may see it. Anyone else, and any unknown workspace, gets 403.
 
-It lists each live feed the workspace has polled, identified by source and product. Disabling a FIRMS product removes it from monitoring and the next check resolves its open health alerts. Backfill and file imports do not affect live feed health.
+It lists installation polls and the workspace’s legacy polls by source and product. Workspace observation ages use observations in the workspace area. The database views `installation_feed_health` and `installation_feed_satellites` show the last successful poll, newest observation and delay for the installation. Disabling a FIRMS product removes it from monitoring and the next check resolves its open health alerts. Backfill and file imports do not affect live feed health.
 
 | Field | Meaning |
 |---|---|
@@ -375,7 +384,7 @@ It lists each live feed the workspace has polled, identified by source and produ
 | `lastSuccessAt` | When the latest successful poll's response arrived |
 | `latestObservationAt`, `delaySeconds` | The newest observation the feed has returned in the last 90 days, and its age |
 | `failuresLast24h` | Failed polls in the last 24 hours |
-| `processing` | Comparable detections first seen by this workspace's polls in the last 7 days, the 95th percentile of their estimated publication-to-match time in seconds, and the share within 20 minutes |
+| `processing` | Comparable detections matched in the workspace and first seen by live polls in the last 7 days, the 95th percentile of their estimated publication-to-match time in seconds, and the share within 20 minutes |
 | `latency` | Per satellite and `windowHours` (24 or 168), `firstSeen` and `matched` each give `count`, `p50Seconds`, `p95Seconds` and `maxSeconds`. A metric with zero samples has null percentiles and max. |
 | `firstSeen` | Record count, median and 95th percentile in seconds from acquisition to the fetch that first stored the record in the last 7 days. Linked source records are included and attributed to their inserting poll. |
 
@@ -407,7 +416,7 @@ The release gate asks that 95% of newly published FIRMS records are processed wi
 
 The source latency windows use first-seen time to select observations. They measure time from observation to the first fetch that contained the detection, and from observation to the first match written for this workspace when one exists. They count individual detections, so one satellite pass can contribute multiple samples. Aqua and Terra are reported separately even though they share a product. First-seen delay includes polling and is an upper bound on time to publication. Polls that return no hotspots still establish a comparison for the next poll, but they cannot prove that FIRMS processed an overpass.
 
-The first successful poll for a request after startup, a failed fetch, a missed workspace run, a key or bounds change, or a gap longer than two configured intervals establishes a baseline. Its detections still ingest, but their unknown time of publication makes them backlog for these metrics. Older runs recorded before comparable fetches were tracked are also excluded. A subsequent successful poll with the same request and a recent baseline contributes samples.
+The first successful poll for a request after startup, a failed fetch, a missed installation poll, a key or bounds change, or a gap longer than two configured intervals establishes a baseline. Its detections still ingest, but their unknown time of publication makes them backlog for these metrics. Older runs recorded before comparable fetches were tracked are also excluded. A subsequent successful poll with the same request and a recent baseline contributes samples.
 
 ## Database queries
 
@@ -417,7 +426,7 @@ Regenerate the checked-in Go queries from this directory after editing `queries.
 go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
 ```
 
-The role query starts from the signed-in user's ID. The tile query checks grants and reads matches in one SQL statement. The ingest statement saves detections, links records of the same observation and builds their match snapshots in the same transaction. `feeds.sql` gathers the facts behind each feed's status.
+The role query starts from the signed-in user's ID. The tile query checks grants and reads matches in one SQL statement. `ingest.sql` saves and links detections. `ingest_match.sql` builds workspace snapshots and routes new alerts. `feeds.sql` gathers the facts behind each workspace feed status.
 
 ## Alert queues
 
@@ -1392,11 +1401,11 @@ code when its branch skips an optional level.
 
 ### Encrypted settings
 
-Workspace secrets are stored in `workspace_settings_secrets`, sealed with AES-256-GCM. The key comes from `FIMRA_SETTINGS_KEY` and never reaches the database. Each value has its own random nonce. The workspace and setting name are bound to the ciphertext, so a value copied to another row does not open. Each row records the ID of the key that sealed it, a short hash that does not reveal the key.
+The FIRMS key is stored in `installation_settings_secrets`, sealed with AES-256-GCM. Other workspace secrets use `workspace_settings_secrets`. The encryption key comes from `FIMRA_SETTINGS_KEY` and stays in the API process. Each value has its own random nonce and is bound to its sealing context and setting name. Each row records the ID of the key that sealed it.
 
 - `GET`, `PUT` and `DELETE /api/v1/workspaces/{slug}/settings/firms` read, save and remove the FIRMS map key. `PUT` takes `{"mapKey": "..."}`. Every answer gives only `set`, `setAt`, the last four characters as `hint`, the `source` (`settings`, `environment` or `none`) and whether encryption is on. The key itself is never returned.
 - `POST .../settings/firms/test` asks FIRMS for the data availability of `VIIRS_NOAA20_NRT` with the key the poller would use. The test distinguishes a rejected request from a successful response whose latest date is older than yesterday in UTC. It redacts the key.
-- Saving, removing and testing are audited without the value. The key is never logged: FIRMS errors pass through the client that removes it from URLs.
+- Authorized workspace settings administrators manage the same installation key. Saving, removing and testing are audited against the workspace that made the request without recording the value. The key is never logged: FIRMS errors pass through the client that removes it from URLs.
 
 To rotate the settings key, set the new key in `FIMRA_SETTINGS_KEY` and list the old one in `FIMRA_SETTINGS_OLD_KEYS`. Restart the API, which can then open both. Run `make rotate-settings-key` to seal every saved secret with the new key, then remove the old key.
 

@@ -75,6 +75,7 @@ api-run: export FIMRA_OIDC_EXTRA_ISSUERS := $(FIMRA_OIDC_EXTRA_ISSUERS)
 api-run: export FIMRA_HTTP_ADDR := $(FIMRA_HTTP_ADDR)
 api-run: export FIMRA_EXPORT_TTL := $(FIMRA_EXPORT_TTL)
 api-run backfill-firms: export FIMRA_FIRMS_MAP_KEY := $(FIMRA_FIRMS_MAP_KEY)
+api-run: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
 api-run: export FIMRA_NOAA_NODD_ENABLED := $(FIMRA_NOAA_NODD_ENABLED)
 api-run: export FIMRA_NOAA_NODD_POLL_INTERVAL := $(FIMRA_NOAA_NODD_POLL_INTERVAL)
 api-run: export FIMRA_NOAA_NODD_SATELLITES := $(FIMRA_NOAA_NODD_SATELLITES)
@@ -194,6 +195,18 @@ db-status: ## Show which database migrations are applied
 db-test: ## Check that migrations apply, roll back and reapply, then run the schema tests
 	$(GOOSE) up
 	$(GOOSE) reset
+	$(GOOSE) up-to 44
+	@echo "Checking migration 45 against populated schema 44"
+	@set -o pipefail; { \
+		cat db/migration-tests/00045-before.sql; \
+		for attempt in 1 2; do \
+			sed -n '/^-- +goose Up$$/,/^-- +goose Down$$/p' db/migrations/00045_installation_ingestion.sql; \
+		done; \
+		cat db/migration-tests/00045-up.sql db/migration-tests/00045-preserved.sql; \
+		sed -n '/^-- +goose Down$$/,$$p' db/migrations/00045_installation_ingestion.sql; \
+		cat db/migration-tests/00045-preserved.sql; \
+		echo 'ROLLBACK;'; \
+	} | $(PSQL)
 	$(GOOSE) up
 	@for f in db/tests/*.sql; do echo "Running $$f"; $(PSQL) < "$$f" || exit 1; done
 
@@ -239,7 +252,7 @@ api-test: ## Run the core API unit tests
 	cd services/api && go test ./...
 
 api-test-integration: mail-up push-up ## Test the core API against the migrated development stack
-	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
+	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
 
 noaa-nodd-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 noaa-nodd-test-integration: ## Test NOAA VIIRS ingestion and FIRMS links against a fake public bucket

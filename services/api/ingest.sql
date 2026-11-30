@@ -1,20 +1,25 @@
-WITH input AS (
-    SELECT *
+WITH input AS MATERIALIZED (
+    SELECT r.*,
+           ST_SetSRID(ST_Point(r.longitude, r.latitude), 4326) AS geom
     FROM jsonb_to_recordset($1::jsonb) AS r(
         source_key text, satellite text, instrument text, observed_at timestamptz,
         longitude float8, latitude float8, scan_m real, track_m real, brightness_k real,
         frp_mw real, confidence text, day_night text, raw jsonb
     )
+    WHERE $9::bytea IS NULL OR ST_Covers(ST_GeomFromEWKB($9), ST_SetSRID(ST_Point(r.longitude, r.latitude), 4326))
 ),
 inserted AS (
     INSERT INTO detections (source, product, source_key, satellite, instrument, observed_at,
                             geom, scan_m, track_m, brightness_k, frp_mw, confidence, day_night, raw,
                             ingest_run_id, workspace_id)
-    SELECT $2, $3, source_key, satellite, instrument, observed_at,
-           ST_SetSRID(ST_Point(longitude, latitude), 4326), scan_m, track_m,
+    SELECT DISTINCT ON (source_key) $2, $3, source_key, satellite, instrument, observed_at,
+           geom, scan_m, track_m,
            brightness_k, frp_mw, NULLIF(confidence, ''), NULLIF(day_night, ''), COALESCE(raw, '{}'),
            $5, $6
-    FROM input
+    FROM input i
+    WHERE NOT EXISTS (
+        SELECT FROM detections d WHERE (d.source, d.source_key) = ($2, i.source_key))
+    ORDER BY source_key, observed_at
     ON CONFLICT DO NOTHING
     RETURNING id, observed_at, geom, satellite, scan_m, track_m
 ),
@@ -68,41 +73,10 @@ linked AS (
     ORDER BY primary_id, primary_observed_at, distance_m, id
     ON CONFLICT DO NOTHING
     RETURNING detection_id, observed_at
-),
-matched AS (
-    INSERT INTO detection_matches (workspace_id, detection_id, observed_at, forest_class,
-                                   forest_distance_m, forest_feature_id, unit_paths, hierarchy,
-                                   hierarchy_unit_paths, triage_reason, layer_version_ids, matched_at,
-                                   beat_paths, boundary_snapshot)
-    SELECT m.workspace_id, m.detection_id, m.observed_at, m.forest_class,
-           m.forest_distance_m, m.forest_feature_id, m.unit_paths, m.hierarchy,
-           m.hierarchy_unit_paths, m.triage_reason, m.layer_version_ids, clock_timestamp(),
-           m.beat_paths, m.boundary_snapshot
-    FROM inserted d
-    JOIN workspaces w ON $6::uuid IS NULL OR w.id = $6::uuid
-    CROSS JOIN LATERAL classify_detection(w.id, d.id, d.observed_at, d.geom) m
-    -- A linked record shares the earlier record's matches.
-    WHERE NOT EXISTS (SELECT 1 FROM linked l WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at))
-    ON CONFLICT DO NOTHING
-    RETURNING detection_matches AS match
-),
-routes AS MATERIALIZED (
-    SELECT match, route.*,
-           CASE WHEN $2::text IN ('firms', 'noaa_nodd') THEN
-               lsasaf_confirm(match, d.geom, route.queue, route.hierarchy_id, route.unit_path)
-           END AS existing_alert
-    FROM matched CROSS JOIN LATERAL alert_route(match) route
-    JOIN inserted d ON (d.id,d.observed_at) = ((match).detection_id,(match).observed_at)
-),
-routed AS (
-    -- The alert insert trigger opens its workflow in this transaction.
-    INSERT INTO alerts (workspace_id, detection_id, observed_at, hierarchy, queue, hierarchy_id, unit_path,
-                        hierarchy_unit_paths, unit_paths, forest_class, triage_reason, layer_version_ids, boundary_snapshot)
-    SELECT (match).workspace_id, (match).detection_id, (match).observed_at, (match).hierarchy, queue, hierarchy_id, unit_path,
-           (match).hierarchy_unit_paths, (match).unit_paths, (match).forest_class, (match).triage_reason,
-           (match).layer_version_ids, (match).boundary_snapshot
-    FROM routes WHERE existing_alert IS NULL
-    ON CONFLICT DO NOTHING
 )
-SELECT (SELECT count(*) FROM inserted)::integer, (SELECT count(*) FROM matched)::integer,
-       (SELECT count(*) FROM linked)::integer;
+SELECT (SELECT count(*) FROM input)::integer, (SELECT count(*) FROM inserted)::integer,
+       (SELECT count(*) FROM linked)::integer, (SELECT max(observed_at) FROM input),
+       (SELECT jsonb_object_agg(satellite, newest) FROM (
+           SELECT COALESCE(NULLIF(satellite, ''), 'Unknown') AS satellite, max(observed_at) AS newest
+           FROM input WHERE $9::bytea IS NOT NULL GROUP BY 1
+       ) satellites);
