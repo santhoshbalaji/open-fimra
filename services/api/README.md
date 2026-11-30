@@ -367,6 +367,37 @@ A satellite observation can arrive through FIRMS near-real-time and standard-pro
 
 FIRMS near-real-time and standard-processing records match within half a pixel from the same satellite and UTC minute. The NOAA and FIRMS products for each JPSS satellite match within two minutes and half a pixel. The radius uses half the larger FIRMS pixel dimension when available, with a 187.5 m minimum. If FIRMS has no dimensions, the radius uses half the NOAA I-band along-scan dimension, with the same minimum. Each arriving record prefers an exact FIRMS counterpart when available and otherwise takes the nearest eligible NOAA or FIRMS counterpart.
 
+## Installation backfill
+
+In the public profile, a River job fills the configured `FIMRA_INGEST_BOUNDS` once for the installation. The default request covers the fire seasons since February 2024, through the current UTC day, for `VIIRS_NOAA20_SP`, `VIIRS_NOAA21_SP` and `MODIS_SP`. The bounds are a rectangle and can include observations across the border. Workspace matching is disabled.
+
+The job asks [FIRMS data availability](https://firms.modaps.eosdis.nasa.gov/api/data_availability/) for each product's published date range. Standard processing can lag by several months. From the day after its published end date, the job fills the gap using the matching NRT product wherever the [area API](https://firms.modaps.eosdis.nasa.gov/api/area/) still serves it. The live polls cover today and yesterday UTC. Dates absent from both archives remain unfilled and can be picked up by a later job. Queue the same range again as standard processing catches up. It imports the new SP records and keeps the corresponding NRT or NOAA aliases in `detection_links`. Count each linked primary and its aliases as a single observation. This keeps provisional NRT coverage available while allowing science queries to select SP records. Suomi NPP delivery has ended and its archive is opt-in via `--products`; MODIS coverage changes as Terra retires. [FIRMS archive notes](https://firms.modaps.eosdis.nasa.gov/download/) · [NASA Terra status](https://terra.nasa.gov/)
+
+### Run the job
+
+Apply migrations, start the public API with its configured bounds and `FIMRA_FIRMS_MAP_KEY`, then run these commands from the deployed checkout. Set `FIMRA_PUBLIC_ENV_FILE` to the absolute path of the existing public Compose env file.
+
+```sh
+public_compose() {
+  docker compose -p open-fimra-public --env-file "${FIMRA_PUBLIC_ENV_FILE:?}" \
+    -f deploy/compose/compose.public.yml "$@"
+}
+public_compose up -d --build --wait
+public_compose exec -T public-api fimra backfill
+public_compose exec -T public-api fimra backfill status
+public_compose logs --follow public-api
+```
+
+- **Start.** `fimra backfill --from 2024-02-01 --to YYYY-MM-DD --products VIIRS_NOAA20_SP,VIIRS_NOAA21_SP,MODIS_SP` overrides the defaults. Both dates are inclusive UTC dates. One archive request is active per installation. Submitting while a job is active prints that job's ID.
+- **Watch.** `fimra backfill status [JOB_ID]` reports River state, next scheduled time and progress in product-days. Compare available product-days with requested product-days to see how much upstream data was unavailable or left to the live window. The estimated finish uses the observed pace and assumes no further pauses or retries. Logs include the individual chunks and the rows inserted and linked. River retains the status snapshot as long as it retains the job. Chunk history is in `ingest_runs` under `kind = 'backfill'`, `coverage_key IS NOT NULL` and `workspace_id IS NULL`.
+- **Pause and resume.** Run `public_compose exec -T public-api fimra backfill pause` or replace `pause` with `resume`. Pause lets an in-flight chunk finish. It leaves the live queues running. Restarting the API also preserves checkpoints. After a hard stop, allow up to an hour for River to reclaim an interrupted job. To recover after retries are exhausted, queue the same request again. If the configured bounds change, queue a new request for those bounds.
+
+Each area chunk covers up to five UTC days. Its detection batches and success checkpoint commit together. Successfully covered days are skipped even when a new request overlaps them. Isolated chunk failures are recorded and retried with backoff in a later pass. A 429 yields the archive queue for at least ten minutes or the server's longer `Retry-After`. Live polls run on their own queue. `FIMRA_FIRMS_BACKFILL_BUDGET` is the archive share per ten minutes, accepts 25–4,500 and defaults to 1,500 estimated transactions. It paces requests at five units per product-day and five units per availability lookup, keeping room for polling and other processes on a shared staging key. NASA's actual charge varies with request size. Use a dedicated key for production. [FIRMS transaction examples](https://firms.modaps.eosdis.nasa.gov/content/academy/data_api/firms_api_use.html)
+
+### Capacity estimate
+
+For the default India box and roughly 1,030 days, allow about 625 area requests plus availability lookups. At five budget units per product-day, a full pass uses about 15,500 estimated transactions and takes at least 1 hour 43 minutes in pacing. Allow roughly 2–3 hours for the initial pass with healthy upstream responses and database writes. Budget for 1.5–4 million detections and roughly 1.5–4 GiB of steady-state PostgreSQL data and indexes, plus space for WAL, backups and later SP arrivals that link to stored NRT records. The row estimate extrapolates NASA's example of about 850 NOAA-20 detections per day for a larger South Asia box across both VIIRS satellites and MODIS, with room for seasonal variability. A synthetic monthly partition used about 705 bytes per row including indexes. The disk estimate rounds up to about 1 KiB per row for fuller source records and links. The job keeps a single area response in memory and writes batches of up to 2,000 rows. Detection months prune time queries, the GiST index serves spatial bounds, and the source/satellite/time B-tree serves per-satellite analyses. [NASA area API example](https://firms.modaps.eosdis.nasa.gov/content/academy/data_api/firms_api_use.html#api-area)
+
 ## NOAA VIIRS Enterprise Fire ingestion
 
 Set `FIMRA_NOAA_NODD_ENABLED=true` to start the River poller alongside FIRMS. It is off by default. `FIMRA_NOAA_NODD_POLL_INTERVAL` defaults to `5m` and accepts durations from `1m` to `30m`. `FIMRA_NOAA_NODD_SATELLITES` defaults to `n20,n21` and can be set to either satellite alone. The API reads anonymously from the public NOAA buckets. No access key or geo worker is needed.

@@ -113,12 +113,7 @@ func main() {
 	cfg := loadConfig()
 	var err error
 	switch cfg.profile {
-	case publicProfile:
-		if len(os.Args) > 1 {
-			logger.Error("API maintenance commands require the agency profile")
-			os.Exit(1)
-		}
-	case agencyProfile:
+	case publicProfile, agencyProfile:
 	default:
 		logger.Error("FIMRA_PROFILE must be agency or public")
 		os.Exit(1)

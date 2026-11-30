@@ -17,7 +17,9 @@ inserted AS (
            brightness_k, frp_mw, NULLIF(confidence, ''), NULLIF(day_night, ''), COALESCE(raw, '{}'),
            $5, $6
     FROM input i
-    WHERE NOT EXISTS (
+    -- FIRMS archive keys include the UTC acquisition minute, so the
+    -- partitioned unique constraint suffices for the historical batches.
+    WHERE $10::boolean OR NOT EXISTS (
         SELECT FROM detections d WHERE (d.source, d.source_key) = ($2, i.source_key))
     ORDER BY source_key, observed_at
     ON CONFLICT DO NOTHING
@@ -78,5 +80,5 @@ SELECT (SELECT count(*) FROM input)::integer, (SELECT count(*) FROM inserted)::i
        (SELECT count(*) FROM linked)::integer, (SELECT max(observed_at) FROM input),
        (SELECT jsonb_object_agg(satellite, newest) FROM (
            SELECT COALESCE(NULLIF(satellite, ''), 'Unknown') AS satellite, max(observed_at) AS newest
-           FROM input WHERE $9::bytea IS NOT NULL GROUP BY 1
+           FROM input WHERE $9::bytea IS NOT NULL AND NOT $10::boolean GROUP BY 1
        ) satellites);
