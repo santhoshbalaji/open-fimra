@@ -12,10 +12,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+)
+
+const (
+	agencyProfile = "agency"
+	publicProfile = "public"
 )
 
 type config struct {
+	profile     string
+	publishDir  string
 	databaseURL string
 	issuer      string
 	// discoveryURL is where the API reads the provider's keys. It defaults to
@@ -33,8 +42,20 @@ type config struct {
 }
 
 func loadConfig() config {
+	profile := envOr("FIMRA_PROFILE", agencyProfile)
+	if profile == publicProfile {
+		return config{
+			profile:     profile,
+			databaseURL: strings.TrimSpace(os.Getenv("FIMRA_DATABASE_URL")),
+			publishDir:  strings.TrimSpace(os.Getenv("FIMRA_PUBLISH_DIR")),
+			httpAddr:    envOr("FIMRA_HTTP_ADDR", "127.0.0.1:18090"),
+			firmsMapKey: strings.TrimSpace(os.Getenv("FIMRA_FIRMS_MAP_KEY")),
+			corsOrigins: envOr("FIMRA_PUBLISH_ORIGINS", "*"),
+		}
+	}
 	issuer := envOr("FIMRA_OIDC_ISSUER", "http://127.0.0.1:18180/realms/open-fimra")
 	return config{
+		profile:      profile,
 		databaseURL:  envOr("FIMRA_DATABASE_URL", "postgres://fimra:fimra-dev@127.0.0.1:15432/fimra?sslmode=disable"),
 		issuer:       issuer,
 		discoveryURL: envOr("FIMRA_OIDC_DISCOVERY_URL", issuer),
@@ -91,7 +112,18 @@ func main() {
 
 	cfg := loadConfig()
 	var err error
-	if raw := os.Getenv("FIMRA_EXPORT_TTL"); raw != "" {
+	switch cfg.profile {
+	case publicProfile:
+		if len(os.Args) > 1 {
+			logger.Error("API maintenance commands require the agency profile")
+			os.Exit(1)
+		}
+	case agencyProfile:
+	default:
+		logger.Error("FIMRA_PROFILE must be agency or public")
+		os.Exit(1)
+	}
+	if raw := os.Getenv("FIMRA_EXPORT_TTL"); cfg.profile == agencyProfile && raw != "" {
 		cfg.exportTTL, err = time.ParseDuration(raw)
 		if err != nil || cfg.exportTTL < time.Minute {
 			logger.Error("FIMRA_EXPORT_TTL must be a duration of at least one minute, such as 24h", "value", raw, "error", err)
@@ -110,11 +142,19 @@ func main() {
 }
 
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
-	pollSettings, err := readFIRMSPollSettings()
-	if err != nil {
-		return err
+	if cfg.profile == publicProfile {
+		if cfg.databaseURL == "" {
+			return fmt.Errorf("FIMRA_DATABASE_URL must point to a dedicated public database")
+		}
+		bounds, err := configuredIngestBounds()
+		if err != nil {
+			return err
+		}
+		if bounds == nil {
+			return fmt.Errorf("FIMRA_INGEST_BOUNDS is required in the public profile")
+		}
 	}
-	choices, err := loadFeedbackChoices(os.Getenv("FIMRA_SOURCE_FEEDBACK_CHOICES"))
+	pollSettings, err := readFIRMSPollSettings()
 	if err != nil {
 		return err
 	}
@@ -123,6 +163,9 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 
 	pool, err := openPool(startup, cfg.databaseURL)
 	if err != nil {
+		if cfg.profile == publicProfile {
+			return fmt.Errorf("could not configure the public database connection from FIMRA_DATABASE_URL")
+		}
 		return fmt.Errorf("could not configure the database connection: %w", err)
 	}
 	defer pool.Close()
@@ -130,9 +173,36 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		return fmt.Errorf("could not connect to the database: %w", err)
 	}
 
-	provider, err := discoverProvider(startup, cfg.discoveryURL)
-	if err != nil {
-		return fmt.Errorf("could not discover the OpenID Connect provider at %s: %w", cfg.discoveryURL, err)
+	var handler http.Handler
+	var jobs *river.Client[pgx.Tx]
+	if cfg.profile == publicProfile {
+		if err := checkPublicDatabase(startup, pool); err != nil {
+			return err
+		}
+		var files *os.Root
+		if cfg.publishDir != "" {
+			files, err = os.OpenRoot(cfg.publishDir)
+			if err != nil {
+				return fmt.Errorf("could not open FIMRA_PUBLISH_DIR: %w", err)
+			}
+			defer files.Close()
+		}
+		handler = newPublicHandler(pool, files, cfg.corsOrigins)
+		keys := newFIRMSKeys(pool, nil, cfg.firmsMapKey, nil)
+		keys.environmentOnly = true
+		keys.pollSettings = pollSettings
+		jobs, err = newProfileJobClient(pool, logger, keys, nil, pushSettings{}, publicProfile)
+		if err != nil {
+			return fmt.Errorf("could not configure the job queue: %w", err)
+		}
+		if cfg.firmsMapKey == "" {
+			logger.Info("FIRMS polling is off. Set FIMRA_FIRMS_MAP_KEY to enable it.")
+		}
+	} else {
+		handler, jobs, err = agencyRuntime(startup, pool, cfg, logger, pollSettings)
+		if err != nil {
+			return err
+		}
 	}
 
 	listener, err := new(net.ListenConfig).Listen(startup, "tcp", cfg.httpAddr)
@@ -141,40 +211,6 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}
 	defer listener.Close()
 
-	smtp, err := readSMTPConfig()
-	if err != nil {
-		return err
-	}
-	var email notificationChannel
-	if smtp != nil {
-		email = smtp
-	}
-	push, err := readPushSettings()
-	if err != nil {
-		return err
-	}
-	if !push.enabled() {
-		logger.Info("Push notifications are off. Set FIMRA_PUSH_SERVERS to the field app's push server to turn them on.")
-	}
-	secrets, err := readSettingsCipher()
-	if err != nil {
-		return err
-	}
-	if secrets == nil {
-		logger.Info("Encrypted settings are off because FIMRA_SETTINGS_KEY is empty. FIRMS keys cannot be saved in the wizard.")
-	}
-	setup, err := openSetup(startup, pool, cfg.setupCode, logger)
-	if err != nil {
-		return err
-	}
-	keys := newFIRMSKeys(pool, secrets, cfg.firmsMapKey, nil)
-	keys.pollSettings = pollSettings
-	auth := newAuthenticator(provider, cfg.issuer, cfg.audience, cfg.extraIssuers...)
-	auth.emailEnabled = email != nil
-	jobs, err := newJobClient(pool, logger, keys, email, push)
-	if err != nil {
-		return fmt.Errorf("could not configure the job queue: %w", err)
-	}
 	if err := jobs.Start(ctx); err != nil {
 		return fmt.Errorf("could not start the job queue: %w", err)
 	}
@@ -186,23 +222,16 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		}
 	}()
 
-	go runExportCleanup(ctx, pool, cfg.exportDir, logger)
-
-	attachments, maxAttachment, err := attachmentStoreFromEnv(os.Getenv)
-	if err != nil {
-		return err
-	}
-
-	if cfg.firmsMapKey == "" {
-		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
+	writeTimeout := 5 * time.Minute
+	if cfg.profile == agencyProfile {
+		writeTimeout = 15 * time.Second
+		go runExportCleanup(ctx, pool, cfg.exportDir, logger)
 	}
 
 	server := &http.Server{
-		Handler: newHandler(pool, auth, logger, cfg.corsOrigins, cfg.uploadDir, jobs,
-			withExports(cfg.exportDir, cfg.exportTTL), withSetup(setup, secrets, keys), withAttachments(attachments, maxAttachment), withPush(push),
-			func(a *api) { a.feedbackChoices = choices }),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       time.Minute,
 	}
 	served := make(chan error, 1)
@@ -221,4 +250,62 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		}
 		return nil
 	}
+}
+
+func agencyRuntime(ctx context.Context, pool *pgxpool.Pool, cfg config, logger *slog.Logger, pollSettings firmsPollSettings) (http.Handler, *river.Client[pgx.Tx], error) {
+	choices, err := loadFeedbackChoices(os.Getenv("FIMRA_SOURCE_FEEDBACK_CHOICES"))
+	if err != nil {
+		return nil, nil, err
+	}
+	provider, err := discoverProvider(ctx, cfg.discoveryURL)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not discover the OpenID Connect provider at %s: %w", cfg.discoveryURL, err)
+	}
+
+	smtp, err := readSMTPConfig()
+	if err != nil {
+		return nil, nil, err
+	}
+	var email notificationChannel
+	if smtp != nil {
+		email = smtp
+	}
+	push, err := readPushSettings()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !push.enabled() {
+		logger.Info("Push notifications are off. Set FIMRA_PUSH_SERVERS to the field app's push server to turn them on.")
+	}
+	secrets, err := readSettingsCipher()
+	if err != nil {
+		return nil, nil, err
+	}
+	if secrets == nil {
+		logger.Info("Encrypted settings are off because FIMRA_SETTINGS_KEY is empty. FIRMS keys cannot be saved in the wizard.")
+	}
+	setup, err := openSetup(ctx, pool, cfg.setupCode, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys := newFIRMSKeys(pool, secrets, cfg.firmsMapKey, nil)
+	keys.pollSettings = pollSettings
+	auth := newAuthenticator(provider, cfg.issuer, cfg.audience, cfg.extraIssuers...)
+	auth.emailEnabled = email != nil
+	jobs, err := newJobClient(pool, logger, keys, email, push)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not configure the job queue: %w", err)
+	}
+	attachments, maxAttachment, err := attachmentStoreFromEnv(os.Getenv)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if cfg.firmsMapKey == "" {
+		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
+	}
+
+	return newHandler(pool, auth, logger, cfg.corsOrigins, cfg.uploadDir, jobs,
+		withExports(cfg.exportDir, cfg.exportTTL), withSetup(setup, secrets, keys), withAttachments(attachments, maxAttachment), withPush(push),
+		func(a *api) { a.feedbackChoices = choices }), jobs, nil
 }

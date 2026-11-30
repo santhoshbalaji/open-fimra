@@ -193,6 +193,10 @@ func pollLSASAF(ctx context.Context, db lsasafDB, client *lsasaf.Client, rule ls
 		return nil, timing, readErr
 	})
 
+	if !workspaceMatching(ctx) {
+		return ingestErr
+	}
+
 	// Project validated scans after the installation commit. Pending scans
 	// remain identifiable per workspace if matching fails or a workspace is new.
 	return errors.Join(ingestErr, matchLSASAFScans(ctx, db, start, now, rule))
