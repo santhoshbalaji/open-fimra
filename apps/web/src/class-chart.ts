@@ -12,7 +12,7 @@ import { workspaceFormat } from './workspace-format';
       @for (row of rows(); track row.id) {
         <li class="grid gap-1">
           <div class="flex justify-between gap-2 text-body wrap-anywhere">
-            <span>{{ row.label }}</span><span class="font-semibold tabular-nums">{{ number(row.count) }}</span>
+            <span>{{ row.label }}</span><span class="font-mono tabular-nums">{{ number(row.count) }}</span>
           </div>
           <div class="h-3 overflow-hidden rounded-control bg-muted">
             <div class="h-full rounded-control" [style.width.%]="100 * row.count / maximum()"
@@ -22,7 +22,7 @@ import { workspaceFormat } from './workspace-format';
       }
     </ul>
     <p class="mt-3 flex justify-between gap-2 border-t border-divider pt-2 text-body font-semibold">
-      <span>{{ msg('Total detections') }}</span><span class="tabular-nums">{{ number(total()) }}</span>
+      <span>{{ msg('Total detections') }}</span><span class="font-mono tabular-nums">{{ number(total()) }}</span>
     </p>
   `
 })

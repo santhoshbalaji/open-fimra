@@ -634,6 +634,8 @@ class _Facts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final copy = fieldText(context);
+    final numericLabels = {copy.location, copy.fireStrength};
     final rows = <(String, String)>[
       (fieldText(context).forestClass, forestName(context, alert.forest, alert.forestClass)),
       for (final level in map.placeOrder(alert.placeHierarchy))
@@ -676,7 +678,17 @@ class _Facts extends StatelessWidget {
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final heading = Text(label, style: text.titleSmall);
-                          final detail = Text(value, style: text.bodyMedium);
+                          final detail = Text(
+                            value,
+                            style: numericLabels.contains(label)
+                                ? text.bodyMedium?.copyWith(
+                                    fontFamily: FimraFonts.data,
+                                    fontWeight: FontWeight.w400,
+                                    fontVariations: const [],
+                                    fontFeatures: FimraFonts.numeric,
+                                  )
+                                : text.bodyMedium,
+                          );
                           if (constraints.maxWidth < 280 || MediaQuery.textScalerOf(context).scale(16) > 20) {
                             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [heading, detail]);
                           }

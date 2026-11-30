@@ -42,8 +42,8 @@ PERSONAL_DATA = "This report contains no names, phone numbers or other personal 
 # Light-theme colours from docs/design-system/tokens.json. test_situation_report
 # checks them against that file.
 TOKENS = {
-    "text": "#141816", "textSecondary": "#56615b", "border": "#dde2de", "brand": "#1f5a70",
-    "brandSoft": "#e2ebee", "card": "#ffffff",
+    "text": "#14191b", "textSecondary": "#434e52", "border": "#dddad0", "brand": "#1f5a70",
+    "brandSoft": "#e3edf0", "card": "#ffffff",
 }
 C = {name: colors.HexColor(value) for name, value in TOKENS.items()}
 
@@ -52,8 +52,20 @@ with (ASSETS / "situation-report-symbols.json").open(encoding="utf-8") as file:
     SYMBOLS = json.load(file)
 with (ASSETS / "tokens.json").open(encoding="utf-8") as file:
     map_tokens = json.load(file)["map"]
-MAP_COLOURS = {key: colors.HexColor(value) for key, value in map_tokens["light"].items()}
-AGE_COLOURS = [colors.HexColor(value) for value in map_tokens["age"]["light"]]
+RGBA = re.compile(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)")
+
+
+def token_colour(value: str) -> colors.Color:
+    """Read a map token written as #rrggbb or rgba(r, g, b, a)."""
+    match = RGBA.fullmatch(value.strip())
+    if match:
+        red, green, blue, alpha = match.groups()
+        return colors.Color(int(red) / 255, int(green) / 255, int(blue) / 255, alpha=float(alpha))
+    return colors.HexColor(value)
+
+
+MAP_COLOURS = {key: token_colour(value) for key, value in map_tokens["light"].items()}
+AGE_COLOURS = [token_colour(value) for value in map_tokens["age"]["light"]]
 AGE_LABELS = [*map_tokens["age"]["steps"][:-1], "3 days or more"]
 
 FONT = "NotoSans"

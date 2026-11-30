@@ -45,12 +45,12 @@ const { stage } = Astro.props;
 <style>
   .source-layers-art, .source-terrain { display: block; width: 100%; height: auto; }
   .source-footprint, .source-location, .source-alias {
-    stroke: var(--heat); stroke-width: 1.6; vector-effect: non-scaling-stroke;
+    stroke: var(--site-heat); stroke-width: 1.6; vector-effect: non-scaling-stroke;
   }
-  .source-footprint { fill: color-mix(in srgb, var(--heat) 16%, transparent); }
-  .source-location { fill: var(--surface); }
-  .source-art-detail, .source-alias { stroke: var(--heat); stroke-dasharray: 3 3; }
+  .source-footprint { fill: color-mix(in srgb, var(--site-heat) 16%, transparent); }
+  .source-location { fill: var(--site-surface); }
+  .source-art-detail, .source-alias { stroke: var(--site-heat); stroke-dasharray: 3 3; }
   .earlier-footprint { fill: none; stroke-dasharray: 5 4; }
-  .terrain-wood { fill: color-mix(in srgb, var(--petrol) 11%, var(--petrolSoft)); }
-  .terrain-water { stroke: var(--petrol); stroke-opacity: .45; stroke-width: 3; }
+  .terrain-wood { fill: color-mix(in srgb, var(--site-accent) 11%, var(--site-selected)); }
+  .terrain-water { stroke: var(--site-accent); stroke-opacity: .45; stroke-width: 3; }
 </style>

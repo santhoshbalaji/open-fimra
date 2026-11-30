@@ -1,7 +1,10 @@
+import mapTokens from "../../../../docs/design-system/map-tokens.json";
 import { asset } from "./paths";
 import { Map } from "maplibre-gl";
 import type { FeatureCollection, LineString, Point } from "geojson";
 import { detections } from "./detections";
+
+const { ageColours, densityRamp, orbitalColours } = mapTokens;
 
 type Position = [number, number];
 interface Orbit {
@@ -51,7 +54,7 @@ export async function initGlobe(visual: HTMLElement) {
     style: {
       version: 8,
       projection: { type: "globe" },
-      sky: { "atmosphere-blend": 1, "sky-color": "#0a1721", "horizon-color": "#527c99" },
+      sky: { "atmosphere-blend": 1, "sky-color": orbitalColours.sky, "horizon-color": orbitalColours.horizon },
       sources: {
         marble: {
           type: "raster",
@@ -64,9 +67,9 @@ export async function initGlobe(visual: HTMLElement) {
       },
       layers: [
         { id: "night", type: "raster", source: "marble", paint: { "raster-brightness-max": .86 } },
-        { id: "track", type: "line", source: "track", paint: { "line-color": "#afd5e8", "line-width": 1, "line-dasharray": [2, 3], "line-opacity": .75 } },
-        { id: "heat-halo", type: "circle", source: "heat", paint: { "circle-color": "#fa8c79", "circle-radius": 5, "circle-blur": 1, "circle-opacity": .6 } },
-        { id: "heat-core", type: "circle", source: "heat", paint: { "circle-color": ["step", ["get", "m0"], "#c9958a", 30, "#ffaf97", 150, "#ffe6bc"], "circle-radius": ["step", ["get", "m0"], 1, 30, 1.4, 150, 2.5], "circle-opacity": .9 } },
+        { id: "track", type: "line", source: "track", paint: { "line-color": orbitalColours.track, "line-width": 1, "line-dasharray": [2, 3], "line-opacity": .75 } },
+        { id: "heat-halo", type: "circle", source: "heat", paint: { "circle-color": ageColours.dark[0], "circle-radius": 5, "circle-blur": 1, "circle-opacity": .6 } },
+        { id: "heat-core", type: "circle", source: "heat", paint: { "circle-color": ["step", ["get", "m0"], densityRamp.dark[1], 30, densityRamp.dark[2], 150, densityRamp.dark[3]], "circle-radius": ["step", ["get", "m0"], 1, 30, 1.4, 150, 2.5], "circle-opacity": .9 } },
       ],
     },
   });
@@ -123,7 +126,7 @@ export async function initGlobe(visual: HTMLElement) {
     if (month !== previousMonth) {
       const count = ["get", `m${month}`] as const;
       for (const layer of ["heat-halo", "heat-core"]) map.setFilter(layer, [">", [...count], 0]);
-      map.setPaintProperty("heat-core", "circle-color", ["step", count, "#c9958a", 30, "#ffaf97", 150, "#ffe6bc"]);
+      map.setPaintProperty("heat-core", "circle-color", ["step", count, densityRamp.dark[1], 30, densityRamp.dark[2], 150, densityRamp.dark[3]]);
       map.setPaintProperty("heat-core", "circle-radius", ["step", count, 1, 30, 1.4, 150, 2.5]);
       previousMonth = month;
       period.textContent = `${["NOV", "DEC", "JAN", "FEB", "MAR", "APR", "MAY", "JUN"][month]} · CUMULATIVE`;

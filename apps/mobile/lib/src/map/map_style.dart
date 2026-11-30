@@ -69,12 +69,7 @@ Map<String, Object?> mapStyle({
                 'properties': {
                   'id': alert.detectionId,
                   'forest_class': alert.forestClass,
-                  'age': switch (now.difference(alert.observedAt).inHours) {
-                    < 6 => 0,
-                    < 24 => 1,
-                    < 72 => 2,
-                    _ => 3,
-                  },
+                  'age': fireAgeCutoffs.where((limit) => now.difference(alert.observedAt).inHours >= limit).length,
                 },
               },
           ]),

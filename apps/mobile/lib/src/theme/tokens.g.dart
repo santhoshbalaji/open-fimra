@@ -47,6 +47,12 @@ class FimraPalette {
          mapForest: neutralMark,
          mapAgeOutline: card,
          mapSelection: brand,
+         textMuted: textSecondary,
+         surfaceSubtle: brandSoft,
+         surfaceHover: brandSoft,
+         actionHover: brand,
+         warningText: text,
+         treeCover: neutralMark,
        );
 
   const FimraPalette._roles({
@@ -65,6 +71,12 @@ class FimraPalette {
     required this.focus,
     required this.successText,
     required this.shadow,
+    required this.textMuted,
+    required this.surfaceSubtle,
+    required this.surfaceHover,
+    required this.actionHover,
+    required this.warningText,
+    required this.treeCover,
     required this.mapBackground,
     required this.mapLine,
     required this.neutralMark,
@@ -90,6 +102,12 @@ class FimraPalette {
   final Color focus;
   final Color successText;
   final Color shadow;
+  final Color textMuted;
+  final Color surfaceSubtle;
+  final Color surfaceHover;
+  final Color actionHover;
+  final Color warningText;
+  final Color treeCover;
   final Color mapBackground;
   final Color mapLine;
   final Color neutralMark;
@@ -112,74 +130,86 @@ class FimraPalette {
 }
 
 const lightPalette = FimraPalette._roles(
-  canvas: Color(0xFFF5F6F4),
+  canvas: Color(0xFFF6F5F0),
   surface: Color(0xFFFFFFFF),
-  text: Color(0xFF141816),
-  textSecondary: Color(0xFF56615B),
-  divider: Color(0xFFDDE2DE),
+  text: Color(0xFF14191B),
+  textSecondary: Color(0xFF434E52),
+  divider: Color(0xFFDDDAD0),
   action: Color(0xFF1F5A70),
   actionText: Color(0xFFFFFFFF),
-  selected: Color(0xFFE2EBEE),
-  danger: Color(0xFF9D2626),
+  selected: Color(0xFFE3EDF0),
+  danger: Color(0xFFA62218),
   scrim: Color(0x59000000),
   surfaceRaised: Color(0xFFFFFFFF),
-  controlBoundary: Color(0xFF737F78),
+  controlBoundary: Color(0xFF6D7A7E),
   focus: Color(0xFF1F5A70),
-  successText: Color(0xFF246526),
+  successText: Color(0xFF1D6438),
   shadow: Color(0xFF000000),
-  mapBackground: Color(0xFFE9ECE8),
-  mapLine: Color(0xFFCFD5D0),
-  neutralMark: Color(0xFF7A857F),
-  mapLand: Color(0xFFFFFFFF),
-  mapForest: Color(0xFF1AA373),
-  mapAgeOutline: Color(0xFF26180F),
+  textMuted: Color(0xFF5B676B),
+  surfaceSubtle: Color(0xFFECEAE2),
+  surfaceHover: Color(0xFFE5E2D8),
+  actionHover: Color(0xFF17485A),
+  warningText: Color(0xFF8E5200),
+  treeCover: Color(0xFF246548),
+  mapBackground: Color(0xFFCDE0E8),
+  mapLine: Color(0xFF6E8C98),
+  neutralMark: Color(0xFF5F6F76),
+  mapLand: Color(0xFFEFECE3),
+  mapForest: Color(0xFF246548),
+  mapAgeOutline: Color(0xFF211B18),
   mapSelection: Color(0xFF1F5A70),
-  fireAge: [Color(0xFF8F1D14), Color(0xFFC8401F), Color(0xFFCB602D), Color(0xFFCB8154)],
+  fireAge: [Color(0xFFA61C14), Color(0xFFBF3510), Color(0xFFB57816), Color(0xFF7A6859)],
   chart: [
-    Color(0xFF2A78D6),
-    Color(0xFFEB6834),
-    Color(0xFF1AA373),
-    Color(0xFFBB8500),
-    Color(0xFFD96995),
-    Color(0xFF008300),
-    Color(0xFF6250D6),
-    Color(0xFFE34948),
+    Color(0xFF2765A1),
+    Color(0xFFA6421E),
+    Color(0xFF495A61),
+    Color(0xFF8E6100),
+    Color(0xFFA43B69),
+    Color(0xFF4A6718),
+    Color(0xFF5946A3),
+    Color(0xFFA62218),
   ],
 );
 
 const darkPalette = FimraPalette._roles(
-  canvas: Color(0xFF121413),
-  surface: Color(0xFF1B1E1C),
-  text: Color(0xFFEEF1EF),
-  textSecondary: Color(0xFFA7B1AB),
-  divider: Color(0xFF2D3430),
-  action: Color(0xFF97B5C1),
-  actionText: Color(0xFF0A1A23),
-  selected: Color(0xFF1C2B31),
-  danger: Color(0xFFFFA5A5),
+  canvas: Color(0xFF0C1317),
+  surface: Color(0xFF121C22),
+  text: Color(0xFFEDF2F4),
+  textSecondary: Color(0xFFA9BAC2),
+  divider: Color(0xFF23333C),
+  action: Color(0xFF7AC4DC),
+  actionText: Color(0xFF07141A),
+  selected: Color(0xFF172D38),
+  danger: Color(0xFFF77F76),
   scrim: Color(0x85000000),
-  surfaceRaised: Color(0xFF242925),
-  controlBoundary: Color(0xFF87938B),
-  focus: Color(0xFFABD6E7),
-  successText: Color(0xFF9BDB92),
+  surfaceRaised: Color(0xFF18252D),
+  controlBoundary: Color(0xFF657D89),
+  focus: Color(0xFF7AC4DC),
+  successText: Color(0xFF69CE90),
   shadow: Color(0xFF000000),
-  mapBackground: Color(0xFF1F2422),
-  mapLine: Color(0xFF2F3632),
-  neutralMark: Color(0xFF8B958F),
-  mapLand: Color(0xFF1B1E1C),
-  mapForest: Color(0xFF199E70),
-  mapAgeOutline: Color(0xFFEEF1EF),
-  mapSelection: Color(0xFF97B5C1),
-  fireAge: [Color(0xFFFFB38A), Color(0xFFF0834A), Color(0xFFD1552A), Color(0xFFB44F31)],
+  textMuted: Color(0xFF8397A1),
+  surfaceSubtle: Color(0xFF18252D),
+  surfaceHover: Color(0xFF1F303A),
+  actionHover: Color(0xFF96D3E7),
+  warningText: Color(0xFFEAB455),
+  treeCover: Color(0xFF52B788),
+  mapBackground: Color(0xFF081218),
+  mapLine: Color(0xFF3C5D6C),
+  neutralMark: Color(0xFF7A8F9A),
+  mapLand: Color(0xFF18252C),
+  mapForest: Color(0xFF52B788),
+  mapAgeOutline: Color(0xFFEDF2F4),
+  mapSelection: Color(0xFF7AC4DC),
+  fireAge: [Color(0xFFFF785A), Color(0xFFF5A44D), Color(0xFFE4CA6A), Color(0xFFA99888)],
   chart: [
-    Color(0xFF3987E5),
-    Color(0xFFD95926),
-    Color(0xFF199E70),
-    Color(0xFFC98500),
-    Color(0xFFD55181),
-    Color(0xFF0CA30C),
-    Color(0xFF9085E9),
-    Color(0xFFE66767),
+    Color(0xFF79B3F0),
+    Color(0xFFF5A16F),
+    Color(0xFF96B0BD),
+    Color(0xFFEAB455),
+    Color(0xFFEA8CB8),
+    Color(0xFF9CCE6C),
+    Color(0xFFB6A5F4),
+    Color(0xFFF77F76),
   ],
 );
 
@@ -203,6 +233,13 @@ abstract final class FimraLogoColours {
 
 /// Labels for the fire-age steps, in the same order as the colours.
 const fireAgeSteps = ['under 6 hours', '6 to 24 hours', '1 to 3 days', '3 to 7 days'];
+const fireAgeCutoffs = [6, 24, 72];
+
+abstract final class FimraFonts {
+  static const ui = 'Inter';
+  static const data = 'IBM Plex Mono';
+  static const numeric = [FontFeature.tabularFigures(), FontFeature('lnum')];
+}
 
 /// One step of the type scale.
 class FimraTypeStep {
@@ -226,7 +263,7 @@ abstract final class FimraSize {
   /// Smallest touch target on the phone app, in logical pixels.
   static const double touchTarget = 48;
   static const double spaceUnit = 4;
-  static const spaceSteps = [4, 8, 12, 16, 24, 32, 48];
+  static const spaceSteps = [4, 8, 12, 16, 24, 32, 48, 64, 96];
   static const double focusWidth = 3;
   static const double focusOffset = 2;
   static const double radiusControl = 6;
@@ -251,10 +288,12 @@ abstract final class FimraElevation {
 }
 
 abstract final class FimraMotion {
-  static const control = Duration(milliseconds: 100);
-  static const menu = Duration(milliseconds: 100);
-  static const dialog = Duration(milliseconds: 200);
+  static const control = Duration(milliseconds: 120);
+  static const menu = Duration(milliseconds: 120);
+  static const dialog = Duration(milliseconds: 220);
   static const reduced = Duration(milliseconds: 0);
+  static const camera = Duration(milliseconds: 750);
+  static const trace = Duration(milliseconds: 600);
 }
 
-const mapForestOpacity = 0.34;
+const mapForestOpacity = 0.2;

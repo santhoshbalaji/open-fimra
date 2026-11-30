@@ -1,4 +1,5 @@
 ---
+import Raster from "./Raster.astro";
 import { asset } from "../lib/paths";
 import { weeklyHeat } from "../lib/heat";
 import { live, snapshotLabel } from "../lib/live";
@@ -28,11 +29,11 @@ const fmt = new Intl.NumberFormat("en-IN");
       <div class="map-stage">
         <div class="map-label mono"><span>VIIRS · NOAA‑20 / 21</span><span>ROLLING 7 DAYS</span></div>
         <div class="map-image">
-          <img class="map-terrain" loading="lazy" alt="" width="640" height="640" src={asset("media/terrain.webp")} />
+          <Raster name="terrain" class="map-terrain" />
           <img class="tree-layer" loading="lazy" alt="" width="936" height="936" src={asset("data/tree-cover.webp")} />
           {live.count !== null && live.count > 0 && <img loading="lazy" alt="Satellite detections over tree cover, grouped into hexagons across India." width="780" height="780" src={asset("data/live-map.svg")} />}
         </div>
-        <div class="map-key mono"><span><b class="forest-key"></b>Tree cover</span><span><b class="heat-key"></b>1 → {weeklyHeat.ceiling}+ / cell · log scale</span></div>
+        <div class="map-key mono"><span><b class="forest-key"></b>Tree cover</span><span><b class="heat-key"></b>1 → {weeklyHeat.at(-1)}+ / cell</span></div>
       </div>
       <figcaption class="map-meta">
         <div class="map-readout">

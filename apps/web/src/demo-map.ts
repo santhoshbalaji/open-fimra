@@ -617,7 +617,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   private updateLayers(map: LibreMap, theme: Theme, url: string | null): void {
     const changed = theme !== this.appliedTheme;
     if (changed) {
-      map.setPaintProperty('selected-detection-edge', 'circle-stroke-color', mapColours[theme].ageOutline);
+      map.setPaintProperty('selected-detection-edge', 'circle-stroke-color', mapColours[theme].selectionHalo);
       map.setPaintProperty('selected-detection', 'circle-stroke-color', mapColours[theme].selection);
       map.setPaintProperty('incident-members', 'circle-stroke-color', mapColours[theme].selection);
       map.setPaintProperty('possible-fire-fill', 'fill-color', mapColours[theme].selection);
@@ -738,7 +738,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
         map.addSource('incident-members', { type: 'geojson', data: pointCollection([]) });
         map.addSource('reported-incidents', { type: 'geojson', data: pointCollection([]) });
         map.addLayer({ id: 'selected-detection-edge', type: 'circle', source: 'selection',
-          paint: { 'circle-radius': 11, 'circle-opacity': 0, 'circle-stroke-width': 5, 'circle-stroke-color': mapColours[theme].ageOutline }
+          paint: { 'circle-radius': 11, 'circle-opacity': 0, 'circle-stroke-width': 5, 'circle-stroke-color': mapColours[theme].selectionHalo }
         });
         map.addLayer({ id: 'selected-detection', type: 'circle', source: 'selection',
           paint: { 'circle-radius': 12, 'circle-opacity': 0, 'circle-stroke-width': 3, 'circle-stroke-color': mapColours[theme].selection }
