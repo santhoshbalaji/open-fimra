@@ -459,7 +459,7 @@ func (a api) loadSetupState(ctx context.Context, s setupContext) (setupState, er
 	if err != nil {
 		return state, fmt.Errorf("collect the setup steps: %w", err)
 	}
-	state.FIRMS, err = a.firmsStatus(ctx, s.workspaceID.String())
+	state.FIRMS, err = a.firmsStatus(ctx)
 	return state, err
 }
 

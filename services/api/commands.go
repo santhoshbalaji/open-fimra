@@ -211,7 +211,7 @@ func backfillCommand(ctx context.Context, cfg config, args []string) error {
 		if err != nil {
 			return err
 		}
-		fetch, available, err = newFIRMSKeys(pool, secrets, cfg.firmsMapKey, nil).backfillClient(ctx, job.WorkspaceID)
+		fetch, available, err = newFIRMSKeys(pool, secrets, cfg.firmsMapKey, nil).backfillClient(ctx)
 		if err != nil {
 			return fmt.Errorf("%w; save a key in the wizard, set FIMRA_FIRMS_MAP_KEY, or use -fixtures to read files", err)
 		}

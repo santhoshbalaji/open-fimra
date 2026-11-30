@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -78,53 +77,26 @@ func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	)), nil
 }
 
-func pollNODD(ctx context.Context, db interface {
-	ingestDB
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, client *nodd.Client, satellites []nodd.Satellite, now time.Time) error {
-	rows, err := db.Query(ctx, `
-		SELECT id::text, ST_XMin(boundary), ST_YMin(boundary), ST_XMax(boundary), ST_YMax(boundary)
-		FROM workspaces WHERE boundary IS NOT NULL AND NOT ST_IsEmpty(boundary) ORDER BY slug`)
-	if err != nil {
-		return fmt.Errorf("read NOAA workspace bounds: %w", err)
-	}
-	areas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (workspaceArea, error) {
-		var a workspaceArea
-		err := row.Scan(&a.id, &a.box.West, &a.box.South, &a.box.East, &a.box.North)
-		return a, err
-	})
-	if err != nil {
-		return fmt.Errorf("collect NOAA workspace bounds: %w", err)
-	}
-	if len(areas) == 0 {
-		return nil
-	}
-	boxes := make([]firms.Bounds, len(areas))
-	for i, area := range areas {
-		boxes[i] = area.box
+func pollNODD(ctx context.Context, db ingestDB, client *nodd.Client, satellites []nodd.Satellite, now time.Time) error {
+	coverage, err := loadIngestCoverage(ctx, db)
+	if err != nil || coverage.shape == nil {
+		return err
 	}
 	start := now.Add(-noddWindow)
 	var failures []error
 	for _, sat := range satellites {
-		var observations [][]firms.Observation
-		var fetchErr error
-		for i, area := range areas {
-			_, err := runIngest(ctx, db, ingestRun{
-				WorkspaceID: &area.id, Source: nodd.Source, Product: sat.Product,
-				WindowStart: start, WindowEnd: now, AllowPartial: true,
-			}, func(ctx context.Context) ([]firms.Observation, error) {
-				// Every workspace has its own run, with a single shared fetch.
-				if observations == nil && fetchErr == nil {
-					observations, fetchErr = client.Fetch(ctx, sat, start, now, boxes)
-				}
-				if observations == nil {
-					return nil, fetchErr
-				}
-				return observations[i], fetchErr
-			})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("poll %s for workspace %s: %w", sat.Product, area.id, err))
+		_, err := runIngest(ctx, db, ingestRun{
+			Kind: runPoll, Coverage: coverage.shape, Source: nodd.Source, Product: sat.Product,
+			WindowStart: start, WindowEnd: now, AllowPartial: true,
+		}, func(ctx context.Context) ([]firms.Observation, error) {
+			batches, err := client.Fetch(ctx, sat, start, now, []firms.Bounds{coverage.box})
+			if len(batches) == 0 {
+				return nil, err
 			}
+			return batches[0], err
+		})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("poll %s: %w", sat.Product, err))
 		}
 	}
 	return errors.Join(failures...)

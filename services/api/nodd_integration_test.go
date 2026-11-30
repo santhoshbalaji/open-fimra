@@ -113,9 +113,9 @@ func TestNODDIntegration(t *testing.T) {
 		t.Fatalf("got %d NOAA detections, %d links, %d alerts near the first pixel, %d links to NOAA-20: %v",
 			detections, links, alerts, sameRoot, err)
 	}
-	// The default demo workspace sorts first and owns the inserting polls.
-	insertingWorkspace := seedPrefix + "01"
-	facts, err := loadFeedFacts(ctx, tx, &insertingWorkspace, time.Now().UTC(), defaultFIRMSProducts())
+	// The demo workspace sees locally observed records from the installation polls.
+	demoWorkspace := seedPrefix + "01"
+	facts, err := loadFeedFacts(ctx, tx, &demoWorkspace, time.Now().UTC(), defaultFIRMSProducts())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
@@ -71,7 +70,7 @@ func (*firmsPollWorker) Timeout(*river.Job[firmsPollArgs]) time.Duration {
 
 func (w *firmsPollWorker) Work(ctx context.Context, job *river.Job[firmsPollArgs]) error {
 	// A late tick is disposable. A second worker can discard ticks while an
-	// earlier poll is still processing its workspaces.
+	// earlier poll is still running.
 	if time.Since(job.ScheduledAt) >= w.keys.pollSettings.interval || !w.mu.TryLock() {
 		return nil
 	}
@@ -112,115 +111,60 @@ func discardFIRMSPollConn(ctx context.Context, conn *pgxpool.Conn) {
 	_ = conn.Hijack().Close(closeCtx)
 }
 
-type workspaceArea struct {
-	id  string
-	box firms.Bounds
-}
-
-type pollArea struct {
-	key  [32]byte
-	box  firms.Bounds
-	days int
-}
-
 type pollFeed struct {
-	pollArea
-	workspace, product string
+	key     [32]byte
+	area    [32]byte
+	product string
 }
 
-type firmsPollDB interface {
-	ingestDB
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
-func (w *firmsPollWorker) poll(ctx context.Context, db firmsPollDB, now time.Time) error {
+func (w *firmsPollWorker) poll(ctx context.Context, db ingestDB, now time.Time) error {
 	previous := w.previous
 	w.previous = make(map[pollFeed]time.Time)
-	rows, err := db.Query(ctx, `
-		SELECT id::text, ST_XMin(boundary), ST_YMin(boundary), ST_XMax(boundary), ST_YMax(boundary)
-		FROM workspaces WHERE boundary IS NOT NULL AND NOT ST_IsEmpty(boundary) ORDER BY slug`)
-	if err != nil {
-		return fmt.Errorf("read FIRMS workspace bounds: %w", err)
+	coverage, err := loadIngestCoverage(ctx, db)
+	if err != nil || coverage.shape == nil {
+		return err
 	}
-	areas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (workspaceArea, error) {
-		var a workspaceArea
-		err := row.Scan(&a.id, &a.box.West, &a.box.South, &a.box.East, &a.box.North)
-		return a, err
-	})
-	if err != nil {
-		return fmt.Errorf("collect FIRMS workspace bounds: %w", err)
+	key, source, keyErr := w.keys.keyFrom(ctx, db)
+	if source == keyMissing {
+		return nil
 	}
-
-	type group struct {
-		area       pollArea
-		key        string
-		keyErr     error
-		workspaces []string
-	}
-	var groups []*group
-	byArea := make(map[pollArea]*group)
-	for _, area := range areas {
-		key, source, err := w.keys.keyFrom(ctx, db, area.id)
-		if source == keyMissing {
-			continue
-		}
-		id := pollArea{key: sha256.Sum256([]byte(key)), box: area.box, days: firms.Days}
-		if err != nil {
-			groups = append(groups, &group{area: id, keyErr: fmt.Errorf("read the FIRMS map key: %w", err), workspaces: []string{area.id}})
-			continue
-		}
-		g := byArea[id]
-		if g == nil {
-			g = &group{area: id, key: key}
-			byArea[id] = g
-			groups = append(groups, g)
-		}
-		g.workspaces = append(g.workspaces, area.id)
-	}
-
+	client := w.keys.client(key)
+	keyDigest, areaDigest := sha256.Sum256([]byte(key)), sha256.Sum256(coverage.shape)
 	now = now.UTC()
 	var failures []error
-	for _, group := range groups {
-		client := w.keys.client(group.key)
-		for _, product := range w.keys.pollSettings.products {
-			// Keep one result (including any failure) until every workspace
-			// using this request has recorded its own run.
-			var observations []firms.Observation
-			var fetchedAt time.Time
-			readErr := group.keyErr
-			fetched := false
-			for _, workspace := range group.workspaces {
-				if ctx.Err() != nil {
-					return errors.Join(append(failures, ctx.Err())...)
-				}
-				feed := pollFeed{pollArea: group.area, workspace: workspace, product: product}
-				run := ingestRun{WorkspaceID: &workspace, Source: firms.Source, Product: product,
-					WindowStart: firms.Day(now).AddDate(0, 0, 1-group.area.days), WindowEnd: now}
-				_, err := runIngestTimed(ctx, db, run, func(ctx context.Context) ([]firms.Observation, fetchTiming, error) {
-					if !fetched && readErr == nil {
-						fetched = true
-						observations, readErr = client.Fetch(ctx, product, group.area.box)
-						if readErr == nil {
-							readErr = db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&fetchedAt)
-						}
-					}
-					timing := fetchTiming{fetchedAt: fetchedAt}
-					prior := previous[feed]
-					gap, interval := fetchedAt.Sub(prior), w.keys.pollSettings.interval
-					// A failed or missed poll, a restart, or a changed request
-					// leaves no recent comparable baseline.
-					if !prior.IsZero() && gap > 0 && gap-interval <= interval {
-						timing.previousFetchedAt = &prior
-					}
-					return observations, timing, readErr
-				})
-				if err != nil {
-					failures = append(failures, fmt.Errorf("poll %s for workspace %s: %w", product, workspace, err))
-					continue
-				}
-				w.previous[feed] = fetchedAt
-			}
+	for _, product := range w.keys.pollSettings.products {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
 		}
+		feed := pollFeed{keyDigest, areaDigest, product}
+		run := ingestRun{Kind: runPoll, Coverage: coverage.shape, Source: firms.Source, Product: product,
+			WindowStart: firms.Day(now).AddDate(0, 0, 1-firms.Days), WindowEnd: now}
+		var fetchedAt time.Time
+		_, err := runIngestTimed(ctx, db, run, func(ctx context.Context) ([]firms.Observation, fetchTiming, error) {
+			if keyErr != nil {
+				return nil, fetchTiming{}, keyErr
+			}
+			observations, err := client.Fetch(ctx, product, coverage.box)
+			if err != nil {
+				return nil, fetchTiming{}, err
+			}
+			if err := db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&fetchedAt); err != nil {
+				return nil, fetchTiming{}, err
+			}
+			timing := fetchTiming{fetchedAt: fetchedAt}
+			prior := previous[feed]
+			gap, interval := fetchedAt.Sub(prior), w.keys.pollSettings.interval
+			// Missed polls, restarts and coverage or key changes reset the baseline.
+			if !prior.IsZero() && gap > 0 && gap <= 2*interval {
+				timing.previousFetchedAt = &prior
+			}
+			return observations, timing, nil
+		})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("poll %s: %w", product, err))
+			continue
+		}
+		w.previous[feed] = fetchedAt
 	}
 	return errors.Join(failures...)
 }

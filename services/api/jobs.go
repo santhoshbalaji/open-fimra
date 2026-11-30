@@ -28,9 +28,12 @@ func (*heartbeatWorker) Work(context.Context, *river.Job[heartbeatArgs]) error {
 }
 
 // newJobClient starts the FIRMS poller and backfill workers when keys is not
-// nil. Each poll reads every workspace's key from its settings, so a key
+// nil. Each poll reads the installation key from settings, so a key
 // saved in the wizard takes effect at the next poll without a restart.
 func newJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKeys, email notificationChannel, push pushSettings) (*river.Client[pgx.Tx], error) {
+	if _, err := configuredIngestBounds(); err != nil {
+		return nil, err
+	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &heartbeatWorker{})
 	river.AddWorker(workers, &rematchWorker{pool: pool})
@@ -46,6 +49,18 @@ func newJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKeys, emai
 			&river.PeriodicJobOpts{RunOnStart: true},
 		),
 	}
+
+	const ingestMatch = "ingest_match"
+	queues[ingestMatch] = river.QueueConfig{MaxWorkers: 1}
+	river.AddWorker(workers, &ingestMatchWorker{db: pool})
+	periodic = append(periodic, river.NewPeriodicJob(
+		river.PeriodicInterval(time.Minute),
+		func() (river.JobArgs, *river.InsertOpts) {
+			return ingestMatchArgs{}, &river.InsertOpts{Queue: ingestMatch, MaxAttempts: 1,
+				UniqueOpts: river.UniqueOpts{ByPeriod: time.Minute}}
+		},
+		&river.PeriodicJobOpts{RunOnStart: true},
+	))
 
 	// Feed health is checked even without a map key: a feed that stopped
 	// because its key was removed is a silent failure too.
