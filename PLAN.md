@@ -630,7 +630,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | 0.4 | Share Meteosat pixels and footprints across workspaces. Remove the workspace prefix from source keys and fix duplicates in overlapping workspaces. Merged in #110. | 0.3 |
 | 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. Merged in #109. | 0.3 |
 | 0.6 | Build and version reference data outside the repository. Include server-only boundaries, Local Government Directory codes, WorldCover fractions, coastline and basemap data. | 0.1 |
-| 0.7 | Stage the separate public stack behind access control to test the deployment. | 0.5 |
+| 0.7 | Stage the separate public stack behind access control to test the deployment. Staged on a local-only host; a private hostname follows before launch. | 0.5 |
 
 #### Design track
 
