@@ -138,7 +138,7 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 					return err
 				}
 				latest = observed
-			} else if err := insertDetections(ctx, tx, id, run, observations, &counts, &latest, &bySatellite); err != nil {
+			} else if err := storeDetectionBatches(ctx, tx, id, run, observations, &counts, &latest, &bySatellite); err != nil {
 				return err
 			} else if workspaceMatching(ctx) && counts.Inserted > counts.Linked {
 				if _, err := tx.Exec(ctx, "INSERT INTO detection_match_runs (ingest_run_id) VALUES ($1)", id); err != nil {
@@ -182,6 +182,38 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 		err = errors.Join(err, fmt.Errorf("record ingest failure: %w", recordErr))
 	}
 	return ingestCounts{Fetched: counts.Fetched}, fmt.Errorf("ingest run %d: %w", id, err)
+}
+
+func (run ingestRun) installationBackfill() bool {
+	return run.Kind == runBackfill && run.Source == firms.Source && run.WorkspaceID == nil && len(run.Coverage) > 0
+}
+
+func storeDetectionBatches(ctx context.Context, tx pgx.Tx, id int64, run ingestRun, observations []firms.Observation,
+	counts *ingestCounts, latest **time.Time, bySatellite *[]byte) error {
+	if !run.installationBackfill() {
+		return insertDetections(ctx, tx, id, run, observations, counts, latest, bySatellite)
+	}
+	// Keep the SQL working set bounded, and commit all batches with the
+	// successful run marker so a restart never advances a partial chunk.
+	const batchSize = 2000
+	*counts, *latest = ingestCounts{}, nil
+	for len(observations) > 0 {
+		size := min(batchSize, len(observations))
+		var batch ingestCounts
+		var recent *time.Time
+		if err := insertDetections(ctx, tx, id, run, observations[:size], &batch, &recent, bySatellite); err != nil {
+			return err
+		}
+		counts.Fetched += batch.Fetched
+		counts.Inserted += batch.Inserted
+		counts.Duplicates += batch.Duplicates
+		counts.Linked += batch.Linked
+		if recent != nil && (*latest == nil || recent.After(**latest)) {
+			*latest = recent
+		}
+		observations = observations[size:]
+	}
+	return nil
 }
 
 func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun, observations []firms.Observation, counts *ingestCounts, latest **time.Time, bySatellite *[]byte) error {
@@ -231,7 +263,7 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 		return fmt.Errorf("disable JIT for detection ingest: %w", err)
 	}
 	crossSource, crossProducts := noddCounterparts(run.Source, run.Product)
-	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope, crossProducts, crossSource, run.Coverage).
+	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope, crossProducts, crossSource, run.Coverage, run.installationBackfill()).
 		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite)
 	if err != nil {
 		return fmt.Errorf("insert and link detections: %w", err)

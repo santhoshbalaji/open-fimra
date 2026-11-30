@@ -130,10 +130,35 @@ func (a Area) get(ctx context.Context, endpoint string, cost int, what string) (
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
+		if res.StatusCode == http.StatusTooManyRequests {
+			return nil, &RateLimitError{What: what, RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		}
 		return nil, fmt.Errorf("FIRMS %s request returned HTTP %d", what, res.StatusCode)
 	}
 	return res.Body, nil
 }
+
+// RateLimitError carries the server's cooldown without retaining the URL.
+type RateLimitError struct {
+	What       string
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("FIRMS %s request returned HTTP 429", e.What)
+}
+
+func retryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return at.Sub(now)
+	}
+	return 0
+}
+
+var ErrUnavailable = errors.New("FIRMS availability has no row")
 
 // ParseAvailability reads the data availability CSV and returns the date
 // range for product.
@@ -155,7 +180,7 @@ func ParseAvailability(input io.Reader, product string) (first, last time.Time, 
 	for {
 		values, err := reader.Read()
 		if errors.Is(err, io.EOF) {
-			return first, last, fmt.Errorf("FIRMS availability has no row for %s", product)
+			return first, last, fmt.Errorf("%w for %s", ErrUnavailable, product)
 		}
 		if err != nil {
 			return first, last, fmt.Errorf("read FIRMS availability: %w", err)

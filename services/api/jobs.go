@@ -124,6 +124,15 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 			// Backfill has its own queue so that a long backfill never delays a poll.
 			queues[backfillQueue] = river.QueueConfig{MaxWorkers: 1}
 			river.AddWorker(workers, &firmsBackfillWorker{db: pool, keys: keys})
+		} else if profile == publicProfile {
+			budget, err := installationBackfillBudget()
+			if err != nil {
+				return nil, err
+			}
+			queues[installationBackfillQueue] = river.QueueConfig{MaxWorkers: 1}
+			river.AddWorker(workers, &installationBackfillWorker{
+				db: pool, keys: keys, budget: budget, logger: logger, wait: waitForArchive,
+			})
 		}
 		periodic = append(periodic, river.NewPeriodicJob(
 			river.PeriodicInterval(interval),

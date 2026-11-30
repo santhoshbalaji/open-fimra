@@ -23,6 +23,12 @@ const (
 )
 
 func runCommand(ctx context.Context, cfg config, args []string) error {
+	if args[0] == "backfill" {
+		return installationBackfillCommand(ctx, cfg, args[1:])
+	}
+	if cfg.profile == publicProfile {
+		return errors.New("use the backfill command in the public profile")
+	}
 	switch args[0] {
 	case "ingest-firms":
 		return ingestCommand(ctx, cfg, args)
