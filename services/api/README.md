@@ -69,7 +69,10 @@ GET, HEAD and their preflights are enabled for these files only. Set
 It defaults to `*`. The public profile has no dynamic data API.
 
 See the [public Compose stack](../../deploy/README.md#public-fire-map-stack)
-for the separate database, migrations and Caddy origin. Run
+for the separate database, migrations and Caddy origin. See the
+[geo worker guide](../geo-worker/README.md#satellite-footprints-and-tree-cover)
+for `FIMRA_REFERENCE_DIR`, footprint and tree-cover batches, the calibration
+command and fixed-heat review. Run
 `make public-profile-test-integration` against the backend stack to test the
 public runtime on a fresh test database.
 

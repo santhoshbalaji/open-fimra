@@ -508,6 +508,19 @@ geo-test: ## Run the geo worker unit tests in the GDAL container
 	$(GEO_COMPOSE) build geo-worker
 	$(GEO_COMPOSE) run --rm --no-deps $(FORM_EXAMPLES_MOUNT) $(DESIGN_TOKENS_MOUNT) geo-worker python -m unittest discover -v
 
+.PHONY: detection-enrichment-test
+detection-enrichment-test: ## Test shared footprints, classification and fixed heat on a migrated worktree database
+ifeq ($(FIMRA_SHARED),1)
+detection-enrichment-test: | worktree-db-owned
+	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
+	$(GEO_COMPOSE) build geo-worker
+	$(GEO_COMPOSE) run --rm --no-deps -e FIMRA_ENRICHMENT_TEST=1 geo-worker python -m unittest -v test_detection_enrichment
+else
+detection-enrichment-test:
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
 geo-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 geo-test-integration: export FIMRA_OIDC_ISSUER := $(FIMRA_OIDC_ISSUER)
 geo-test-integration: export FIMRA_OIDC_AUDIENCE := $(FIMRA_OIDC_AUDIENCE)

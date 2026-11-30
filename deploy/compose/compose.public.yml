@@ -69,6 +69,32 @@ services:
       timeout: 3s
       retries: 10
 
+  public-enrichment:
+    profiles: [enrichment]
+    build:
+      context: ../../services/geo-worker
+      additional_contexts:
+        form-schema: ../../packages/form-schema
+        design-system: ../../docs/design-system
+        report-locales: ../../apps/web/public/locales
+    depends_on:
+      public-migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *public-database
+      FIMRA_REFERENCE_DIR: /reference
+    volumes:
+      - type: bind
+        source: ${FIMRA_REFERENCE_DIR:-/srv/fire-map/reference}
+        target: /reference
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["python", "detection_enrichment.py", "watch"]
+    mem_limit: 512m
+    read_only: true
+    restart: unless-stopped
+
   public-web:
     image: caddy:2.10-alpine
     depends_on:

@@ -25,6 +25,141 @@ and alert history. The worker handles the upload and review. The API publishes
 the version and re-matches detections through the Go job queue. See the
 [API guide](../api/README.md#layer-imports) for the upload form.
 
+## Satellite footprints and tree cover
+
+The public Compose stack includes an optional `public-enrichment` worker.
+Set `FIMRA_REFERENCE_DIR` in the public environment file to the absolute
+path to the [reference root](../../tools/reference-data/README.md) or to a
+particular build directory. The worker opens the tree-cover COG read-only
+and pins the version from `manifest.json`. For a native Python run, set
+`FIMRA_DATABASE_URL` or the PostgreSQL connection environment variables
+and run `python services/geo-worker/detection_enrichment.py --help`.
+
+The worker stores footprints for shared VIIRS, MODIS, Sentinel-3 SLSTR and
+Meteosat detections. It uses feed scan and track sizes in metres, including
+the NOAA NODD dimensions derived from pixel position. Missing or invalid
+dimensions fall back to 375 m for VIIRS and 1 km for MODIS and SLSTR. A
+`scan_azimuth_deg` value, when supplied as degrees clockwise from true
+north, sets the angle of the scan edge. Current feeds without that bearing
+use a WGS 84 rectangle with scan east–west and track north–south. This is an
+approximation of the actual swath. Meteosat uses the native geometry already
+stored in `lsasaf_footprints`. Detections from that feed without a native
+polygon wait for it to become available.
+
+Each ingestion transaction queues the new shared detection IDs. A separate
+bootstrap cursor covers rows already present at migration time. The jobs
+commit at most 1,000 rows at a time by default and can restart from the last
+completed batch. They use a single worker and a 64 MiB GDAL cache. The worker
+reads only the COG cells overlapping each footprint. For axis-aligned
+rectangles it calculates the overlap directly, and for other shapes it
+intersects the polygon with the raster cells. Both paths area-weight the
+cells by latitude.
+
+`shared_detection_enrichment` exposes geometry, method and version, and the
+share of **Tree cover (ESA WorldCover 2021)** as a percentage. A missing raster
+cell anywhere inside a footprint makes the share unknown. The worker records
+the reference and sampling versions even for these footprints. It resamples
+when either version changes. The threshold comparison is inclusive, and
+`in_tree_cover` is unknown until there is an activated threshold for the
+reference and sampling version and a covered footprint. Agency point matching
+and routing still use their existing rules and can use this view as extra
+evidence.
+
+### Run after the archive backfill
+
+From the repository root on the public host, set the existing public
+Compose project and environment file. Set `BACKFILL_FROM` and
+`BACKFILL_UNTIL` to the UTC dates for the archive coverage, with
+`BACKFILL_UNTIL` exclusive. Set `CALIBRATION_DIR` to an absolute path
+outside the repository and outside the public file directory.
+
+```sh
+public_compose() {
+  docker compose -p "${PUBLIC_PROJECT:-open-fimra-public}" --env-file "$PUBLIC_ENV" \
+    -f deploy/compose/compose.public.yml "$@"
+}
+enrich() {
+  public_compose run --rm --no-deps public-enrichment python detection_enrichment.py "$@"
+}
+
+public_compose run --rm --build public-migrate
+public_compose build public-enrichment
+enrich footprints
+enrich shares
+
+mkdir -p "$CALIBRATION_DIR"
+public_compose run --rm --no-deps --user "$(id -u):$(id -g)" \
+  -v "$CALIBRATION_DIR:/reports" public-enrichment \
+  python detection_enrichment.py calibrate \
+  --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL" --output-dir /reports
+enrich fixed-heat --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL"
+```
+
+Calibration reads shared FIRMS standard-processing detections in that
+window. It reports distributions and threshold counts overall, by month,
+by satellite and by month and satellite in `tree-cover-calibration.md`
+and `tree-cover-calibration.json`. It compares up to 5,000 deterministically
+sampled footprints at 75% and 125% of their linear size. The recommendation
+favors thresholds close to majority tree cover with low sensitivity to
+these size changes. Review local evidence alongside the report before
+activating a threshold. To activate the chosen percentage with a new,
+immutable version, run these commands:
+
+```sh
+enrich set-threshold --version "$THRESHOLD_VERSION" --threshold "$THRESHOLD_PERCENT"
+enrich shares
+public_compose --profile enrichment up -d public-enrichment
+```
+
+The service processes new detections and follows the reference's
+`current` pointer when mounted by its root. Re-run calibration and set a
+new threshold version when the reference changes. These jobs fill the
+database for later publication.
+
+### Batch timings
+
+On an Apple M2 Pro with the worker and shared PostGIS in OrbStack, a
+single process enriched 40,000 synthetic detections against the
+read-only `india-v1` COG. The detections were 80% VIIRS and 20% MODIS,
+spread across the reference bounds. The geometry batch ran at about
+4,120 detections per second and the share batch at about 1,138
+detections per second, including database reads and writes. At those
+rates, one million detections take about 4 minutes for footprints
+and 15 minutes for shares. Disk speed, locality, and the number of
+rotated or native Meteosat footprints affect the share rate. On a
+separate warm-cache sample of 10,000 rectangles, direct overlap
+ran at about 5,678 per second and polygon intersection at about
+735 per second.
+
+The calibration report took 8.4 seconds for this archive with its
+5,000-footprint sample. Fixed-heat detection scanned the same
+archive in 1.4 seconds. Calibration keeps the sample size fixed as
+the archive grows. Both commands also scan the selected time window.
+
+### Review fixed-heat sites
+
+The detector looks for low tree-cover detections in the same 500 m
+equal-area grid cell. It requires 12 distinct observation days in at least
+eight months, at least 300 days between first and last observation, and at
+least three observed months outside the fire season. The default
+off-season is July through December. Set `--off-season-months` to the
+months appropriate for the study area. Use at least 330 days of input.
+`--max-tree-cover` defaults to 10%. The detector excludes Meteosat pixels
+because their coarse footprints offer weak evidence for such small sites.
+A grid boundary can split nearby observations into separate candidates.
+
+The `fixed_heat_sites` table stores the grid cell, review status and
+evidence including observation days per month, observed tree-cover range
+and detector settings. Review `active` candidates and set their
+`review_status` to `confirmed` or `rejected` by grid cell. The view marks
+low-share detections in an active, confirmed cell with the flag and reason.
+A rerun preserves reviews for the same reference, sampling method and
+detector settings. It deactivates sites that no longer satisfy the evidence
+requirements for the chosen window.
+
+Run the synthetic database workflow with `make detection-enrichment-test`
+after `make worktree-db` in a shared-stack worktree.
+
 ## How imports work
 
 - The API saves each file under a generated name in `FIMRA_UPLOAD_DIR`.
