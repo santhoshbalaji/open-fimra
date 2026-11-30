@@ -369,7 +369,7 @@ A routed FIRMS, NOAA NODD or manual observation can confirm a watch when its poi
 
 Feed health reports the latest valid scan (including empty scans), expected-but-missing slots over the last day after a 45-minute publication allowance, and slot-to-first-listing P50/P95 over seven days. Initial catch-up can raise those listing times because they measure when this installation first saw the slot. The shared FIRMS latency metrics also report observation-to-fetch and observation-to-match for fire detections from comparable polls. Startup catch-up, retries of previously listed files, and polls after an outage can establish new baselines. The source is delayed after 45 minutes without a scan and quiet after 90 minutes; transport failures use the workspace's normal failure threshold.
 
-Migration 46 merges historical workspace copies and retains a mapping from their old detection IDs to the shared IDs. Take a database backup before applying it. A populated installation must restore its version 45 backup to roll back this migration.
+Migration 46 merges historical workspace copies and retains a mapping from their old detection IDs to the shared IDs. Take a database backup before applying it. An installation with shared Meteosat data must restore its version 45 backup to roll back this migration.
 
 Credit **EUMETSAT LSA SAF**, MSG-IODC FRP-PIXEL (**Demonstration**), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Footprints are derived from the product grid. See the [product catalogue](https://lsa-saf.eumetsat.int/en/data/products/fire-products/) and [Wooster et al. (2015), doi:10.5194/acp-15-13217-2015](https://doi.org/10.5194/acp-15-13217-2015).
 
