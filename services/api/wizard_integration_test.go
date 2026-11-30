@@ -419,13 +419,13 @@ func TestWizardIntegration(t *testing.T) {
 			t.Fatalf("the saved key must pass the test: %+v", test)
 		}
 		var stored []byte
-		if err := pool.QueryRow(ctx, "SELECT ciphertext FROM workspace_settings_secrets").Scan(&stored); err != nil ||
+		if err := pool.QueryRow(ctx, "SELECT ciphertext FROM installation_settings_secrets").Scan(&stored); err != nil ||
 			bytes.Contains(stored, []byte(testMapKey)) {
 			t.Fatalf("the key must be stored encrypted: %v", err)
 		}
-		// Older installations keep working with the environment variable.
-		if _, source, err := newFIRMSKeys(pool, secrets, "environmentkey000000", nil).key(ctx, "00000000-0000-4000-8000-000000000000"); err != nil || source != keyFromEnvironment {
-			t.Fatalf("a workspace without a saved key must fall back to FIMRA_FIRMS_MAP_KEY: %s %v", source, err)
+		// The installation setting takes precedence over the environment fallback.
+		if _, source, err := newFIRMSKeys(pool, secrets, "environmentkey000000", nil).key(ctx); err != nil || source != keyFromSettings {
+			t.Fatalf("expected the saved installation key: %s %v", source, err)
 		}
 		call("state.admin", http.MethodPost, base+"/setup/steps/firms", map[string]string{"status": "done"}, http.StatusOK, nil)
 	})
@@ -557,9 +557,9 @@ func TestWizardIntegration(t *testing.T) {
 		}
 		var runs, inserted int
 		if err := pool.QueryRow(ctx, `
-			SELECT count(*), COALESCE(sum(inserted), 0) FROM ingest_runs r JOIN workspaces w ON w.id = r.workspace_id
-			WHERE w.slug = $1 AND r.status = 'succeeded' AND r.kind = 'poll'
-		`, slug).Scan(&runs, &inserted); err != nil || runs != len(keys.liveProducts()) || inserted != 11 {
+			SELECT count(*), COALESCE(sum(inserted), 0) FROM ingest_runs r
+			WHERE r.installation_poll AND r.workspace_id IS NULL AND r.status = 'succeeded' AND r.kind = 'poll'
+		`).Scan(&runs, &inserted); err != nil || runs != len(keys.liveProducts()) || inserted != 11 {
 			t.Fatalf("expected %d successful polls inserting 11 detections, got %d and %d (%v)", len(keys.liveProducts()), runs, inserted, err)
 		}
 		for _, tc := range []struct {

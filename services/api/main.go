@@ -194,7 +194,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}
 
 	if cfg.firmsMapKey == "" {
-		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so only workspaces with a FIRMS key saved in settings are polled")
+		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
 	}
 
 	server := &http.Server{

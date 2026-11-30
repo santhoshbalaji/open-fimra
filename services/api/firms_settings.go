@@ -23,8 +23,7 @@ var firmsKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 
 const firmsTestProduct = "VIIRS_NOAA20_NRT"
 
-// firmsKeys finds the map key for a workspace: the encrypted key saved in its
-// settings first, then FIMRA_FIRMS_MAP_KEY for installations set up before
+// firmsKeys finds the installation map key: the encrypted settings value first, then FIMRA_FIRMS_MAP_KEY for installations set up before
 // settings existed. Every client for the same key shares one rate limiter, so
 // polls, backfills and connection tests stay inside NASA's limit together.
 type firmsKeys struct {
@@ -47,19 +46,19 @@ func newFIRMSKeys(db rowQuerier, c *settingsCipher, fallback string, transport h
 	}
 }
 
-// Sources of a workspace's FIRMS key.
+// Sources of the installation FIRMS key.
 const (
 	keyFromSettings    = "settings"
 	keyFromEnvironment = "environment"
 	keyMissing         = "none"
 )
 
-func (k *firmsKeys) key(ctx context.Context, workspaceID string) (string, string, error) {
-	return k.keyFrom(ctx, k.db, workspaceID)
+func (k *firmsKeys) key(ctx context.Context) (string, string, error) {
+	return k.keyFrom(ctx, k.db)
 }
 
-func (k *firmsKeys) keyFrom(ctx context.Context, db rowQuerier, workspaceID string) (string, string, error) {
-	value, found, err := loadSecret(ctx, db, k.cipher, workspaceID, firmsSecret)
+func (k *firmsKeys) keyFrom(ctx context.Context, db rowQuerier) (string, string, error) {
+	value, found, err := loadInstallationFIRMSSecret(ctx, db, k.cipher)
 	if found || err != nil {
 		return value, keyFromSettings, err
 	}
@@ -81,9 +80,9 @@ func (k *firmsKeys) client(key string) firms.Area {
 	return firms.NewArea(key, k.transport).WithLimiter(limiter)
 }
 
-// area returns a FIRMS client for the workspace, or ok = false without a key.
-func (k *firmsKeys) area(ctx context.Context, workspaceID string) (firms.Area, bool, error) {
-	key, source, err := k.key(ctx, workspaceID)
+// area returns a FIRMS client, or ok = false without a key.
+func (k *firmsKeys) area(ctx context.Context) (firms.Area, bool, error) {
+	key, source, err := k.key(ctx)
 	if err != nil || source == keyMissing {
 		return firms.Area{}, false, err
 	}
@@ -96,8 +95,8 @@ type firmsStatus struct {
 	Encryption bool   `json:"encryption"`
 }
 
-func (a api) firmsStatus(ctx context.Context, workspaceID string) (firmsStatus, error) {
-	saved, err := readSecretStatus(ctx, a.pool, workspaceID, firmsSecret)
+func (a api) firmsStatus(ctx context.Context) (firmsStatus, error) {
+	saved, err := readFIRMSSecretStatus(ctx, a.pool)
 	status := firmsStatus{secretStatus: saved, Source: keyMissing, Encryption: a.secrets != nil}
 	switch {
 	case saved.Set:
@@ -113,7 +112,7 @@ func (a api) settingsError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "Could not handle the workspace settings.")
 }
 
-// firmsSettings serves GET, PUT and DELETE for the workspace's FIRMS key.
+// firmsSettings serves GET, PUT and DELETE for the installation FIRMS key.
 func (a api) firmsSettings(w http.ResponseWriter, r *http.Request) {
 	workspace, ok := a.layerAdmin(w, r)
 	if !ok {
@@ -145,7 +144,7 @@ func (a api) firmsSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			return saveSecret(ctx, tx, a.secrets, workspace.String(), firmsSecret, key, caller.Subject)
+			return saveFIRMSSecret(ctx, tx, a.secrets, workspace.String(), key, caller.Subject)
 		})
 		if err != nil {
 			a.settingsError(w, err)
@@ -154,17 +153,17 @@ func (a api) firmsSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		_, err := a.pool.Exec(ctx, `
 			WITH removed AS (
-				DELETE FROM workspace_settings_secrets WHERE workspace_id = $1 AND name = $3 RETURNING workspace_id
+				DELETE FROM installation_settings_secrets WHERE name = $3 RETURNING name
 			)
 			INSERT INTO audit_log (workspace_id, actor_kind, actor_id, action, target_type, target_id)
-			SELECT workspace_id, 'user', $2, 'settings.secret_delete', 'workspace_secret', $3 FROM removed
+			SELECT $1::uuid, 'user', $2, 'settings.secret_delete', 'installation_secret', name FROM removed
 		`, workspace, caller.Subject, firmsSecret)
 		if err != nil {
 			a.settingsError(w, err)
 			return
 		}
 	}
-	status, err := a.firmsStatus(ctx, workspace.String())
+	status, err := a.firmsStatus(ctx)
 	if err != nil {
 		a.settingsError(w, err)
 		return
@@ -191,7 +190,7 @@ func (a api) firmsTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	key, source, err := a.firms.key(ctx, workspace.String())
+	key, source, err := a.firms.key(ctx)
 	if err != nil {
 		a.logger.Error("Could not read the FIRMS key", "workspace", workspace.String(), "error", err)
 		writeJSON(w, http.StatusOK, firmsTestResult{Source: source,
@@ -210,7 +209,7 @@ func (a api) firmsTest(w http.ResponseWriter, r *http.Request) {
 	caller := ctx.Value(identityKey{}).(identity)
 	if _, err := a.pool.Exec(ctx, `
 		INSERT INTO audit_log (workspace_id, actor_kind, actor_id, action, target_type, target_id, details)
-		VALUES ($1, 'user', $2, 'settings.firms_test', 'workspace_secret', $3, jsonb_build_object('ok', $4::boolean))
+		VALUES ($1, 'user', $2, 'settings.firms_test', 'installation_secret', $3, jsonb_build_object('ok', $4::boolean))
 	`, workspace, caller.Subject, firmsSecret, result.OK); err != nil {
 		a.settingsError(w, err)
 		return
@@ -239,14 +238,14 @@ func (k *firmsKeys) liveProducts() []string {
 	return k.pollSettings.products
 }
 
-// backfillClient returns the backfill fetchers for a workspace.
-func (k *firmsKeys) backfillClient(ctx context.Context, workspaceID string) (fetchRange, availableDays, error) {
-	area, ok, err := k.area(ctx, workspaceID)
+// backfillClient returns fetchers using the installation FIRMS key.
+func (k *firmsKeys) backfillClient(ctx context.Context) (fetchRange, availableDays, error) {
+	area, ok, err := k.area(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !ok {
-		return nil, nil, errors.New("no FIRMS map key is saved for this workspace and FIMRA_FIRMS_MAP_KEY is empty")
+		return nil, nil, errors.New("no FIRMS map key is saved for this installation and FIMRA_FIRMS_MAP_KEY is empty")
 	}
 	return area.FetchRange, area.Availability, nil
 }

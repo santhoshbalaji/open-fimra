@@ -78,7 +78,7 @@ Forest jurisdiction and civil administration are independent hierarchies. A dist
 
 ### 4.1 Overview
 
-Both editions share connectors and normalisation. Ingestion runs independently of workspaces and inserts and links detections. Workspace matching, routing and alerts run separately, preserving agency behaviour.
+Both editions share connectors and normalisation. Each installation polls one coverage area and stores and links detections. A separate step matches the detections to agency workspaces and runs routing and alerts.
 
 Open FIMRA Fire Map ingests detections across India. A publisher writes versioned static files to disk. The CDN serves these files and the Astro site. The beta has no public dynamic API. The public deployment has its own database, credentials, queues, storage and backups, separate from all agency data.
 
@@ -215,14 +215,14 @@ Meet WCAG 2.2 AA in light and dark themes. On a phone, the first load is at most
 
 1. Request a free MAP_KEY at `https://firms.modaps.eosdis.nasa.gov/api/map_key/` using a department mailbox, not a personal address. The key arrives by email.
 2. Paste the key into *Settings → Data sources → NASA FIRMS*. It is stored encrypted and never shown again. The key appears in the request URL, so it is removed from all logs.
-3. Choose the satellites and press *Test connection*. The platform works out the bounding box from the agency's boundary, fetches by that box, then clips precisely in the database.
+3. Choose the satellites and press *Test connection*. The installation requests the bounding box of its coverage area. By default the area is the union of workspace boundaries and their configured margins. Set an explicit box for India-wide ingestion.
 4. Each installation uses its own key. No shared key ships with the code. Keep polling within NASA's per-key transaction limit.
 
 Before a key is entered, an installation can show recent fires from NASA's public regional files.
 
 **Safe to repeat.** Every import can be re-run without creating duplicate detections, alerts or notifications. Detections from different sources are all kept. Where two sources report the same satellite observation, they are linked and shown as "also reported by", not as independent confirmation, because FSI, NRSC and NASA often process the same satellite pass.
 
-**Feed health.** The platform shows the latest successful fetch, the latest observation and the delay for each source. If a source goes quiet during fire season, administrators are alerted. Silent failure in peak season is the largest operational risk.
+**Feed health.** The installation records the latest successful fetch, newest observation and delay by source and satellite. Each agency workspace applies its own feed-health thresholds and fire season. Silent failure in peak season is the largest operational risk.
 
 **Geostationary watch.** A first Meteosat hit goes to the control-room watch list with all overlapping beat candidates. Repeated hits in two of three valid consecutive scans can raise a duty alert for review. An independent point within the footprint can confirm the case and supply its location. Track scan availability separately from the latest fire detection.
 
@@ -245,7 +245,7 @@ Before a key is entered, an installation can show recent fires from NASA's publi
 
 ### 5.3 Spatial filtering and enrichment
 
-For each new batch of detections, per workspace:
+After the shared observations are stored and linked, each workspace matches the new detections. Publishing a layer can replay detections already in the store within the requested replay window. Existing alerts keep their routing and workflow history. The matching step applies:
 
 1. **Area check.** Keep points inside the workspace boundary plus a small margin.
 2. **Forest class.** Each detection gets one class:
@@ -626,7 +626,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 |---|---|---|
 | 0.1 | Record the two editions, owner decisions, publication policy and rights register in this plan. | Owner decisions |
 | 0.2 | Fix NOAA VIIRS confidence and pixel sizes. Merged in #100. | |
-| 0.3 | Make ingestion independent of workspaces. Insert and link detections over an India-wide area. Run workspace matching and alerts separately and check agency behaviour. | 0.1 |
+| 0.3 | Make ingestion independent of workspaces. Insert and link detections over an India-wide area. Run workspace matching and alerts separately and check agency behaviour. Merged in #107. | 0.1 |
 | 0.4 | Share Meteosat pixels and footprints across workspaces. Remove the workspace prefix from source keys and fix duplicates in overlapping workspaces. | 0.3 |
 | 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. | 0.3 |
 | 0.6 | Build and version reference data outside the repository. Include server-only boundaries, Local Government Directory codes, WorldCover fractions, coastline and basemap data. | 0.1 |

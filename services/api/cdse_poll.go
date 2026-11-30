@@ -2,17 +2,14 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -100,168 +97,83 @@ func cdseCredential(name string) (string, error) {
 	return value, nil
 }
 
-type cdseDB interface {
-	ingestDB
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
-func pollCDSE(ctx context.Context, db cdseDB, client *cdse.Client, now time.Time) error {
+func pollCDSE(ctx context.Context, db ingestDB, client *cdse.Client, now time.Time) error {
+	coverage, err := loadIngestCoverage(ctx, db)
+	if err != nil || coverage.shape == nil {
+		return err
+	}
 	var failures []error
 	for _, satellite := range cdse.Satellites {
-		if err := pollCDSEProduct(ctx, db, client, satellite, now); err != nil {
+		if err := pollCDSEProduct(ctx, db, client, satellite, now, coverage); err != nil {
 			failures = append(failures, fmt.Errorf("poll %s: %w", cdse.Product(satellite), err))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func pollCDSEProduct(ctx context.Context, db cdseDB, client *cdse.Client, satellite string, now time.Time) error {
+func pollCDSEProduct(ctx context.Context, db ingestDB, client *cdse.Client, satellite string, now time.Time, coverage ingestCoverage) error {
 	product := cdse.Product(satellite)
-	rows, err := db.Query(ctx, `
-		SELECT w.id::text, ST_XMin(w.boundary), ST_YMin(w.boundary), ST_XMax(w.boundary), ST_YMax(w.boundary),
-		    GREATEST($3::timestamptz, COALESCE(cursor.window_end - make_interval(secs => $4), first_poll.window_start, $5))
-		FROM workspaces w
-		LEFT JOIN LATERAL (
-		    SELECT r.window_end FROM ingest_runs r
-		    WHERE r.workspace_id = w.id AND r.source = 'cdse' AND r.product = $1 AND r.kind = 'poll'
-		      AND r.status = 'succeeded' AND r.window_end <= $2
-		    ORDER BY r.started_at DESC, r.id DESC LIMIT 1
-		) cursor ON true
-		LEFT JOIN LATERAL (
-		    SELECT r.window_start FROM ingest_runs r
-		    WHERE cursor.window_end IS NULL AND r.workspace_id = w.id AND r.source = 'cdse'
-		      AND r.product = $1 AND r.kind = 'poll' AND r.window_end <= $2
-		    ORDER BY r.started_at, r.id LIMIT 1
-		) first_poll ON true
-		WHERE w.boundary IS NOT NULL AND NOT ST_IsEmpty(w.boundary)
-		ORDER BY w.slug`, product, now, now.Add(-cdseArchive), cdseOverlap.Seconds(), now.Add(-cdseInitialWindow))
+	var start time.Time
+	err := db.QueryRow(ctx, `
+		WITH runs AS MATERIALIZED (
+		    SELECT window_start, window_end, started_at, id, status, installation_poll, workspace_id, coverage_key
+		    FROM ingest_runs
+		    WHERE (kind, source, product) = ('poll', 'cdse', $1) AND window_end <= $2
+		)
+		SELECT GREATEST($3::timestamptz, COALESCE(
+		    (SELECT window_end - make_interval(secs => $4) FROM runs
+		     WHERE installation_poll AND coverage_key = $6 AND status = 'succeeded'
+		     ORDER BY started_at DESC, id DESC LIMIT 1),
+		    -- Resume from the least advanced workspace on the first installation poll.
+		    (SELECT min(window_end) - make_interval(secs => $4) FROM (
+		         SELECT DISTINCT ON (workspace_id) window_end FROM runs
+		         WHERE workspace_id IS NOT NULL AND status = 'succeeded'
+		           AND NOT EXISTS (SELECT FROM runs WHERE installation_poll AND status = 'succeeded')
+		         ORDER BY workspace_id, started_at DESC, id DESC
+		     ) legacy),
+		    (SELECT window_start FROM runs WHERE coverage_key = $6
+		     ORDER BY started_at, id LIMIT 1),
+		    (SELECT window_start FROM runs WHERE workspace_id IS NOT NULL
+		     AND NOT EXISTS (SELECT FROM runs WHERE installation_poll AND status = 'succeeded') ORDER BY started_at, id LIMIT 1), $5))
+	`, product, now, now.Add(-cdseArchive), cdseOverlap.Seconds(), now.Add(-cdseInitialWindow), coverageKey(coverage.shape)).Scan(&start)
 	if err != nil {
-		return fmt.Errorf("read CDSE workspace areas: %w", err)
+		return fmt.Errorf("read the CDSE checkpoint: %w", err)
 	}
-	type areaWindow struct {
-		workspaceArea
-		start time.Time
-	}
-	areas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (areaWindow, error) {
-		var a areaWindow
-		err := row.Scan(&a.id, &a.box.West, &a.box.South, &a.box.East, &a.box.North, &a.start)
-		return a, err
+	_, err = runIngest(ctx, db, ingestRun{
+		Kind: runPoll, Coverage: coverage.shape, Source: cdse.Source, Product: product,
+		WindowStart: start, WindowEnd: now, AllowPartial: true,
+	}, func(ctx context.Context) ([]firms.Observation, error) {
+		return fetchCDSE(ctx, db, client, satellite, start, now, coverage)
 	})
-	if err != nil {
-		return fmt.Errorf("collect CDSE workspace areas: %w", err)
-	}
-	if len(areas) == 0 {
-		return nil
-	}
-	boxes := make([]firms.Bounds, 0, len(areas))
-	starts := make(map[string]time.Time, len(areas))
-	start := now
-	for _, area := range areas {
-		boxes = append(boxes, area.box)
-		starts[area.id] = area.start
-		if area.start.Before(start) {
-			start = area.start
-		}
-	}
-
-	// Fetch once for all workspaces. Record catalogue failures for every
-	// workspace and object failures only for those covered by the granule.
-	var observations map[string][]firms.Observation
-	var areaErrors map[string]error
-	var fetchErr error
-	var failures []error
-	for _, area := range areas {
-		_, err := runIngest(ctx, db, ingestRun{
-			WorkspaceID: &area.id, Source: cdse.Source, Product: product,
-			WindowStart: area.start, WindowEnd: now, AllowPartial: true,
-		}, func(ctx context.Context) ([]firms.Observation, error) {
-			if observations == nil {
-				observations, areaErrors, fetchErr = fetchCDSE(ctx, db, client, satellite, start, now, boxes, starts)
-			}
-			return observations[area.id], errors.Join(fetchErr, areaErrors[area.id])
-		})
-		if err != nil {
-			failures = append(failures, fmt.Errorf("workspace %s: %w", area.id, err))
-		}
-	}
-	return errors.Join(failures...)
+	return err
 }
 
-func fetchCDSE(ctx context.Context, db cdseDB, client *cdse.Client, satellite string, start, end time.Time, boxes []firms.Bounds, starts map[string]time.Time) (map[string][]firms.Observation, map[string]error, error) {
-	observations := make(map[string][]firms.Observation)
-	areaErrors := make(map[string]error)
-	granules, err := client.Search(ctx, satellite, start, end, boxes)
+func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellite string, start, end time.Time, coverage ingestCoverage) ([]firms.Observation, error) {
+	var observations []firms.Observation
+	granules, err := client.Search(ctx, satellite, start, end, []firms.Bounds{coverage.box})
 	for _, g := range granules {
 		if len(g.GeoFootprint) == 0 || string(g.GeoFootprint) == "null" {
 			err = errors.Join(err, errors.New("CDSE catalogue omitted a granule footprint"))
 			continue
 		}
-		var ids []string
-		// Refine the catalogue's coarse bounding-box union against the
-		// actual workspace polygons before making any authenticated GETs.
+		var intersects bool
 		if footprintErr := db.QueryRow(ctx, `
-			SELECT ARRAY(SELECT w.id::text FROM workspaces w
-			    WHERE ST_Intersects(w.boundary, ST_SetSRID(ST_GeomFromGeoJSON($1::jsonb), 4326)))`,
-			g.GeoFootprint).Scan(&ids); footprintErr != nil {
-			err = errors.Join(err, fmt.Errorf("read CDSE workspace intersections: %w", footprintErr))
+			SELECT ST_Intersects(ST_GeomFromEWKB($1), ST_SetSRID(ST_GeomFromGeoJSON($2::jsonb), 4326))
+		`, coverage.shape, g.GeoFootprint).Scan(&intersects); footprintErr != nil {
+			err = errors.Join(err, fmt.Errorf("check the CDSE granule footprint: %w", footprintErr))
 			continue
 		}
-		ids = slices.DeleteFunc(ids, func(id string) bool {
-			areaStart, ok := starts[id]
-			return !ok || g.PublicationDate.Before(areaStart)
-		})
-		if len(ids) == 0 {
+		if !intersects {
 			continue
 		}
 		records, downloadErr := client.Download(ctx, g)
-		if downloadErr == nil {
-			downloadErr = distributeCDSE(ctx, db, ids, records, observations)
-		}
 		if downloadErr != nil {
-			for _, id := range ids {
-				areaErrors[id] = errors.Join(areaErrors[id], fmt.Errorf("%s: %w", g.Name, downloadErr))
-			}
+			err = errors.Join(err, fmt.Errorf("%s: %w", g.Name, downloadErr))
 		}
+		observations = append(observations, records...)
 		if ctx.Err() != nil {
-			return observations, areaErrors, ctx.Err()
+			return observations, ctx.Err()
 		}
 	}
-	return observations, areaErrors, err
-}
-
-func distributeCDSE(ctx context.Context, db cdseDB, ids []string, records []firms.Observation, observations map[string][]firms.Observation) error {
-	if len(records) == 0 {
-		return nil
-	}
-	type point struct {
-		Latitude  float64 `json:"latitude"`
-		Longitude float64 `json:"longitude"`
-	}
-	points := make([]point, len(records))
-	for i, o := range records {
-		points[i] = point{o.Latitude, o.Longitude}
-	}
-	batch, err := json.Marshal(points)
-	if err != nil {
-		return fmt.Errorf("encode CDSE locations: %w", err)
-	}
-	rows, err := db.Query(ctx, `
-		SELECT w.id::text, p.ordinality
-		FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (latitude float8, longitude float8))
-		     WITH ORDINALITY AS p
-		JOIN workspaces w ON w.id::text = ANY($2::text[])
-		WHERE detection_in_workspace(w, ST_SetSRID(ST_Point(p.longitude, p.latitude), 4326))`, batch, ids)
-	if err != nil {
-		return fmt.Errorf("classify CDSE workspace locations: %w", err)
-	}
-	var id string
-	var ordinal int
-	_, err = pgx.ForEachRow(rows, []any{&id, &ordinal}, func() error {
-		observations[id] = append(observations[id], records[ordinal-1])
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("collect CDSE workspace locations: %w", err)
-	}
-	return nil
+	return observations, err
 }

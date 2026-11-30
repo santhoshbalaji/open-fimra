@@ -140,7 +140,7 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 	var twin string
 	err := tx.QueryRow(ctx, `
 		INSERT INTO workspaces (slug, name, boundary)
-		SELECT $2, 'Synthetic second workspace', boundary FROM workspaces WHERE id = $1
+		SELECT $2, 'Synthetic second workspace', ST_Multi(ST_Translate(boundary, 0.01, 0)) FROM workspaces WHERE id = $1
 		RETURNING id::text`, workspaceID, slug+"-twin").Scan(&twin)
 	if err != nil {
 		t.Fatal(err)
@@ -149,10 +149,8 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, workspace := range []string{workspaceID, twin} {
-		if err := saveSecret(ctx, tx, cipher, workspace, firmsSecret, testMapKey, "test"); err != nil {
-			t.Fatal(err)
-		}
+	if err := saveFIRMSSecret(ctx, tx, cipher, workspaceID, testMapKey, "test"); err != nil {
+		t.Fatal(err)
 	}
 	fake := newFakeFIRMS(t, testMapKey)
 	offline := false
@@ -175,8 +173,8 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 
 	rows, err := tx.Query(ctx, `
 		SELECT product, count(DISTINCT fetched_at), array_agg(previous_fetched_at IS NOT NULL ORDER BY id)
-		FROM ingest_runs WHERE workspace_id IN ($1, $2) AND source = 'firms'
-		GROUP BY product ORDER BY product`, workspaceID, twin)
+		FROM ingest_runs WHERE installation_poll AND workspace_id IS NULL AND source = 'firms'
+		GROUP BY product ORDER BY product`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +192,7 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 	if err != nil || len(got) != len(products) {
 		t.Fatalf("polls = %+v: %v", got, err)
 	}
-	wantComparable := []bool{false, false, true, true, false, false, false, false}
+	wantComparable := []bool{false, true, false, false}
 	for i, c := range got {
 		if c.product != products[i] || c.distinctFetches != 3 || !slices.Equal(c.comparable, wantComparable) {
 			t.Fatalf("unexpected product runs: %+v", c)

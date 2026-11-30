@@ -7,6 +7,7 @@ WITH batch AS MATERIALIZED (
     JOIN matchable_detections d ON d.observed_at BETWEEN COALESCE(r.cursor_time, r.window_start) AND r.window_end
     WHERE r.layer_version_id = $1 AND r.finished_at IS NULL
       AND (r.cursor_time IS NULL OR (d.observed_at, d.id) > (r.cursor_time, r.cursor_id))
+      AND workspace_matching_enabled(w.settings)
       AND detection_in_workspace(w, d.geom)
       AND (d.workspace_id IS NULL OR d.workspace_id = w.id)
     ORDER BY d.observed_at, d.id
@@ -43,13 +44,21 @@ matched AS (
         boundary_snapshot = COALESCE(detection_matches.boundary_snapshot, EXCLUDED.boundary_snapshot)
     RETURNING detection_matches AS match
 ),
+routes AS MATERIALIZED (
+    SELECT match, route.*,
+           CASE WHEN d.source IN ('firms', 'noaa_nodd') AND NOT EXISTS (
+               SELECT FROM alerts a WHERE (a.workspace_id, a.detection_id) = ((match).workspace_id, d.id)
+           ) THEN lsasaf_confirm(match, d.geom, route.queue, route.hierarchy_id, route.unit_path) END AS existing_alert
+    FROM matched CROSS JOIN LATERAL alert_route(match) route
+    JOIN detections d ON (d.id, d.observed_at) = ((match).detection_id, (match).observed_at)
+),
 routed AS (
     INSERT INTO alerts (workspace_id, detection_id, observed_at, hierarchy, queue, hierarchy_id, unit_path,
                         hierarchy_unit_paths, unit_paths, forest_class, triage_reason, layer_version_ids, boundary_snapshot)
-    SELECT (match).workspace_id, (match).detection_id, (match).observed_at, (match).hierarchy, route.*,
+    SELECT (match).workspace_id, (match).detection_id, (match).observed_at, (match).hierarchy, queue, hierarchy_id, unit_path,
            (match).hierarchy_unit_paths, (match).unit_paths, (match).forest_class, (match).triage_reason,
            (match).layer_version_ids, (match).boundary_snapshot
-    FROM matched CROSS JOIN LATERAL alert_route(match) route
+    FROM routes WHERE existing_alert IS NULL
     ON CONFLICT (workspace_id, detection_id) DO NOTHING
     RETURNING id
 ),

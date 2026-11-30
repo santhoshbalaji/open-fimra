@@ -31,6 +31,8 @@ const (
 
 type ingestRun struct {
 	WorkspaceID *string
+	Coverage    []byte
+	// An explicit poll without a workspace records an installation fetch.
 	// Kind defaults to an import without a workspace and a poll with one.
 	Kind        string
 	Source      string
@@ -41,7 +43,7 @@ type ingestRun struct {
 	WorkspaceOnly bool
 	// Successful objects from a multipart poll can be ingested despite a fetch error.
 	AllowPartial bool
-	// apply lets a scan feed commit its manifest, including valid empty scans, with its matches.
+	// apply lets a scan feed commit its manifest, including valid empty scans, with its records.
 	apply func(context.Context, pgx.Tx, int64, *ingestCounts) (*time.Time, error)
 }
 
@@ -51,8 +53,8 @@ type ingestCounts struct {
 
 type readObservations func(context.Context) ([]firms.Observation, error)
 
-// fetchTiming preserves the original response time when several runs reuse a
-// fetch. A comparable previous response is optional for live polls.
+// fetchTiming records when the response arrived and, for comparable live
+// polls, when the previous response arrived.
 type fetchTiming struct {
 	fetchedAt         time.Time
 	previousFetchedAt *time.Time
@@ -80,9 +82,9 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 		}
 	}
 	err := db.QueryRow(ctx, `
-		INSERT INTO ingest_runs (workspace_id, kind, source, product, window_start, window_end)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		run.WorkspaceID, run.Kind, run.Source, run.Product, run.WindowStart, run.WindowEnd).Scan(&id)
+		INSERT INTO ingest_runs (workspace_id, kind, source, product, window_start, window_end, installation_poll, coverage_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $2 = 'poll' AND $1::uuid IS NULL, $7) RETURNING id`,
+		run.WorkspaceID, run.Kind, run.Source, run.Product, run.WindowStart, run.WindowEnd, coverageKey(run.Coverage)).Scan(&id)
 	if err != nil {
 		return counts, fmt.Errorf("start ingest run: %w", err)
 	}
@@ -107,6 +109,7 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 			}
 		}
 	}
+	var bySatellite []byte
 	if err == nil || (run.AllowPartial && (run.apply != nil || len(observations) > 0) && ctx.Err() == nil) {
 		status := "succeeded"
 		var message *string
@@ -128,15 +131,19 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 					return err
 				}
 				latest = observed
-			} else if err := insertAndMatch(ctx, tx, id, run, observations, &counts); err != nil {
+			} else if err := insertDetections(ctx, tx, id, run, observations, &counts, &latest, &bySatellite); err != nil {
 				return err
+			} else if counts.Inserted > counts.Linked {
+				if _, err := tx.Exec(ctx, "INSERT INTO detection_match_runs (ingest_run_id) VALUES ($1)", id); err != nil {
+					return fmt.Errorf("queue workspace matching: %w", err)
+				}
 			}
 			_, err := tx.Exec(ctx, `
 				UPDATE ingest_runs SET status = $10, error_message = $11, finished_at = clock_timestamp(),
 				    fetched = $2, inserted = $3, duplicates = $4, window_start = $5, window_end = $6,
-				    fetched_at = $7, latest_observed_at = $8, linked = $9, previous_fetched_at = $12
+				    fetched_at = $7, latest_observed_at = $8, linked = $9, previous_fetched_at = $12, latest_by_satellite = $13
 				WHERE id = $1`, id, counts.Fetched, counts.Inserted, counts.Duplicates, run.WindowStart, run.WindowEnd,
-				timing.fetchedAt, latest, counts.Linked, status, message, timing.previousFetchedAt)
+				timing.fetchedAt, latest, counts.Linked, status, message, timing.previousFetchedAt, bySatellite)
 			if err != nil {
 				return fmt.Errorf("finish ingest run: %w", err)
 			}
@@ -144,6 +151,14 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 		})
 	}
 	if err == nil {
+		if run.apply == nil && counts.Inserted > counts.Linked {
+			// Commit the feed first. The worker can retry matching if this
+			// process exits or the workspace transaction fails.
+			counts.Matched, err = matchIngestRun(ctx, db, id)
+			if err != nil {
+				return counts, errors.Join(err, readErr)
+			}
+		}
 		if readErr != nil {
 			return counts, fmt.Errorf("partial ingest run %d: %w", id, readErr)
 		}
@@ -162,7 +177,7 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 	return ingestCounts{Fetched: counts.Fetched}, fmt.Errorf("ingest run %d: %w", id, err)
 }
 
-func insertAndMatch(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun, observations []firms.Observation, counts *ingestCounts) error {
+func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun, observations []firms.Observation, counts *ingestCounts, latest **time.Time, bySatellite *[]byte) error {
 	if len(observations) == 0 {
 		return nil
 	}
@@ -209,10 +224,10 @@ func insertAndMatch(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun, 
 		return fmt.Errorf("disable JIT for detection ingest: %w", err)
 	}
 	crossSource, crossProducts := noddCounterparts(run.Source, run.Product)
-	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope, crossProducts, crossSource).
-		Scan(&counts.Inserted, &counts.Matched, &counts.Linked)
+	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope, crossProducts, crossSource, run.Coverage).
+		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite)
 	if err != nil {
-		return fmt.Errorf("insert and match detections: %w", err)
+		return fmt.Errorf("insert and link detections: %w", err)
 	}
 	counts.Duplicates = counts.Fetched - counts.Inserted
 	return nil
