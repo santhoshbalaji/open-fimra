@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design-system/logo/lockup-dark.svg">
-  <img src="docs/design-system/logo/lockup-light.svg" alt="Open FIMRA" width="312" height="56">
+  <img src="docs/design-system/logo/lockup-light.svg" alt="Open FIMRA" width="249" height="48">
 </picture>
 
 # Open FIMRA

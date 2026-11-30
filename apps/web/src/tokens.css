@@ -200,11 +200,11 @@
   --color-serious: var(--status-serious);
   --color-critical: var(--status-critical);
   --color-error-text: var(--status-error-text);
-  --color-logo-flame: #d46838;
-  --color-logo-terrain-light: #0c2d39;
-  --color-logo-terrain-dark: #97b5c1;
-  --color-logo-ink-light: #19343f;
-  --color-logo-paper: #f7f3ea;
+  --color-logo-hotspot: #d46838;
+  --color-logo-scan-light: #0c2d39;
+  --color-logo-scan-dark: #97b5c1;
+  --color-logo-ink-light: #14191b;
+  --color-logo-ink-dark: #edf2f4;
   --color-logo-night: #0a1a23;
   --color-fire-age-1: var(--map-age-1);
   --color-fire-age-2: var(--map-age-2);

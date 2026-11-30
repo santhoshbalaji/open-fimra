@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img">
+  <title>Open FIMRA</title>
+  <style>
+    @media (prefers-color-scheme: dark) { .scan { fill: #97B5C1; } }
+  </style>
+  <path class="scan" fill="#0C2D39" d="M2 5H4V4H7V3H10V2H14V4H10V5H7V6H4V7H2Z M2 9H4V8H6V9H5V10H2Z M10 6H12V5H14V7H12V8H10Z M2 12H4V11H7V10H10V9H14V11H10V12H7V13H4V14H2Z"/>
+  <circle fill="#D46838" cx="8" cy="7.8" r="1.8"/>
+</svg>

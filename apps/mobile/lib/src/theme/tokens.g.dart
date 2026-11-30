@@ -193,11 +193,11 @@ abstract final class FimraStatus {
 
 /// Logo colours only. Never used for interface elements.
 abstract final class FimraLogoColours {
-  static const flame = Color(0xFFD46838);
-  static const terrainLight = Color(0xFF0C2D39);
-  static const terrainDark = Color(0xFF97B5C1);
-  static const inkLight = Color(0xFF19343F);
-  static const paper = Color(0xFFF7F3EA);
+  static const hotspot = Color(0xFFD46838);
+  static const scanLight = Color(0xFF0C2D39);
+  static const scanDark = Color(0xFF97B5C1);
+  static const inkLight = Color(0xFF14191B);
+  static const inkDark = Color(0xFFEDF2F4);
   static const night = Color(0xFF0A1A23);
 }
 

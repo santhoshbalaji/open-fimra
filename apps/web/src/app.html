@@ -80,6 +80,7 @@
         <p>{{ msg('Open FIMRA could not load your workspace.') }}</p>
         <button class="shell-button" (click)="workspace.reload()">{{ msg('Retry') }}</button>
       } @else if (!workspace.loaded()) {
+        <img [src]="'logo/mark-animated-' + appearance.theme() + '.svg'" width="64" height="64" alt="">
         <h1>{{ msg('Loading your workspace') }}</h1>
         <fimra-live-status class="sr-only" [message]=" msg('Loading your workspace') " />
         <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>

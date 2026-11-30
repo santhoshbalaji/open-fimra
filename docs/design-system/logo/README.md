@@ -1,57 +1,40 @@
 # Open FIMRA logo
 
-![Logo overview](overview.png)
+![Bow-tie swath identity sheet with light and dark lockups, standalone marks, favicons and launcher icons](overview.png)
 
-The symbol is called **Fire in section**. It shows a wind-bent flame above a cut through the ground. The peak of the terrain fits the notch under the flame, which places a heat observation in the landscape.
+**Bow-tie swath** shows five curved cross-track scans from a polar-orbiting satellite. The bands tilt 18° upward to the right and widen from nadir, directly beneath the satellite, toward both swath edges. This flare recalls the VIIRS bow-tie effect. A copper disc in the middle scan marks one thermal hotspot.
 
 ## Files
 
 | File | Use |
 |---|---|
-| `lockup-light.svg` | Symbol and name on light backgrounds. This is the default signature. |
-| `lockup-dark.svg` | Symbol and name on dark backgrounds |
-| `lockup-mono.svg` | One colour (`currentColor`), for print, stamps and embossing |
-| `mark-light.svg` | Symbol alone on light backgrounds, above 24 px |
-| `mark-dark.svg` | Symbol alone on dark backgrounds, above 24 px |
-| `mark-mono.svg` | Symbol alone in one colour (`currentColor`) |
-| `mark-small.svg` | Simplified symbol for 24 px and below. It switches to the dark-background terrain colour when the system is in dark mode. |
-| `mark-small-dark.svg` | Simplified symbol fixed for dark backgrounds, for inline use on a dark panel |
-| `app-icon.svg`, `app-192.png`, `app-512.png` | Launcher icon on a full-bleed night tile |
-| `app-icon-maskable.svg` | Launcher icon with the artwork inside the 80% safe zone, for Android and PWA maskable icons |
-| `favicon-16.png`, `favicon-32.png`, `favicon-48.png` | Browser tab icons, each on its own night tile |
+| `lockup-light.svg`, `lockup-dark.svg` | Mark and outlined Inter wordmark for light and dark backgrounds |
+| `lockup-mono.svg` | One-colour lockup using `currentColor` |
+| `mark-light.svg`, `mark-dark.svg`, `mark-mono.svg` | Standalone five-band mark in light, dark and one-colour variants |
+| `mark-small.svg`, `mark-small-dark.svg`, `mark-small-mono.svg` | Three-band mark drawn for 24 px |
+| `mark-animated-light.svg`, `mark-animated-dark.svg` | Loading or splash mark with a staggered scan animation and a static reduced-motion state |
+| `favicon.svg` | Pixel-snapped 16 px tab icon that follows the system colour scheme |
+| `favicon-16.png`, `favicon-32.png`, `favicon-48.png` | Transparent tab and shortcut icons for light surfaces |
+| `app-icon.svg`, `app-192.png`, `app-512.png` | Launcher artwork on a full-bleed night tile |
+| `app-icon-maskable.svg` | Night tile with the mark inside the PWA maskable safe circle. Its paths also fit the central 66 dp safe circle of the Android adaptive icon. |
+| `overview.png` | Visual identity sheet |
 
-All lettering is converted to outlines (Noto Sans Regular and Bold), so the files do not need any fonts installed.
+## Colours and contrast
 
-## Colours
+| Role | Colour | Contrast on the example surface |
+|---|---|---|
+| Thermal hotspot | Copper `#D46838` | 3.25:1 on paper, 5.09:1 on dark, 4.93:1 on the night tile |
+| Scan bands on light | Petrol `#0C2D39` | 13.08:1 on paper |
+| Scan bands on dark | Estuary tint `#97B5C1` | 8.46:1 on dark, 8.18:1 on the night tile |
+| Wordmark on light | Ink `#14191B` | 16.01:1 on paper |
+| Wordmark on dark | Pale ink `#EDF2F4` | 16.24:1 on dark |
 
-| Role | Colour |
-|---|---|
-| Flame | Copper `#D46838` |
-| Terrain on light backgrounds | Petrol `#0C2D39` |
-| Terrain on dark backgrounds | Estuary tint `#97B5C1` |
-| Lettering on light backgrounds | Ink `#19343F` |
-| Light surface and lettering on dark backgrounds | Paper `#F7F3EA` |
-| Dark surface and app tile | Night `#0A1A23` |
-
-The copper stays the same on both backgrounds.
-
-**Copper is a logo colour only.** It is close to the fire-age colours on the map, so it is not used for buttons, links or other interface elements. The interface brand colour is a petrol shade (see `tokens.json`).
-
-## Contrast and colour vision
-
-| Pair | Contrast |
-|---|---|
-| Copper on paper | 3.25:1 |
-| Copper on night | 4.93:1 |
-| Petrol on paper | 13.08:1 |
-| Estuary tint on night | 8.18:1 |
-| Ink on paper | 11.82:1 |
-
-All pairs meet the 3:1 minimum for graphics. The two shapes are also separated by an open channel, so the mark does not rely on colour alone. With simulated deuteranopia and protanopia (Machado 2009, full severity), the copper shifts toward ochre, but the flame and the ground stay distinct.
+The examples use paper `#F7F3EA` and dark `#09161F`. Reserve the night tile `#0A1A23` for app icons and copper for the logo. The circular gap keeps the hotspot distinct from the bands in the one-colour mark.
 
 ## Rules
 
-- **Clear space.** Keep space around the logo at least equal to the width of the flame notch, about one quarter of the symbol's height.
-- **Minimum size.** Use the full symbol above 24 px. At 24 px and below, use `mark-small.svg`. Below 120 px wide, use the symbol alone instead of the lockup.
-- **One-colour use.** Use the mono files and set `color` to black or white. Do not recolour the two-colour files.
-- **Do not** stretch, rotate, outline or add effects to the logo. Do not separate the flame from the ground, and do not put the colour version on a busy photo or map without a solid backing.
+- **Clear space.** Keep at least one hotspot diameter of space between the visible artwork and nearby text, controls or edges.
+- **Minimum sizes.** Use the full five-band mark at 32 px and above, the three-band mark from 24 to 31 px, and the pixel-snapped favicon from 16 to 23 px. Use the lockup at 120 px wide and above. Below that, use the standalone mark.
+- **One colour.** Use the mono files with a single ink or set `color` for inline SVG. Choose a colour with at least 3:1 contrast against the surface.
+- **Placement.** Place the logo directly on a quiet, contrasting surface. The logo never sits inside a box or tile except when used as an app icon or favicon.
+- **Artwork.** Keep the original proportions, tilt and spacing. Use the supplied variants and preserve the gap around the hotspot.

@@ -82,7 +82,14 @@ void main() {
   }
 
   test('the logo files are copies of the project logo', () {
-    for (final name in ['mark-light.svg', 'mark-dark.svg', 'lockup-light.svg', 'lockup-dark.svg']) {
+    for (final name in [
+      'mark-light.svg',
+      'mark-dark.svg',
+      'mark-small.svg',
+      'mark-small-dark.svg',
+      'lockup-light.svg',
+      'lockup-dark.svg',
+    ]) {
       expect(
         File('assets/logo/$name').readAsBytesSync(),
         File('$root/docs/design-system/logo/$name').readAsBytesSync(),
@@ -93,9 +100,12 @@ void main() {
 
   test('the Android launcher icon uses the logo mark', () {
     final mark = File('$root/docs/design-system/logo/app-icon-maskable.svg').readAsStringSync();
-    final foreground = File('android/app/src/main/res/drawable/ic_launcher_foreground.xml').readAsStringSync();
-    for (final path in RegExp(r' d="([^"]+)"').allMatches(mark).map((m) => m.group(1)!)) {
-      expect(foreground, contains('android:pathData="$path"'));
+    final paths = RegExp(r' d="([^"]+)"').allMatches(mark).map((m) => m.group(1)!);
+    expect(paths, hasLength(2));
+    for (final variant in ['foreground', 'monochrome']) {
+      final drawable = File('android/app/src/main/res/drawable/ic_launcher_$variant.xml').readAsStringSync();
+      final drawablePaths = RegExp(r'android:pathData="([^"]+)"').allMatches(drawable).map((m) => m.group(1)!);
+      expect(drawablePaths, orderedEquals(paths), reason: variant);
     }
   });
 }
