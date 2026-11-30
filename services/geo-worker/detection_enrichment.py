@@ -45,13 +45,21 @@ BOOTSTRAP = """
     LEFT JOIN LATERAL (SELECT * FROM batch ORDER BY id DESC, observed_at DESC LIMIT 1) last ON true
 """
 
+# Walk the pending index and look up each detection by key. A join against
+# detections lets the planner scan every partition for each batch, which grows
+# with the table. The LIMIT in the lateral lookups keeps them per row.
 FOOTPRINTS = """
     WITH batch AS MATERIALIZED (
-        SELECT e.detection_id, e.observed_at, f.detection_id IS NOT NULL AS native
+        SELECT e.detection_id, e.observed_at,
+               EXISTS (SELECT FROM lsasaf_footprints f
+                       WHERE (f.detection_id, f.slot) = (e.detection_id, e.observed_at)) AS native
         FROM detection_enrichment e
-        LEFT JOIN lsasaf_footprints f ON (f.detection_id, f.slot) = (e.detection_id, e.observed_at)
-        JOIN detections d ON (d.id, d.observed_at) = (e.detection_id, e.observed_at)
-        WHERE e.footprint_method IS NULL AND (d.source <> 'lsasaf' OR f.detection_id IS NOT NULL)
+        WHERE e.footprint_method IS NULL AND (
+            EXISTS (SELECT FROM lsasaf_footprints f
+                    WHERE (f.detection_id, f.slot) = (e.detection_id, e.observed_at))
+            OR NOT EXISTS (SELECT FROM detections d
+                           WHERE (d.id, d.observed_at) = (e.detection_id, e.observed_at)
+                             AND d.source = 'lsasaf'))
         ORDER BY e.detection_id, e.observed_at LIMIT %s
     )
     SELECT batch.*, ST_X(d.geom) AS lon, ST_Y(d.geom) AS lat,
@@ -60,7 +68,12 @@ FOOTPRINTS = """
                          ELSE upper(d.instrument) END AS instrument,
            d.product, d.scan_m, d.track_m, d.raw->>'scan_azimuth_deg' AS azimuth
     FROM batch
-    JOIN detections d ON (d.id, d.observed_at) = (batch.detection_id, batch.observed_at)
+    CROSS JOIN LATERAL (
+        SELECT geom, source, instrument, product, scan_m, track_m, raw
+        FROM detections d
+        WHERE d.id = batch.detection_id AND d.observed_at = batch.observed_at
+        LIMIT 1
+    ) d
 """
 
 SHARES = """
