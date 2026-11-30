@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestPublicConfig(t *testing.T) {
+	t.Setenv("FIMRA_PROFILE", "")
+	if cfg := loadConfig(); cfg.profile != agencyProfile {
+		t.Fatalf("default profile = %q", cfg.profile)
+	}
+	t.Setenv("FIMRA_PROFILE", "public")
+	t.Setenv("FIMRA_DATABASE_URL", "")
+	t.Setenv("FIMRA_PUBLISH_ORIGINS", "")
+	t.Setenv("FIMRA_OIDC_DISCOVERY_URL", "http://unused.example.invalid")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := loadConfig()
+	if cfg.issuer != "" || cfg.discoveryURL != "" || cfg.corsOrigins != "*" {
+		t.Fatal("public profile should use public-file CORS and skip identity provider settings")
+	}
+	if err := run(context.Background(), cfg, logger); err == nil || !strings.Contains(err.Error(), "FIMRA_DATABASE_URL") {
+		t.Fatalf("missing explicit database: %v", err)
+	}
+	cfg.databaseURL = "unused"
+	t.Setenv("FIMRA_INGEST_BOUNDS", "")
+	if err := run(context.Background(), cfg, logger); err == nil || !strings.Contains(err.Error(), "FIMRA_INGEST_BOUNDS") {
+		t.Fatalf("missing explicit coverage: %v", err)
+	}
+}
+
+func TestPublishedFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hotspots.geojson"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "private.json")
+	if err := os.WriteFile(outside, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "private.json")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	const client = "https://maps.example.org"
+	const target = "/published/hotspots.geojson"
+	handler := newPublicHandler(nil, root, "*")
+	request := func(method, url, origin string, headers map[string]string, code int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, url, nil)
+		req.Header.Set("Origin", origin)
+		for header, value := range headers {
+			req.Header.Set(header, value)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != code {
+			t.Fatalf("%s %s = %d, want %d", method, url, rec.Code, code)
+		}
+		return rec
+	}
+	get := request(http.MethodGet, target, client, nil, http.StatusOK)
+	modified := get.Header().Get("Last-Modified")
+	if modified == "" || get.Header().Get("Cache-Control") != "public, no-cache" ||
+		get.Header().Get("Content-Type") != "application/geo+json" ||
+		get.Header().Get("Access-Control-Allow-Origin") != "*" || get.Body.String() != "{}\n" {
+		t.Fatalf("unexpected published response: %v %q", get.Header(), get.Body)
+	}
+	head := request(http.MethodHead, target, client, nil, http.StatusOK)
+	if head.Body.Len() != 0 || head.Header().Get("Last-Modified") != modified ||
+		head.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("unexpected HEAD response: %v %q", head.Header(), head.Body)
+	}
+	request(http.MethodGet, target, client, map[string]string{"If-Modified-Since": modified}, http.StatusNotModified)
+	rangeReply := request(http.MethodGet, target, client, map[string]string{"Range": "bytes=0-1"}, http.StatusPartialContent)
+	if rangeReply.Body.String() != "{}" || rangeReply.Header().Get("Content-Range") != "bytes 0-1/3" ||
+		!strings.Contains(rangeReply.Header().Get("Access-Control-Expose-Headers"), "Content-Range") {
+		t.Fatalf("unexpected range response: %v %q", rangeReply.Header(), rangeReply.Body)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		preflight := request(http.MethodOptions, target, client, map[string]string{
+			"Access-Control-Request-Method": method, "Access-Control-Request-Headers": "Range",
+		}, http.StatusNoContent)
+		if preflight.Header().Get("Access-Control-Allow-Origin") != "*" ||
+			preflight.Header().Get("Access-Control-Allow-Methods") != "GET, HEAD" ||
+			!strings.Contains(preflight.Header().Get("Access-Control-Allow-Headers"), "Range") {
+			t.Fatalf("unexpected preflight: %v", preflight.Header())
+		}
+	}
+	request(http.MethodOptions, target, client, map[string]string{"Access-Control-Request-Method": "POST"}, http.StatusForbidden)
+	request(http.MethodPost, target, client, nil, http.StatusMethodNotAllowed)
+	request(http.MethodGet, "/published/private.json", client, nil, http.StatusNotFound)
+	request(http.MethodGet, "/published/", client, nil, http.StatusNotFound)
+
+	for _, url := range []string{"/healthz", "/api/v1/me", "/ogc/workspaces/demo"} {
+		code := http.StatusNotFound
+		if url == "/healthz" {
+			code = http.StatusOK
+		}
+		if r := request(http.MethodGet, url, client, nil, code); r.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Fatalf("unexpected CORS for %s", url)
+		}
+	}
+	handler = newPublicHandler(nil, root, client+", https://other.example.org")
+	allowed := request(http.MethodGet, target, client, nil, http.StatusOK)
+	if allowed.Header().Get("Access-Control-Allow-Origin") != client || allowed.Header().Get("Vary") != "Origin" {
+		t.Fatalf("unexpected allowlist response: %v", allowed.Header())
+	}
+	disallowed := request(http.MethodGet, target, "https://unlisted.example.org", nil, http.StatusOK)
+	if disallowed.Header().Get("Access-Control-Allow-Origin") != "" || disallowed.Header().Get("Vary") != "Origin" {
+		t.Fatalf("unexpected disallowed response: %v", disallowed.Header())
+	}
+	request(http.MethodOptions, target, "https://unlisted.example.org",
+		map[string]string{"Access-Control-Request-Method": "GET"}, http.StatusForbidden)
+}

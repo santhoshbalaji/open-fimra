@@ -40,6 +40,39 @@ The integration tests check sign-in with all four demo users. They also exercise
 
 When run through Make, the database URL defaults to `DATABASE_URL` and the issuer uses `FIMRA_KEYCLOAK_PORT`. Use these defaults with the local stack.
 
+## Public profile
+
+Set `FIMRA_PROFILE=public` to run the Open FIMRA Fire Map ingest service. The
+default profile is `agency`. Public startup requires an explicit
+`FIMRA_DATABASE_URL` for a dedicated, migrated PostGIS database and refuses
+databases containing any workspace. Keep credentials, queues, storage and
+backups separate from agency installations. Set `FIMRA_HTTP_ADDR` to choose
+the API bind address.
+
+Set `FIMRA_INGEST_BOUNDS` to a WGS 84 box in west, south, east, north order
+such as `66,5,100,39` for India-wide ingestion. The box controls ingestion.
+The publication policy still requires clipping to India before release.
+FIRMS reads `FIMRA_FIRMS_MAP_KEY` from the environment. NOAA NODD, Sentinel-3
+and Meteosat use the connector settings below. Polls record freshness in
+`installation_feed_health` and `installation_feed_satellites`. The public
+profile skips workspace matching, agency alerts, notification jobs, export
+cleanup and first-run setup. It needs no OIDC settings. The current CLI
+maintenance commands require the agency profile.
+
+`GET /healthz` and `GET /readyz` report process and database health. If
+`FIMRA_PUBLISH_DIR` points to a dedicated directory of approved public files,
+`/published/<file>` serves read-only files with a Last-Modified validator,
+byte range support and `Cache-Control: public, no-cache` so caches
+revalidate before reuse. Directory listings are disabled. Cross-origin
+GET, HEAD and their preflights are enabled for these files only. Set
+`FIMRA_PUBLISH_ORIGINS` to comma-separated origins to restrict browser reads.
+It defaults to `*`. The public profile has no dynamic data API.
+
+See the [public Compose stack](../../deploy/README.md#public-fire-map-stack)
+for the separate database, migrations and Caddy origin. Run
+`make public-profile-test-integration` against the backend stack to test the
+public runtime on a fresh test database.
+
 ## Endpoints
 
 - `GET /healthz` returns 200 while the service is running.

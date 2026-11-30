@@ -32,7 +32,8 @@ type firmsKeys struct {
 	fallback  string
 	transport http.RoundTripper
 
-	pollSettings firmsPollSettings
+	pollSettings    firmsPollSettings
+	environmentOnly bool
 
 	mu       sync.Mutex
 	limiters map[[32]byte]*firms.Limiter
@@ -58,9 +59,11 @@ func (k *firmsKeys) key(ctx context.Context) (string, string, error) {
 }
 
 func (k *firmsKeys) keyFrom(ctx context.Context, db rowQuerier) (string, string, error) {
-	value, found, err := loadInstallationFIRMSSecret(ctx, db, k.cipher)
-	if found || err != nil {
-		return value, keyFromSettings, err
+	if !k.environmentOnly {
+		value, found, err := loadInstallationFIRMSSecret(ctx, db, k.cipher)
+		if found || err != nil {
+			return value, keyFromSettings, err
+		}
 	}
 	if k.fallback != "" {
 		return k.fallback, keyFromEnvironment, nil

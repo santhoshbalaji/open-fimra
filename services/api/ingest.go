@@ -47,6 +47,13 @@ type ingestRun struct {
 	apply func(context.Context, pgx.Tx, int64, *ingestCounts) (*time.Time, error)
 }
 
+// Public workers store installation observations without projecting them into agency workspaces.
+type publicIngestKey struct{}
+
+func workspaceMatching(ctx context.Context) bool {
+	return ctx.Value(publicIngestKey{}) == nil
+}
+
 type ingestCounts struct {
 	Fetched, Inserted, Duplicates, Matched, Linked int
 }
@@ -133,7 +140,7 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 				latest = observed
 			} else if err := insertDetections(ctx, tx, id, run, observations, &counts, &latest, &bySatellite); err != nil {
 				return err
-			} else if counts.Inserted > counts.Linked {
+			} else if workspaceMatching(ctx) && counts.Inserted > counts.Linked {
 				if _, err := tx.Exec(ctx, "INSERT INTO detection_match_runs (ingest_run_id) VALUES ($1)", id); err != nil {
 					return fmt.Errorf("queue workspace matching: %w", err)
 				}
@@ -151,7 +158,7 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 		})
 	}
 	if err == nil {
-		if run.apply == nil && counts.Inserted > counts.Linked {
+		if run.apply == nil && workspaceMatching(ctx) && counts.Inserted > counts.Linked {
 			// Commit the feed first. The worker can retry matching if this
 			// process exits or the workspace transaction fails.
 			counts.Matched, err = matchIngestRun(ctx, db, id)

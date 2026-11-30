@@ -1,0 +1,111 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func checkPublicDatabase(ctx context.Context, db rowQuerier) error {
+	var hasWorkspaces bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM workspaces)").Scan(&hasWorkspaces); err != nil {
+		return fmt.Errorf("could not check the public database: %w", err)
+	}
+	if hasWorkspaces {
+		return fmt.Errorf("the public profile requires a separate database with no agency workspaces")
+	}
+	return nil
+}
+
+func newPublicHandler(pool *pgxpool.Pool, files *os.Root, origins string) http.Handler {
+	router := chi.NewRouter()
+	api{pool: pool}.mountProbes(router)
+	if files != nil {
+		serve := publishedFiles(files, origins)
+		router.Get("/published/*", serve)
+		router.Head("/published/*", serve)
+		router.Options("/published/*", serve)
+	}
+	return router
+}
+
+func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
+	allowed := make(map[string]bool)
+	for _, origin := range strings.Split(origins, ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			allowed[origin] = true
+		}
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := chi.URLParam(r, "*")
+		if name == "." || !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+			http.NotFound(w, r)
+			return
+		}
+		// Serve regular files only. OpenRoot also confines symlinks to the
+		// publication directory.
+		info, err := root.Stat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		if !allowed["*"] {
+			h.Add("Vary", "Origin")
+		}
+		origin := r.Header.Get("Origin")
+		allow := origin != "" && (allowed["*"] || allowed[origin])
+		if r.Method == http.MethodOptions {
+			h.Set("Cache-Control", "no-store")
+			method := r.Header.Get("Access-Control-Request-Method")
+			if !allow || (method != http.MethodGet && method != http.MethodHead) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			h.Set("Access-Control-Allow-Methods", "GET, HEAD")
+			h.Set("Access-Control-Allow-Headers", "Range, If-Modified-Since, If-None-Match")
+		}
+		if allowed["*"] || allow {
+			if allowed["*"] {
+				origin = "*"
+			}
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		file, err := root.Open(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer file.Close()
+		info, err = file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		h.Set("Cache-Control", "public, no-cache")
+		switch strings.ToLower(path.Ext(name)) {
+		case ".csv":
+			h.Set("Content-Type", "text/csv; charset=utf-8")
+		case ".geojson":
+			h.Set("Content-Type", "application/geo+json")
+		case ".parquet", ".geoparquet":
+			h.Set("Content-Type", "application/vnd.apache.parquet")
+		case ".pmtiles":
+			h.Set("Content-Type", "application/octet-stream")
+		}
+		http.ServeContent(w, r, path.Base(name), info.ModTime(), file)
+	}
+}

@@ -46,10 +46,7 @@ func newHandler(pool *pgxpool.Pool, auth authenticator, logger *slog.Logger, ori
 func (a api) handler(auth authenticator, origins string) http.Handler {
 	router := chi.NewRouter()
 	router.Use(allowOrigins(origins))
-	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	router.Get("/readyz", a.ready)
+	a.mountProbes(router)
 	// Every signed-in core API call also checks the calling device, so a
 	// wiped phone is told to wipe on its next contact.
 	signedIn := router.With(auth.require, a.deviceGate)
@@ -232,6 +229,13 @@ FROM alert_grants WHERE slug = $1 AND oidc_subject = $2`, slug, caller.Subject,
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (a api) mountProbes(router chi.Router) {
+	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	router.Get("/readyz", a.ready)
 }
 
 func (a api) ready(w http.ResponseWriter, r *http.Request) {

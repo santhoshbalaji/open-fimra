@@ -1,0 +1,15 @@
+**
+!services/api/
+!services/api/**
+!packages/form-schema/
+!packages/form-schema/**
+!packages/starter-pack/
+!packages/starter-pack/**
+!packages/state-extract/
+!packages/state-extract/**
+!db/migrations/
+!db/migrations/**
+
+**/.env
+**/.env.*
+**/node_modules
