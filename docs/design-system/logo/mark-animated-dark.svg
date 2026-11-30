@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img">
+  <title>Open FIMRA</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .scan { animation: sweep 1.8s ease-in-out infinite; }
+      .scan-2 { animation-delay: 120ms; }
+      .scan-3 { animation-delay: 240ms; }
+      .scan-4 { animation-delay: 360ms; }
+      .scan-5 { animation-delay: 480ms; }
+      .hotspot { animation: sweep 1.8s ease-in-out 240ms infinite; }
+    }
+    @keyframes sweep {
+      0%, 60%, 100% { opacity: 1; }
+      28% { opacity: .48; }
+    }
+  </style>
+  <g fill="#97B5C1">
+    <path class="scan scan-1" d="M3 17.403 Q23.012 4.337 46.882 3.145 L48.699 8.738 Q22.872 3.907 4.817 22.996 Z"/>
+    <path class="scan scan-2" d="M6.075 26.868 Q26.087 13.802 49.957 12.61 L51.774 18.203 Q25.947 13.372 7.892 32.461 Z"/>
+    <path class="scan scan-3" d="M9.151 36.333 Q14.774 32.661 20.702 29.927 A10.133 10.133 0 0 0 21.978 32.935 Q16.152 36.444 10.968 41.925 Z M39.922 23.682 Q46.325 22.41 53.032 22.075 L54.849 27.667 Q47.433 26.28 40.657 26.865 A10.133 10.133 0 0 0 39.922 23.682 Z"/>
+    <path class="scan scan-4" d="M12.226 45.797 Q32.238 32.731 56.108 31.539 L57.925 37.132 Q32.098 32.301 14.043 51.39 Z"/>
+    <path class="scan scan-5" d="M15.301 55.262 Q35.313 42.196 59.183 41.004 L61 46.597 Q35.173 41.766 17.118 60.855 Z"/>
+  </g>
+  <path class="hotspot" fill="#D46838" d="M24.032 27.526 A6.514 6.514 0 1 0 37.06 27.526 A6.514 6.514 0 1 0 24.032 27.526 Z"/>
+</svg>
