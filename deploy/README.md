@@ -2,6 +2,51 @@
 
 | Folder | Contents |
 |---|---|
-| `compose/` | Docker Compose files. `compose.dev.yml` is the development stack. The production single-server bundle comes later. |
+| `compose/` | Docker Compose files for the public Fire Map, development stack and agency geo worker. |
 
-The offline install bundle and the Helm chart come in roadmap phase 4.
+## Public Fire Map stack
+
+`compose/compose.public.yml` is the origin stack for Open FIMRA Fire Map.
+It uses its own PostGIS database, Compose network and volumes. A one-shot
+service applies the migrations before the API starts. Run it with its own
+environment file and dedicated credentials, published files and backups.
+
+From the repository root, run `make site-build` to build the Astro site and
+copy `deploy/compose/public/.env.example` to `.env.public`. Set
+`FIMRA_PUBLIC_DB_PASSWORD` to a unique password using letters, digits, hyphens
+and underscores. Set `FIMRA_INGEST_BOUNDS` and the absolute host path
+`FIMRA_PUBLISH_DIR`. This directory can start empty. Keep it readable by the
+container and use it only for approved public files. The publisher arrives in
+slice 1.3. The default site build path is `apps/site/dist`. Set
+`FIMRA_PUBLIC_SITE_DIR` to an absolute path to use another build.
+
+Configure any satellite feeds to enable using the environment example. The
+[FIMRA API guide](../services/api/README.md#public-profile) describes the public
+profile and links to the feed settings.
+
+```sh
+docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml config --quiet
+docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml up -d --build --wait
+```
+
+The default project name is `open-fimra-public`. Caddy is the only service
+with a published host port. It listens at `127.0.0.1:18205` by default.
+`FIMRA_PUBLIC_WEB_PORT` overrides that port. On the Compose network, Caddy
+and the API listen on 8080 and PostGIS listens on 5432. The API readiness
+probe runs inside its container.
+
+Caddy serves the Astro build and proxies `/published/*` to the API's
+static-file handler. Keeping the file handler in Go gives the binary and the
+Compose origin the same CORS, range and cache behaviour. Only regular files
+in the dedicated read-only mount can be downloaded. Use a separate access
+control layer when staging this stack in slice 0.7. See the
+[publication policy](../PLAN.md#62-publication-policy-and-rights-register)
+before populating the directory.
+
+To stop the stack and keep its data, run
+`docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml down`.
+
+## Agency deployment
+
+The production single-server bundle, offline install bundle and Helm chart
+come in later phases.

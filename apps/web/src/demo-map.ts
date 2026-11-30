@@ -33,6 +33,7 @@ import { WorkspaceService } from './workspace';
 import { Icon } from './ui/icon';
 import { DataTable, type TableColumn } from './ui/data-table';
 import { workspaceFormat } from './workspace-format';
+import { MapMark } from './ui/map-mark';
 import { MeteosatAttribution } from './meteosat-attribution';
 
 const detectionGroup: MapLayerGroup = { id: 'detections', label: 'Fire detections', minZoom: 0 };
@@ -67,7 +68,7 @@ function pointCollection(points: [number, number][]): FeatureCollection<Point> {
   styleUrl: './demo-map.css',
   // The map library's class names are global.
   encapsulation: ViewEncapsulation.None,
-  imports: [MeteosatAttribution, HlmButtonImports, HlmDialogImports, HlmFieldImports, HlmSelectImports, NgTemplateOutlet, DataTable, Workflow, StatusBadge, ExportDialog, AlertReports, ShellListScroll, Icon, SidePanel, StateRegion, RouterLink],
+  imports: [MapMark, MeteosatAttribution, HlmButtonImports, HlmDialogImports, HlmFieldImports, HlmSelectImports, NgTemplateOutlet, DataTable, Workflow, StatusBadge, ExportDialog, AlertReports, ShellListScroll, Icon, SidePanel, StateRegion, RouterLink],
   providers: [AlertQueue],
   templateUrl: './demo-map.html'
 })
@@ -91,7 +92,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
     if (!this.keyClasses().some(cls => cls === 'inside' || cls === 'near_edge')) return [];
     return ageLabels.slice(0, this.hours() <= 6 ? 1 : this.hours() <= 24 ? 2 : this.hours() <= 72 ? 3 : 4)
       .map((label, i) => ({
-        colour: 'var(--map-age-' + (i + 1) + ')',
+        step: i,
         label: i === 3 && this.hours() > 168 ? translate('3 days or more') : label,
         short: ['<6h', '6–24h', '1–3d', this.hours() > 168 ? '3d+' : '3–7d'][i]
       }));

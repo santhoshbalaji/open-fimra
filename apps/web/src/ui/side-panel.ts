@@ -38,10 +38,10 @@ let nextPanel = 0;
         </hlm-sheet>
       } @else {
         <section tabindex="-1" [attr.aria-labelledby]="headingId" (keydown.escape)="dismissDock($event)"
-          class="grid min-w-0 content-start gap-3 rounded-card border border-border bg-card p-4"
+          class="grid min-w-0 content-start gap-3 rounded-panel border border-divider bg-card px-3 pb-3"
           [class.max-h-full]="scrollDock()" [class.overflow-auto]="scrollDock()" [class.overscroll-contain]="scrollDock()">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 #dockHeading [id]="headingId" tabindex="-1" class="rounded-sm text-base font-semibold wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring">{{ heading() }}</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-divider py-1">
+            <h2 #dockHeading [id]="headingId" tabindex="-1" class="text-subhead wrap-anywhere focus-visible:outline-(length:--focus-width) focus-visible:outline-ring">{{ heading() }}</h2>
             <button type="button" hlmBtn variant="ghost" [attr.aria-label]="closeLabel()" (click)="close()">{{ msg('Close') }}</button>
           </div>
           <ng-container [ngTemplateOutlet]="body" />

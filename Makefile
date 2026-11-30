@@ -34,7 +34,7 @@ FIMRA_DB_USER ?= fimra
 FIMRA_DB_PASSWORD ?= fimra-dev
 FIMRA_DB_PORT ?= 15432
 DATABASE_URL ?= $(call database-url,$(FIMRA_DB_NAME))
-FIMRA_DATABASE_URL ?= $(DATABASE_URL)
+FIMRA_DATABASE_URL ?= $(if $(filter public,$(FIMRA_PROFILE)),,$(DATABASE_URL))
 FIMRA_KEYCLOAK_PORT ?= 18180
 FIMRA_OIDC_ISSUER ?= http://127.0.0.1:$(FIMRA_KEYCLOAK_PORT)/realms/open-fimra
 FIMRA_OIDC_AUDIENCE ?= open-fimra-api
@@ -73,6 +73,9 @@ api-run api-test-integration: export FIMRA_OIDC_AUDIENCE := $(FIMRA_OIDC_AUDIENC
 api-run: export FIMRA_OIDC_DISCOVERY_URL := $(FIMRA_OIDC_DISCOVERY_URL)
 api-run: export FIMRA_OIDC_EXTRA_ISSUERS := $(FIMRA_OIDC_EXTRA_ISSUERS)
 api-run: export FIMRA_HTTP_ADDR := $(FIMRA_HTTP_ADDR)
+api-run: export FIMRA_PROFILE := $(FIMRA_PROFILE)
+api-run: export FIMRA_PUBLISH_DIR := $(FIMRA_PUBLISH_DIR)
+api-run: export FIMRA_PUBLISH_ORIGINS := $(FIMRA_PUBLISH_ORIGINS)
 api-run: export FIMRA_EXPORT_TTL := $(FIMRA_EXPORT_TTL)
 api-run backfill-firms: export FIMRA_FIRMS_MAP_KEY := $(FIMRA_FIRMS_MAP_KEY)
 api-run: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
@@ -264,6 +267,14 @@ api-test: ## Run the core API unit tests
 api-test-integration: mail-up push-up ## Test the core API against the migrated development stack
 	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
 
+.PHONY: public-profile-test-integration
+PUBLIC_PROFILE_DB := fimra_public_profile_test
+public-profile-test-integration: export FIMRA_DATABASE_URL := $(call database-url,$(PUBLIC_PROFILE_DB))
+public-profile-test-integration: ## Boot the public profile against a fresh database and test ingestion isolation
+	@$(call recreate-db,$(PUBLIC_PROFILE_DB))
+	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$$FIMRA_DATABASE_URL" up
+	cd services/api && FIMRA_PUBLIC_INTEGRATION=1 go test -run '^TestPublicProfileIntegration$$' -count=1 -v .
+
 noaa-nodd-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 noaa-nodd-test-integration: ## Test NOAA VIIRS ingestion and FIRMS links against a fake public bucket
 	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^TestNODDIntegration$$' -count=1 -v .
@@ -399,6 +410,7 @@ check: token-check ## Run the repository checks that continuous integration runs
 	$(COMPOSE) config --quiet
 	$(SHARED_COMPOSE) config --quiet
 	docker compose --env-file /dev/null -f deploy/compose/compose.geo.yml config --quiet
+	docker compose --env-file deploy/compose/public/.env.example -f deploy/compose/compose.public.yml config --quiet
 	@echo "Compose file is valid."
 
 # The standalone Dart SDK can check the output without fetching Flutter packages.

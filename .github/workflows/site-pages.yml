@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - apps/site/**
+      - packages/map-symbols/**
       - docs/design-system/tokens.json
       - .github/workflows/site-pages.yml
   schedule:

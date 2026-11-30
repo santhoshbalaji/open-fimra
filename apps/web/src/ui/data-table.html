@@ -92,7 +92,7 @@
                 @if (!column.rowHeading) {
                   <div>
                     <dt>{{ msg(column.label) }}</dt>
-                    <dd><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></dd>
+                    <dd [class.telemetry]="column.format"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></dd>
                   </div>
                 }
               }
@@ -113,7 +113,7 @@
                 </th>
               }
               @for (column of visibleColumns(); track column.id) {
-                <th scope="col" [attr.aria-sort]="direction(column)">
+                <th scope="col" [class.cell-number]="column.format === 'number'" [attr.aria-sort]="direction(column)">
                   @if (column.sortable) {
                     <ng-container [ngTemplateOutlet]="sortButton" [ngTemplateOutletContext]="{ $implicit: column }" />
                   } @else { {{ msg(column.label) }} }
@@ -132,7 +132,7 @@
                   @if (column.rowHeading) {
                     <th scope="row" [attr.lang]="rowLanguage()?.(row) ?? null"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></th>
                   } @else {
-                    <td><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></td>
+                    <td [class.telemetry]="column.format" [class.cell-number]="column.format === 'number'"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></td>
                   }
                 }
                 @if (rowActions(); as actions) {

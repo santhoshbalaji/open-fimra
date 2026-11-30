@@ -37,6 +37,14 @@ for (const theme of themes) {
       passes(`Warning text on ${name}`, role('warningText'), surface, 4.5);
       passes(`Tree-cover text on ${name}`, role('treeCover'), surface, 4.5);
     }
+    for (const surfaceName of ['surface', 'canvas', 'surfaceSubtle', 'surfaceRaised', 'selected', 'surfaceHover']) {
+      const surface = role(surfaceName);
+      for (const ink of ['text', 'textSecondary', 'action', 'danger', 'warningText', 'successText']) {
+        passes(`${ink} in an agency component on ${surfaceName}`, role(ink), surface, 4.5);
+      }
+      passes(`Focus on ${surfaceName}`, role('focus'), surface, 3);
+    }
+    passes('Figure scope on the subtle surface', role('textMuted'), role('surfaceSubtle'), 4.5);
     passes('Action label', role('actionText'), role('action'), 4.5);
     passes('Action hover label', role('actionText'), role('actionHover'), 4.5);
     passes('Body text on subtle surface', role('textSecondary'), role('surfaceSubtle'), 4.5);
@@ -125,6 +133,9 @@ test('layout roles resolve independently of colour theme', () => {
       assert.equal(resolve('components.filterChip.height', theme, mode), control);
       assert.equal(resolve('components.mapControl.height', theme, mode), control);
     }
+    assert.equal(resolve('web.radiusPx.control', theme), 4);
+    assert.equal(resolve('components.overlay.radius', theme), 6);
+    assert.equal(resolve('components.filterChip.radius', theme), 2);
     assert.equal(resolve('semantic.focusPx.width', theme), 3);
     assert.equal(resolve('semantic.focusPx.offset', theme), 2);
   }

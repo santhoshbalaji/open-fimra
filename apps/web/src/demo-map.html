@@ -39,13 +39,13 @@
           @if (ages.length) {
             <ul [attr.aria-label]=" msg('Detection age') ">
               @for (age of ages; track age.label) {
-                <li><i class="map-age" [style.background]="age.colour" aria-hidden="true"></i><span class="sr-only">{{ msg(age.label) }}</span><span aria-hidden="true">{{ msg(age.short) }}</span></li>
+                <li><svg fimraMapMark [age]="age.step"></svg><span class="sr-only">{{ msg(age.label) }}</span><span aria-hidden="true">{{ msg(age.short) }}</span></li>
               }
             </ul>
           }
           <ul [attr.aria-label]=" msg('Forest class') ">
             @for (cls of keyClasses(); track cls) {
-              <li><i class="map-symbol" [class]="cls" aria-hidden="true"></i><span class="sr-only">{{ msg(classes[cls]) }}</span><span aria-hidden="true">{{ msg(shortClasses[cls]) }}</span></li>
+              <li><svg [fimraMapMark]="cls"></svg><span class="sr-only">{{ msg(classes[cls]) }}</span><span aria-hidden="true">{{ msg(shortClasses[cls]) }}</span></li>
             }
           </ul>
         }
@@ -56,7 +56,6 @@
               <p><time [attr.datetime]="watch.properties.observedAt">{{ dateTime(watch.properties.observedAt) }}</time>
               @if (watchBeats(watch); as beats) { · {{ beats }} }</p>
             }
-            <fimra-meteosat-attribution />
           </div>
         }
         @if (showIncidents() || incidentFocus()) {
@@ -66,6 +65,9 @@
           </ul>
         }
       </section>
+    }
+    @if (showWatches() && watches().features.length) {
+      <div class="map-attribution"><fimra-meteosat-attribution /></div>
     }
     <button #layersButton type="button" hlmBtn variant="outline" (click)="layersPanel.show(layersButton)"
       [attr.aria-expanded]="layersPanel.open()">
@@ -107,13 +109,13 @@
           @if (keyAges().length) {
             <ul [attr.aria-label]=" msg('Detection age') ">
               @for (age of keyAges(); track age.label) {
-                <li><i class="map-age" [style.background]="age.colour" aria-hidden="true"></i>{{ msg(age.label) }}</li>
+                <li><svg fimraMapMark [age]="age.step"></svg>{{ msg(age.label) }}</li>
               }
             </ul>
           }
           <ul [attr.aria-label]=" msg('Forest class') ">
             @for (cls of keyClasses(); track cls) {
-              <li><i class="map-symbol" [class]="cls" aria-hidden="true"></i>{{ msg(classes[cls]) }}
+              <li><svg [fimraMapMark]="cls"></svg>{{ msg(classes[cls]) }}
                 @if (cls === 'outside' || cls === 'fixed_heat_source') { <small>{{ msg('(neutral)') }}</small> }
               </li>
             }
@@ -377,10 +379,10 @@
     }
     <section class="map-detail-block" aria-labelledby="observation-heading">
       <h3 id="observation-heading">{{ point.source === 'lsasaf' ? msg('Possible fire · Meteosat · ~4 km') : point.source === 'manual' ? msg('Reported observation') : msg('Detected observation') }}</h3>
-      <p>{{ msg('Detection #{0} · {1} · {2}', [point.id, dateTime(point.observed_at * 1000), detectionAge(point.observed_at, now())]) }}</p>
+      <p class="telemetry text-label text-text-secondary">{{ msg('Detection #{0} · {1} · {2}', [point.id, dateTime(point.observed_at * 1000), detectionAge(point.observed_at, now())]) }}</p>
       <dl>
         @if (point.latitude !== null && point.latitude !== undefined && point.longitude !== null && point.longitude !== undefined) {
-          <dt>{{ msg('Location') }}</dt><dd>{{ point.latitude }}, {{ point.longitude }}</dd>
+          <dt>{{ msg('Location') }}</dt><dd class="telemetry">{{ point.latitude }}, {{ point.longitude }}</dd>
         }
         <dt>{{ msg('Forest class') }}</dt><dd>{{ msg(classes[point.forest_class]) }}</dd>
         @for (place of places(point).all; track place.label) {
@@ -388,7 +390,7 @@
         }
         <dt>{{ msg('Source') }}</dt><dd>{{ sourceLabel(point.source) }}</dd>
         <dt>{{ msg('Product') }}</dt><dd>{{ point.product || msg('Unknown') }}</dd>
-        <dt>{{ msg('Fire strength') }}</dt><dd>{{ point.frp_mw !== undefined && point.frp_mw !== null ? point.frp_mw + msg(' megawatts') : msg('Unknown') }}</dd>
+        <dt>{{ msg('Fire strength') }}</dt><dd [class.telemetry]="point.frp_mw !== undefined && point.frp_mw !== null">{{ point.frp_mw !== undefined && point.frp_mw !== null ? point.frp_mw + msg(' megawatts') : msg('Unknown') }}</dd>
         <dt>{{ msg('Confidence') }}</dt><dd>{{ confidenceLabel(point.confidence) }}</dd>
       </dl>
       @if (point.source === 'cdse') {

@@ -76,7 +76,7 @@ describe('FormsScreen', () => {
     const headings = [...root().querySelectorAll('h2')].map(h => h.textContent?.trim());
     expect(headings).toEqual(['National templates', 'State forms', 'Division forms']);
     expect(root().querySelector('.version-row')!.textContent).toContain('1 report');
-    expect(root().querySelector('.version-row time')!.textContent).toContain('3:30 pm IST');
+    expect(root().querySelector('.version-row time')!.textContent).toMatch(/3:30 pm IST/i);
     expect(root().querySelector('.version-row fimra-status-badge svg[data-icon=circle-check]')).toBeTruthy();
     expect(button('Extend version 1 of First report')).toBeTruthy();
     expect(root().textContent).toContain('No state forms yet.');

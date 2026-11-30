@@ -291,7 +291,7 @@
               @for (category of categories; track category.key) {
                 <div class="grid gap-1 rounded-control border border-border p-2 sm:p-3">
                   <dt class="text-muted-foreground">{{ category.label }}</dt>
-                  <dd class="text-title tabular-nums">{{ format.number(preview.changes[category.key]?.count ?? 0) }}</dd>
+                  <dd class="text-title telemetry">{{ format.number(preview.changes[category.key]?.count ?? 0) }}</dd>
                 </div>
               }
             </dl>

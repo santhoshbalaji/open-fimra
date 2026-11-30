@@ -10,7 +10,7 @@
               <button type="button" [attr.aria-current]="current ? 'step' : null" [disabled]="advancingDisabled()" (click)="go(item.key)"
                 class="grid min-h-(--target-web) w-full grid-cols-[28px_minmax(0,1fr)] items-center gap-x-2 rounded-control border border-transparent px-2 py-1.5 text-start hover:bg-muted"
                 [class]="current ? 'border-primary! bg-secondary font-semibold text-secondary-foreground' : ''">
-                <span aria-hidden="true" class="row-span-2 grid size-7 place-items-center rounded-full border text-xs font-semibold"
+                <span aria-hidden="true" class="row-span-2 grid size-7 place-items-center rounded-(--radius-tag) border font-mono text-xs font-medium"
                   [class]="current ? 'border-primary bg-primary text-primary-foreground' :
                     itemStatus === 'done' ? 'border-primary text-primary' : itemStatus === 'skipped' ? 'border-dashed border-border text-muted-foreground' : 'border-border'">
                   @if (itemStatus === 'done' && !current) { <svg fimraIcon="check" class="size-4"></svg> }

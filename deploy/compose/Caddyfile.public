@@ -1,0 +1,10 @@
+:8080 {
+	handle /published/* {
+		reverse_proxy public-api:8080
+	}
+
+	handle {
+		root * /srv/site
+		file_server
+	}
+}

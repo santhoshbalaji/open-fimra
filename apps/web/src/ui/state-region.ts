@@ -20,7 +20,7 @@ const messages = {
   loading: { heading: 'Loading', icon: 'loader-circle' },
   empty: { heading: 'No results', icon: 'info' },
   forbidden: { heading: 'You do not have access', icon: 'lock' },
-  stale: { heading: 'Refreshing', icon: 'loader-circle' },
+  stale: { heading: 'Refreshing', icon: 'clock' },
   error: { heading: 'Could not load data', icon: 'circle-x' }
 } satisfies Record<Exclude<DataState['kind'], 'ready'>, { heading: string; icon: IconName }>;
 
@@ -30,14 +30,17 @@ const messages = {
   imports: [HlmButton, Icon, LiveStatus, NgTemplateOutlet],
   template: `
     <fimra-live-status class="sr-only" [message]="announcement()" />
-    <div #region tabindex="-1" class="rounded-control focus-visible:outline-2 focus-visible:outline-ring">
+    <div #region tabindex="-1" class="rounded-control focus-visible:outline-(length:--focus-width) focus-visible:outline-ring">
       @if (placeholder(); as template) {
         <div aria-hidden="true"><ng-container [ngTemplateOutlet]="template" /></div>
       } @else if (message(); as message) {
-        <div class="flex flex-wrap items-start justify-between gap-3 rounded-control border border-border bg-card p-4">
+        <div class="state-notice flex flex-wrap items-start justify-between gap-3 border-s-2 border-control-boundary bg-surface-subtle px-3 py-2"
+          [class.border-danger]="state().kind === 'error'" [class.border-warning-text]="state().kind === 'stale'">
           <div class="flex min-w-0 items-start gap-2">
             <svg [fimraIcon]="message.icon" aria-hidden="true" class="mt-0.5 size-4 shrink-0"
-              [class.motion-safe:animate-spin]="message.icon === 'loader-circle'"></svg>
+              [class.motion-safe:animate-spin]="message.icon === 'loader-circle'"
+              [class.text-danger]="state().kind === 'error'"
+              [class.text-warning-text]="state().kind === 'stale'"></svg>
             <div>
               <p class="font-medium">{{ message.heading }}</p>
               @if (observedAt(); as time) {

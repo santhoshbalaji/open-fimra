@@ -1,6 +1,7 @@
 import { workspaceFormat } from './workspace-format';
 import { language, translate } from './language';
 import type { ExpressionSpecification, MapGeoJSONFeature, RequestParameters, SymbolLayerSpecification } from 'maplibre-gl';
+import { markPath, type MarkShape } from '../../../packages/map-symbols/geometry';
 import symbols from '../../../services/geo-worker/situation-report-symbols.json';
 import { ageColours, mapColours } from './token-values';
 import { isApiRequest } from './config';
@@ -129,29 +130,20 @@ export function symbolImage(cls: ForestClass | 'incident', age: number, theme: T
   const { shape, radius, color } = cls === 'incident'
     ? { ...symbols.incident, color: mapColours[theme].selection }
     : symbolStyle(cls, age, theme);
-  const centre = canvas.width / 4;
-  ctx.beginPath();
-  if (shape === 'square') ctx.rect(centre - radius, centre - radius, radius * 2, radius * 2);
-  else if (shape === 'diamond') {
-    ctx.moveTo(centre, centre - radius);
-    ctx.lineTo(centre + radius, centre);
-    ctx.lineTo(centre, centre + radius);
-    ctx.lineTo(centre - radius, centre);
-    ctx.closePath();
-  } else ctx.arc(centre, centre, radius, 0, Math.PI * 2);
+  const path = new Path2D(markPath(shape === 'ring' ? 'circle' : shape as MarkShape, canvas.width / 4, radius));
   ctx.lineJoin = 'round';
   ctx.strokeStyle = mapColours[theme].ageOutline;
   if (shape !== 'ring') {
     ctx.fillStyle = color;
-    ctx.fill();
+    ctx.fill(path);
     ctx.lineWidth = 2;
-    ctx.stroke();
+    ctx.stroke(path);
   } else {
     ctx.lineWidth = 5;
-    ctx.stroke();
+    ctx.stroke(path);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;
-    ctx.stroke();
+    ctx.stroke(path);
   }
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }

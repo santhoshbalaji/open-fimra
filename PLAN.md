@@ -628,7 +628,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | 0.2 | Fix NOAA VIIRS confidence and pixel sizes. Merged in #100. | |
 | 0.3 | Make ingestion independent of workspaces. Insert and link detections over an India-wide area. Run workspace matching and alerts separately and check agency behaviour. Merged in #107. | 0.1 |
 | 0.4 | Share Meteosat pixels and footprints across workspaces. Remove the workspace prefix from source keys and fix duplicates in overlapping workspaces. Merged in #110. | 0.3 |
-| 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. | 0.3 |
+| 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. Merged in #109. | 0.3 |
 | 0.6 | Build and version reference data outside the repository. Include server-only boundaries, Local Government Directory codes, WorldCover fractions, coastline and basemap data. | 0.1 |
 | 0.7 | Stage the separate public stack behind access control to test the deployment. | 0.5 |
 
@@ -640,7 +640,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | D2 | Extend the shared tokens and apply them to the site, agency app, map styles and charts. Merged in #103. |
 | D3 | Build the public components and document them at `/design`. Merged in #104. |
 | D4 | Create illustrations and 3D motion with still and reduced-motion fallbacks. Merged in #105. |
-| D5 | Align agency app components with the shared design system. |
+| D5 | Align agency app components with the shared design system. Merged in #108. |
 
 #### Phase 1. Beta satellite hotspots
 

@@ -8,15 +8,15 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
 
 .map-actions, .map-key, .map-message, .filter-card {
   background: var(--map-control-background);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-panel);
+  border: var(--rule) solid var(--color-divider);
+  border-radius: var(--radius-control);
 }
-.map-actions { display: grid; position: absolute; inset: 16px 16px auto auto; padding: 4px; }
-.map-actions button { display: grid; place-items: center; }
+.map-actions { display: grid; position: absolute; inset: var(--space-16) var(--space-16) auto auto; border-color: var(--map-control-border); }
+.map-actions button { display: grid; place-items: center; min-block-size: max(var(--target-web), var(--map-control-height)); }
+.map-actions button + button { border-block-start: var(--rule) solid var(--color-divider); }
 .map-canvas .maplibregl-canvas:focus-visible {
-  outline: 2px solid var(--map-control-focus);
-  outline-offset: -3px;
+  outline: var(--focus-width) solid var(--map-control-focus);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 .fire-controls {
   position: absolute;
@@ -29,7 +29,7 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
 }
 .fire-controls > * { pointer-events: auto; }
 .fire-controls fimra-state-region { font-size: var(--text-label); }
-.fire-controls fimra-state-region [tabindex="-1"] > div:first-child { padding: 6px 8px; gap: 4px 8px; }
+.fire-controls .state-notice { padding: var(--space-4) var(--space-8); border-radius: var(--radius-control); }
 .filter-card { gap: 4px; padding: 8px; min-width: min(196px, 100%); }
 .map-message { padding: 8px 12px; }
 
@@ -41,22 +41,17 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
   justify-items: start;
   gap: 4px;
 }
-.map-key { padding: 4px 8px; font-size: var(--text-label); line-height: 1.45; }
-.map-key ul { display: flex; flex-wrap: wrap; column-gap: 8px; }
-.map-key li, .layer-options li { display: flex; align-items: center; gap: 4px; }
-.map-age, .map-symbol, .map-swatch { display: inline-block; flex: none; }
-.map-age { width: 12px; height: 9px; border: 1px solid var(--map-age-outline); border-radius: 3px; }
-.map-symbol { width: 12px; height: 12px; border-radius: 50%; background: var(--map-age-1); border: 1px solid var(--map-age-outline); }
-.map-symbol.near_edge {
-  background: transparent;
-  border: 2px solid var(--map-age-1);
-  outline: 1px solid var(--map-age-outline);
-  outline-offset: -1px;
+.map-key, .map-attribution { padding: var(--space-4) var(--space-8); font-size: var(--text-label); }
+.map-key > * + * { border-block-start: var(--rule) solid var(--color-divider); padding-block-start: var(--space-4); }
+.map-key ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-8); }
+.map-attribution { background: var(--map-control-background); border-block: var(--rule) solid var(--color-divider); }
+.map-attribution a:focus-visible,
+.layer-options input:focus-visible {
+  outline: var(--focus-width) solid var(--map-control-focus);
+  outline-offset: var(--focus-offset);
 }
-.map-symbol.outside, .map-symbol.fixed_heat_source { background: var(--map-neutral-mark); }
-.map-symbol.outside { width: 6px; height: 6px; }
-.map-symbol.fixed_heat_source { border-radius: 0; width: 10px; height: 10px; }
-
+.map-key li, .layer-options li { display: flex; align-items: center; gap: var(--space-4); }
+.map-swatch { display: inline-block; flex: none; }
 .map-swatch.line, .map-swatch.forest, .map-swatch.land, .map-swatch.label { width: 23px; }
 .map-swatch.forest, .map-swatch.land, .map-swatch.exclusions {
   border: 1px solid var(--color-text-secondary);
@@ -86,9 +81,9 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
   overscroll-behavior: contain;
 }
 .layer-options { display: grid; gap: 12px; }
-.layer-options fieldset, .layer-options section { min-inline-size: 0; border-top: 1px solid var(--color-border); }
-.layer-options legend, .layer-options h3 { font-weight: 600; }
-.layer-options label { overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.layer-options fieldset, .layer-options section { min-inline-size: 0; border-top: var(--rule) solid var(--color-divider); padding-block-start: var(--space-4); }
+.layer-options legend, .layer-options h3 { font-size: var(--text-label); font-weight: var(--text-subhead--font-weight); }
+.layer-options label { overflow-wrap: anywhere; display: flex; align-items: center; gap: var(--space-8); min-height: max(var(--target-web), var(--map-control-height)); cursor: pointer; }
 .layer-options input { accent-color: var(--color-brand); }
 .layer-options ul, .layer-options p { margin-block: 4px; }
 .layer-options li { min-height: 20px; gap: 8px; }
@@ -109,8 +104,9 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
   }
 }
 .map-detail-block dt { color: var(--color-text-secondary); font-size: var(--text-label); }
-.map-detail-block { display: grid; gap: 6px; border-top: 1px solid var(--color-border); padding-block: 8px; }
-.map-detail-block h3 { font-weight: 600; }
+.map-detail-block { display: grid; gap: var(--space-8); border-top: var(--rule) solid var(--color-divider); padding-block: var(--space-8); }
+.map-detail-block:has(#observation-heading) { background: var(--color-surface-subtle); padding-inline: var(--space-12); }
+.map-detail-block h3 { font-size: var(--text-subhead); font-weight: var(--text-subhead--font-weight); }
 .map-detail-block dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 8px; }
 .map-detail-block dd { overflow-wrap: anywhere; }
 .map-detail-block a { justify-self: start; }
@@ -179,9 +175,9 @@ fimra-workflow .workflow-moves button,
   min-width: 0;
   max-width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--color-border);
+  border: var(--rule) solid var(--color-control-boundary);
   border-radius: var(--radius-control);
-  background: var(--color-background);
+  background: var(--color-surface);
   color: var(--color-text);
 }
 .assignment-form, .assignment-receipt { display: grid; gap: 6px; overflow-wrap: anywhere; }

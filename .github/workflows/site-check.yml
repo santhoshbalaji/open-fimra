@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - apps/site/**
+      - packages/map-symbols/**
       - docs/design-system/tokens.json
       - docs/design-system/map-tokens.json
       - apps/web/scripts/theme*.mjs

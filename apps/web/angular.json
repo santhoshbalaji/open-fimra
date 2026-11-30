@@ -19,6 +19,8 @@
             "assets": [
               { "glob": "**/*", "input": "public", "output": "/" },
               { "glob": "LICENSE", "input": "node_modules/@fontsource-variable/inter", "output": "/licenses/inter" },
+              { "glob": "plex-mono-latin.woff2", "input": "linked/site-fonts", "output": "/fonts" },
+              { "glob": "ibmplexmono-OFL.txt", "input": "linked/site-font-licenses", "output": "/licenses/ibmplexmono" },
               { "glob": "LICENSE", "input": "src/ui", "output": "/licenses/spartan" },
               { "glob": "maplibre-gl-worker.mjs", "input": "node_modules/maplibre-gl/dist", "output": "/map" },
               { "glob": "lockup-{light,dark}.svg", "input": "linked/logo", "output": "/logo" },

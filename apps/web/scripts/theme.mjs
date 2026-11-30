@@ -17,7 +17,7 @@ export function resolve(path, theme, density = 'comfortable') {
   if (parts[0] === 'density' && parts[1] === 'controlMode') parts[1] = density;
   const value = parts.reduce((obj, key) => obj?.[key], tokens);
   if (value === undefined) throw new Error(`Unknown token: ${path} (${theme})`);
-  return typeof value === 'string' && /^(primitives|semantic|density)\./.test(value) ? resolve(value, theme, density) : value;
+  return typeof value === 'string' && /^(primitives|semantic|density|web)\./.test(value) ? resolve(value, theme, density) : value;
 }
 
 function reference(path) {
@@ -75,7 +75,9 @@ function css() {
       ...entries('primitive-shadow', tokens.primitives.elevation),
       ...entries('role', tokens.semantic.color, reference),
       ...entries('role-status', tokens.semantic.status, reference),
-      ...entries('role-radius', tokens.semantic.radiusPx, reference),
+      ...entries('role-radius', { ...tokens.semantic.radiusPx, ...tokens.web.radiusPx }, reference),
+      ['radius-tag', reference('primitives.radiusPx.micro')],
+      ['rule', px(tokens.primitives.hairlinePx)],
       ...entries('role-shadow', tokens.semantic.elevation, reference),
       ...entries('target', tokens.density.touchTargetMinPx, px),
       ...fontEntries,
@@ -221,7 +223,10 @@ function values() {
       .map(([name, path]) => [name, resolve(path, theme)]))),
     chartSeries: tokens.chart.series,
     typeScale: Object.fromEntries(Object.entries(tokens.semantic.type).map(([name, path]) => [name, resolve(path, 'light')])),
-    radii: tokens.primitives.radiusPx,
+    radii: {
+      tag: tokens.primitives.radiusPx.micro,
+      ...Object.fromEntries(Object.keys(tokens.web.radiusPx).map(name => [name, resolve(`web.radiusPx.${name}`, 'light')])),
+    },
     density: Object.fromEntries(modes.map(mode => [mode, tokens.density[mode]])),
   };
   return [

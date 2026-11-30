@@ -13,14 +13,14 @@ export interface PageHeaderSlots {
   host: { class: 'block min-w-0' },
   styleUrl: './workspace-target.css',
   template: `
-    <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
       <div class="page-heading min-w-0 flex-1 basis-64 wrap-anywhere">
         @if (headingLevel() === 1) {
           <h1 tabindex="-1" class="w-fit max-w-full text-display">{{ title() }}</h1>
         } @else {
-          <div role="heading" [attr.aria-level]="headingLevel()" class="text-display">{{ title() }}</div>
+          <div role="heading" [attr.aria-level]="headingLevel()" class="text-title">{{ title() }}</div>
         }
-        @if (scope()) { <p class="mt-1 text-body font-medium">{{ scope() }}</p> }
+        @if (scope()) { <p class="mt-1 text-body text-text-secondary">{{ scope() }}</p> }
         <ng-content select="[pageFreshness]" />
       </div>
       <div class="page-actions flex min-w-0 flex-wrap items-center gap-2 empty:hidden">

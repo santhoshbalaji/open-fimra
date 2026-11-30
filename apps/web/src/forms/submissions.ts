@@ -166,7 +166,7 @@ export class Submissions {
     { id: 'report', label: translate('Report and place'), value: row => this.title(row), rowHeading: true, cell: this.reportCell() },
     { id: 'status', label: translate('Status'), value: row => this.status(row), cell: this.statusCell() },
     { id: 'sender', label: translate('Sender'), value: row => row.submitted_by },
-    { id: 'received', label: translate('Received'), value: row => this.received(row), sortable: true },
+    { id: 'received', format: 'telemetry', label: translate('Received'), value: row => this.received(row), sortable: true },
     { id: 'alert', label: 'Alert', value: row => `#${row.alert_id} · ${row.alert_step_label}` }
   ]);
   protected readonly rowKey = (row: SubmissionRow) => row.id;
