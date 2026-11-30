@@ -1,0 +1,354 @@
+"""Batch jobs for shared satellite footprints and tree-cover classification."""
+
+import argparse
+import json
+import math
+import os
+import time
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+
+import psycopg
+import shapely
+from osgeo import gdal, osr
+from psycopg.rows import dict_row
+
+from calibrate_tree_cover import calibrate
+from fixed_heat import find_sites
+from footprint_raster import NODATA, SHARE_METHOD, TREE, tree_cover_share
+from pixel_footprints import (
+    FOOTPRINT_VERSION,
+    RECTANGLE_METHODS,
+    REF_GEOMETRY_VERSION,
+    pixel_footprint,
+)
+
+BOOTSTRAP = """
+    WITH batch AS MATERIALIZED (
+        SELECT id, observed_at
+        FROM detections
+        WHERE (id, observed_at) > (SELECT last_id, last_observed_at FROM detection_enrichment_bootstrap)
+          AND id <= (SELECT through_id FROM detection_enrichment_bootstrap)
+          AND workspace_id IS NULL AND uses_satellite_footprint(source, instrument, product)
+        ORDER BY id, observed_at LIMIT %(limit)s
+    ), queued AS (
+        INSERT INTO detection_enrichment (detection_id, observed_at)
+        SELECT id, observed_at FROM batch
+        ON CONFLICT DO NOTHING
+    )
+    UPDATE detection_enrichment_bootstrap progress
+    SET last_id = COALESCE(last.id, progress.last_id),
+        last_observed_at = COALESCE(last.observed_at, progress.last_observed_at),
+        complete = last.id IS NULL
+    FROM (VALUES (true)) AS singleton(stub)
+    LEFT JOIN LATERAL (SELECT * FROM batch ORDER BY id DESC, observed_at DESC LIMIT 1) last ON true
+"""
+
+FOOTPRINTS = """
+    WITH batch AS MATERIALIZED (
+        SELECT e.detection_id, e.observed_at, f.detection_id IS NOT NULL AS native
+        FROM detection_enrichment e
+        LEFT JOIN lsasaf_footprints f ON (f.detection_id, f.slot) = (e.detection_id, e.observed_at)
+        JOIN detections d ON (d.id, d.observed_at) = (e.detection_id, e.observed_at)
+        WHERE e.footprint_method IS NULL AND (d.source <> 'lsasaf' OR f.detection_id IS NOT NULL)
+        ORDER BY e.detection_id, e.observed_at LIMIT %s
+    )
+    SELECT batch.*, ST_X(d.geom) AS lon, ST_Y(d.geom) AS lat,
+           CASE d.source WHEN 'cdse' THEN 'SLSTR'
+                         WHEN 'nodd' THEN 'VIIRS' WHEN 'noaa_nodd' THEN 'VIIRS'
+                         ELSE upper(d.instrument) END AS instrument,
+           d.product, d.scan_m, d.track_m, d.raw->>'scan_azimuth_deg' AS azimuth
+    FROM batch
+    JOIN detections d ON (d.id, d.observed_at) = (batch.detection_id, batch.observed_at)
+"""
+
+SHARES = """
+    WITH batch AS MATERIALIZED (
+        SELECT *
+        FROM detection_enrichment
+        WHERE footprint_method IS NOT NULL AND (
+            COALESCE(reference_version, ''), COALESCE(share_method_version, ''), COALESCE(threshold_version, '')
+        ) {comparison} (%s, %s, %s)
+        ORDER BY COALESCE(reference_version, ''), COALESCE(share_method_version, ''),
+                 COALESCE(threshold_version, ''), detection_id, observed_at
+        LIMIT %s
+    )
+    SELECT batch.detection_id, batch.observed_at, batch.footprint_method,
+           batch.reference_version, batch.share_method_version, batch.tree_cover_share,
+           CASE WHEN (batch.reference_version, batch.share_method_version) IS DISTINCT FROM (%s, %s)
+                THEN ST_AsBinary(COALESCE(batch.generated_footprint, ST_Multi(f.footprint))) END AS shape
+    FROM batch
+    LEFT JOIN lsasaf_footprints f ON (f.detection_id, f.slot) = (batch.detection_id, batch.observed_at)
+"""
+
+WRITE_FOOTPRINTS = """
+    UPDATE detection_enrichment e
+    SET generated_footprint = ST_GeomFromWKB(decode(batch.shape, 'hex'), 4326),
+        footprint_method = batch.method, footprint_version = batch.version
+    FROM jsonb_to_recordset(%s) AS batch(
+        detection_id bigint, observed_at timestamptz, shape text, method text, version text
+    )
+    WHERE (e.detection_id, e.observed_at) = (batch.detection_id, batch.observed_at)
+"""
+
+WRITE_SHARES = """
+    UPDATE detection_enrichment e
+    SET tree_cover_share = batch.share, reference_version = %s, share_method_version = %s,
+        in_tree_cover = batch.in_cover, threshold_version = %s
+    FROM jsonb_to_recordset(%s) AS batch(
+        detection_id bigint, observed_at timestamptz, share double precision, in_cover boolean
+    )
+    WHERE (e.detection_id, e.observed_at) = (batch.detection_id, batch.observed_at)
+"""
+
+
+def reference_build(path):
+    path = Path(path).expanduser().resolve()
+    # The reference builder swaps a one-line pointer atomically. Operators can
+    # also mount a particular version directory or a root with a current symlink.
+    if path.is_dir() and not (path / "manifest.json").is_file():
+        path = (path / "current").resolve()
+    if path.is_file():
+        name = path.read_text().strip()
+        if not name or name in (".", "..") or Path(name).name != name:
+            raise ValueError("Invalid current reference version")
+        path = path.parent / name
+    return path
+
+
+def open_reference(path):
+    path = reference_build(path)
+    manifest = json.loads((path / "manifest.json").read_text())
+    version = manifest["version"]
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("Expected a reference build version in manifest.json")
+    gdal.UseExceptions()
+    gdal.SetCacheMax(64 * 1024**2)
+    raster = gdal.Open(str(path / TREE))
+    wgs84 = osr.SpatialReference()
+    wgs84.ImportFromEPSG(4326)
+    wgs84.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    _, dx, x_rotation, _, y_rotation, dy = raster.GetGeoTransform()
+    if (raster.RasterCount != 1 or raster.GetRasterBand(1).GetNoDataValue() != NODATA
+            or not raster.GetSpatialRef() or not raster.GetSpatialRef().IsSame(wgs84)
+            or not (dx > 0 and dy < 0 and x_rotation == y_rotation == 0)):
+        raster.Close()
+        raise ValueError("Expected a north-up WGS 84 tree-cover raster with NoData 255")
+    return version, raster
+
+
+def bootstrap_batch(conn, limit):
+    if conn.execute("SELECT complete FROM detection_enrichment_bootstrap").fetchone()["complete"]:
+        return False
+    conn.execute(BOOTSTRAP, {"limit": limit})
+    return True
+
+
+def footprint_batch(conn, limit):
+    rows = conn.execute(FOOTPRINTS, (limit,)).fetchall()
+    updates = []
+    for row in rows:
+        if row["native"]:
+            method, version, shape = "lsasaf-native", REF_GEOMETRY_VERSION, None
+        else:
+            geometry, method = pixel_footprint(
+                row["lon"], row["lat"], row["instrument"], row["product"],
+                row["scan_m"], row["track_m"], row["azimuth"],
+            )
+            version, shape = FOOTPRINT_VERSION, shapely.to_wkb(geometry, hex=True)
+        updates.append({"detection_id": row["detection_id"], "observed_at": row["observed_at"].isoformat(),
+                        "shape": shape, "method": method, "version": version})
+    if updates:
+        conn.execute(WRITE_FOOTPRINTS, (json.dumps(updates),))
+    return len(updates)
+
+
+def active_threshold(conn, reference_version):
+    return conn.execute("""
+        SELECT version, tree_cover_threshold FROM fire_map_thresholds
+        JOIN fire_map_threshold_setting USING (version)
+        WHERE (reference_version, share_method_version) = (%s, %s)
+    """, (reference_version, SHARE_METHOD)).fetchone()
+
+
+def share_batch(conn, raster, reference_version, threshold, limit):
+    target = (reference_version, SHARE_METHOD, threshold["version"] if threshold else "")
+    rows = conn.execute(SHARES.format(comparison="<"), (*target, limit, *target[:2])).fetchall()
+    if len(rows) < limit:
+        rows.extend(conn.execute(SHARES.format(comparison=">"),
+                                  (*target, limit - len(rows), *target[:2])).fetchall())
+    updates = []
+    for row in rows:
+        share = row["tree_cover_share"]
+        if (row["reference_version"], row["share_method_version"]) != target[:2]:
+            if row["shape"] is None:
+                raise ValueError(f"Detection {row['detection_id']} lost its stored footprint")
+            share = tree_cover_share(raster, shapely.from_wkb(row["shape"]),
+                                     rectangle=row["footprint_method"] in RECTANGLE_METHODS)
+        updates.append({"detection_id": row["detection_id"], "observed_at": row["observed_at"].isoformat(),
+                        "share": share,
+                        "in_cover": share >= threshold["tree_cover_threshold"] if share is not None and threshold else None})
+    if updates:
+        conn.execute(WRITE_SHARES, (*target[:2], target[2] or None, json.dumps(updates)))
+    return len(updates)
+
+
+def set_threshold(conn, reference_version, version, threshold):
+    with conn.transaction():
+        conn.execute("""
+            INSERT INTO fire_map_thresholds VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING
+        """, (version, reference_version, SHARE_METHOD, threshold))
+        stored = conn.execute("SELECT * FROM fire_map_thresholds WHERE version = %s", (version,)).fetchone()
+        if (stored["reference_version"], stored["share_method_version"], stored["tree_cover_threshold"]) != (
+            reference_version, SHARE_METHOD, threshold
+        ):
+            raise ValueError("Threshold version already exists with different settings")
+        conn.execute("""
+            INSERT INTO fire_map_threshold_setting VALUES (true, %s)
+            ON CONFLICT (singleton) DO UPDATE SET version = EXCLUDED.version
+        """, (version,))
+
+
+@contextmanager
+def job_lock(conn, wait):
+    lock = "hashtext('open-fimra:detection-enrichment')"
+    if wait:
+        conn.execute(f"SELECT pg_advisory_lock({lock})")
+    elif not conn.execute(f"SELECT pg_try_advisory_lock({lock}) AS acquired").fetchone()["acquired"]:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        conn.execute(f"SELECT pg_advisory_unlock({lock})")
+
+
+def run_batches(batch):
+    start = time.monotonic()
+    total = 0
+    while count := batch():
+        total += count
+        if total % (10 * 1000) < count:
+            print(f"Processed {total:,} detections", flush=True)
+    elapsed = time.monotonic() - start
+    print(f"Processed {total:,} detections in {elapsed:.2f} s ({total / elapsed:,.0f} detections/s)", flush=True)
+
+
+def run_once(conn, args):
+    if args.command == "footprints":
+        while bootstrap_batch(conn, args.batch_size):
+            pass
+        run_batches(lambda: footprint_batch(conn, args.batch_size))
+        return
+    version, raster = open_reference(args.reference_dir)
+    with raster:
+        if args.command == "shares":
+            threshold = active_threshold(conn, version)
+            run_batches(lambda: share_batch(conn, raster, version, threshold, args.batch_size))
+        elif args.command == "set-threshold":
+            set_threshold(conn, version, args.version, args.threshold)
+            print(f"Activated threshold {args.version} at {args.threshold:g}% for {version}")
+        elif args.command == "calibrate":
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                calibrate(conn, raster, version, args)
+        elif args.command == "fixed-heat":
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                count = find_sites(conn, version, args.start, args.until, args.off_season_months, args.max_tree_cover)
+            print(f"{count:,} active fixed-heat candidates")
+
+
+def watch(conn, args):
+    current_path, raster = None, None
+    try:
+        while True:
+            # Yield the lock between batches so operators can run calibration.
+            with job_lock(conn, wait=False) as acquired:
+                if acquired:
+                    path = reference_build(args.reference_dir)
+                    if current_path != path:
+                        if raster is not None:
+                            raster.Close()
+                            raster = None
+                        current, raster = open_reference(path)
+                        current_path = path
+                    bootstrap = bootstrap_batch(conn, args.batch_size)
+                    footprints = footprint_batch(conn, args.batch_size)
+                    threshold = active_threshold(conn, current)
+                    shares = share_batch(conn, raster, current, threshold, args.batch_size)
+                    if bootstrap or footprints or shares:
+                        print(f"Enriched {footprints:,} footprints and {shares:,} shares ({current})", flush=True)
+                        continue
+            time.sleep(30)
+    finally:
+        if raster is not None:
+            raster.Close()
+
+
+def bounded_int(minimum, maximum):
+    def parse(value):
+        try:
+            number = int(value)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError("expected an integer") from error
+        if not minimum <= number <= maximum:
+            raise argparse.ArgumentTypeError(f"expected an integer from {minimum} to {maximum}")
+        return number
+    return parse
+
+
+def percent(value):
+    try:
+        number = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("expected a percentage") from error
+    if not math.isfinite(number) or not 0 <= number <= 100:
+        raise argparse.ArgumentTypeError("expected a percentage from 0 to 100")
+    return number
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--batch-size", type=bounded_int(1, 5000), default=1000)
+    parser.add_argument("--reference-dir", default=os.environ.get("FIMRA_REFERENCE_DIR"))
+    commands = parser.add_subparsers(required=True, dest="command")
+    commands.add_parser("footprints", help="store new and historical satellite footprints")
+    commands.add_parser("shares", help="update tree-cover shares and classifications for the current versions")
+    commands.add_parser("watch", help="process new detections and changes to reference or threshold versions")
+    report = commands.add_parser("calibrate", help="report FIRMS standard-processing threshold candidates")
+    fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
+    for command in (report, fixed):
+        command.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
+        command.add_argument("--until", required=True, type=date.fromisoformat, help="exclusive UTC date")
+    report.add_argument("--output-dir", required=True, type=Path)
+    report.add_argument("--sample-size", default=5000, type=bounded_int(1, 50_000))
+    fixed.add_argument("--off-season-months", nargs="+", default=[7, 8, 9, 10, 11, 12], type=bounded_int(1, 12))
+    fixed.add_argument("--max-tree-cover", default=10, type=percent)
+    setting = commands.add_parser("set-threshold", help="activate an immutable, named threshold for this reference")
+    setting.add_argument("--version", required=True)
+    setting.add_argument("--threshold", required=True, type=percent)
+    args = parser.parse_args()
+    if args.command != "footprints" and not args.reference_dir:
+        parser.error("set FIMRA_REFERENCE_DIR or pass --reference-dir")
+    if args.command in ("calibrate", "fixed-heat") and args.start >= args.until:
+        parser.error("--until must be after --from")
+    if args.command == "fixed-heat" and ((args.until - args.start).days < 330 or len(set(args.off_season_months)) < 3):
+        parser.error("fixed-heat needs at least 330 days of coverage and three off-season months")
+    if args.command == "set-threshold" and (not args.version.strip() or not args.threshold):
+        parser.error("use a nonempty threshold version and a threshold greater than 0")
+    try:
+        with psycopg.connect(os.environ.get("FIMRA_DATABASE_URL", ""), autocommit=True,
+                             options="-c TimeZone=UTC", row_factory=dict_row, connect_timeout=5) as conn:
+            if args.command == "watch":
+                watch(conn, args)
+            else:
+                with job_lock(conn, wait=True):
+                    run_once(conn, args)
+    except (ValueError, OSError, RuntimeError, psycopg.Error) as error:
+        parser.exit(1, f"Detection enrichment: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

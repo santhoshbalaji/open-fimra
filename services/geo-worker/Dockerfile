@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core
 FROM gdal
 
 WORKDIR /app
-ENV PATH="/opt/geo-worker/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PROJ_NETWORK=OFF
+ENV PATH="/opt/geo-worker/bin:${PATH}" PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PROJ_NETWORK=OFF
 COPY requirements.lock .
 # Keep the GDAL bindings that ship with the base image.
 RUN --mount=from=uv,source=/uv,target=/bin/uv \

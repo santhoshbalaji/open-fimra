@@ -48,8 +48,8 @@ as a percentage. The cells are about 93 m north–south and 72–92 m east–wes
 over the default box. NoData 255 flags missing source pixels or unlisted source
 tiles. A value of zero indicates observed land cover with zero tree pixels.
 
-Slice 1.2 can open the raster once per batch and call
-`tree_cover.tree_cover_share(dataset, footprint)` with a valid Shapely Polygon
+The geo worker opens the raster once per run and calls
+`footprint_raster.tree_cover_share(dataset, footprint)` with a valid Shapely Polygon
 or MultiPolygon in longitude/latitude order (EPSG:4326). The function reads only
 the footprint's bounding window, intersects its cells with the footprint, and
 weights intersection areas by the cosine of each cell's latitude. It returns a

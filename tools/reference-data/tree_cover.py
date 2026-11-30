@@ -1,8 +1,8 @@
 """WorldCover compilation and footprint sampling in WGS 84."""
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 import math
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
@@ -10,13 +10,12 @@ import numpy as np
 import shapely
 from osgeo import gdal, osr
 
+from footprint_raster import NODATA, TREE, tree_cover_share
 from sources import download
 
 BUCKET = "https://esa-worldcover.s3.eu-central-1.amazonaws.com"
 PREFIX = "v200/2021/map/ESA_WorldCover_10m_2021_v200_"
-TREE = "analysis/tree-cover.tif"
 ACCURACY = "analysis/tree-cover-accuracy.json"
-NODATA = 255
 GRID = 1 / 1200  # Ten native WorldCover pixels in each dimension.
 ATTRIBUTION = (
     "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)"
@@ -41,39 +40,6 @@ def aggregate(classes):
     complete = (blocks != 0).all(axis=1).all(axis=2)
     counts[~complete] = NODATA
     return counts
-
-
-def tree_cover_share(raster, footprint, *, native_classes=False):
-    """Return 0–100 for a WGS 84 Polygon/MultiPolygon, or None for incomplete coverage.
-
-    Open the GDAL dataset once and reuse it for all footprints in a batch.
-    native_classes is for comparison against the original WorldCover grid.
-    """
-    if footprint.geom_type not in ("Polygon", "MultiPolygon") or footprint.is_empty or not footprint.is_valid:
-        raise ValueError("Expected a valid WGS 84 footprint polygon")
-    origin_x, dx, _, origin_y, _, dy = raster.GetGeoTransform()
-    west, south, east, north = footprint.bounds
-    col = max(0, math.floor((west - origin_x) / dx))
-    row = max(0, math.floor((north - origin_y) / dy))
-    end_col = math.ceil((east - origin_x) / dx)
-    end_row = math.ceil((south - origin_y) / dy)
-    if west < origin_x or east > origin_x + raster.RasterXSize * dx:
-        return None
-    if north > origin_y or south < origin_y + raster.RasterYSize * dy:
-        return None
-    end_col = min(end_col, raster.RasterXSize)
-    end_row = min(end_row, raster.RasterYSize)
-    values = raster.ReadAsArray(col, row, end_col - col, end_row - row)
-    x, y = np.meshgrid(origin_x + np.arange(col, end_col) * dx, origin_y + np.arange(row, end_row) * dy)
-    pieces = shapely.intersection(shapely.box(x, y + dy, x + dx, y), footprint)
-    areas = shapely.area(pieces)
-    covered = areas > abs(dx * dy) * 1e-9
-    weights = areas * np.cos(np.radians(y + dy / 2))
-    invalid = 0 if native_classes else NODATA
-    if not covered.any() or np.any(values[covered] == invalid):
-        return None
-    fractions = (values[covered] == 10) * 100 if native_classes else values[covered]
-    return float(np.average(fractions, weights=weights[covered]))
 
 
 def tile_inventory(extent, scratch):
