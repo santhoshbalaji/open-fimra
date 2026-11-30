@@ -64,9 +64,18 @@ to three mixed centers (5–95% tree cover) per downloaded tile, away from tile
 edges. Each gets a rotated 375 m and 1 km square. Footprints with missing
 coverage are omitted. The report gives the number of samples, mean, 95th
 percentile, and maximum absolute differences in percentage points. These
-nominal square sizes sample aggregation error. Backfill calibration should use
-the actual sensor polygons and evaluate classification near the selected
-threshold. The coarse product averages edges within cells. An aligned 5 × 5
+nominal square sizes sample aggregation error. The `india-v1` comparison
+included 1,403 footprints. Errors below are absolute, in percentage points.
+
+| Sample | Footprint | Count | Mean | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Covered cell centers | 375 m | 354 | 0.23 | 1.27 | 3.79 |
+| Covered cell centers | 1 km | 353 | 0.07 | 0.31 | 0.79 |
+| Mixed cell centers | 375 m | 348 | 0.80 | 2.56 | 4.62 |
+| Mixed cell centers | 1 km | 348 | 0.15 | 0.43 | 0.95 |
+
+Backfill calibration should use the actual sensor polygons and evaluate
+classification near the selected threshold. The coarse product averages edges within cells. An aligned 5 × 5
 grid would reduce that error, at four times the raster cell count, with exact counts still representable in whole percentage points. The 10 m
 grid remains the reference if calibration needs more detail.
 
