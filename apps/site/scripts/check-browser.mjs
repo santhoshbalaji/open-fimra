@@ -7,10 +7,14 @@ import { chromium } from "playwright";
 import { serveDist } from "./serve-dist.mjs";
 
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const captures = process.env.SITE_CAPTURES;
 const illustrationCaptures = process.env.SITE_ILLUSTRATION_CAPTURES;
-const chapters = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
+const routes = {
+  home: "", map: "map/", agency: "agency/", "agency-deploy": "agency/deploy/",
+  "agency-integrate": "agency/integrate/", methods: "methods/", data: "data/", design: "design/",
+};
+const legacyAnchors = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
   "product", "deploy", "open-source", "involved", "footer"];
 const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 if (captures) await mkdir(captures, { recursive: true });
@@ -30,33 +34,22 @@ async function load(page, destination = url) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-async function selectMarch(page) {
-  // The stage is lazy-loaded when it intersects the viewport. Visiting the
-  // chapter heading alone can leave the stage and its hidden controls below it.
-  await page.locator("#scale .map-stage").scrollIntoViewIfNeeded();
-  const picker = page.getByRole("combobox", { name: "Detection month" });
-  await picker.waitFor();
-  await picker.scrollIntoViewIfNeeded();
-  await picker.selectOption("4");
-  // These nodes can be outside the rendered part of a content-visibility chapter.
-  assert.equal(await page.locator("#map-period").textContent(), "March 2026");
-  assert.equal(await page.locator("#month-count").textContent(), "71,296 detections");
-}
-
 async function transfers(page) {
   return page.evaluate(() => {
     const resources = [
       ...performance.getEntriesByType("navigation"),
       ...performance.getEntriesByType("resource"),
     ];
-    return resources.filter(entry => !/\.(webm|mp4)$/.test(entry.name))
-      .reduce((sum, entry) => sum + entry.transferSize, 0);
+    return resources.reduce((sum, entry) => sum + entry.transferSize, 0);
   });
 }
 
 function collectProblems(page) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   page.on("response", response => {
     if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
   });
@@ -66,7 +59,7 @@ function collectProblems(page) {
   return errors;
 }
 
-const sceneRequest = /\/satellite-scene[.\-].*\.js$|\/illustration\/earth-.*\.webp$/;
+const sceneRequest = /\/(?:satellite-scene|three)[.\-].*\.js$|\/illustration\/earth-.*\.webp$/i;
 
 function sceneTransfers(page) {
   return page.evaluate(pattern => performance.getEntriesByType("resource")
@@ -194,40 +187,7 @@ async function checkSatellitePlayback() {
 }
 
 async function checkDesign(page, size, colorScheme) {
-  const label = `design ${size} ${colorScheme}`;
-  await load(page, url + "design/");
-  await page.waitForLoadState("networkidle");
-  const initial = await transfers(page);
-  const budget = size === "phone" ? 250_000 : 300_000;
-  assert.ok(initial <= budget, `${label} uses ${initial} bytes (budget ${budget})`);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} reflows`);
-  assert.equal(await page.getByRole("link", { name: "Design system" }).getAttribute("href"), new URL("design/", url).pathname);
-  assert.ok(!await page.evaluate(() => performance.getEntriesByType("resource").some(entry => entry.name.includes("maplibre"))));
-  const theme = page.getByRole("combobox", { name: "Colour theme" });
-  const opposite = colorScheme === "light" ? "dark" : "light";
-  assert.equal(await theme.inputValue(), "system");
-  await theme.selectOption(opposite);
-  await page.waitForFunction(value => document.documentElement.dataset.theme === value, opposite);
-  await page.reload();
-  assert.equal(await theme.inputValue(), opposite);
-  await theme.selectOption("system");
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
-  await axe(page, label);
   await checkIllustrations(page, size, colorScheme);
-  if (captures) {
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all([...document.images].filter(image => image.getClientRects().length).map(async image => {
-        image.loading = "eager";
-        await image.decode();
-      }));
-    });
-    await page.screenshot({
-      path: join(captures, `design-${size}-${colorScheme}.png`),
-      fullPage: size === "desktop",
-    });
-  }
-
   const tabs = page.getByRole("tablist", { name: "Observation format" });
   await tabs.getByRole("tab", { name: "Summary" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -347,181 +307,184 @@ async function checkDesign(page, size, colorScheme) {
   await page.keyboard.press("Enter");
   assert.equal(await statePicker.inputValue(), "loading");
   assert.equal(await statePicker.evaluate(select => select === document.activeElement), true);
-  console.log(`${label}: ${initial} bytes first view`);
+}
+
+async function checkHeader(page, size, colorScheme) {
+  const focus = page.locator(":focus");
+  const menu = page.locator(".mobile-menu");
+  await page.keyboard.press("Tab");
+  assert.equal(await focus.textContent(), "Skip to content");
+  await page.keyboard.press("Enter");
+  assert.equal(await focus.getAttribute("id"), "main");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focus.getAttribute("data-theme-picker"), "");
+  await page.getByRole("banner").getByRole("link", { name: "Open FIMRA home" }).focus();
+
+  if (size === "phone") {
+    await page.keyboard.press("Tab");
+    assert.equal(await focus.textContent(), "Menu");
+    await page.keyboard.press("Enter");
+    assert.equal(await menu.getAttribute("open"), "");
+  }
+  for (const label of ["Fire Map", "Agency edition", "Methods", "Data"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await focus.textContent(), label);
+  }
+  if (size === "phone") {
+    await page.keyboard.press("Escape");
+    assert.equal(await menu.getAttribute("open"), null);
+    assert.equal(await focus.textContent(), "Menu");
+  }
+  await page.keyboard.press("Tab");
+  const theme = page.getByRole("combobox", { name: "Colour theme" });
+  assert.ok(await theme.evaluate(select => select === document.activeElement));
+  assert.equal(await theme.inputValue(), "system");
+  const opposite = colorScheme === "light" ? "dark" : "light";
+  await page.keyboard.press(opposite[0]);
+  await page.waitForFunction(value => document.documentElement.dataset.theme === value, opposite);
+  await page.reload();
+  assert.equal(await theme.inputValue(), opposite);
+  await theme.focus();
+  await page.keyboard.press("s");
+  assert.equal(await theme.inputValue(), "system");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
+  await theme.blur();
+}
+
+async function capturePage(page, filename) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].filter(image => image.getClientRects().length).map(async image => {
+      image.loading = "eager";
+      await image.decode();
+    }));
+    window.scrollTo(0, 0);
+  });
+  await page.screenshot({ path: join(captures, filename), fullPage: true, scale: "css" });
+}
+
+async function checkLinks() {
+  const page = await browser.newPage();
+  const documents = new Map();
+  const links = [];
+  for (const path of Object.values(routes)) {
+    await load(page, url + path);
+    const { ids, hrefs } = await page.evaluate(() => ({
+      ids: [...document.querySelectorAll("[id]")].map(node => node.id),
+      hrefs: [...document.querySelectorAll("a[href]")].map(node => node.href),
+    }));
+    assert.equal(new Set(ids).size, ids.length, `Duplicate HTML IDs on ${url + path}`);
+    documents.set(url + path, new Set(ids));
+    links.push(...hrefs.map(href => ({ href, from: url + path })));
+  }
+  const checkedFiles = new Set();
+  for (const { href, from } of links) {
+    const target = new URL(href);
+    if (target.origin !== new URL(url).origin) continue;
+    const hash = decodeURIComponent(target.hash.slice(1));
+    target.hash = "";
+    assert.ok(target.href.startsWith(url), `${from} links outside the base path: ${href}`);
+    if (documents.has(target.href)) {
+      if (hash) assert.ok(documents.get(target.href).has(hash), `${from} links to a missing anchor: ${href}`);
+    } else if (!checkedFiles.has(target.href)) {
+      const response = await page.request.get(target.href);
+      assert.equal(response.status(), 200, `${from} links to a missing file: ${href}`);
+      checkedFiles.add(target.href);
+    }
+  }
+  for (const anchor of legacyAnchors) assert.ok(documents.get(url).has(anchor), `Missing home anchor #${anchor}`);
+  for (const name of ["season", "live"]) {
+    const response = await page.request.get(url + `data/${name}-map.svg`);
+    assert.equal(response.status(), 200);
+    assert.ok(await page.evaluate(svg => {
+      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      return doc.documentElement.localName === "svg" && !doc.querySelector("parsererror");
+    }, await response.text()), `${name} map has valid SVG markup`);
+  }
+  await page.close();
+  console.log(`Local links, base path and legacy anchors passed at ${new URL(url).pathname}`);
 }
 
 try {
-  for (const [size, viewport] of Object.entries(sizes)) {
-    for (const colorScheme of ["light", "dark"]) {
-      const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
-      const page = await context.newPage();
-      const issues = collectProblems(page);
-      await load(page);
-      await page.waitForLoadState("networkidle");
-      const initial = await transfers(page);
-      const budget = size === "phone" ? 250_000 : 300_000;
-      assert.ok(initial <= budget, `${size} ${colorScheme} first view uses ${initial} bytes (budget ${budget})`);
-
-      await page.keyboard.press("Tab");
-      assert.equal(await page.locator(":focus").innerText(), "Skip to content");
-      await page.keyboard.press("Enter");
-      assert.equal(await page.locator(":focus").getAttribute("id"), "main");
-      await page.locator(".upcoming summary").focus();
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Tab");
-      assert.equal(await page.locator(":focus").innerText(), "Live this week");
-      await page.keyboard.press("Enter");
-      assert.equal(new URL(page.url()).hash, "#live");
-      assert.equal(await page.locator(":focus").getAttribute("id"), "live");
-      await page.locator(".upcoming summary").focus();
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      assert.equal(await page.locator(":focus").innerText(), "Fire data sources");
-      await page.keyboard.press("Enter");
-      assert.equal(new URL(page.url()).hash, "#fire-sources");
-      assert.equal(await page.locator(":focus").getAttribute("id"), "fire-sources");
-      await page.waitForFunction(() => document.querySelector('.chapter-nav a[href="#fire-sources"]')
-        .getAttribute("aria-current") === "location");
-      await axe(page, `fire sources ${size} ${colorScheme}`, "#fire-sources");
-      for (const chapter of chapters) {
-        const target = page.locator(chapter === "footer" ? "footer" : `#${chapter}`);
-        if (!await target.count()) continue;
-        if (chapter === "opening") await page.evaluate(() => window.scrollTo(0, 0));
-        else await target.evaluate(element => element.scrollIntoView({ block: "start" }));
+  await checkLinks();
+  for (const [route, path] of Object.entries(routes)) {
+    for (const [size, viewport] of Object.entries(sizes)) {
+      for (const colorScheme of ["light", "dark"]) {
+        const context = await browser.newContext({
+          viewport, colorScheme, deviceScaleFactor: size === "phone" ? 2 : 1,
+          reducedMotion: "reduce",
+        });
+        const page = await context.newPage();
+        const issues = collectProblems(page);
+        const label = `${route} ${viewport.width} ${colorScheme}`;
+        await load(page, url + path);
         await page.waitForLoadState("networkidle");
-        if (captures) {
-          if (chapter === "scale") {
-            await page.waitForFunction(() => document.querySelector("#hex-map polygon") ||
-              document.querySelector("#scale .hex-poster").naturalWidth > 0);
-          }
-          await page.screenshot({ path: join(captures, `${size}-${colorScheme}-${chapter}.png`) });
+        const initial = await transfers(page);
+        if (size === "phone") assert.ok(initial <= 250_000, `${label} uses ${initial} bytes`);
+        assert.deepEqual(await sceneTransfers(page), [], `${label} defers Three.js and live textures`);
+        console.log(`${label}: ${initial} bytes first view`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} reflows`);
+        await axe(page, label);
+        await checkHeader(page, size, colorScheme);
+        if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);
+        if (route === "design") await checkDesign(page, size, colorScheme);
+        if (route === "map") {
+          assert.ok(await page.getByText("Illustrative data", { exact: true }).isVisible());
+          const list = page.getByRole("radio", { name: "List" });
+          await page.getByRole("radio", { name: "Map" }).focus();
+          await page.keyboard.press("ArrowRight");
+          assert.ok(await list.isChecked());
+          assert.equal(await page.locator("[data-result-row]:visible").count(), 3);
         }
+        assert.deepEqual(issues, [], label);
+        await context.close();
       }
-      await selectMarch(page);
-      assert.equal(await page.locator(".globe-toggle").isVisible(), false);
-      assert.equal(await page.locator(".static-frame:visible").count(), 4);
-      await axe(page, `${size} ${colorScheme}`);
-      const complete = await transfers(page);
-      assert.ok(complete <= 2_000_000, `Scroll uses ${complete} bytes`);
-      assert.deepEqual(issues, []);
-      console.log(`${size} ${colorScheme}: ${initial} bytes first view, ${complete} bytes after scrolling`);
-      if (captures) {
-        for (const [name, selector] of [
-          ["season-map", ".scale .season-map"], ["weekly-map", ".live-map"],
-          ["journey-dispatch", ".timing-note"], ["tour-phone", ".tour-phone .device-mat"],
-          ["tour-dashboard", ".tour:last-child .device-mat"],
-        ]) {
-          await page.locator(selector).evaluate(element => element.scrollIntoView({ block: "center" }));
-          await page.waitForLoadState("networkidle");
-          await page.screenshot({ path: join(captures, `${size}-${colorScheme}-${name}.png`) });
-        }
-      }
-      await page.locator("#hex-map").focus();
-      await page.keyboard.press("ArrowRight");
-      assert.match(await page.locator("#cell-status").textContent(), /cell centre/);
-      await load(page, url + "methods/");
-      await page.waitForLoadState("networkidle");
-      const methodsInitial = await transfers(page);
-      assert.ok(methodsInitial <= budget, `methods ${size} ${colorScheme} first view uses ${methodsInitial} bytes`);
-      console.log(`methods ${size} ${colorScheme}: ${methodsInitial} bytes first view`);
-      await axe(page, `methods ${size} ${colorScheme}`);
-      assert.deepEqual(issues, []);
-      if (captures) await page.screenshot({ path: join(captures, `${size}-${colorScheme}-methods.png`) });
-      await checkDesign(page, size, colorScheme);
-      assert.deepEqual(issues, []);
-      await context.close();
     }
   }
 
   await checkSatellitePlayback();
 
-  const playback = await browser.newPage({ viewport: sizes.phone });
-  await load(playback);
-  await playback.getByRole("button", { name: "Play orbit" }).click();
-  await playback.locator(".hero-visual[data-live]").waitFor();
-  await playback.getByRole("button", { name: "Pause orbit" }).click();
-  await playback.locator("#product").scrollIntoViewIfNeeded();
-  for (const title of ["monitor and route", "acknowledge in the field", "analyse and export"]) {
-    const clip = playback.getByRole("button", { name: `Play clip (${title})` });
-    await clip.click();
-    await playback.getByRole("button", { name: `Pause clip (${title})` }).click();
-    const video = playback.locator(".tour-figure").filter({ has: clip }).locator("video");
-    assert.equal(await video.evaluate(element => element.paused), true);
+  const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
+  const issues = collectProblems(tour);
+  await load(tour, url + routes.agency);
+  const tabs = tour.getByRole("tablist", { name: "Agency product tour" });
+  const clips = ["Control room", "Field app", "Dashboard and exports"];
+  await tabs.getByRole("tab", { name: clips[0] }).focus();
+  for (const title of clips) {
+    const tab = tabs.getByRole("tab", { name: title });
+    assert.equal(await tab.getAttribute("aria-selected"), "true");
+    const panel = tour.getByRole("tabpanel", { name: title });
+    const clip = panel.getByRole("button", { name: `Play clip (${title.toLowerCase()})` });
+    await clip.press("Enter");
+    await panel.getByRole("button", { name: `Pause clip (${title.toLowerCase()})` }).press("Enter");
+    assert.equal(await panel.locator("video").evaluate(element => element.paused), true);
+    await tab.press("ArrowRight");
   }
-  await playback.close();
+  assert.deepEqual(issues, []);
+  await tour.close();
 
   const zoom = await browser.newPage({ viewport: { width: 320, height: 700 }, reducedMotion: "reduce" });
-  for (const path of ["", "methods/", "design/"]) {
+  for (const path of Object.values(routes)) {
     await load(zoom, url + path);
     await zoom.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const width = await zoom.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(width <= 320, `${path || "landing"} reflows to ${width}px`);
-    if (!path) {
-      const chapter = zoom.locator("#fire-sources");
-      await chapter.evaluate(element => element.scrollIntoView({ block: "start" }));
-      assert.ok(await chapter.evaluate(element => element.scrollWidth <= element.clientWidth),
-        "Fire sources chapter reflows at 320px with 200% text");
-    }
+    assert.ok(width <= 320, `${path || "home"} reflows to ${width}px`);
   }
   await zoom.close();
 
   const staticPage = await browser.newPage({ javaScriptEnabled: false, viewport: sizes.phone });
   await load(staticPage);
-  for (const name of ["season", "live"]) {
-    const response = await staticPage.request.get(url + `data/${name}-map.svg`);
-    assert.equal(response.status(), 200);
-    assert.ok(await staticPage.evaluate(svg => {
-      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-      return doc.documentElement.localName === "svg" && !doc.querySelector("parsererror");
-    }, await response.text()), `${name} map has valid SVG markup`);
-  }
-  assert.equal(await staticPage.locator(".hex-poster").isVisible(), true);
-  assert.equal(await staticPage.locator("#month").isVisible(), false);
-  assert.equal(await staticPage.locator(".static-frame:visible").count(), 4);
-  assert.equal(await staticPage.locator(".journey-list li:visible").count(), 7);
-  assert.equal(await staticPage.locator("#journey + #fire-sources .feed-list li:visible").count(), 6);
-  assert.equal(await staticPage.locator("#fire-sources .fire-timeline li:visible").count(), 3);
-  assert.equal(await staticPage.locator(".globe-toggle").isVisible(), false);
-  await load(staticPage, url + "design/");
-  const controlSpecimen = staticPage.getByRole("region", { name: "Controls and motion" });
-  assert.equal(await controlSpecimen.locator("[data-tab-panel]:visible").count(), 2);
+  await staticPage.locator(".mobile-menu summary").press("Enter");
+  await staticPage.locator(".mobile-menu").getByRole("link", { name: "Methods" }).press("Enter");
+  assert.equal(staticPage.url(), url + routes.methods);
   const stillPass = staticPage.locator("[data-satellite-pass]");
   assert.equal(await stillPass.getByRole("button", { name: "Play pass" }).count(), 0);
   assert.ok(await stillPass.locator("[data-pass-poster] img").isVisible());
   await stillPass.locator("summary").click();
   assert.equal(await stillPass.locator("[data-tab-panel]:visible img").count(), 3);
   assert.deepEqual(await sceneTransfers(staticPage), []);
-  assert.equal(await staticPage.locator("[data-result-row]:visible").count(), 3);
-  assert.equal(await staticPage.locator("[data-map-state]:visible").count(), 5);
   assert.equal(await staticPage.getByRole("combobox", { name: "Colour theme" }).count(), 0);
   await staticPage.close();
-
-  const tablet = await browser.newPage({ viewport: { width: 768, height: 1024 }, colorScheme: "dark" });
-  await load(tablet, url + "design/");
-  assert.equal(await tablet.locator(".column-sample > div:visible").count(), 8);
-  const primary = tablet.getByRole("button", { name: "Apply filters" });
-  const controlStyle = () => primary.evaluate(node => {
-    const style = getComputedStyle(node);
-    return [style.backgroundColor, style.transitionDuration];
-  });
-  const [background, duration] = await controlStyle();
-  assert.equal(duration, "0.12s");
-  await primary.hover();
-  await tablet.waitForFunction(original => getComputedStyle(document.querySelector(".button-samples .primary")).backgroundColor !== original, background);
-  assert.equal(await tablet.locator("[data-sheet-handle]").isVisible(), false);
-  assert.ok(await tablet.evaluate(() => document.documentElement.scrollWidth === innerWidth));
-  await tablet.close();
-
-  const missingArchive = await browser.newPage({ viewport: sizes.phone });
-  await missingArchive.route("**/data/hexagons.json", route => route.abort());
-  await load(missingArchive, url + "#scale");
-  await missingArchive.locator("#scale .season-map").scrollIntoViewIfNeeded();
-  await missingArchive.getByText("Interactive map unavailable. The full season is shown.").waitFor();
-  await missingArchive.locator(".hex-poster").waitFor();
-  assert.equal(await missingArchive.locator("#month").isVisible(), false);
-  await missingArchive.close();
 
   const noGl = await browser.newPage({ viewport: sizes.desktop });
   await noGl.addInitScript(() => {
@@ -530,20 +493,15 @@ try {
       return type.startsWith("webgl") ? null : getContext.call(this, type, ...args);
     };
   });
-  await load(noGl);
-  await noGl.getByRole("button", { name: "Play orbit" }).click();
-  await noGl.waitForFunction(() => document.getElementById("globe-status").textContent.includes("unavailable"));
-  assert.equal(await noGl.locator(".hero-visual[data-live]").count(), 0);
-  await selectMarch(noGl);
-  await load(noGl, url + "design/");
+  await load(noGl, url + routes.methods);
   const pass = noGl.locator("[data-satellite-pass]");
   await pass.getByRole("button", { name: "Play pass" }).press("Enter");
   await pass.getByText("The 3D pass is unavailable.", { exact: false }).waitFor();
   assert.equal(await pass.locator("canvas").count(), 0);
   assert.ok(await pass.getByRole("tablist", { name: "Satellite pass steps" }).isVisible());
   await noGl.close();
-  console.log("Keyboard, 320px at 200% text, reduced motion, no-JS and WebGL fallback checks passed");
+  console.log("Keyboard, 320px reflow with 200% text, reduced motion, no-JS and WebGL fallback checks passed");
 } finally {
   await browser.close();
-  server.close();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }

@@ -1,0 +1,31 @@
+---
+import Freshness from "./ui/Freshness.astro";
+import { sourceLabels } from "../lib/map-symbols";
+import { live, snapshotIsStale, snapshotMaxAgeMs } from "../lib/live";
+
+const datetime = live.updatedAt ?? undefined;
+const stale = snapshotIsStale();
+const refreshFailed = import.meta.env.SITE_LIVE_FALLBACK === "1";
+const source = `${sourceLabels.firms} (NOAA-20 and NOAA-21)`;
+---
+{datetime ? <div data-snapshot-rows data-updated-at={datetime} data-max-age={snapshotMaxAgeMs} data-refresh-failed={refreshFailed || undefined}>
+  <div data-current hidden={stale}><Freshness {source} {datetime} state="current" /></div>
+  <div data-delayed hidden={!stale}><Freshness {source} {datetime} state="delayed" /></div>
+</div> : <Freshness {source} state="unavailable" />}
+<Freshness source={sourceLabels.noaa} state="planned" />
+<Freshness source={sourceLabels.sentinel3} state="planned" />
+<Freshness source="Meteosat (after beta)" state="planned" />
+
+<script>
+  const rows = document.querySelector<HTMLElement>("[data-snapshot-rows]");
+  if (rows && !rows.hasAttribute("data-refresh-failed")) {
+    const expires = Date.parse(rows.dataset.updatedAt!) + Number(rows.dataset.maxAge);
+    const update = () => {
+      const stale = Date.now() >= expires;
+      rows.querySelector<HTMLElement>("[data-current]")!.hidden = stale;
+      rows.querySelector<HTMLElement>("[data-delayed]")!.hidden = !stale;
+    };
+    update();
+    if (Date.now() < expires) window.setTimeout(update, expires - Date.now());
+  }
+</script>

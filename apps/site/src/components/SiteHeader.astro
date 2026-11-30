@@ -1,41 +1,49 @@
 ---
 import Brand from "./Brand.astro";
-import { asset } from "../lib/paths";
-import { source } from "../lib/credits";
+import { pageHref, pages, primaryPages, type Page } from "../lib/pages";
 
-interface Props {
-  homeHref?: string;
-  current?: "home" | "methods" | "design";
-  story?: boolean;
-}
-const { homeHref = asset(""), current, story = false } = Astro.props;
-const pages = [
-  { key: "home", href: asset(""), label: "Home" },
-  { key: "methods", href: asset("methods/"), label: "Methods" },
-  { key: "design", href: asset("design/"), label: "Design" },
-];
+interface Props { current: Page }
+const { current } = Astro.props;
+const agencyGuide = current === "deploy" || current === "integrate";
+const links = primaryPages.map(key => ({
+  ...pages[key],
+  href: pageHref(key),
+  active: key === current,
+  parent: key === "agency" && agencyGuide,
+}));
 ---
-<header class:list={["site-header", !story && "atlas-header"]}>
+<header class="site-header">
   <div class="wrap header-inner">
-    <Brand href={homeHref} />
-    {Astro.slots.has("navigation") ? <slot name="navigation" /> :
-      <nav class="chapter-nav" aria-label="Main">
-        {pages.map(({ key, href, label }) =>
-          <a href={href} aria-current={key === current ? "page" : undefined}>{label}</a>)}
-      </nav>}
+    <Brand href={pageHref("home")} />
+    <nav class="primary-nav" aria-label="Main">
+      {links.map(({ href, label, active, parent }) =>
+        <a href={href} aria-current={active ? "page" : parent ? "location" : undefined}>{label}</a>)}
+    </nav>
     <div class="header-actions">
+      <details class="mobile-menu">
+        <summary>Menu</summary>
+        <nav aria-label="Main">
+          {links.map(({ href, label, active, parent }) =>
+            <a href={href} aria-current={active ? "page" : parent ? "location" : undefined}>{label}</a>)}
+        </nav>
+      </details>
       <label class="theme-selector" hidden>
         <span class="sr-only">Colour theme</span>
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 1 0 16z" fill="currentColor"/></svg>
         <select data-theme-picker><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </label>
-      {story && <a class="source-link" href={source}>Source <span aria-hidden="true">↗</span></a>}
     </div>
   </div>
-  {story && <div class="reading-progress" aria-hidden="true"></div>}
 </header>
 
 <script>
+  const menu = document.querySelector<HTMLDetailsElement>(".mobile-menu");
+  menu?.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.open) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+  });
+
   for (const select of document.querySelectorAll<HTMLSelectElement>("[data-theme-picker]")) {
     const root = document.documentElement;
     select.value = root.dataset.theme ?? "system";
@@ -49,9 +57,55 @@ const pages = [
     });
   }
 </script>
+
 <style>
-  .atlas-header { position: relative; }
-  .atlas-header .header-inner { min-height: var(--space-64); }
+  .site-header { position: relative; }
+  .header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-block-size: var(--space-48);
+    gap: var(--space-8);
+    padding-block: 0;
+  }
+  .header-actions, .primary-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+  }
+  .primary-nav { gap: var(--space-24); }
+  .mobile-menu { position: relative; }
+  .mobile-menu nav {
+    position: absolute;
+    inset-inline-end: 0;
+    min-inline-size: max-content;
+    padding-inline: var(--space-12);
+    background: var(--site-raised);
+    border: var(--site-rule) solid var(--site-divider);
+    box-shadow: var(--site-shadow-float);
+  }
+  .mobile-menu nav a { display: flex; }
+  nav a, summary {
+    color: var(--site-secondary);
+    font-size: var(--type-control-size);
+    font-weight: var(--type-control-weight);
+    text-decoration: none;
+    min-block-size: var(--site-touch);
+  }
+  nav a { display: inline-flex; align-items: center; }
+  nav a:hover, nav a[aria-current] {
+    color: var(--site-ink);
+    text-decoration: underline;
+  }
+  summary {
+    align-content: center;
+    cursor: pointer;
+    padding-inline: var(--space-4);
+  }
+  .theme-selector select { padding-inline: var(--space-4); }
   .theme-selector select:hover { background: var(--role-surface-hover); }
-  .theme-selector select:active { background: var(--site-selected); }
+
+  @media (width < 768px) { .primary-nav { display: none; } }
+  @media (width >= 768px) { .mobile-menu { display: none; } }
+  @media (width < 360px) { .header-inner > :global(.brand) { flex-shrink: 1; } }
 </style>

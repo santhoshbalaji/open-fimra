@@ -1,0 +1,48 @@
+---
+import SiteHead from "../components/SiteHead.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SkipLink from "../components/SkipLink.astro";
+import { pages, pageHref, type Page } from "../lib/pages";
+
+interface Props {
+  page: Page;
+  title: string;
+  description: string;
+  mainClass?: string;
+}
+const { page, title, description, mainClass = "wrap" } = Astro.props;
+const agencyGuide = page === "deploy" || page === "integrate";
+---
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <SiteHead title={page === "home" ? title : `${title} | Open FIMRA`} {description} />
+  </head>
+  <body>
+    <SkipLink />
+    <SiteHeader current={page} />
+    <main id="main" class={mainClass} tabindex="-1">
+      {agencyGuide && <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href={pageHref("agency")}>{pages.agency.label}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{pages[page].label}</span>
+      </nav>}
+      <slot />
+    </main>
+    <SiteFooter current={page} />
+  </body>
+</html>
+
+<style>
+  .breadcrumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    margin-block-start: var(--space-16);
+    color: var(--site-secondary);
+    font-size: var(--type-control-size);
+  }
+  .breadcrumbs a { display: inline-flex; align-items: center; min-block-size: var(--site-touch); }
+</style>

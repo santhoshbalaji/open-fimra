@@ -1,0 +1,64 @@
+---
+import HeroGlobe from "./HeroGlobe.astro";
+
+interface Props { title: string; description: string }
+const { title, description } = Astro.props;
+---
+<section class="orbital-hero" id="opening" aria-labelledby="hero-title">
+  <div class="hero-stage">
+    <div class="wrap hero-intro">
+      <div class="hero-message">
+        <h1 id="hero-title">{title}</h1>
+        <p>{description}</p>
+        <div class="page-actions"><slot /></div>
+      </div>
+    </div>
+    <div class="hero-art"><HeroGlobe eager sizes="100vw" /></div>
+  </div>
+</section>
+
+<style>
+  .orbital-hero {
+    --site-ink: var(--orbital-text);
+    --site-secondary: var(--orbital-muted);
+    --site-accent: var(--orbital-accent);
+    --site-on-accent: var(--orbital-on-accent);
+    --site-hover: var(--orbital-text);
+    --site-surface: var(--orbital-background);
+    --site-boundary: var(--orbital-boundary);
+    --site-divider: var(--orbital-divider);
+    --site-selected: var(--orbital-selected);
+    --site-focus: var(--orbital-accent);
+    --role-surface-hover: var(--orbital-selected);
+    background: var(--orbital-background);
+    color: var(--orbital-text);
+  }
+  .hero-stage { position: relative; isolation: isolate; }
+  .hero-intro { padding-block: var(--space-32) var(--space-16); }
+  .hero-message h1 { max-inline-size: 16ch; margin-block: 0 var(--space-16); }
+  .hero-message p { color: var(--orbital-muted); max-inline-size: 38ch; }
+  .hero-art :global(figcaption),
+  .hero-art :global(.illustrative) {
+    width: min(var(--grid-max), calc(100% - 2 * var(--grid-margin)));
+    margin-inline: auto;
+  }
+  .hero-art :global(figcaption) { justify-content: start; }
+  .hero-art :global(.illustrative) {
+    display: block;
+    padding-block-end: var(--space-12);
+    border: none;
+  }
+  @media (width >= 1024px) {
+    .hero-intro {
+      position: absolute;
+      inset: 0 0 auto;
+      min-block-size: min(56.25vw, 51rem);
+      display: grid;
+      align-items: center;
+      pointer-events: none;
+    }
+    .hero-message { inline-size: 41%; pointer-events: auto; }
+    .hero-art :global(picture) { max-block-size: 51rem; overflow: hidden; }
+    .hero-art :global(img) { max-block-size: 51rem; object-fit: cover; object-position: 50% 58%; }
+  }
+</style>

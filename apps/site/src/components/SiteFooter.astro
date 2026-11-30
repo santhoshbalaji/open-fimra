@@ -1,29 +1,31 @@
 ---
 import { asset } from "../lib/paths";
-import { blackMarble, firms, source, wc } from "../lib/credits";
+import { pageHref, type Page } from "../lib/pages";
+import { blackMarble, firms, independence, officialGuidance, source, wc } from "../lib/credits";
 import Brand from "./Brand.astro";
 
-interface Props { current?: "methods" | "design" }
+interface Props { current: Page }
 const { current } = Astro.props;
 ---
-<footer>
+<footer id="footer">
   <div class="wrap footer-grid">
-    <div>
-      <Brand href={asset("")} lazy />
-      <p>Fire Information for Monitoring, Reporting and Analysis.</p>
-      <p>Independent open-source project, not an official Government of India system.</p>
-      <div class="footer-links">
-        <a href={asset("methods/")} aria-current={current === "methods" ? "page" : undefined}>Data and methods</a>
-        <a href={asset("design/")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
-        <a href={asset("#open-source")}>Independence</a>
-        <a href={source}>Source</a>
-        <a href={source + "/blob/main/LICENSE"}>AGPL‑3.0</a>
-      </div>
+    <div id="open-source">
+      <Brand href={pageHref("home")} lazy />
+      <p>{independence} {officialGuidance}</p>
+      <nav aria-label="Footer" class="footer-links">
+        <a href={pageHref("design")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
+        <a href={source}>Source code</a>
+        <a href={source + "/blob/main/LICENSE"}>AGPL-3.0</a>
+      </nav>
     </div>
-    <div>
-      <h2 class="mono">Data and imagery credits</h2>
+    <div id="involved">
+      <h2>Data and imagery credits</h2>
       <p>We acknowledge the use of data and imagery from <a href={firms}>LANCE FIRMS</a> operated by NASA’s Earth Science Data and Information System (ESDIS).</p>
-      <p><a href={wc}>ESA WorldCover 2021 v200</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), <a href={blackMarble}>NASA Black Marble</a>, <a href="https://www.earthdata.nasa.gov/data/projects/gibs">NASA Blue Marble / GIBS</a>, <a href="https://www.naturalearthdata.com/">Natural Earth</a>, and <a href="https://celestrak.org/">CelesTrak</a>. Contains modified <a href="https://sentinels.copernicus.eu/web/sentinel/terms-conditions">Copernicus Sentinel data</a> 2026.</p>
+      <p><a href={wc}>ESA WorldCover 2021</a>, <a href={blackMarble}>NASA Black Marble</a>, <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a>, <a href="https://www.naturalearthdata.com/">Natural Earth</a> and <a href="https://celestrak.org/">CelesTrak</a>.</p>
+      <nav aria-label="Credits" class="footer-links">
+        <a href={pageHref("data")} aria-current={current === "data" ? "page" : undefined}>Data rights and credits</a>
+        <a href={asset("licenses/illustration.txt")}>Illustration credits</a>
+      </nav>
     </div>
   </div>
 </footer>

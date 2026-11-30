@@ -2,23 +2,26 @@
 import Figure from "../ui/Figure.astro";
 import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
 
-interface Props { counts: readonly number[]; illustrative?: boolean }
+interface Props { counts: readonly (number | undefined)[]; illustrative?: boolean }
 const { counts, illustrative = true } = Astro.props;
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const format = new Intl.NumberFormat("en-IN");
-const peak = Math.max(1, ...counts);
+const peak = Math.max(1, ...counts.map(count => count ?? 0));
 ---
 {illustrative && <IllustrativeLabel />}
 <Figure caption="Each cell shows the number of hotspots for one month. Longer bars indicate more detections relative to the busiest month in the year." source={illustrative ? "Open FIMRA example" : "Open FIMRA"}>
   <ol aria-label="Monthly hotspot counts, January to December">
-    {months.map((month, index) => <li>
-      <span>{month}</span>
-      <strong class="mono">{counts[index] === undefined ? "—" : format.format(counts[index])}</strong>
-      <svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
-        <rect class="track" width="100" height="6" />
-        <rect class="bar" width={Math.max(0, (counts[index] ?? 0) / peak * 100)} height="6" />
-      </svg>
-    </li>)}
+    {months.map((month, index) => {
+      const count = counts[index];
+      return <li>
+        <span>{month}</span>
+        <strong class="mono">{count === undefined ? "—" : format.format(count)}</strong>
+        <svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+          <rect class="track" width="100" height="6" />
+          <rect class="bar" width={Math.max(0, (count ?? 0) / peak * 100)} height="6" />
+        </svg>
+      </li>;
+    })}
   </ol>
 </Figure>
 

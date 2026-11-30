@@ -36,6 +36,6 @@ export const terrainSteps = [
   {
     id: "publish", label: "3. Publish", scene: "terrain-3",
     alt: "A hotspot marker sits at the centre of the checked footprint.",
-    description: "The centre falls in a WorldCover tree cell, so the detection qualifies. At detailed zoom it appears as a point at that centre. At wider zooms it contributes to a count within a map cell.",
+    description: "In this example a qualifying hotspot is drawn at the centre of the pixel. At wider zooms it contributes to a count within a map cell.",
   },
 ] as const;
