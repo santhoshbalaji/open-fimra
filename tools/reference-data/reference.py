@@ -13,8 +13,10 @@ import numpy as np
 import shapely
 from osgeo import gdal, ogr, osr
 
+from basemap import build_basemap
 from sources import fingerprint, now
-from tree_cover import ACCURACY, TREE, build_tree
+from tree_cover import ACCURACY, build_tree
+from verification import verify
 
 DEFAULT_BOUNDS = "66,5,100,39"
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
@@ -69,9 +71,6 @@ def build(root, version, bounds):
         worldcover, accuracy = build_tree(bounds, stage, scratch)
         write_json(stage / ACCURACY, accuracy)
 
-        from basemap import build_basemap
-        from verification import verify
-
         natural_earth, etopo = build_basemap(bounds, stage, scratch)
         manifest = {
             "schema_version": 1,
@@ -123,8 +122,6 @@ def main():
     if arguments.command == "build":
         build(root, version_name(arguments.version), coverage(os.environ.get("FIMRA_INGEST_BOUNDS") or DEFAULT_BOUNDS))
     else:
-        from verification import verify
-
         path = resolve_version(root, arguments.version)
         verify(path)
         print(f"Verified {path}")

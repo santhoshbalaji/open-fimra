@@ -14,7 +14,7 @@ from basemap import spatial_ref
 from reference import version_name
 from sources import fingerprint
 
-SOI = "https://onlinemaps.surveyofindia.gov.in/Digital_Product_Show.aspx"
+SOI = "https://onlinemaps.surveyofindia.gov.in/Digital_Product_Show.aspx/Home.aspx"
 SOI_TERMS = "https://onlinemaps.surveyofindia.gov.in/addtocart.aspx"
 LGD = "https://lgdirectory.gov.in/downloadDirectory.do"
 LGD_POLICY = "https://lgdirectory.gov.in/copyRightPolicy.do"

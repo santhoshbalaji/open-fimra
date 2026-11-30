@@ -62,7 +62,9 @@ def verify_vectors(output, bounds):
                 allowed = ((key in {"name", "name_en"} and isinstance(value, str))
                            or (key in {"scalerank", "labelrank"} and type(value) is int))
                 require(allowed, f"Unexpected public property: {filename}")
-            shape = shapely.from_geojson(json.dumps(feature["geometry"]))
+            geometry = feature["geometry"]
+            require(set(geometry) == {"type", "coordinates"}, f"Unexpected public geometry fields: {filename}")
+            shape = shapely.from_geojson(json.dumps(geometry))
             require(shape.geom_type in (expected_type, f"Multi{expected_type}") and not shape.has_z
                     and not shape.is_empty and shape.is_valid and extent.covers(shape),
                     f"Invalid or out-of-coverage physical geometry: {filename}")
@@ -76,6 +78,7 @@ def verify_hillshade(output, bounds):
             and metadata["crs"] == expected["crs"]
             and metadata["bounds"] == expected["bounds"]
             and metadata["pixel_size_metres"] == HILLSHADE_METRES
+            and np.shape(metadata["coordinates"]) == (4, 2)
             and np.allclose(metadata["coordinates"], expected["coordinates"], atol=1e-9, rtol=0),
             "Unexpected hillshade placement")
     xmin, ymin, xmax, ymax = extent
