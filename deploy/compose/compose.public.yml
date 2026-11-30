@@ -11,7 +11,9 @@ x-public-runtime: &public-runtime
 
 services:
   public-db:
-    image: postgis/postgis:17-3.5
+    # postgis/postgis is published for amd64 only. On arm64 hosts set
+    # FIMRA_PUBLIC_DB_IMAGE to an arm64 build of the same PostGIS version.
+    image: ${FIMRA_PUBLIC_DB_IMAGE:-postgis/postgis:17-3.5}
     environment:
       POSTGRES_DB: fimra_public
       POSTGRES_USER: fimra_public
@@ -23,6 +25,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+      # The first start loads the PostGIS extensions before accepting connections.
+      start_period: 300s
 
   public-migrate:
     <<: *public-runtime

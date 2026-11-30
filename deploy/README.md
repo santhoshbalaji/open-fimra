@@ -29,6 +29,8 @@ docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/com
 docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml up -d --build --wait
 ```
 
+The official `postgis/postgis` image is built for amd64 only. Under emulation on an arm64 host, database server processes crashed during India-wide ingestion. On arm64, set `FIMRA_PUBLIC_DB_IMAGE` to an arm64 build of the same PostGIS version, such as `imresamu/postgis:17-3.5`. The first start loads the PostGIS extensions, so the database health check allows five minutes.
+
 The default project name is `open-fimra-public`. Caddy is the only service
 with a published host port. It listens at `127.0.0.1:18205` by default.
 `FIMRA_PUBLIC_WEB_PORT` overrides that port. On the Compose network, Caddy
