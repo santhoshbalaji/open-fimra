@@ -20,6 +20,7 @@ func TestLSASAFIntegration(t *testing.T) {
 	if os.Getenv("FIMRA_API_INTEGRATION") != "1" {
 		t.Skip("Run make lsasaf-test-integration with a migrated database")
 	}
+	t.Setenv("FIMRA_INGEST_BOUNDS", "")
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	pool, err := openPool(ctx, loadConfig().databaseURL)
@@ -59,6 +60,48 @@ func TestLSASAFIntegration(t *testing.T) {
 	}))
 	defer server.Close()
 	client := lsasaf.NewClient(server.URL, "test", "test", server.Client())
+	t.Run("store a pixel outside every workspace", func(t *testing.T) {
+		t.Setenv("FIMRA_INGEST_BOUNDS", "86.1,16.2,86.5,16.6")
+		public, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer public.Rollback(context.Background())
+		if _, err := public.Exec(ctx, `
+			UPDATE workspaces SET boundary = ST_Multi(ST_MakeEnvelope(70, 10, 71, 11, 4326))
+			WHERE ST_Intersects(boundary, ST_MakeEnvelope(86.1, 16.2, 86.5, 16.6, 4326))
+		`); err != nil {
+			t.Fatal(err)
+		}
+		if err := pollLSASAF(ctx, public, client, lsasafRule{2, 3}, 5*time.Minute, at.Add(5*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		var footprints, matches, watches int
+		err = public.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM lsasaf_footprints f JOIN detections d
+			 ON (d.id,d.observed_at) = (f.detection_id,f.slot)
+			 WHERE f.slot=$1 AND d.workspace_id IS NULL
+			   AND d.source_key='lsasaf:SEVIRI_IODC_FRP:202611260000:1291:3123'),
+			(SELECT count(*) FROM lsasaf_workspace_pixels WHERE slot=$1),
+			(SELECT count(*) FROM lsasaf_cases WHERE first_slot=$1)`, at).Scan(&footprints, &matches, &watches)
+		if err != nil || footprints != 1 || matches != 0 || watches != 0 {
+			t.Fatalf("public coverage footprints/matches/watches = %d/%d/%d: %v", footprints, matches, watches, err)
+		}
+	})
+	mu.Lock()
+	clear(downloads)
+	mu.Unlock()
+
+	// Both workspaces match the same footprint. In the second one the forest
+	// layer only becomes effective after the first hit.
+	_, _, overlapPrefix := loadSeedCopy(t, ctx, tx)
+	overlap := overlapPrefix + "01"
+	if _, err := tx.Exec(ctx, `
+		UPDATE layer_versions v SET published_at=$2, effective_from=$2
+		FROM layers l WHERE l.id=v.layer_id AND l.workspace_id=$1 AND l.role='forest'
+	`, overlap, at.Add(15*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	poll := func(minutes int, more ...string) {
 		t.Helper()
 		mu.Lock()
@@ -84,6 +127,16 @@ func TestLSASAFIntegration(t *testing.T) {
 	}
 	poll(5)
 	counts(1, 1, 1, 0)
+	var pixels, copies, overlappingMatches int
+	err = tx.QueryRow(ctx, `
+		SELECT count(DISTINCT p.detection_id), count(*),
+		       count(*) FILTER (WHERE p.workspace_id IN ($2, $3))
+		FROM lsasaf_workspace_pixels p WHERE p.slot=$1
+	`, at, workspace, overlap).Scan(&pixels, &copies, &overlappingMatches)
+	if err != nil || pixels != 1 || copies < 2 || overlappingMatches != 2 {
+		t.Fatalf("overlapping matches should share one detection: detections=%d matches=%d overlap=%d: %v",
+			pixels, copies, overlappingMatches, err)
+	}
 	for _, role := range []struct {
 		suffix     string
 		watchCount int
@@ -107,12 +160,45 @@ func TestLSASAFIntegration(t *testing.T) {
 	}
 	poll(35, "0030")
 	counts(2, 2, 1, 0)
-	poll(40, "0015") // A late empty scan makes the two hits consecutive evidence.
+	overlapAlerts := func(want int) {
+		t.Helper()
+		var cases, alerts int
+		err := tx.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM lsasaf_cases WHERE workspace_id=$1),
+			(SELECT count(*) FROM alerts WHERE workspace_id=$1)`, overlap).Scan(&cases, &alerts)
+		if err != nil || cases != 1 || alerts != want {
+			t.Fatalf("overlapping workspace has %d watches and %d alerts, want 1 and %d: %v", cases, alerts, want, err)
+		}
+	}
+	poll(40, "0015") // The late empty scan completes the first workspace's sequence.
 	counts(3, 2, 1, 1)
+	overlapAlerts(0)
 	poll(50, "0045")
 	counts(4, 3, 1, 1)
+	overlapAlerts(1)
+
+	snapshot := func() string {
+		t.Helper()
+		var state string
+		err := tx.QueryRow(ctx, `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(f ORDER BY f.slot) FROM lsasaf_footprints f WHERE f.slot >= $1),
+			(SELECT jsonb_agg(p ORDER BY p.slot, p.workspace_id) FROM lsasaf_workspace_pixels p WHERE p.slot >= $1),
+			(SELECT jsonb_agg(c ORDER BY c.id) FROM lsasaf_cases c WHERE c.first_slot >= $1),
+			(SELECT jsonb_agg(a ORDER BY a.id) FROM alerts a WHERE a.observed_at >= $1),
+			(SELECT jsonb_agg(n ORDER BY n.id) FROM notifications n JOIN alerts a ON a.id=n.alert_id
+			 WHERE a.observed_at >= $1))::text`, at).Scan(&state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	before := snapshot()
 	poll(55)
 	counts(4, 3, 1, 1)
+	overlapAlerts(1)
+	if snapshot() != before {
+		t.Fatal("replaying the poll changed footprints, watches, alerts or notifications")
+	}
 	mu.Lock()
 	for minute, n := range downloads {
 		if n != 1 {

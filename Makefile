@@ -207,6 +207,16 @@ db-test: ## Check that migrations apply, roll back and reapply, then run the sch
 		cat db/migration-tests/00045-preserved.sql; \
 		echo 'ROLLBACK;'; \
 	} | $(PSQL)
+	$(GOOSE) up-to 45
+	@echo "Checking migration 46 against populated schema 45"
+	@set -o pipefail; { \
+		cat db/migration-tests/00046-before.sql; \
+		for attempt in 1 2; do \
+			sed -n '/^-- +goose Up$$/,/^-- +goose Down$$/p' db/migrations/00046_shared_meteosat_pixels.sql; \
+			cat db/migration-tests/00046-up.sql; \
+		done; \
+		echo 'ROLLBACK;'; \
+	} | $(PSQL)
 	$(GOOSE) up
 	@for f in db/tests/*.sql; do echo "Running $$f"; $(PSQL) < "$$f" || exit 1; done
 

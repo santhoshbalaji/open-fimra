@@ -221,6 +221,14 @@ func storeLSASAFScans(ctx context.Context, tx pgx.Tx, coverage []byte, listedSlo
 	if len(listedSlots) == 0 {
 		return nil, nil
 	}
+	// Store detections before the agency transaction, using the same lock as
+	// the other feeds when creating monthly partitions.
+	if _, err := tx.Exec(ctx, detectionWriteLock); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO lsasaf_feed_scans (slot, first_listed_at)
 		SELECT slot, $2 FROM unnest($1::timestamptz[]) AS listed(slot) ORDER BY slot ON CONFLICT DO NOTHING`,
 		listedSlots, listedAt); err != nil {
@@ -228,8 +236,20 @@ func storeLSASAFScans(ctx context.Context, tx pgx.Tx, coverage []byte, listedSlo
 	}
 	var latest *time.Time
 	key := coverageKey(coverage)
-	// Use the same order each time when replacing partially covered scans.
 	for _, scan := range slices.Backward(scans) {
+		tag, err := tx.Exec(ctx, `
+			UPDATE lsasaf_feed_scans
+			SET coverage_keys = array_append(coverage_keys, $3::bytea),
+			    validated_at = COALESCE(validated_at, clock_timestamp()),
+			    ingest_run_id = COALESCE(ingest_run_id, $2)
+			WHERE slot = $1 AND NOT $3::bytea = ANY(coverage_keys)
+		`, scan.slot, runID, key)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 0 || len(scan.pixels) == 0 {
+			continue
+		}
 		records := make([]lsasafRecord, 0, len(scan.pixels))
 		for _, pixel := range scan.pixels {
 			records = append(records, lsasafRecord{pixel.Observation,
@@ -239,32 +259,13 @@ func storeLSASAFScans(ctx context.Context, tx pgx.Tx, coverage []byte, listedSlo
 		if err != nil {
 			return nil, err
 		}
+		if _, err := tx.Exec(ctx, "SELECT ensure_detection_partition(($1::timestamptz AT TIME ZONE 'UTC')::date)", scan.slot); err != nil {
+			return nil, err
+		}
 		var fetched, inserted int
 		err = tx.QueryRow(ctx, `
-			WITH scan AS MATERIALIZED (
-			    SELECT ST_GeomFromEWKB($2) AS area, pixels AS previous
-			    FROM lsasaf_feed_scans WHERE slot = $1 FOR UPDATE
-			), accepted AS (
-			    SELECT DISTINCT ON (pixel->>'source_key') pixel
-			    FROM scan, jsonb_array_elements($3::jsonb) AS pixel
-			    WHERE ST_Intersects(area, ST_SetSRID(ST_GeomFromGeoJSON(pixel->'footprint'), 4326))
-			    ORDER BY pixel->>'source_key'
-			), merged AS (
-			    SELECT DISTINCT ON (pixel->>'source_key') pixel
-			    FROM (
-			        SELECT pixel, false AS new_pixel FROM scan, jsonb_array_elements(scan.previous) AS pixel
-			        UNION ALL SELECT pixel, true FROM accepted
-			    ) all_pixels
-			    ORDER BY pixel->>'source_key', new_pixel
-			)
-			UPDATE lsasaf_feed_scans s SET coverage_keys = CASE WHEN $5::bytea = ANY(s.coverage_keys)
-			        THEN s.coverage_keys ELSE array_append(s.coverage_keys, $5) END,
-			    pixels = COALESCE((SELECT jsonb_agg(pixel ORDER BY pixel->>'source_key') FROM merged), '[]'),
-			    validated_at = COALESCE(s.validated_at, clock_timestamp()), ingest_run_id = COALESCE(s.ingest_run_id, $4)
-			FROM scan WHERE s.slot = $1
-			RETURNING (SELECT count(*) FROM accepted)::int,
-			    jsonb_array_length(s.pixels) - COALESCE(jsonb_array_length(scan.previous), 0)
-		`, scan.slot, coverage, batch, runID, key).Scan(&fetched, &inserted)
+			SELECT fetched, inserted FROM store_lsasaf_pixels($1, $2, $3, ST_GeomFromEWKB($4))
+		`, scan.slot, batch, runID, coverage).Scan(&fetched, &inserted)
 		if err != nil {
 			return nil, fmt.Errorf("store LSA SAF pixels: %w", err)
 		}
@@ -299,7 +300,7 @@ func matchLSASAFScans(ctx context.Context, db lsasafDB, start, now time.Time, ru
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT w.id::text, s.slot, s.ingest_run_id
+			SELECT w.id::text, s.slot
 			FROM lsasaf_scans m
 			JOIN lsasaf_feed_scans s ON s.slot = m.slot AND s.validated_at IS NOT NULL
 			JOIN workspaces w ON w.id = m.workspace_id
@@ -313,17 +314,13 @@ func matchLSASAFScans(ctx context.Context, db lsasafDB, start, now time.Time, ru
 		type pendingScan struct {
 			Workspace string
 			Slot      time.Time
-			RunID     *int64
 		}
 		pending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pendingScan])
 		if err != nil {
 			return err
 		}
 		for _, scan := range pending {
-			if _, err := tx.Exec(ctx, "SELECT ensure_detection_partition($1::date)", scan.Slot); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, lsasafIngestSQL, scan.Workspace, scan.Slot, scan.RunID); err != nil {
+			if _, err := tx.Exec(ctx, lsasafIngestSQL, scan.Workspace, scan.Slot); err != nil {
 				return fmt.Errorf("match LSA SAF footprints: %w", err)
 			}
 		}
