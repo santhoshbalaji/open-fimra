@@ -3,7 +3,7 @@ import { bootstrapApplication } from '@angular/platform-browser';
 import { toast } from '@spartan-ng/brain/sonner';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 import { ageColours, ageLabels, chartSeries, density, interfaceColours, mapColours, radii, typeScale } from '../token-values';
-import { classes } from '../detections';
+import { classes, type ForestClass } from '../detections';
 import { ThemeService } from '../theme';
 import { EmptyState } from '../ui/empty-state';
 import { StatusBadge } from '../ui/status-badge';
@@ -33,6 +33,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
+import { MapMark } from '../ui/map-mark';
 import { Icon } from '../ui/icon';
 import { WorkspaceExample } from './workspace-example';
 
@@ -49,7 +50,7 @@ function luminance(hex: string): number {
   selector: 'fimra-root',
   templateUrl: './guide.html',
   styleUrl: './guide.css',
-  imports: [WorkspaceExample, EmptyState, StatusBadge, FieldErrorSummary, LiveStatus, SidePanel, StateRegion, HlmAlertImports, HlmBadgeImports, HlmButtonImports, HlmCardImports, HlmCheckboxImports, HlmDialogImports, HlmDropdownMenuImports, HlmFieldImports, HlmInputImports, HlmLabelImports, HlmRadioGroupImports, HlmSelectImports, HlmSeparatorImports, HlmSheetImports, HlmToasterImports, HlmSwitchImports, HlmTableImports, HlmTabsImports, HlmTextareaImports, HlmTooltipImports, Icon]
+  imports: [MapMark, WorkspaceExample, EmptyState, StatusBadge, FieldErrorSummary, LiveStatus, SidePanel, StateRegion, HlmAlertImports, HlmBadgeImports, HlmButtonImports, HlmCardImports, HlmCheckboxImports, HlmDialogImports, HlmDropdownMenuImports, HlmFieldImports, HlmInputImports, HlmLabelImports, HlmRadioGroupImports, HlmSelectImports, HlmSeparatorImports, HlmSheetImports, HlmToasterImports, HlmSwitchImports, HlmTableImports, HlmTabsImports, HlmTextareaImports, HlmTooltipImports, Icon]
 })
 export class DesignGuide {
   private readonly confirm = inject(ConfirmDialog);
@@ -72,7 +73,7 @@ export class DesignGuide {
   });
   readonly sizes = Object.entries(typeScale);
   readonly radius = Object.entries(radii);
-  readonly symbols = Object.entries(classes);
+  readonly symbols = Object.entries(classes) as [ForestClass, string][];
   readonly ages = ageLabels;
   readonly densities = Object.entries(density);
   readonly density = signal<keyof typeof density>('comfortable');

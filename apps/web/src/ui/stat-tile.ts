@@ -9,19 +9,19 @@ import { workspaceFormat, WorkspaceFormat } from '../workspace-format';
   imports: [RouterLink],
   host: { class: 'block min-w-0' },
   template: `
-    <dl class="relative grid h-full content-start gap-1 rounded-card border border-divider bg-surface p-4 wrap-anywhere">
-      <dt class="text-body font-semibold">
+    <dl class="relative h-full border-y border-divider py-3 wrap-anywhere">
+      <dt class="text-body font-medium text-text-secondary">
         @if (route(); as route) {
-          <a class="text-action underline underline-offset-2 after:absolute after:inset-0 after:rounded-card
-            focus-visible:after:outline-2 focus-visible:after:outline-focus"
+          <a class="text-action underline underline-offset-2 after:absolute after:inset-0 focus-visible:after:outline-(length:--focus-width)
+            focus-visible:after:outline-offset-(--focus-offset) focus-visible:after:outline-focus"
             [routerLink]="route" [attr.aria-describedby]="valueId()">{{ msg(label()) }}</a>
         } @else if (href(); as href) {
-          <a class="rounded-control text-action underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+          <a class="rounded-control text-action underline underline-offset-2 focus-visible:outline-(length:--focus-width) focus-visible:outline-offset-(--focus-offset) focus-visible:outline-focus"
             [href]="href">{{ msg(label()) }}</a>
         } @else { {{ msg(label()) }} }
       </dt>
-      <dd class="text-figure tabular-nums" [attr.id]="valueId()">{{ displayValue() }}</dd>
-      <dd class="text-body text-text-secondary">{{ msg(scope()) }}</dd>
+      <dd class="telemetry text-figure font-normal" [attr.id]="valueId()">{{ displayValue() }}</dd>
+      <dd class="text-label text-text-muted">{{ msg(scope()) }}</dd>
       @if (freshAt(); as updated) {
         <dd class="text-label text-text-secondary">
           {{ msg(freshnessLabel()) }} <time [attr.datetime]="updated.toISOString()">{{ format().dateTime(updated) }}</time>

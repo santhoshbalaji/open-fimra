@@ -1,6 +1,5 @@
 import { translate } from '../language';
 import { Component, computed, input } from '@angular/core';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { Icon, IconName } from './icon';
 
 const icons = {
@@ -36,22 +35,18 @@ function visibleLabel(value: string) {
 
 @Component({
   selector: 'fimra-status-badge',
-  imports: [HlmBadge, Icon],
-  host: { class: 'inline-flex align-middle mx-1' },
+  imports: [Icon],
+  host: { class: 'inline-flex max-w-full align-middle' },
   styles: `
     [data-tone=urgent] { --badge-accent: var(--color-danger); }
     [data-tone=active] { --badge-accent: var(--color-action); }
     [data-tone=success] { --badge-accent: var(--color-success-text); }
     [data-tone=muted] { --badge-accent: var(--color-text-secondary); }
-    [data-tone=warning] { --badge-accent: var(--color-warning); }
-    [data-tone] {
-      border-color: color-mix(in srgb, var(--badge-accent) 55%, var(--color-surface));
-      background-color: color-mix(in srgb, var(--badge-accent) 12%, var(--color-surface));
-    }
-    [data-tone] svg { color: var(--badge-accent); }
+    [data-tone=warning] { --badge-accent: var(--color-warning-text); }
+    svg { color: var(--badge-accent, var(--color-text-secondary)); }
   `,
   template: `
-    <span hlmBadge variant="outline" class="h-auto min-h-5 max-w-full gap-1.5 whitespace-normal wrap-anywhere text-text"
+    <span data-slot="badge" class="inline-flex min-w-0 items-center gap-1 text-label wrap-anywhere text-text"
       [attr.data-tone]="appearance()[1]">
       <svg [fimraIcon]="appearance()[0]" aria-hidden="true" class="size-4 shrink-0"></svg>
       {{ msg(label()) }}

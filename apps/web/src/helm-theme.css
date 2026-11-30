@@ -34,10 +34,19 @@ label[data-slot]:has(input), [data-slot=field-label] { min-height: var(--target-
 /* These controls use the full boundary colour on a known surface. */
 :is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]) {
   background-color: var(--color-surface);
+  border-color: var(--color-control-boundary);
+  box-shadow: none;
 }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not(:disabled):hover {
+  background-color: var(--color-surface-hover);
+}
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):is([aria-invalid=true], [data-matches-spartan-invalid=true]) {
+  border-color: var(--color-danger);
+}
+[data-slot=select-trigger], [data-slot=input] { height: auto; }
 [data-slot=button]:is(.border-border, .border-input) {
   border-color: var(--input);
-  background-color: var(--background);
+  background-color: var(--color-surface);
 }
 [data-slot=button]:is(.border-border, .border-input):hover { background-color: var(--muted); }
 /* Keep the focus ring for controls that stay in the tab order when disabled. */
@@ -60,13 +69,19 @@ label[data-slot]:has(input), [data-slot=field-label] { min-height: var(--target-
   border-radius: var(--overlay-radius);
   animation-duration: var(--motion-dialog);
   transition-duration: var(--motion-dialog);
+  animation-timing-function: var(--ease-panel);
+  transition-timing-function: var(--ease-panel);
 }
 
 /* Coarse input can be available alongside a mouse. Keep touch targets in either density. */
 @media (any-pointer: coarse) {
   :root, [data-density] { --target-web: var(--target-mobile); }
 }
-[data-slot=table-cell], time { font-variant-numeric: tabular-nums; }
+[data-slot=table-cell] { font-variant-numeric: var(--type-numeric); }
+:where(time, .telemetry) {
+  font-family: var(--type-mono);
+  font-variant-numeric: var(--type-numeric);
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

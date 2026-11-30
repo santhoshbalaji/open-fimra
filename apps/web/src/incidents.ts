@@ -96,9 +96,9 @@ export class Incidents {
     { id: 'status', label: translate('Status'), value: row => row.step_label, cell: this.statusCell() },
     { id: 'activity', label: translate('Latest activity'), sortable: true,
       value: row => this.format.dateTime(this.activity(row)), cell: this.activityCell() },
-    { id: 'id', label: translate('Incident ID'), value: row => '#' + row.id },
-    { id: 'members', label: translate('Member alerts'), value: row => this.format.number(row.alert_count) },
-    { id: 'age', label: translate('Age since first seen'), value: row => this.format.age(this.date(row.first_observed_at), this.nowDate()) }
+    { id: 'id', format: 'telemetry', label: translate('Incident ID'), value: row => '#' + row.id },
+    { id: 'members', format: 'number', label: translate('Member alerts'), value: row => this.format.number(row.alert_count) },
+    { id: 'age', format: 'telemetry', label: translate('Age since first seen'), value: row => this.format.age(this.date(row.first_observed_at), this.nowDate()) }
   ]);
 
   private readonly result = signal<{ key: string; page: TablePage<IncidentRow>; total: number; observedAt: Date } | null>(null);

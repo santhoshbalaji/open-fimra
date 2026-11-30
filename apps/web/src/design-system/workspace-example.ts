@@ -59,7 +59,7 @@ export class WorkspaceExample {
   protected readonly columns: readonly TableColumn<AlertExample>[] = [
     { id: 'place', label: 'Place', sortable: true, rowHeading: true, value: this.rowLabel },
     { id: 'status', label: 'Status', value: row => row.state },
-    { id: 'seen', label: 'Last seen', sortable: true, value: row => this.format.dateTime(row.at) }
+    { id: 'seen', format: 'telemetry', label: 'Last seen', sortable: true, value: row => this.format.dateTime(row.at) }
   ];
   protected readonly events: readonly TimelineEvent[] = [
     { id: 'opened', title: 'Alert opened', milestone: true, at: alerts[0].at },

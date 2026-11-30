@@ -111,13 +111,10 @@ export const typeScale = {
   }
 };
 export const radii = {
-  "control": 6,
-  "card": 8,
-  "panel": 12,
-  "pill": 9999,
-  "micro": 2,
-  "small": 4,
-  "medium": 6
+  "tag": 2,
+  "control": 4,
+  "card": 4,
+  "panel": 6
 };
 export const density = {
   "comfortable": {

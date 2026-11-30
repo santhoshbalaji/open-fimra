@@ -63,7 +63,10 @@ async function checkMapRoundTrip(page, row, size) {
   const detailURL = page.url();
   const link = panel.getByRole('link', { name: 'Show alert #' + memberId + ' on map', exact: true });
   const [selected] = await Promise.all([
-    page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/alerts/' + memberId)),
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.origin === API && url.pathname.endsWith('/alerts/' + memberId);
+    }),
     link.press('Enter')
   ]);
   assert.equal(selected.status(), 200, 'The selected member alert must load');

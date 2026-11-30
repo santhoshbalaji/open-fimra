@@ -15,10 +15,9 @@
   outline-offset: var(--focus-offset);
 }
 .filter-count {
-  padding-inline: 0.5em;
-  border-radius: var(--radius-pill);
-  background: var(--color-selected);
-  color: var(--color-action);
+  font-family: var(--type-mono);
+  font-variant-numeric: var(--type-numeric);
+  color: var(--color-text-secondary);
 }
 
 .filter-bar-controls {
