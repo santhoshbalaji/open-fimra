@@ -26,6 +26,15 @@ try {
       await page.getByRole('heading', { name: 'Design system', exact: true }).waitFor();
       await page.waitForFunction(mode => document.documentElement.dataset.theme === mode, theme);
       await page.evaluate(() => document.fonts.ready);
+      const specimen = page.locator('.telemetry').filter({ hasText: '27.4 MW' });
+      const telemetry = await specimen.evaluate(async node => {
+        const { fontFamily, fontVariantNumeric } = getComputedStyle(node);
+        const [font] = await document.fonts.load('14px "IBM Plex Mono"');
+        return { fontFamily, fontVariantNumeric, loaded: font?.status === 'loaded' };
+      });
+      assert.match(telemetry.fontFamily, /IBM Plex Mono/);
+      assert.match(telemetry.fontVariantNumeric, /tabular-nums/);
+      assert.ok(telemetry.loaded, 'The guide loads its bundled telemetry font.');
       await page.addScriptTag({ content: axe.source });
 
       const focused = locator => locator.and(page.locator(':focus')).waitFor();

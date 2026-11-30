@@ -68,7 +68,7 @@ async function checkFocus(locator, message) {
 }
 
 async function typeText(input, value) {
-  await input.press('Control+a');
+  await input.press('ControlOrMeta+a');
   await input.pressSequentially(value);
   await input.press('Tab');
 }
@@ -133,7 +133,7 @@ async function extendAndPublish(page, viewport, theme) {
     await checkView(page, 'properties-sheet-' + label);
   }
   const question = page.locator('#prop-text-en');
-  await question.press('Control+a');
+  await question.press('ControlOrMeta+a');
   await question.press('Backspace');
   await question.press('Tab');
   if (phone) {

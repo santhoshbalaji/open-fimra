@@ -20,6 +20,7 @@ export interface TableColumn<Row> {
   sortable?: boolean;
   /** A row heading stays visible so that users can identify every result. */
   rowHeading?: boolean;
+  format?: 'number' | 'telemetry';
   cell?: TemplateRef<{ $implicit: Row }>;
 }
 

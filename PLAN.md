@@ -640,7 +640,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | D2 | Extend the shared tokens and apply them to the site, agency app, map styles and charts. Merged in #103. |
 | D3 | Build the public components and document them at `/design`. Merged in #104. |
 | D4 | Create illustrations and 3D motion with still and reduced-motion fallbacks. Merged in #105. |
-| D5 | Align agency app components with the shared design system. |
+| D5 | Align agency app components with the shared design system. Merged in #108. |
 
 #### Phase 1. Beta satellite hotspots
 

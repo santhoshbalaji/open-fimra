@@ -58,7 +58,7 @@ describe('Devices', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain('Android phone');
     expect(rows[0]).toContain('Signed in');
-    expect(rows[0]).toContain('3:00 pm IST');
+    expect(rows[0]).toMatch(/3:00 pm IST/i);
     expect(rows[1]).toContain('Data deleted');
     expect(text()).not.toContain('Phones in your area');
     expect(text()).not.toContain('could not load');

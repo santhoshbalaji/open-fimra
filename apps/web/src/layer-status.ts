@@ -1,6 +1,5 @@
 import { translate } from './language';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { HlmBadge } from '@spartan-ng/helm/badge';
 import { FieldErrorSummary } from './ui/field-error-summary';
 import { StatusBadge } from './ui/status-badge';
 
@@ -71,7 +70,7 @@ const guidance: Record<string, string> = {
 
 @Component({
   selector: 'fimra-layer-checks',
-  imports: [FieldErrorSummary, HlmBadge],
+  imports: [FieldErrorSummary, StatusBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'grid gap-3' },
   template: `
@@ -92,9 +91,9 @@ const guidance: Record<string, string> = {
             [class.border-s-danger]="item.problem.blocksPublish" [class.border-s-4]="item.problem.blocksPublish">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               @if (item.problem.blocksPublish) {
-                <span hlmBadge variant="destructive">{{ msg('Blocks publishing') }}</span>
+                <fimra-status-badge icon="failed" label="Blocks publishing" />
               } @else {
-                <span hlmBadge variant="outline">{{ msg('Review') }}</span>
+                <fimra-status-badge icon="pending" label="Review" />
               }
               @if (item.problem.featureRef) { <span class="text-sm text-muted-foreground">{{ item.problem.featureRef }}</span> }
             </div>

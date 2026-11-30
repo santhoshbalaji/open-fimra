@@ -1,3 +1,4 @@
+import { markPath, type MarkShape } from "../../../../packages/map-symbols/geometry";
 import tokens from "../../../../docs/design-system/tokens.json";
 
 const { map } = tokens;
@@ -22,17 +23,9 @@ export type SymbolSpec =
 
 const size = 24;
 export const symbolSize = size;
-const circle = (radius: number) => `M12 ${12 - radius}a${radius} ${radius} 0 1 1 0 ${2 * radius}a${radius} ${radius} 0 1 1 0 ${-2 * radius}Z`;
-const shapes = {
-  circle: circle(6),
-  square: "M6 6h12v12H6Z",
-  diamond: "M12 4l8 8-8 8-8-8Z",
-};
-const insetShapes = {
-  circle: circle(4.25),
-  square: "M8 8h8v8H8Z",
-  diamond: "M12 6.5l5.5 5.5-5.5 5.5-5.5-5.5Z",
-};
+const mark = (shape: MarkShape, radius: number) => markPath(shape, size / 2, radius);
+const radii = { circle: 6, square: 6, diamond: 8 };
+const insetRadii = { circle: 4.25, square: 4, diamond: 5.5 };
 interface Path { d: string; fill?: string; stroke?: string; width?: number; opacity?: number }
 const mapColor = (css: string, value: string, theme?: MapTheme) => theme ? value : `var(--map-${css})`;
 
@@ -55,14 +48,14 @@ export function symbolPaths(spec: SymbolSpec, theme?: MapTheme): Path[] {
   const outline = mapColor("age-outline", palette.ageOutline, theme);
   const cutout = mapColor("symbol-cutout", palette.symbolCutout, theme);
   const core = map.confidence[spec.confidence];
-  const shape = map.sources[spec.source] as keyof typeof shapes;
+  const shape = map.sources[spec.source] as MarkShape;
   const paths: Path[] = spec.selected ? [
-    { d: circle(10), stroke: mapColor("selection-halo", palette.selectionHalo, theme), width: 3 },
-    { d: circle(10), stroke: mapColor("selection", palette.selection, theme), width: 1.5 },
+    { d: mark("circle", 10), stroke: mapColor("selection-halo", palette.selectionHalo, theme), width: 3 },
+    { d: mark("circle", 10), stroke: mapColor("selection", palette.selection, theme), width: 1.5 },
   ] : [];
-  paths.push({ d: shapes[shape], fill: core === "hollow" ? cutout : fill, stroke: outline, width: 1.5 });
-  if (core === "ringed") paths.push({ d: circle(2.5), stroke: cutout, width: 1.5 });
-  if (core === "hollow") paths.push({ d: insetShapes[shape], stroke: fill, width: 2 });
+  paths.push({ d: mark(shape, radii[shape]), fill: core === "hollow" ? cutout : fill, stroke: outline, width: 1.5 });
+  if (core === "ringed") paths.push({ d: mark("circle", 2.5), stroke: cutout, width: 1.5 });
+  if (core === "hollow") paths.push({ d: mark(shape, insetRadii[shape]), stroke: fill, width: 2 });
   return paths;
 }
 

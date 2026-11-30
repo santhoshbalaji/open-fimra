@@ -6,8 +6,8 @@
   border: 1px solid var(--table-row-divider);
   border-radius: var(--role-radius-card);
 }
-table { border-collapse: separate; border-spacing: 0; inline-size: 100%; }
-thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--role-surface-raised); }
+table { border-collapse: separate; border-spacing: 0; inline-size: 100%; background: var(--role-surface); }
+thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--role-surface-subtle); }
 tr { height: var(--table-row-height); }
 th, td {
   padding: var(--spacing) calc(var(--spacing) * 2);
@@ -17,7 +17,9 @@ th, td {
 }
 th:not(.selection), td:not(.selection) { min-inline-size: 6rem; }
 tbody tr:last-child > * { border-block-end: 0; }
-td, dd { font-variant-numeric: tabular-nums; }
+th { font-weight: var(--text-subhead--font-weight); }
+td, dd { font-variant-numeric: var(--type-numeric); }
+.cell-number { text-align: end; }
 .sort { overflow-wrap: break-word; white-space: normal; text-align: start; justify-content: start; height: auto; }
 .selected { background: var(--table-row-selected); }
 summary, .choices label, .pick {
@@ -45,8 +47,7 @@ summary:focus-visible, .table-scroll:focus-visible, input:focus-visible {
   display: grid;
   gap: calc(var(--spacing) * 2);
   padding: calc(var(--spacing) * 3);
-  border: 1px solid var(--table-row-divider);
-  border-radius: var(--role-radius-card);
+  border-block-start: var(--rule) solid var(--table-row-divider);
   overflow-wrap: anywhere;
 }
 .result-card dl > div {
@@ -80,6 +81,7 @@ summary:focus-visible, .table-scroll:focus-visible, input:focus-visible {
 }
 th:has(.sort), .selection, .actions { padding-block: 0; }
 thead .sort { padding-inline: 0; }
+.cell-number .sort { margin-inline-start: auto; }
 .selection { inline-size: 1%; }
 thead .sort:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 @media (48rem <= width < 56rem) {

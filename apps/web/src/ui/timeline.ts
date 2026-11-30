@@ -32,20 +32,19 @@ let timelineId = 0;
       @if (visibleEvents().length === 0) {
         <p class="text-body text-text-secondary">{{ msg(emptyLabel()) }}</p>
       }
-      <ol [id]="activityId" role="list" class="grid gap-2">
+      <ol [id]="activityId" role="list" class="divide-y divide-divider border-y border-divider">
         @for (event of visibleEvents(); track event.id) {
-          <li class="grid gap-1 border-s-2 py-1 ps-3 wrap-anywhere"
-            [class.border-action]="event.milestone" [class.border-divider]="!event.milestone">
+          <li class="grid gap-x-4 gap-y-1 py-2 wrap-anywhere sm:grid-cols-[minmax(0,2fr)_minmax(8rem,1fr)]">
             @if (event.link) {
-              <p class="font-semibold"><a class="text-action underline" [routerLink]="event.link">{{ msg(event.title) }}</a></p>
+              <p class="font-medium" [class.font-semibold]="event.milestone"><a class="text-action underline" [routerLink]="event.link">{{ msg(event.title) }}</a></p>
             } @else {
-              <p class="font-semibold">{{ msg(event.title) }}</p>
+              <p class="font-medium" [class.font-semibold]="event.milestone">{{ msg(event.title) }}</p>
             }
-            <p class="text-label text-text-secondary">
+            <p class="telemetry text-label text-text-secondary sm:text-end">
               <time [attr.datetime]="event.at.toISOString()">{{ format().dateTime(event.at) }}</time>
               <span aria-hidden="true"> · </span>{{ format().age(event.at, now()) }}
             </p>
-            @if (event.detail) { <p class="text-body whitespace-pre-line">{{ event.detail }}</p> }
+            @if (event.detail) { <p class="text-body whitespace-pre-line sm:col-span-2">{{ event.detail }}</p> }
           </li>
         }
       </ol>

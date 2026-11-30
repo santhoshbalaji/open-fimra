@@ -27,14 +27,16 @@
         [style.line-height]="'var(--text-' + size[0] + '--line-height)'"
         [style.letter-spacing]="'var(--text-' + size[0] + '--letter-spacing)'">{{ size[0] }} · {{ size[1].sizePx }}/{{ size[1].lineHeightPx }} px · Demo forest</div>
     }
-    <p>Inter is bundled. Indian scripts use device fonts. वन क्षेत्र</p>
+    <p>Inter is used for interface text. IBM Plex Mono is used for IDs, timestamps and measurements. Both are bundled.</p>
+    <p class="telemetry">A-601 · 20.316° N, 85.795° E · 14:05 UTC · 27.4 MW</p>
+    <p>Indian scripts use device fonts. वन क्षेत्र</p>
   </section>
   <section><h2>Spacing and corners</h2>
     <div class="group-row">@for (units of [1,2,3,4,6,8,12]; track units) {
       <span><i class="measure" [style.width]="'calc(var(--spacing) * ' + units + ')'"></i>{{ units * 4 }} px</span>
     }</div>
     <div class="group-row">@for (item of radius; track item[0]) {
-      <span class="bg-brand-soft px-4 py-2" [style.border-radius.px]="item[1]">{{ item[0] === 'pill' ? 'Full' : item[0] + ' · ' + item[1] + ' px' }}</span>
+      <span class="bg-brand-soft px-4 py-2" [style.border-radius.px]="item[1]">{{ item[0] }} · {{ item[1] }} px</span>
     }</div>
   </section>
   <section><h2>Density</h2>
@@ -53,10 +55,10 @@
   </section>
   <section><h2>Map key</h2>
     <div class="group-row">@for (symbol of symbols; track symbol[0]) {
-      <span class="inline-flex items-center gap-2"><i [class]="'key-symbol ' + symbol[0]"></i>{{ symbol[1] }}</span>
+      <span class="inline-flex items-center gap-2"><svg [fimraMapMark]="symbol[0]"></svg>{{ symbol[1] }}</span>
     }</div>
     <div class="group-row">@for (age of ages; track age; let i = $index) {
-      <span class="inline-flex items-center gap-2"><i class="age-swatch" [style.background]="'var(--color-fire-age-' + (i+1) + ')'"></i>{{ age }}</span>
+      <span class="inline-flex items-center gap-2"><svg fimraMapMark [age]="i"></svg>{{ age }}</span>
     }</div>
   </section>
   <section id="workspace-components">
@@ -214,8 +216,8 @@
     </hlm-tabs-list>
     <div hlmTabsContent="open"><table hlmTable><caption hlmCaption>Demo alerts</caption>
       <thead hlmTHead><tr hlmTr><th hlmTh>Unit</th><th hlmTh>Last seen</th></tr></thead>
-      <tbody hlmTBody><tr hlmTr><td hlmTd>Demo range</td><td hlmTd>14:05 UTC</td></tr>
-        <tr hlmTr data-state="selected"><td hlmTd>Demo beat · selected</td><td hlmTd>13:48 UTC</td></tr></tbody></table>
+      <tbody hlmTBody><tr hlmTr><td hlmTd>Demo range</td><td hlmTd class="telemetry">14:05 UTC</td></tr>
+        <tr hlmTr data-state="selected"><td hlmTd>Demo beat · selected</td><td hlmTd class="telemetry">13:48 UTC</td></tr></tbody></table>
     </div><div hlmTabsContent="closed"><fimra-empty-state heading="No closed alerts" detail="Closed alerts will appear here." /></div></hlm-tabs>
     }
   </section>
@@ -229,7 +231,7 @@
   </section>
   <section><h2>Cards and feedback</h2>
     <div class="fields">@for (size of cardSizes; track size) { <article hlmCard [size]="size"><hlm-card-header><h3 hlmCardTitle>{{ size === 'sm' ? 'Demo beat' : 'Demo range' }}</h3><p hlmCardDescription>Latest observation</p></hlm-card-header>
-      <div hlmCardContent>14:05 UTC</div></article> }
+      <div hlmCardContent class="telemetry">14:05 UTC</div></article> }
       <fimra-empty-state heading="No detections" detail="Choose a longer time window." /></div>
     <hlm-separator class="my-4"/>
     @for (variant of alertVariants; track variant) {
