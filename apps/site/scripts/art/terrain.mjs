@@ -1,138 +1,155 @@
 import {
-  AmbientLight, BackSide, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute,
-  LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera,
-  PlaneGeometry, Scene, SphereGeometry, TextureLoader, Vector3,
+  BackSide, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute,
+  Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry,
+  SRGBColorSpace, TextureLoader,
 } from "three";
 
 const size = 4.6;
-const footprintHalf = size * 0.135;
-const segments = 128;
+const segments = 144;
 
-async function loadRaster(url) {
+async function raster(url) {
   const texture = await new TextureLoader().loadAsync(url);
+  const { width, height } = texture.image;
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const context = canvas.getContext("2d");
-  context.drawImage(texture.image, 0, 0);
-  const { data } = context.getImageData(0, 0, 256, 256);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(texture.image, 0, 0);
+  const { data } = ctx.getImageData(0, 0, width, height);
   texture.dispose();
-  return (x, z) => {
-    const pixel = coordinate => Math.max(0, Math.min(255, Math.round((coordinate / size + 0.5) * 255)));
-    return data[4 * (pixel(z) * 256 + pixel(x))] / 255;
+  return { width, height, data };
+}
+
+function elevationSampler(dem, relief) {
+  const sample = (x, y) => {
+    const i = (Math.min(dem.width - 1, x) + Math.min(dem.height - 1, y) * dem.width) * 4;
+    return (dem.data[i] * 256 + dem.data[i + 1]) / 65535 * relief;
+  };
+  return (u, v) => {
+    const x = Math.max(0, u * dem.width - 0.5);
+    const y = Math.max(0, v * dem.height - 0.5);
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const top = sample(i, j) + (sample(i + 1, j) - sample(i, j)) * (x - i);
+    const bottom = sample(i, j + 1) + (sample(i + 1, j + 1) - sample(i, j + 1)) * (x - i);
+    return top + (bottom - top) * (y - j);
   };
 }
 
-function cutaway(height, material) {
-  const rim = [];
-  for (const [ax, az, bx, bz] of squareEdges(size / 2)) {
-    for (let i = 0; i < segments; i++) {
-      const x = ax + (bx - ax) * i / segments;
-      const z = az + (bz - az) * i / segments;
-      rim.push([x, height(x, z), z]);
+function drape(dem, trees, footprint, step, token, dark) {
+  const base = document.createElement("canvas");
+  base.width = trees.width;
+  base.height = trees.height;
+  const context = base.getContext("2d");
+  const pixels = context.createImageData(base.width, base.height);
+  const land = new Color(token("--map-land"));
+  const forest = new Color(token("--role-tree-cover"));
+  const ink = new Color(token("--site-ink"));
+  const pale = new Color(token("--site-surface"));
+  const colour = new Color();
+  for (let y = 0; y < base.height; y++) {
+    for (let x = 0; x < base.width; x++) {
+      const index = (y * base.width + x) * 4;
+      const tree = trees.data[index] > 0;
+      const u = (x + 0.5) / base.width;
+      const v = (y + 0.5) / base.height;
+      const inside = u >= footprint[0] && u <= footprint[2] && v >= footprint[1] && v <= footprint[3];
+      const canopy = step === 1 ? 0.29 : step === 2 && inside ? 0.92 : 0.55;
+      const shade = dem.data[index + 2] / 255;
+      colour.copy(land).lerp(forest, tree ? canopy : 0);
+      if (dark) {
+        colour.lerp(pale, 0.20).lerp(ink, Math.max(0.015, shade * 0.29 - 0.04));
+      } else {
+        colour.lerp(ink, (1 - shade) ** 1.5 * 0.62).lerp(pale, shade * 0.11);
+      }
+      colour.convertLinearToSRGB();
+      pixels.data.set([colour.r * 255, colour.g * 255, colour.b * 255, 255], index);
     }
   }
-  const sides = rim.flatMap((a, index) => {
-    const b = rim[(index + 1) % rim.length];
-    const base = ([x, , z]) => [x, -0.31, z];
-    return [...a, ...base(a), ...b, ...b, ...base(a), ...base(b)];
-  });
+  context.putImageData(pixels, 0, 0);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 2048;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+  const [left, top, right, bottom] = footprint.map(value => value * canvas.width);
+  ctx.strokeStyle = token("--orbital-background");
+  ctx.lineWidth = 15;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  ctx.strokeStyle = token("--orbital-text");
+  ctx.lineWidth = 6;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function cutaway(toWorld, material) {
+  const sides = [];
+  const edges = [[0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0]];
+  const base = ([x, , z]) => [x, -0.26, z];
+  for (const [ax, ay, bx, by] of edges) {
+    const sample = i => toWorld(ax + (bx - ax) * i / segments, ay + (by - ay) * i / segments);
+    for (let i = 0; i < segments; i++) {
+      const a = sample(i);
+      const b = sample(i + 1);
+      sides.push(...a, ...base(a), ...b, ...b, ...base(a), ...base(b));
+    }
+  }
   const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(sides, 3));
-  geometry.computeVertexNormals();
   return new Mesh(geometry, material);
 }
 
-function squareEdges(half) {
-  return [[-half, -half, half, -half], [half, -half, half, half],
-    [half, half, -half, half], [-half, half, -half, -half]];
-}
-
 export async function terrain(step, aspect) {
-  const [dem, trees] = await Promise.all([
-    loadRaster("/cache/satpura-dem.png"), loadRaster("/cache/satpura-trees.png"),
+  const [dem, trees, metadata] = await Promise.all([
+    raster("/cache/satpura-dem.png"), raster("/cache/satpura-trees.png"),
+    fetch("/src/components/illustration/satpura.json").then(response => response.json()),
   ]);
   const styles = getComputedStyle(document.documentElement);
   const token = name => styles.getPropertyValue(name).trim();
-  const colour = name => new Color(token(name));
+  const dark = document.documentElement.dataset.theme === "dark";
   const scene = new Scene();
-  scene.background = colour("--site-canvas");
+  scene.background = new Color(token("--site-canvas"));
   const camera = new PerspectiveCamera(33, aspect, 0.1, 60);
-  const cameraPositions = [[5.9, 4.4, 6.0], [3.3, 4.7, 3.9], [4.7, 3.9, 5.3]];
-  camera.position.set(...cameraPositions[step - 1]);
-  camera.lookAt(0, 0.38, 0);
+  const positions = [[4.2, 4.5, 6.3], [2.7, 5.9, 4.4], [3.7, 4.4, 5.4]];
+  camera.position.set(...positions[step - 1]);
+  camera.lookAt(0, step === 1 ? 0.63 : 0.35, 0);
 
-  const sun = new DirectionalLight(0xfff4e7, 2.0);
-  sun.position.set(-5.5, 8.5, 4.5);
-  const fill = new DirectionalLight(token("--orbital-accent"), 0.8);
-  fill.position.set(5.5, 4.5, -5);
-  scene.add(sun, fill, new AmbientLight(0xe8ecf2, 0.62));
-
-  const height = (x, z) => dem(x, z) * 0.92;
-  const geometry = new PlaneGeometry(size, size, segments, segments);
+  const depth = size * metadata.heightMetres / metadata.widthMetres;
+  const elevation = elevationSampler(dem, size * metadata.reliefMetres / metadata.widthMetres * 1.45);
+  const toWorld = (u, v) => [size * (u - 0.5), elevation(u, v), depth * (v - 0.5)];
+  const geometry = new PlaneGeometry(size, depth, segments, segments);
   geometry.rotateX(-Math.PI / 2);
-  const positions = geometry.attributes.position;
-  const vertexColours = [];
-  const stone = colour("--map-land");
-  const tree = colour("--role-tree-cover");
-  const highlight = colour("--site-canvas");
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i);
-    const z = positions.getZ(i);
-    const y = height(x, z);
-    positions.setY(i, y);
-    const green = step === 1 ? trees(x, z) * 0.35 : trees(x, z) * 0.92;
-    const tone = stone.clone().lerp(tree, green).lerp(highlight, y * 0.24);
-    vertexColours.push(tone.r, tone.g, tone.b);
-  }
-  geometry.setAttribute("color", new Float32BufferAttribute(vertexColours, 3));
-  geometry.computeVertexNormals();
-  scene.add(new Mesh(geometry, new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
-  scene.add(cutaway(height, new MeshStandardMaterial({ color: token("--site-boundary"), side: DoubleSide })));
+  const vertices = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < vertices.count; i++) vertices.setY(i, elevation(uv.getX(i), 1 - uv.getY(i)));
+  scene.add(new Mesh(geometry, new MeshBasicMaterial({
+    map: drape(dem, trees, metadata.footprint, step, token, dark),
+  })));
+  scene.add(cutaway(toWorld, new MeshBasicMaterial({ color: token("--site-boundary"), side: DoubleSide })));
 
-  const outline = squareEdges(footprintHalf).flatMap(([ax, az, bx, bz]) =>
-    Array.from({ length: 32 }, (_, i) => {
-      const x = ax + (bx - ax) * i / 32;
-      const z = az + (bz - az) * i / 32;
-      return new Vector3(x, height(x, z) + 0.045, z);
-    }));
-  scene.add(new LineLoop(new BufferGeometry().setFromPoints(outline),
-    new LineBasicMaterial({ color: token("--orbital-accent") })));
-
+  const [left, top, right, bottom] = metadata.footprint;
+  const centre = toWorld((left + right) / 2, (top + bottom) / 2);
   if (step === 1) {
-    const beam = squareEdges(footprintHalf).flatMap(([x, z, nextX, nextZ]) =>
-      [0, 2.8, 0, x, height(x, z) + 0.035, z, nextX, height(nextX, nextZ) + 0.035, nextZ]);
+    const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+    const beam = corners.flatMap(([u, v], index) => [
+      centre[0], 2.35, centre[2], ...toWorld(u, v), ...toWorld(...corners[(index + 1) % 4]),
+    ]);
     const beamGeometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(beam, 3));
     scene.add(new Mesh(beamGeometry, new MeshBasicMaterial({
-      color: token("--orbital-accent"), side: DoubleSide, transparent: true, opacity: 0.21, depthWrite: false,
+      color: token("--site-accent"), side: DoubleSide, transparent: true, opacity: 0.14, depthWrite: false,
     })));
   }
 
-  if (step === 2) {
-    // Display a schematic 8 × 8 grid sampled from the underlying 10 m class raster.
-    const cell = footprintHalf / 4;
-    const grid = new PlaneGeometry(cell * 0.84, cell * 0.84);
-    grid.rotateX(-Math.PI / 2);
-    const classified = [token("--site-canvas"), token("--orbital-forest")].map(color => new MeshBasicMaterial({
-      color, side: DoubleSide, transparent: true, opacity: 0.82, depthWrite: false,
-    }));
-    for (let col = 0; col < 8; col++) {
-      for (let row = 0; row < 8; row++) {
-        const x = (col - 3.5) * cell;
-        const z = (row - 3.5) * cell;
-        const tile = new Mesh(grid, classified[trees(x, z)]);
-        tile.position.set(x, height(x, z) + 0.075, z);
-        scene.add(tile);
-      }
-    }
-  }
-
   if (step === 3) {
-    const hotspot = new Mesh(new SphereGeometry(0.087, 20, 16),
+    const hotspot = new Mesh(new SphereGeometry(0.065, 24, 16),
       new MeshBasicMaterial({ color: token("--map-age-1") }));
-    hotspot.position.set(0, height(0, 0) + 0.19, 0);
+    hotspot.position.set(centre[0], centre[1] + 0.15, centre[2]);
     scene.add(hotspot);
-    const halo = new Mesh(new SphereGeometry(0.104, 20, 16),
+    const halo = new Mesh(new SphereGeometry(0.079, 24, 16),
       new MeshBasicMaterial({ color: token("--map-age-outline"), side: BackSide }));
-    // The rear half shows as an outline around the visible marker.
     halo.position.copy(hotspot.position);
     scene.add(halo);
   }

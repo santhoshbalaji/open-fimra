@@ -54,7 +54,7 @@ export function setupSatellitePass(root: HTMLElement) {
     if (!globe || started === undefined) return;
     elapsed = Math.min(Math.max(0, now - started), passDuration);
     globe.draw(elapsed / passDuration);
-    if (elapsed === passDuration) pause("Pass complete. A possible fire appears within the swath.");
+    if (elapsed === passDuration) pause("Pass complete. The swath shows possible fires.");
     else frame = requestAnimationFrame(tick);
   }
 

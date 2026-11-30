@@ -145,11 +145,11 @@ async function checkSatellitePlayback() {
   for (const colorScheme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: sizes.phone, deviceScaleFactor: 2, colorScheme });
     const errors = collectProblems(page);
-    await load(page, url + "design/");
+    await load(page, url + "methods/");
     await page.waitForLoadState("networkidle");
     const initial = await transfers(page);
-    assert.ok(initial <= 250_000, `design phone 2x ${colorScheme} uses ${initial} bytes`);
-    console.log(`design phone 2x ${colorScheme}: ${initial} bytes first view`);
+    assert.ok(initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
+    console.log(`methods phone 2x ${colorScheme}: ${initial} bytes first view`);
     const pass = page.locator("[data-satellite-pass]");
     const play = pass.getByRole("button", { name: "Play pass", exact: true });
     const canvas = pass.locator("canvas");
@@ -165,7 +165,7 @@ async function checkSatellitePlayback() {
     assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
     assert.equal(await pass.getByRole("button", { name: "Pause pass" }).count(), 1);
     if (illustrationCaptures) {
-      // A frame midway through playback shows the scan lines and the newly visible hotspot.
+      // A frame midway through playback shows the scan lines and the newly visible hotspots.
       await page.waitForTimeout(5100);
       await captureIllustration(pass, `pass-after-play-${colorScheme}.png`);
     }

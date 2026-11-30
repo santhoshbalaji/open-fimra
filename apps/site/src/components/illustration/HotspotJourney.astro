@@ -34,11 +34,11 @@ const trees = terrainSteps[1];
       <FlowDiagram alt="A NOAA record and a NASA FIRMS record join into a single published hotspot."
         description="NOAA direct and NASA FIRMS deliver records from the same NOAA-20 pass. When spacecraft, time and footprint agree, one hotspot is published with links back to both records."
         nodes={[
-          { x: 95, y: 63, label: "NOAA direct", detail: "NOAA-20 · VIIRS", kind: "source" },
-          { x: 265, y: 63, label: "NASA FIRMS", detail: "NOAA-20 · VIIRS", kind: "source" },
-          { x: 180, y: 181, label: "One hotspot", detail: "Both records linked", kind: "result" },
+          { label: "NOAA direct", detail: "NOAA-20 · VIIRS" },
+          { label: "NASA FIRMS", detail: "NOAA-20 · VIIRS" },
+          { label: "One hotspot", detail: "Both records linked" },
         ]}
-        connectors={["M95 87v33h85m85 -33v33h-85v37m-4 -7 4 7 4 -7"]} />
+        branches />
     </div>
   </GridCell>
 </Grid>

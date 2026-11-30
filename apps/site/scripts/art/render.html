@@ -8,7 +8,7 @@
   import { createGlobe, globeColours } from "/src/components/illustration/satellite-scene.mjs";
   import { terrain } from "/scripts/art/terrain.mjs";
 
-  window.renderStill = async ({ name, theme, progress, step }) => {
+  window.renderStill = async ({ hero, compact, theme, progress, step }) => {
     document.documentElement.dataset.theme = theme;
     const width = innerWidth;
     const height = innerHeight;
@@ -22,9 +22,9 @@
       const scene = await createGlobe({
         dark: theme === "dark",
         colours: globeColours(document.documentElement),
-        textureUrl: `/media/earth-${theme}.webp`,
-        coastlines: await fetch("/cache/coastlines.json").then(res => res.json()),
-        hero: name === "hero",
+        textureUrl: hero ? `/cache/earth-hero-${theme}.webp` : `/media/earth-${theme}.webp`,
+        hero,
+        compact,
       });
       document.body.append(scene.canvas);
       scene.resize(width, height);

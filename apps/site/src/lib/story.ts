@@ -61,7 +61,7 @@ toggle.addEventListener("click", async () => {
     if (!motion.matches) setPlaying(true);
   } catch {
     toggle.hidden = true;
-    globeStatus.textContent = "Orbit animation is unavailable. The Earth-at-night image is shown.";
+    globeStatus.textContent = "Orbit animation is unavailable. The orbital illustration is shown.";
     return;
   } finally {
     loading = false;

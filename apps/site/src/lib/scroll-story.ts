@@ -58,6 +58,8 @@ const seasonStage = document.querySelector<HTMLElement>("#scale .map-stage")!;
 const seasonObserver = new IntersectionObserver(async ([entry], observer) => {
   if (!entry.isIntersecting) return;
   observer.disconnect();
+  const poster = seasonStage.querySelector<HTMLTemplateElement>("template")!;
+  poster.replaceWith(poster.content);
   try {
     const { initSeasonMap } = await import("./season-map");
     await initSeasonMap();

@@ -1,35 +1,88 @@
 ---
 import Figure from "../ui/Figure.astro";
 
-interface Node { x: number; y: number; label: string; detail: string; kind?: "result" | "source" }
-interface Props { alt: string; description: string; nodes: Node[]; connectors: string[] }
-const { alt, description, nodes, connectors } = Astro.props;
+interface Node { label: string; detail: string }
+interface Props { alt: string; description: string; nodes: Node[]; branches?: boolean }
+const { alt, description, nodes, branches = false } = Astro.props;
+const index = (i: number) => branches ? ["01a", "01b", "02"][i] : String(i + 1).padStart(2, "0");
 ---
 <Figure caption={description} source="Open FIMRA">
-  <svg viewBox="0 0 360 240" role="img" aria-label={alt}>
-    <rect width="360" height="240" class="canvas" />
-    <path class="guide" d="M16 16H344V224H16ZM16 120H344M180 16V224" />
-    {connectors.map(d => <path class="connector" {d} />)}
-    {nodes.map(({ x, y, label, detail, kind }) =>
-      <g transform={`translate(${x} ${y})`}>
-        <rect class:list={["node", { result: kind === "result" }]} x="-66" y="-24" width="132" height="48" rx="4" />
-        {kind === "source" && <path class="source-mark" d="M-54 -13h12m-6 -6v12" />}
-        <text text-anchor="middle" y="-2">{label}</text>
-        <text text-anchor="middle" y="14" class="detail">{detail}</text>
-      </g>
+  <ol class:list={["diagram", { branches }]} role="list" aria-label={alt}>
+    {nodes.map(({ label, detail }, i) =>
+      <li>
+        <span class="index mono" aria-hidden="true">{index(i)}</span>
+        <div class="entry">
+          <span class="label">{label}</span>
+          <span class="detail mono">{detail}</span>
+        </div>
+      </li>
     )}
-  </svg>
+  </ol>
 </Figure>
 
 <style>
-  svg { display: block; inline-size: 100%; block-size: auto; }
-  .canvas { fill: var(--site-subtle); }
-  .guide, .connector, .source-mark { fill: none; }
-  .guide { stroke: var(--site-divider); stroke-dasharray: 2 4; }
-  .connector { stroke: var(--site-accent); stroke-width: 1.5; }
-  .source-mark { stroke: var(--site-accent); }
-  .node { fill: var(--site-surface); stroke: var(--site-boundary); }
-  .result { fill: var(--site-selected); stroke: var(--site-accent); stroke-width: 1.5; }
-  text { fill: var(--site-ink); font: var(--type-ui-title-weight) var(--type-control-size) var(--type-family); }
-  .detail { fill: var(--site-secondary); font: var(--type-meta-weight) var(--type-meta-size) var(--type-family); }
+  .diagram {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-block-size: 15rem;
+    align-content: stretch;
+  }
+  li {
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: 3.5ch minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-8);
+    border-block-start: var(--site-rule) solid var(--site-divider);
+    padding-block: var(--space-8);
+  }
+  .index { color: var(--site-accent); padding-block-start: var(--space-4); }
+  .entry { display: grid; align-content: start; gap: var(--space-4); }
+  .label {
+    font-size: var(--type-control-size);
+    font-weight: var(--type-ui-title-weight);
+    line-height: var(--type-control-line-height);
+    color: var(--site-ink);
+  }
+  .detail { color: var(--site-secondary); }
+  .branches {
+    --branch-connector: var(--space-32);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr auto;
+    column-gap: var(--space-16);
+  }
+  .branches li { position: relative; padding-block-end: var(--branch-connector); }
+  .branches li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset-block-end: calc(var(--branch-connector) / 2);
+    inline-size: calc(50% + var(--space-16) / 2);
+    block-size: calc(var(--branch-connector) / 2);
+    border-block-end: var(--site-rule) solid var(--site-boundary);
+  }
+  .branches li:first-child::after {
+    inset-inline-start: 50%;
+    border-inline-start: var(--site-rule) solid var(--site-boundary);
+  }
+  .branches li:nth-child(2)::after {
+    inset-inline-end: 50%;
+    border-inline-end: var(--site-rule) solid var(--site-boundary);
+  }
+  .branches li:last-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    min-inline-size: 50%;
+    border-block-start-color: var(--site-accent);
+    padding-block: var(--space-8) var(--space-16);
+  }
+  .branches li:last-child::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-end: 100%;
+    block-size: calc(var(--branch-connector) / 2);
+    border-inline-start: var(--site-rule) solid var(--site-boundary);
+  }
 </style>

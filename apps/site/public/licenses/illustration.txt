@@ -13,14 +13,15 @@ https://registry.opendata.aws/copernicus-dem/
 
 ESA WorldCover 2021 (v200), European Space Agency and the WorldCover
 consortium. Contains modified Copernicus Sentinel data (2021).
-CC BY 4.0. Tree-cover class extracted and resampled for display.
+CC BY 4.0. Tree-cover class extracted at native resolution and draped over terrain.
 https://esa-worldcover.org/en/data-access
 https://creativecommons.org/licenses/by/4.0/
 
-Natural Earth, 1:110m ocean coastlines, v5.1.2. Public domain.
-https://www.naturalearthdata.com/about/terms-of-use/
+NOAA-20 orbital elements from CelesTrak. VIIRS swath width from NOAA.
+https://celestrak.org/
+https://ncc.nesdis.noaa.gov/VIIRS/aboutVIIRS.php
 
 Three.js (r170), MIT. The software licence is in three.txt.
 
-Raster stills use resampled imagery, model lighting and illustrative
-satellite paths. Hotspot markers and the sample calendar are synthetic.
+Raster stills use resampled imagery, model lighting and an archived
+NOAA-20 overpass. Hotspot markers and the sample calendar are synthetic.

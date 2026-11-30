@@ -3,10 +3,12 @@ import Figure from "../ui/Figure.astro";
 import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
 import ScenePicture from "./ScenePicture.astro";
 
+import { heroAlt, heroDescription, orbitSource } from "./scenes";
+
 interface Props { eager?: boolean; sizes?: string }
 const { eager = false, sizes = "(min-width: 1352px) 1320px, 100vw" } = Astro.props;
 ---
-<Figure caption="NOAA-20 crosses India with a VIIRS scan about 3,000 km wide. The marked hotspots represent possible fires in the Satpura Range, the Nilgiri Hills and the Lushai Hills." source="NASA Earth Observatory · Natural Earth">
-  <ScenePicture scene="hero" {eager} {sizes} alt="Earth above the Indian Ocean, with a satellite, a cyan scan band and hotspot clusters across India." />
+<Figure caption={heroDescription} source={orbitSource}>
+  <ScenePicture scene="hero" {eager} {sizes} alt={heroAlt} />
 </Figure>
 <IllustrativeLabel />

@@ -14,10 +14,10 @@ const { id } = Astro.props;
   data-light={asset("media/illustration/earth-light.webp")}
   data-dark={asset("media/illustration/earth-dark.webp")}>
   <IllustrativeLabel />
-  <Figure caption="Watch NOAA-20 follow a southbound track over India. Each scan line adds to the VIIRS swath. A hotspot appears when the sensor reaches the Satpura Range." source={orbitSource}>
+  <Figure caption="Watch NOAA-20 follow an archived southbound track over India. Cross-track scans build a 3,040 km swath and reveal illustrative hotspots across forested hills." source={orbitSource}>
     <div class="pass-stage" id={`${id}-stage`}>
-      <div data-pass-poster><ScenePicture scene="pass-hotspot" alt="A satellite, parallel scan lines across India and a marked hotspot in the Satpura Range." /></div>
-      <div data-pass-live role="img" aria-label="Simulated NOAA-20 orbit, growing scan swath and a hotspot over the Satpura Range." hidden></div>
+      <div data-pass-poster><ScenePicture scene="pass-hotspot" alt="A satellite above a curved scan swath and clusters of hotspots across India." /></div>
+      <div data-pass-live role="img" aria-label="Animated NOAA-20 pass with a growing scan swath and hotspots that appear as the sensor passes over them." hidden></div>
     </div>
   </Figure>
   <div class="pass-controls" data-pass-controls hidden>

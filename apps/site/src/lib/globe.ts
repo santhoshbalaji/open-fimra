@@ -106,7 +106,7 @@ export async function initGlobe(visual: HTMLElement) {
   let previousFrame: number | undefined;
   let raf = 0;
   let previousMonth = -1;
-  const period = visual.querySelector(".orbit-period")!;
+  const period = visual.closest("figure")!.querySelector(".orbit-period")!;
   function position(track: Position[], sample: number): Position {
     const index = Math.floor(sample);
     const point = track[index];
@@ -162,7 +162,7 @@ export async function initGlobe(visual: HTMLElement) {
   new IntersectionObserver(([entry]) => {
     onscreen = entry.isIntersecting;
     schedule();
-  }).observe(visual);
+  }).observe(container);
   new ResizeObserver(() => {
     map.resize();
     map.jumpTo({ zoom: zoom() });

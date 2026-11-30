@@ -7,11 +7,12 @@ const site = fileURLToPath(new URL("../../", import.meta.url));
 const cache = join(site, ".art-cache");
 const prefix = "https://render.fimra.test";
 const jobs = [
-  { name: "hero", width: 1440, height: 810 },
-  { name: "pass-approach", width: 960, height: 640, progress: 0.13 },
-  { name: "pass-scan", width: 960, height: 640, progress: 0.41 },
-  { name: "pass-hotspot", width: 960, height: 640, progress: 0.62 },
-  ...[1, 2, 3].map(step => ({ name: `terrain-${step}`, width: 960, height: 640, step })),
+  { name: "hero", width: 1440, height: 810, hero: true },
+  { name: "hero-compact", width: 960, height: 960, hero: true, compact: true },
+  { name: "pass-approach", width: 960, height: 640, progress: 0.17 },
+  { name: "pass-scan", width: 960, height: 640, progress: 0.40 },
+  { name: "pass-hotspot", width: 960, height: 640, progress: 0.78 },
+  ...[1, 2, 3].map(step => ({ name: `terrain-${step}`, width: 1440, height: 960, step })),
 ];
 const roots = {
   "/scripts/": "scripts",
