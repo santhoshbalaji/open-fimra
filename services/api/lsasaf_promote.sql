@@ -2,7 +2,7 @@ WITH ready AS MATERIALIZED (
     SELECT c.id AS case_id, m.*
     FROM lsasaf_cases c
     JOIN LATERAL (
-        SELECT p.* FROM lsasaf_pixels p WHERE p.case_id = c.id ORDER BY p.slot DESC LIMIT 1
+        SELECT p.workspace_id, p.detection_id, p.slot FROM lsasaf_workspace_pixels p WHERE p.case_id = c.id ORDER BY p.slot DESC LIMIT 1
     ) hit ON true
     JOIN detection_matches m ON (m.workspace_id,m.detection_id,m.observed_at) = (hit.workspace_id,hit.detection_id,hit.slot)
     WHERE c.workspace_id = $1 AND c.alert_id IS NULL AND c.confirmed_at IS NULL
@@ -14,7 +14,7 @@ WITH ready AS MATERIALIZED (
                                       interval '15 minutes') seq(window_end)
           CROSS JOIN LATERAL (
               SELECT count(s.slot) AS valid_scans, count(p.slot) AS hit_scans
-              FROM lsasaf_scans s LEFT JOIN lsasaf_pixels p ON p.case_id = c.id AND p.slot = s.slot
+              FROM lsasaf_scans s LEFT JOIN lsasaf_workspace_pixels p ON p.case_id = c.id AND p.slot = s.slot
               WHERE s.workspace_id = c.workspace_id AND s.validated_at IS NOT NULL AND s.slot BETWEEN
                   seq.window_end - ($4 - 1) * interval '15 minutes' AND seq.window_end
           ) evidence

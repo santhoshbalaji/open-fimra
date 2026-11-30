@@ -1,28 +1,17 @@
 WITH validated AS (
     UPDATE lsasaf_scans m SET validated_at = s.validated_at
     FROM lsasaf_feed_scans s WHERE (m.workspace_id, m.slot) = ($1, $2) AND s.slot = m.slot
-    RETURNING s.pixels
-),
-raw AS (
-    SELECT r.*, ST_SetSRID(ST_GeomFromGeoJSON(r.footprint), 4326) AS cell,
-           ST_SetSRID(ST_Point(r.longitude, r.latitude), 4326) AS centre
-    FROM validated, jsonb_to_recordset(validated.pixels) AS r(
-        source_key text, satellite text, instrument text, longitude float8, latitude float8,
-        scan_m real, track_m real, brightness_k real, frp_mw real, confidence text, raw jsonb,
-        line smallint, pixel smallint, footprint jsonb)
+    RETURNING m.slot
 ),
 input AS MATERIALIZED (
-    SELECT r.*, w.id::text || ':' || r.source_key AS workspace_source_key,
+    SELECT f.detection_id AS id, f.footprint AS cell, f.line, f.pixel,
            COALESCE((w.settings->>'nearEdgeMetres')::float8, 0) AS near_m
-    FROM raw r JOIN workspaces w ON w.id = $1
-    WHERE ST_Intersects(w.boundary, r.cell)
-),
-inserted AS (
-    INSERT INTO detections (source, product, source_key, satellite, instrument, observed_at, geom,
-                            scan_m, track_m, brightness_k, frp_mw, confidence, raw, ingest_run_id, workspace_id)
-    SELECT 'lsasaf', 'SEVIRI_IODC_FRP', workspace_source_key, satellite, instrument, $2, centre,
-           scan_m, track_m, brightness_k, frp_mw, NULLIF(confidence, ''), raw, $3, $1
-    FROM input ON CONFLICT DO NOTHING RETURNING id, source_key
+    FROM validated v JOIN lsasaf_footprints f ON f.slot = v.slot
+    JOIN workspaces w ON w.id = $1 AND ST_Intersects(w.boundary, f.footprint)
+    WHERE NOT EXISTS (
+        SELECT FROM detection_matches m
+        WHERE (m.workspace_id, m.detection_id, m.observed_at) = ($1, f.detection_id, f.slot)
+    )
 ),
 layers_at_scan AS MATERIALIZED (
     SELECT v.id, l.role
@@ -32,7 +21,7 @@ layers_at_scan AS MATERIALIZED (
       AND (v.retired_at IS NULL OR $2 < v.retired_at)
 ),
 classified AS MATERIALIZED (
-    SELECT d.id, i.cell, i.line, i.pixel, paths.*,
+    SELECT i.id, i.line, i.pixel, paths.*,
            forest.id AS forest_id, forest.distance AS forest_distance,
            CASE WHEN EXISTS (
                 SELECT FROM layers_at_scan l JOIN layer_features f ON f.layer_version_id = l.id
@@ -41,7 +30,7 @@ classified AS MATERIALIZED (
            WHEN forest.distance = 0 THEN 'inside'
            WHEN forest.id IS NOT NULL THEN 'near_edge'
            ELSE 'outside' END AS forest_class
-    FROM inserted d JOIN input i ON d.source_key = i.workspace_source_key
+    FROM input i
     LEFT JOIN LATERAL (
         SELECT f.id, ST_Distance(f.geom::geography, i.cell::geography) AS distance
         FROM layers_at_scan l JOIN layer_features f ON f.layer_version_id = l.id
@@ -104,12 +93,12 @@ extended AS (
     UPDATE lsasaf_cases w SET first_slot = LEAST(first_slot,$2), last_slot = GREATEST(last_slot,$2)
     WHERE id IN (SELECT case_id FROM watched) RETURNING id
 ),
-footprints AS (
-    INSERT INTO lsasaf_pixels(workspace_id,detection_id,slot,case_id,footprint)
-    SELECT $1, c.id, $2, COALESCE(e.id, n.id), c.cell
-    FROM classified c JOIN matched m ON m.detection_id = c.id
-    LEFT JOIN watched w ON w.id = c.id
+workspace_pixels AS (
+    INSERT INTO lsasaf_workspace_pixels(workspace_id,detection_id,slot,case_id)
+    SELECT $1, m.detection_id, $2, COALESCE(e.id, n.id)
+    FROM matched m
+    LEFT JOIN watched w ON w.id = m.detection_id
     LEFT JOIN extended e ON e.id = w.case_id
     LEFT JOIN new_cases n ON (n.line,n.pixel) = (w.line,w.pixel)
 )
-SELECT count(*) FROM inserted;
+SELECT count(*) FROM matched;

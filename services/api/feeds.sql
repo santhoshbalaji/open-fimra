@@ -52,12 +52,14 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT d.observed_at AS latest_observed_at
     FROM detections d JOIN ingest_runs r ON r.id = d.ingest_run_id
-    WHERE r.installation_poll AND (r.source, r.product) = (f.source, f.product)
+    WHERE (r.installation_poll OR f.source = 'lsasaf') AND (r.source, r.product) = (f.source, f.product)
       AND (r.status = 'succeeded' OR r.fetched_at IS NOT NULL)
       AND r.started_at <= $2 AND r.started_at > $2 - interval '90 days'
       AND d.observed_at <= $2 AND d.observed_at > $2 - interval '90 days'
-      AND (CASE WHEN f.source = 'lsasaf' THEN d.workspace_id = f.workspace_id
-                ELSE detection_in_workspace(w, d.geom) END)
+      AND CASE WHEN f.source = 'lsasaf' THEN EXISTS (
+          SELECT FROM lsasaf_workspace_pixels p
+          WHERE (p.workspace_id, p.detection_id, p.slot) = (f.workspace_id, d.id, d.observed_at)
+      ) ELSE detection_in_workspace(w, d.geom) END
     ORDER BY d.observed_at DESC LIMIT 1
 ) local_observed ON true
 -- Processing time for the 20-minute release gate, over the last 7 days. A
@@ -105,8 +107,11 @@ LEFT JOIN LATERAL (
     CROSS JOIN LATERAL (SELECT extract(epoch FROM r.fetched_at - d.observed_at)::float8 AS seconds) lag
     WHERE (r.kind, r.source, r.product) = ('poll', f.source, f.product)
       AND (r.workspace_id = f.workspace_id OR (r.installation_poll AND
-          (d.workspace_id = f.workspace_id OR (d.workspace_id IS NULL AND
-           detection_in_workspace(w, d.geom)))))
+          CASE WHEN f.source = 'lsasaf' THEN EXISTS (
+              SELECT FROM lsasaf_workspace_pixels p
+              WHERE (p.workspace_id, p.detection_id, p.slot) = (f.workspace_id, d.id, d.observed_at)
+          ) ELSE d.workspace_id = f.workspace_id OR
+                 (d.workspace_id IS NULL AND detection_in_workspace(w, d.geom)) END))
       AND r.fetched_at > $2 - interval '7 days' AND r.fetched_at <= $2 AND lag.seconds >= 0
 ) first_seen ON true
 LEFT JOIN LATERAL (

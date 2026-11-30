@@ -27,7 +27,7 @@ WITH samples AS (
       AND r.fetched_at > $2 - interval '168 hours' AND r.fetched_at <= $2
       AND d.observed_at >= r.window_start AND d.observed_at <= r.fetched_at
       AND (d.workspace_id IS NULL OR d.workspace_id = w.id)
-      AND (m.detection_id IS NOT NULL OR detection_in_workspace(w, d.geom))
+      AND (m.detection_id IS NOT NULL OR (d.source <> 'lsasaf' AND detection_in_workspace(w, d.geom)))
 )
 SELECT source, product, COALESCE(satellite, 'Unknown'), hours,
        count(*)::integer, percentile_cont(0.5) WITHIN GROUP (ORDER BY seen_seconds),
