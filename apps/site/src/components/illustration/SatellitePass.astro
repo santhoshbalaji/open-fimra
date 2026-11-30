@@ -1,0 +1,48 @@
+---
+import { asset } from "../../lib/paths";
+import Button from "../ui/Button.astro";
+import Figure from "../ui/Figure.astro";
+import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
+import ScenePicture from "./ScenePicture.astro";
+import SceneSteps from "./SceneSteps.astro";
+import { orbitSource, passSteps } from "./scenes";
+
+interface Props { id: string }
+const { id } = Astro.props;
+---
+<div data-satellite-pass
+  data-light={asset("media/illustration/earth-light.webp")}
+  data-dark={asset("media/illustration/earth-dark.webp")}>
+  <IllustrativeLabel />
+  <Figure caption="Watch NOAA-20 follow a southbound track over India. Each scan line adds to the VIIRS swath. A hotspot appears when the sensor reaches the Satpura Range." source={orbitSource}>
+    <div class="pass-stage" id={`${id}-stage`}>
+      <div data-pass-poster><ScenePicture scene="pass-hotspot" alt="A satellite, parallel scan lines across India and a marked hotspot in the Satpura Range." /></div>
+      <div data-pass-live role="img" aria-label="Simulated NOAA-20 orbit, growing scan swath and a hotspot over the Satpura Range." hidden></div>
+    </div>
+  </Figure>
+  <div class="pass-controls" data-pass-controls hidden>
+    <Button variant="primary" data-pass-play aria-controls={`${id}-stage`}>Play pass</Button>
+    <Button data-pass-stop disabled>Stop</Button>
+  </div>
+  <p class="pass-status" data-pass-status role="status"></p>
+  <details data-pass-steps>
+    <summary>View pass in still frames</summary>
+    <SceneSteps id={`${id}-frames`} label="Satellite pass steps" steps={passSteps} source={orbitSource} />
+  </details>
+</div>
+
+<script>
+  import { setupSatellitePass } from "./satellite-pass";
+  const pass = document.querySelector<HTMLElement>("[data-satellite-pass]");
+  if (pass) setupSatellitePass(pass);
+</script>
+
+<style>
+  .pass-stage { position: relative; aspect-ratio: 3 / 2; background: var(--orbital-background); }
+  [data-pass-live] { position: absolute; inset: 0; }
+  [data-pass-live] :global(canvas) { display: block; inline-size: 100%; block-size: 100%; }
+  .pass-controls { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+  .pass-status { color: var(--site-secondary); font-size: var(--type-control-size); }
+  .pass-status:not(:empty) { margin-block-start: var(--space-8); }
+  summary { color: var(--site-accent); padding-block: var(--space-12); min-block-size: var(--site-touch); cursor: pointer; }
+</style>

@@ -1,0 +1,20 @@
+---
+import Figure from "../ui/Figure.astro";
+import Tabs from "../ui/Tabs.astro";
+import ScenePicture from "./ScenePicture.astro";
+
+interface Step { id: string; label: string; scene: string; alt: string; description: string }
+interface Props { id: string; label: string; steps: readonly [Step, Step, Step]; source: string }
+const { id, label, steps, source } = Astro.props;
+---
+<Tabs {id} {label} items={steps}>
+  <Figure slot={steps[0].id} caption={steps[0].description} {source}>
+    <ScenePicture scene={steps[0].scene} alt={steps[0].alt} />
+  </Figure>
+  <Figure slot={steps[1].id} caption={steps[1].description} {source}>
+    <ScenePicture scene={steps[1].scene} alt={steps[1].alt} />
+  </Figure>
+  <Figure slot={steps[2].id} caption={steps[2].description} {source}>
+    <ScenePicture scene={steps[2].scene} alt={steps[2].alt} />
+  </Figure>
+</Tabs>

@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/src/tokens.css">
+<style>body { margin: 0 } canvas { display: block; width: 100vw; height: 100vh }</style>
+<script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>
+<script type="module">
+  import { WebGLRenderer } from "three";
+  import { createGlobe, globeColours } from "/src/components/illustration/satellite-scene.mjs";
+  import { terrain } from "/scripts/art/terrain.mjs";
+
+  window.renderStill = async ({ name, theme, progress, step }) => {
+    document.documentElement.dataset.theme = theme;
+    const width = innerWidth;
+    const height = innerHeight;
+    if (step) {
+      const { scene, camera } = await terrain(step, width / height);
+      const renderer = new WebGLRenderer({ antialias: true });
+      renderer.setSize(width, height);
+      document.body.append(renderer.domElement);
+      renderer.render(scene, camera);
+    } else {
+      const scene = await createGlobe({
+        dark: theme === "dark",
+        colours: globeColours(document.documentElement),
+        textureUrl: `/media/earth-${theme}.webp`,
+        coastlines: await fetch("/cache/coastlines.json").then(res => res.json()),
+        hero: name === "hero",
+      });
+      document.body.append(scene.canvas);
+      scene.resize(width, height);
+      scene.draw(progress);
+    }
+  };
+</script>

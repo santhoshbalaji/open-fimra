@@ -1,0 +1,26 @@
+Open FIMRA public site illustration credits
+
+NASA Earth Observatory — Blue Marble: Next Generation (April 2004)
+and Black Marble 2016. Public domain.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+Copernicus DEM GLO-30
+© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018,
+provided under COPERNICUS by the European Union and ESA.
+Distributed under the Copernicus DEM Licence.
+https://registry.opendata.aws/copernicus-dem/
+
+ESA WorldCover 2021 (v200), European Space Agency and the WorldCover
+consortium. Contains modified Copernicus Sentinel data (2021).
+CC BY 4.0. Tree-cover class extracted and resampled for display.
+https://esa-worldcover.org/en/data-access
+https://creativecommons.org/licenses/by/4.0/
+
+Natural Earth, 1:110m ocean coastlines, v5.1.2. Public domain.
+https://www.naturalearthdata.com/about/terms-of-use/
+
+Three.js (r170), MIT. The software licence is in three.txt.
+
+Raster stills use resampled imagery, model lighting and illustrative
+satellite paths. Hotspot markers and the sample calendar are synthetic.

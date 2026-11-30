@@ -14,12 +14,14 @@
   "dependencies": {
     "astro": "^5.18.0",
     "maplibre-gl": "^5.24.0",
-    "satellite.js": "^6.0.2"
+    "satellite.js": "^6.0.2",
+    "three": "0.170.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.6",
     "@axe-core/playwright": "4.14.1",
     "@types/geojson": "^7946.0.16",
+    "@types/three": "0.170.0",
     "playwright": "1.63.0",
     "typescript": "^5.9.3"
   }

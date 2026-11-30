@@ -1,0 +1,35 @@
+---
+import Figure from "../ui/Figure.astro";
+
+interface Node { x: number; y: number; label: string; detail: string; kind?: "result" | "source" }
+interface Props { alt: string; description: string; nodes: Node[]; connectors: string[] }
+const { alt, description, nodes, connectors } = Astro.props;
+---
+<Figure caption={description} source="Open FIMRA">
+  <svg viewBox="0 0 360 240" role="img" aria-label={alt}>
+    <rect width="360" height="240" class="canvas" />
+    <path class="guide" d="M16 16H344V224H16ZM16 120H344M180 16V224" />
+    {connectors.map(d => <path class="connector" {d} />)}
+    {nodes.map(({ x, y, label, detail, kind }) =>
+      <g transform={`translate(${x} ${y})`}>
+        <rect class:list={["node", { result: kind === "result" }]} x="-66" y="-24" width="132" height="48" rx="4" />
+        {kind === "source" && <path class="source-mark" d="M-54 -13h12m-6 -6v12" />}
+        <text text-anchor="middle" y="-2">{label}</text>
+        <text text-anchor="middle" y="14" class="detail">{detail}</text>
+      </g>
+    )}
+  </svg>
+</Figure>
+
+<style>
+  svg { display: block; inline-size: 100%; block-size: auto; }
+  .canvas { fill: var(--site-subtle); }
+  .guide, .connector, .source-mark { fill: none; }
+  .guide { stroke: var(--site-divider); stroke-dasharray: 2 4; }
+  .connector { stroke: var(--site-accent); stroke-width: 1.5; }
+  .source-mark { stroke: var(--site-accent); }
+  .node { fill: var(--site-surface); stroke: var(--site-boundary); }
+  .result { fill: var(--site-selected); stroke: var(--site-accent); stroke-width: 1.5; }
+  text { fill: var(--site-ink); font: var(--type-ui-title-weight) var(--type-control-size) var(--type-family); }
+  .detail { fill: var(--site-secondary); font: var(--type-meta-weight) var(--type-meta-size) var(--type-family); }
+</style>

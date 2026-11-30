@@ -9,10 +9,12 @@ import { serveDist } from "./serve-dist.mjs";
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const captures = process.env.SITE_CAPTURES;
+const illustrationCaptures = process.env.SITE_ILLUSTRATION_CAPTURES;
 const chapters = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
   "product", "deploy", "open-source", "involved", "footer"];
 const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 if (captures) await mkdir(captures, { recursive: true });
+if (illustrationCaptures) await mkdir(illustrationCaptures, { recursive: true });
 
 async function axe(page, label, scope) {
   const audit = new AxeBuilder({ page });
@@ -64,6 +66,133 @@ function collectProblems(page) {
   return errors;
 }
 
+const sceneRequest = /\/satellite-scene[.\-].*\.js$|\/illustration\/earth-.*\.webp$/;
+
+function sceneTransfers(page) {
+  return page.evaluate(pattern => performance.getEntriesByType("resource")
+    .map(entry => new URL(entry.name).pathname)
+    .filter(pathname => new RegExp(pattern).test(pathname)), sceneRequest.source);
+}
+
+async function captureIllustration(target, filename) {
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate(async element => {
+    await document.fonts.ready;
+    await Promise.all([...element.querySelectorAll("img")].filter(image => image.getClientRects().length).map(async image => {
+      image.loading = "eager";
+      await image.decode();
+    }));
+  });
+  await target.screenshot({ path: join(illustrationCaptures, filename) });
+}
+
+async function checkIllustrations(page, size, colorScheme) {
+  const section = page.getByRole("region", { name: "Illustration", exact: true });
+  await axe(page, `illustrations ${size} ${colorScheme}`, "section[aria-labelledby=illustration]");
+  assert.equal(await section.getByRole("button", { name: "Play pass" }).isVisible(), false);
+  assert.equal(await section.locator("canvas").count(), 0);
+  assert.deepEqual(await sceneTransfers(page), []);
+  assert.equal(await section.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
+
+  const orbit = section.getByRole("tablist", { name: "Satellite pass steps" });
+  const terrain = section.getByRole("tablist", { name: "Tree-cover check steps" });
+  const stepSets = [
+    [orbit, "1. Approach", "2. Scan", "3. Detect", "pass"],
+    [terrain, "1. Footprint", "2. Tree-cover share", "3. Publish", "terrain"],
+  ];
+  for (const [tabs, first, second, third, prefix] of stepSets) {
+    await tabs.getByRole("tab", { name: first }).focus();
+    for (const [key, name, step] of [
+      ["Home", first, 1], ["ArrowRight", second, 2], ["End", third, 3],
+    ]) {
+      await page.keyboard.press(key);
+      const tab = tabs.getByRole("tab", { name });
+      assert.equal(await tab.getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator(":focus").textContent(), name);
+      const panel = page.getByRole("tabpanel", { name });
+      assert.ok(await panel.isVisible());
+      if (illustrationCaptures && size === "desktop") {
+        await captureIllustration(panel, `${prefix}-step-${step}-${colorScheme}.png`);
+      }
+    }
+    await page.keyboard.press("Home");
+  }
+
+  const hero = section.locator('[data-capture="hero"] img');
+  await hero.scrollIntoViewIfNeeded();
+  await hero.evaluate(img => img.decode());
+  assert.match(await hero.evaluate(img => img.currentSrc), new RegExp(`hero-${colorScheme}-`));
+  const theme = page.getByRole("combobox", { name: "Colour theme" });
+  const opposite = colorScheme === "light" ? "dark" : "light";
+  await theme.selectOption(opposite);
+  await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
+    `hero-${opposite}-`);
+  await theme.selectOption("system");
+  await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
+    `hero-${colorScheme}-`);
+
+  if (illustrationCaptures) {
+    if (size === "desktop") {
+      for (const card of await section.locator("[data-capture]").all()) {
+        await captureIllustration(card, `${await card.getAttribute("data-capture")}-${colorScheme}.png`);
+      }
+    }
+    await captureIllustration(section, `illustration-${size}-${colorScheme}.png`);
+  }
+}
+
+async function checkSatellitePlayback() {
+  for (const colorScheme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: sizes.phone, deviceScaleFactor: 2, colorScheme });
+    const errors = collectProblems(page);
+    await load(page, url + "design/");
+    await page.waitForLoadState("networkidle");
+    const initial = await transfers(page);
+    assert.ok(initial <= 250_000, `design phone 2x ${colorScheme} uses ${initial} bytes`);
+    console.log(`design phone 2x ${colorScheme}: ${initial} bytes first view`);
+    const pass = page.locator("[data-satellite-pass]");
+    const play = pass.getByRole("button", { name: "Play pass", exact: true });
+    const canvas = pass.locator("canvas");
+    await play.focus();
+    await play.scrollIntoViewIfNeeded();
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(await sceneTransfers(page), []);
+    if (illustrationCaptures) await captureIllustration(pass, `pass-before-play-${colorScheme}.png`);
+    await page.keyboard.press("Enter");
+    await canvas.waitFor();
+    const requested = await sceneTransfers(page);
+    assert.ok(requested.some(pathname => pathname.includes("satellite-scene")));
+    assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
+    assert.equal(await pass.getByRole("button", { name: "Pause pass" }).count(), 1);
+    if (illustrationCaptures) {
+      // A frame midway through playback shows the scan lines and the newly visible hotspot.
+      await page.waitForTimeout(5100);
+      await captureIllustration(pass, `pass-after-play-${colorScheme}.png`);
+    }
+    await page.keyboard.press("Space");
+    assert.equal(await page.locator(":focus").textContent(), "Resume pass");
+    assert.equal(await pass.getAttribute("data-playing"), null);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator(":focus").textContent(), "Pause pass");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").innerText(), "Stop");
+    await page.keyboard.press("Enter");
+    assert.equal(await canvas.count(), 0);
+    assert.ok(await play.isVisible());
+    assert.equal(await page.locator(":focus").textContent(), "Play pass");
+    await page.keyboard.press("Enter");
+    await canvas.waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await canvas.waitFor({ state: "detached" });
+    assert.equal(await play.isVisible(), false);
+    assert.ok(await pass.getByRole("tablist", { name: "Satellite pass steps" }).isVisible());
+    assert.equal(await pass.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  console.log("Satellite pass keyboard playback, deferred Three.js and reduced motion passed");
+}
+
 async function checkDesign(page, size, colorScheme) {
   const label = `design ${size} ${colorScheme}`;
   await load(page, url + "design/");
@@ -84,6 +213,7 @@ async function checkDesign(page, size, colorScheme) {
   await theme.selectOption("system");
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
   await axe(page, label);
+  await checkIllustrations(page, size, colorScheme);
   if (captures) {
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -103,7 +233,7 @@ async function checkDesign(page, size, colorScheme) {
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator(":focus").innerText(), "Record");
   assert.equal(await tabs.getByRole("tab", { name: "Record" }).getAttribute("aria-selected"), "true");
-  assert.equal(await page.getByRole("tabpanel").count(), 1);
+  assert.equal(await page.getByRole("region", { name: "Controls and motion" }).getByRole("tabpanel").count(), 1);
   await page.keyboard.press("Tab");
   assert.match(await page.locator(":focus").innerText(), /Sample fp-01/);
   await tabs.getByRole("tab", { name: "Record" }).focus();
@@ -305,6 +435,8 @@ try {
     }
   }
 
+  await checkSatellitePlayback();
+
   const playback = await browser.newPage({ viewport: sizes.phone });
   await load(playback);
   await playback.getByRole("button", { name: "Play orbit" }).click();
@@ -353,7 +485,14 @@ try {
   assert.equal(await staticPage.locator("#fire-sources .fire-timeline li:visible").count(), 3);
   assert.equal(await staticPage.locator(".globe-toggle").isVisible(), false);
   await load(staticPage, url + "design/");
-  assert.equal(await staticPage.locator("[data-tab-panel]:visible").count(), 2);
+  const controlSpecimen = staticPage.getByRole("region", { name: "Controls and motion" });
+  assert.equal(await controlSpecimen.locator("[data-tab-panel]:visible").count(), 2);
+  const stillPass = staticPage.locator("[data-satellite-pass]");
+  assert.equal(await stillPass.getByRole("button", { name: "Play pass" }).count(), 0);
+  assert.ok(await stillPass.locator("[data-pass-poster] img").isVisible());
+  await stillPass.locator("summary").click();
+  assert.equal(await stillPass.locator("[data-tab-panel]:visible img").count(), 3);
+  assert.deepEqual(await sceneTransfers(staticPage), []);
   assert.equal(await staticPage.locator("[data-result-row]:visible").count(), 3);
   assert.equal(await staticPage.locator("[data-map-state]:visible").count(), 5);
   assert.equal(await staticPage.getByRole("combobox", { name: "Colour theme" }).count(), 0);
@@ -396,6 +535,12 @@ try {
   await noGl.waitForFunction(() => document.getElementById("globe-status").textContent.includes("unavailable"));
   assert.equal(await noGl.locator(".hero-visual[data-live]").count(), 0);
   await selectMarch(noGl);
+  await load(noGl, url + "design/");
+  const pass = noGl.locator("[data-satellite-pass]");
+  await pass.getByRole("button", { name: "Play pass" }).press("Enter");
+  await pass.getByText("The 3D pass is unavailable.", { exact: false }).waitFor();
+  assert.equal(await pass.locator("canvas").count(), 0);
+  assert.ok(await pass.getByRole("tablist", { name: "Satellite pass steps" }).isVisible());
   await noGl.close();
   console.log("Keyboard, 320px at 200% text, reduced motion, no-JS and WebGL fallback checks passed");
 } finally {
