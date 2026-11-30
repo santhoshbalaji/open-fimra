@@ -1,0 +1,85 @@
+---
+import AgencyScene from "../illustration/AgencyScene.astro";
+import FeedTiming from "../illustration/FeedTiming.astro";
+import FireSeasonCalendar from "../illustration/FireSeasonCalendar.astro";
+import HeroGlobe from "../illustration/HeroGlobe.astro";
+import HotspotJourney from "../illustration/HotspotJourney.astro";
+import SatellitePass from "../illustration/SatellitePass.astro";
+import TerrainStepper from "../illustration/TerrainStepper.astro";
+import Grid from "../ui/Grid.astro";
+import GridCell from "../ui/GridCell.astro";
+import Link from "../ui/Link.astro";
+import { asset } from "../../lib/paths";
+
+const agency = [
+  ["workflow", "From detection to closure"],
+  ["deployment", "Deployment choices"],
+  ["integration", "Feed integration"],
+] as const;
+---
+<div class="illustration-samples">
+  <div data-capture="hero">
+    <h3>NOAA-20 over India</h3>
+    <HeroGlobe />
+  </div>
+  <div>
+    <h3>How a hotspot reaches the map</h3>
+    <HotspotJourney />
+  </div>
+  <Grid contained={false}>
+    <GridCell desktop={6} tablet={4}>
+      <div data-capture="satellite-pass">
+        <h3>Satellite pass</h3>
+        <SatellitePass id="design-pass" />
+      </div>
+    </GridCell>
+    <GridCell desktop={6} tablet={4}>
+      <div data-capture="tree-cover-stepper">
+        <h3>Tree-cover check</h3>
+        <TerrainStepper id="design-terrain" />
+      </div>
+    </GridCell>
+  </Grid>
+  <div>
+    <h3>Agency edition</h3>
+    <Grid contained={false}>
+      {agency.map(([scene, title]) => <GridCell desktop={4} tablet={4}>
+        <div data-capture={scene}>
+          <h4>{title}</h4>
+          <AgencyScene {scene} />
+        </div>
+      </GridCell>)}
+    </Grid>
+  </div>
+  <Grid contained={false}>
+    <GridCell desktop={6} tablet={4}>
+      <div data-capture="feed-timing">
+        <h3>Feed timing</h3>
+        <FeedTiming />
+      </div>
+    </GridCell>
+    <GridCell desktop={6} tablet={4}>
+      <div data-capture="fire-calendar">
+        <h3>Fire-season calendar</h3>
+        <FireSeasonCalendar counts={[154, 380, 1100, 1660, 940, 232, 56, 34, 51, 97, 131, 118]} />
+      </div>
+    </GridCell>
+  </Grid>
+  <div>
+    <h3>Illustration credits</h3>
+    <ul>
+      <li>NASA Earth Observatory, Blue Marble: Next Generation and Black Marble 2016. Public domain. <Link href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" external>Blue Marble</Link> · <Link href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" external>Black Marble</Link>.</li>
+      <li>Copernicus DEM GLO-30. © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA. <Link href="https://registry.opendata.aws/copernicus-dem/" external>Copernicus DEM licence</Link>.</li>
+      <li>Tree cover (ESA WorldCover 2021), v200. CC BY 4.0. <Link href="https://esa-worldcover.org/en/data-access" external>ESA WorldCover</Link>.</li>
+      <li>NOAA‑20 orbital elements from <Link href="https://celestrak.org/" external>CelesTrak</Link>. Swath width from <Link href="https://ncc.nesdis.noaa.gov/VIIRS/aboutVIIRS.php" external>NOAA’s VIIRS documentation</Link>.</li>
+    </ul>
+    <p><Link href={asset("licenses/illustration.txt")}>Full illustration credits and licences</Link></p>
+  </div>
+</div>
+
+<style>
+  .illustration-samples { display: grid; gap: var(--space-48); }
+  h3, h4 { margin: 0 0 var(--space-8); }
+  h4 { font-size: var(--type-ui-title-size); }
+  li + li { margin-block-start: var(--space-8); }
+</style>

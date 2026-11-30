@@ -1,0 +1,47 @@
+---
+import { asset } from "../../lib/paths";
+
+interface Props {
+  scene: string;
+  alt: string;
+  sizes?: string;
+  eager?: boolean;
+}
+const { scene, alt, eager = false, sizes = "(min-width: 1024px) 640px, (min-width: 768px) 50vw, 100vw" } = Astro.props;
+const hero = scene === "hero";
+const widths = hero ? [480, 720, 960, 1440] : scene.startsWith("terrain-") ? [480, 960, 1440] : [480, 960];
+const compactMedia = "(width < 768px)";
+const srcset = (theme: string, compact = false) => (compact ? [480, 720, 960] : widths)
+  .map(width => `${asset(`media/illustration/${scene}-${theme}${compact ? "-compact" : ""}-${width}.webp`)} ${width}w`).join(", ");
+---
+<picture>
+  {hero && <>
+    <source data-illustration-dark data-media={compactMedia} media={`${compactMedia} and (prefers-color-scheme: dark)`} srcset={srcset("dark", true)} {sizes} width="960" height="960" />
+    <source media={compactMedia} srcset={srcset("light", true)} {sizes} width="960" height="960" />
+  </>}
+  <source data-illustration-dark media="(prefers-color-scheme: dark)" srcset={srcset("dark")} {sizes} />
+  <img src={asset(`media/illustration/${scene}-light-480.webp`)} srcset={srcset("light")} {sizes} {alt}
+    width={hero ? 1440 : 960} height={hero ? 810 : 640}
+    loading={eager ? "eager" : "lazy"} fetchpriority={eager ? "high" : undefined} decoding="async" />
+</picture>
+
+<script>
+  const root = document.documentElement;
+  const sources = document.querySelectorAll<HTMLSourceElement>("[data-illustration-dark]");
+  function syncTheme() {
+    const theme = root.dataset.theme;
+    sources.forEach(source => {
+      const breakpoint = source.dataset.media;
+      source.media = theme === "dark" ? breakpoint ?? "all"
+        : theme === "light" ? "not all"
+          : [breakpoint, "(prefers-color-scheme: dark)"].filter(Boolean).join(" and ");
+    });
+  }
+  syncTheme();
+  new MutationObserver(syncTheme).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+
+<style>
+  picture, img { display: block; }
+  img { inline-size: 100%; block-size: auto; }
+</style>

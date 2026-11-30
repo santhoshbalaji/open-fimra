@@ -1,0 +1,10 @@
+---
+import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
+import SceneSteps from "./SceneSteps.astro";
+import { terrainSource, terrainSteps } from "./scenes";
+
+interface Props { id: string }
+const { id } = Astro.props;
+---
+<IllustrativeLabel />
+<SceneSteps {id} label="Tree-cover check steps" steps={terrainSteps} source={terrainSource} />

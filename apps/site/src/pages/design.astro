@@ -25,6 +25,7 @@ import Stat from "../components/ui/Stat.astro";
 import Tabs from "../components/ui/Tabs.astro";
 import Timestamp from "../components/ui/Timestamp.astro";
 import Toggle from "../components/ui/Toggle.astro";
+import IllustrationSpecimen from "../components/design/IllustrationSpecimen.astro";
 import MapSpecimen from "../components/design/MapSpecimen.astro";
 import MapStateSpecimen from "../components/design/MapStateSpecimen.astro";
 
@@ -36,6 +37,7 @@ const sections = [
   ["data", "Data and editorial components"],
   ["cartography", "Map interface and symbols"],
   ["identity", "Identity and copy"],
+  ["illustration", "Illustration"],
 ];
 const symbolFamilies = {
   Newsreader: "var(--type-editorial)", Inter: "var(--type-family)", "IBM Plex Mono": "var(--type-mono)",
@@ -243,6 +245,10 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             ]} />
           </GridCell>
         </Grid>
+      </section>
+      <section class="band" aria-labelledby="illustration">
+        <SectionHeading title="Illustration" id="illustration" index="07" />
+        <IllustrationSpecimen />
       </section>
     </main>
     <SiteFooter current="design" />

@@ -1,0 +1,39 @@
+---
+import FlowDiagram from "./FlowDiagram.astro";
+
+interface Props { scene: "workflow" | "deployment" | "integration" }
+const { scene } = Astro.props;
+const specs = {
+  workflow: {
+    alt: "Detection leads to control-room review, field verification and recorded closure.",
+    description: "A satellite or field report starts a case. The control room assigns a field check, a crew sends its findings, and a supervisor records the closure with the evidence attached.",
+    nodes: [
+      { label: "Detection", detail: "Satellite or field" },
+      { label: "Review", detail: "Control room" },
+      { label: "Verify", detail: "Field crew" },
+      { label: "Close", detail: "Supervisor" },
+    ],
+  },
+  deployment: {
+    alt: "One server and an air-gapped installation are two ways to run the same local agency stack.",
+    description: "A single server runs the app, data store and map together. An air-gapped installation imports an offline bundle with images and a basemap. A connected installation can give its ingestion service an outbound route to the data sources.",
+    nodes: [
+      { label: "Single server", detail: "Compose bundle" },
+      { label: "Air-gapped", detail: "Offline bundle" },
+      { label: "Local services", detail: "App · DB · basemap" },
+    ],
+    branches: true,
+  },
+  integration: {
+    alt: "The agency can pull the Fire Map feed or poll satellite providers directly.",
+    description: "The agency chooses a published Fire Map feed or direct polling of satellite sources. When both paths deliver the same observation, original source keys let the agency reconcile matching records on its own server.",
+    nodes: [
+      { label: "Fire Map feed", detail: "Published records" },
+      { label: "Satellite feeds", detail: "Direct records" },
+      { label: "Agency edition", detail: "Local ingestion" },
+    ],
+    branches: true,
+  },
+} satisfies Record<Props["scene"], Parameters<typeof FlowDiagram>[0]>;
+---
+<FlowDiagram {...specs[scene]} />

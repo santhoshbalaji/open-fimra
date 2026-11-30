@@ -1,3 +1,5 @@
 .astro/
 src/generated/
 public/data/orbit.json
+
+.art-cache/

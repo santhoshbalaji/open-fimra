@@ -1,0 +1,47 @@
+---
+import Figure from "../ui/Figure.astro";
+import Link from "../ui/Link.astro";
+import { source } from "../../lib/credits";
+import { asset } from "../../lib/paths";
+
+const lanes = [
+  { name: "NOAA VIIRS direct", start: 29, end: 47, clock: "Bucket publication" },
+  { name: "NASA FIRMS", start: 120, end: 180, clock: "First local poll that stored the record" },
+  { name: "Sentinel-3 SLSTR", start: 105, end: 119, clock: "Catalogue publication" },
+  { name: "Meteosat-9 · planned", start: 56, end: 77, clock: "Hourly file publication" },
+];
+const axis = [0, 30, 60, 90, 120, 150, 180];
+---
+<Figure caption="Typical delays in small samples over India, measured from observation to the milestone on each lane. NOAA, Sentinel-3 and Meteosat show rounded median to 95th percentile. FIRMS shows the rounded first-seen range for NOAA passes. Delays vary between passes." source="Open FIMRA connector tests">
+  <div class="chart">
+    <p class="axis-title">Typical delay after observation (minutes)</p>
+    <div class="axis mono" aria-hidden="true">{axis.map(tick => <span>{tick}</span>)}</div>
+    <ul aria-label="Typical satellite feed delays in minutes">
+      {lanes.map(({ name, start, end, clock }) => <li>
+        <div class="lane-label"><strong>{name}</strong><span class="mono">{start}–{end} min</span></div>
+        <svg viewBox="0 0 180 14" preserveAspectRatio="none" aria-hidden="true">
+          <path class="track" d="M0 7H180" />
+          {axis.map(tick => <path class="tick" d={`M${tick} 2v10`} />)}
+          <path class="range" d={`M${start} 7H${end}`} />
+        </svg>
+        <small>{clock}</small>
+      </li>)}
+    </ul>
+  </div>
+</Figure>
+<p class="references"><Link href={source + "/blob/main/packages/connectors/README.md"} external>Connector timings</Link> · <Link href={asset("methods/#fire-feed-methods")}>Site measurement notes</Link></p>
+
+<style>
+  .chart { padding: var(--space-16); background: var(--site-subtle); }
+  .axis-title { color: var(--site-secondary); font-size: var(--type-control-size); margin-block-end: var(--space-8); }
+  .axis { display: flex; justify-content: space-between; font-size: var(--type-meta-size); padding-block-end: var(--space-8); }
+  ul { padding: 0; margin: 0; list-style: none; }
+  li + li { margin-block-start: var(--space-12); }
+  .lane-label { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--space-8); font-size: var(--type-control-size); }
+  small { color: var(--site-secondary); font-size: var(--type-meta-size); }
+  svg { display: block; inline-size: 100%; block-size: var(--space-16); }
+  path { fill: none; vector-effect: non-scaling-stroke; }
+  .track, .tick { stroke: var(--site-boundary); }
+  .range { stroke: var(--chart-series-1); stroke-width: 6; }
+  .references { font-size: var(--type-control-size); }
+</style>

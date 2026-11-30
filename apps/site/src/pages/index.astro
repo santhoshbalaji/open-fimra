@@ -13,9 +13,10 @@ import Operations from "../components/Operations.astro";
 import Project from "../components/Project.astro";
 import Product from "../components/Product.astro";
 import data from "../../data/season.json";
-import detections from "../../public/data/hexagons.json";
 import orbit from "../generated/orbit.json";
 import Satellite from "../components/Satellite.astro";
+import ScenePicture from "../components/illustration/ScenePicture.astro";
+import { heroAlt, heroDescription } from "../components/illustration/scenes";
 import Frame from "../components/Frame.astro";
 
 const isfr = "https://fsi.nic.in/uploads/isfr2023/isfr_book_eng-vol-1_2023.pdf";
@@ -34,20 +35,8 @@ const steps = [
   {title: "One pixel contains a heat signal.", body: "The active-fire algorithm looks for a thermal anomaly within a pixel and compares it with nearby pixels. A VIIRS imaging pixel is about 375 m across directly beneath the satellite. It grows towards the edge of the scan."},
   {title: "The pixel becomes a point.", body: "FIRMS publishes the centre of the detected pixel. The heat can come from anywhere inside that footprint. A fire can trigger several detections, and cloud or gaps between passes can hide others."},
 ];
-const posterMarks = detections.features.map(feature => {
-  const vertices = feature.geometry.coordinates[0].slice(0, -1);
-  const mean = (i: number) => vertices.reduce((sum, v) => sum + v[i], 0) / vertices.length;
-  const rad = Math.PI / 180;
-  const lat = mean(1) * rad;
-  const lon = (mean(0) - 81) * rad;
-  const tilt = 18 * rad;
-  const x = Math.cos(lat) * Math.sin(lon);
-  const y = Math.sin(lat) * Math.cos(tilt) - Math.cos(lat) * Math.cos(lon) * Math.sin(tilt);
-  const volume = feature.properties.counts.reduce((sum, count) => sum + count, 0);
-  return { x: (100 + 100 * x).toFixed(2), y: (100 - 100 * y).toFixed(2), volume };
-}).sort((a, b) => b.volume - a.volume).slice(0, 260);
 const upcoming = [
-  ["live", "Live this week"], ["journey", "Alert journey"], ["fire-sources", "Fire data sources"],
+  ["live", "Live this week"], ["journey", "Detection journey"], ["fire-sources", "Fire data sources"],
   ["roles", "Who does what"],
   ["handoffs", "Workflow challenges"], ["product", "Product tour"], ["deploy", "Deployment"],
   ["open-source", "Open source"], ["involved", "Get involved"],
@@ -56,7 +45,7 @@ const upcoming = [
 <!doctype html>
 <html lang="en-IN">
   <head>
-    <SiteHead title="Open FIMRA — Forest fires from above" description="Explore forest-fire detections across India, follow an alert from orbit to the field, and meet the open-source platform." />
+    <SiteHead title="Open FIMRA — Forest fires from above" description="Explore forest-fire detections across India, follow a detection from orbit to the field, and meet the open-source platform." />
   </head>
   <body>
     <SkipLink />
@@ -70,56 +59,49 @@ const upcoming = [
       </nav>
     </SiteHeader>
     <main id="main" tabindex="-1">
-      <section class="wrap opening" id="opening" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <div class="eyebrow mono"><span class="status-dot"></span> Open-source · Early development</div>
-          <h1 id="hero-title">Forest fires<br /> from above<span class="period">.</span></h1>
-          <p>Open FIMRA is a platform for forest fire monitoring, field reporting and geospatial analysis in India.</p>
-          <div class="hero-actions">
-            <a class="button primary" href="#scale">Explore the season <span aria-hidden="true">↓</span></a>
-            <a class="button secondary" href="#space">See how it works <span aria-hidden="true">↗</span></a>
-          </div>
-        </div>
-        <figure class="hero-figure" aria-labelledby="globe-caption">
-          <div class="hero-visual">
-            <div class="stars" aria-hidden="true"></div>
-            <div class="hero-poster" aria-hidden="true">
-              <div class="earth-disc">
-                <Raster name="earth-night" eager />
-                <svg class="poster-marks" viewBox="0 0 200 200" fill="none">
-                  {[false, true].map(bright => <path stroke-width={bright ? "1.16" : ".7"}
-                    d={posterMarks.filter(mark => (mark.volume > 150) === bright).map(({x, y}) => `M${x} ${y}h.01`).join("")} />)}
-                </svg>
-              </div>
-              <svg class="hero-trace" viewBox="0 0 640 540" preserveAspectRatio="xMidYMid meet" fill="none">
-                <ellipse cx="333" cy="271" rx="254" ry="93" transform="rotate(-32 333 271)" stroke="#9ebecf" stroke-opacity=".55" stroke-dasharray="4 6"/>
-                <path d="M318 266h46l31 28h79" stroke="#faaf95" stroke-opacity=".85"/>
-                <circle cx="318" cy="266" r="5" fill="#ffb99e" stroke="#351c18"/>
-                <circle cx="318" cy="266" r="13" stroke="#ffb99e" stroke-opacity=".72"/>
-              </svg>
-              <div class="poster-satellite"><Satellite /></div>
+      <section class="opening" id="opening" aria-labelledby="hero-title">
+        <div class="wrap opening-layout">
+          <div class="hero-copy">
+            <div class="eyebrow mono"><span class="status-dot"></span> Open-source · Early development</div>
+            <h1 id="hero-title">Forest fires<br /> from above<span class="period">.</span></h1>
+            <p>Open FIMRA is a platform for forest fire monitoring, field reporting and geospatial analysis in India.</p>
+            <div class="hero-actions">
+              <a class="button primary" href="#scale">Explore the season <span aria-hidden="true">↓</span></a>
+              <a class="button secondary" href="#space">See how it works <span aria-hidden="true">↗</span></a>
             </div>
-            <div class="globe" aria-hidden="true"></div>
-            <div class="globe-vignette" aria-hidden="true"></div>
-            <div class="visual-header mono"><span><i></i> ORBITAL VIEW</span><span>NOAA-20</span></div>
-            <span class="visual-side mono" aria-hidden="true"><span class="poster-period">20° N &nbsp; / &nbsp; 81° E</span><span class="orbit-period"></span></span>
-            <div class="visual-footer">
-              <span class="mono"><i></i> 2025–26 FOREST DETECTIONS</span>
-              <button type="button" class="globe-toggle" hidden>Play orbit</button>
+          </div>
+          <figure class="hero-figure" aria-labelledby="globe-caption">
+            <div class="hero-visual">
+              <div class="hero-poster">
+                <ScenePicture scene="hero" eager sizes="(width < 768px) calc(100vw - 32px), 100vw" alt={heroAlt} />
+              </div>
+              <div class="globe" aria-hidden="true"></div>
+              <span hidden><Satellite /></span>
               <span class="sr-only" role="status" id="globe-status"></span>
             </div>
-          </div>
-          <figcaption id="globe-caption" class="caption mono">
-            <span>Earth at night · NASA Black Marble</span><span>Orbit simulation · CelesTrak</span>
-          </figcaption>
-        </figure>
+            <figcaption id="globe-caption" class="hero-caption">
+              <div>
+                <span class="mono still-summary">Illustrative data · NOAA‑20 / VIIRS</span>
+                <span class="mono replay-summary">2025–26 tree-cover detections</span>
+                <span class="sr-only still-summary">{heroDescription}</span>
+                <span>NASA Blue Marble and Black Marble · CelesTrak</span>
+              </div>
+              <div class="hero-playback">
+                <span class="orbit-period mono" aria-hidden="true"></span>
+                <button type="button" class="globe-toggle" hidden>Play orbit</button>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <div class="wrap">
         <div class="season-ticker">
           <span class="mono"><i></i> <a href="#live">Live this week</a></span>
           <strong>{live.count === null ? "Weekly snapshot unavailable" : `${fmt.format(live.count)} detections over tree cover`}</strong>
           <span data-ticker-age>{live.updatedAt ? <>Snapshot <time datetime={live.updatedAt}>{snapshotLabel(live.updatedAt)}</time></> : "NOAA‑20 and NOAA‑21"}</span>
           <a href={asset("methods/")}>Data and methods <span aria-hidden="true">↗</span></a>
         </div>
-      </section>
+      </div>
 
       <section id="scale" class="chapter scale" aria-labelledby="scale-title">
         <div class="wrap">
@@ -154,7 +136,12 @@ const upcoming = [
                 <div class="map-image">
                   <Raster name="terrain" class="map-terrain" />
                   <img class="tree-layer" loading="lazy" alt="" width="936" height="936" src={asset("data/tree-cover.webp")} />
-                  <img class="hex-poster" loading="lazy" alt="Map of tree-cover detections across India, grouped into hexagons." width="780" height="780" src={asset("data/season-map.svg")} />
+                  {["template", "noscript"].map(Fallback => (
+                    <Fallback>
+                      <img class="hex-poster" loading="lazy" alt="Map of tree-cover detections across India, grouped into hexagons."
+                        width="780" height="780" src={asset("data/season-map.svg")} />
+                    </Fallback>
+                  ))}
                   <svg id="hex-map" viewBox="0 0 780 780" role="group" aria-label="Detection hexagons. Use the left and right arrow keys to inspect cells." aria-describedby="cell-info"></svg>
                 </div>
                 <div class="map-key mono">

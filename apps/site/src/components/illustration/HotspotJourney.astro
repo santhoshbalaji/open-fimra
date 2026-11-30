@@ -1,0 +1,49 @@
+---
+import FlowDiagram from "./FlowDiagram.astro";
+import ScenePicture from "./ScenePicture.astro";
+import Figure from "../ui/Figure.astro";
+import Grid from "../ui/Grid.astro";
+import GridCell from "../ui/GridCell.astro";
+import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
+import { orbitSource, passSteps, terrainSource, terrainSteps } from "./scenes";
+
+const scan = passSteps[2];
+const trees = terrainSteps[1];
+---
+<IllustrativeLabel />
+<Grid contained={false} class="journey-scenes">
+  <GridCell desktop={4} tablet={4}>
+    <div data-capture="journey-scan">
+      <h4>1. Detect heat</h4>
+      <Figure caption={scan.description} source={orbitSource}>
+        <ScenePicture scene={scan.scene} alt={scan.alt} sizes="(min-width: 1024px) 440px, (min-width: 768px) 50vw, 100vw" />
+      </Figure>
+    </div>
+  </GridCell>
+  <GridCell desktop={4} tablet={4}>
+    <div data-capture="journey-tree-cover">
+      <h4>2. Check tree cover</h4>
+      <Figure caption={trees.description} source={terrainSource}>
+        <ScenePicture scene={trees.scene} alt={trees.alt} sizes="(min-width: 1024px) 440px, (min-width: 768px) 50vw, 100vw" />
+      </Figure>
+    </div>
+  </GridCell>
+  <GridCell desktop={4} tablet={4}>
+    <div data-capture="journey-link">
+      <h4>3. Link the records</h4>
+      <FlowDiagram alt="A NOAA record and a NASA FIRMS record join into a single published hotspot."
+        description="NOAA direct and NASA FIRMS deliver records from the same NOAA-20 pass. When spacecraft, time and footprint agree, one hotspot is published with links back to both records."
+        nodes={[
+          { label: "NOAA direct", detail: "NOAA-20 · VIIRS" },
+          { label: "NASA FIRMS", detail: "NOAA-20 · VIIRS" },
+          { label: "One hotspot", detail: "Both records linked" },
+        ]}
+        branches />
+    </div>
+  </GridCell>
+</Grid>
+
+<style>
+  .journey-scenes { margin-block-start: var(--space-12); }
+  h4 { margin: 0 0 var(--space-8); }
+</style>
