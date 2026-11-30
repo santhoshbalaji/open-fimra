@@ -1,0 +1,25 @@
+---
+import Link from "./Link.astro";
+interface Props { caption: string; source: string; sourceHref?: string; index?: string }
+const { caption, source, sourceHref, index } = Astro.props;
+---
+<figure>
+  <slot />
+  <figcaption>
+    <span>{index && <span class="mono">Fig. {index} </span>}{caption}</span>
+    <span>Source · {sourceHref ? <Link href={sourceHref}>{source}</Link> : source}</span>
+  </figcaption>
+</figure>
+
+<style>
+  figcaption {
+    border-top: var(--site-rule) solid var(--site-divider);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-16);
+    padding-block: var(--space-8);
+    color: var(--site-secondary);
+    font-size: var(--type-meta-size);
+  }
+</style>

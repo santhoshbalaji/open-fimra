@@ -1,0 +1,9 @@
+---
+interface Props { class?: string }
+const { class: className } = Astro.props;
+---
+<span class:list={["illustrative", className]}>Illustrative data</span>
+
+<style>
+  .illustrative { display: inline-block; border-block-end: var(--site-rule) solid var(--site-boundary); color: var(--site-secondary); font-size: var(--type-meta-size); }
+</style>

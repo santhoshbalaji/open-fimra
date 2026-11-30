@@ -1,0 +1,10 @@
+---
+import type { HTMLAttributes } from "astro/types";
+interface Props extends HTMLAttributes<"div"> { contained?: boolean }
+const { contained = true, class: className, ...attributes } = Astro.props;
+---
+<div {...attributes} class:list={["atlas-grid", contained && "wrap", className]}><slot /></div>
+
+<style>
+  .atlas-grid { display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); gap: var(--grid-gutter); }
+</style>

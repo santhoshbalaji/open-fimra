@@ -1,0 +1,21 @@
+---
+import Link from "../ui/Link.astro";
+interface Props { label: string; credits: readonly { label: string; href?: string }[] }
+const { label, credits } = Astro.props;
+---
+<section aria-label={label}>
+  <div class="map-canvas"><slot /></div>
+  <p class="attribution">
+    {credits.map(({ label: credit, href }) => href ? <Link {href}>{credit}</Link> : <span>{credit}</span>)}
+  </p>
+  <slot name="controls" />
+</section>
+
+<style>
+  section { border: var(--site-rule) solid var(--site-boundary); background: var(--site-surface); border-radius: var(--site-radius-control); min-inline-size: 0; }
+  .map-canvas { position: relative; isolation: isolate; background: var(--map-canvas); }
+  .attribution {
+    display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); padding: var(--space-4) var(--space-8);
+    border-block: var(--site-rule) solid var(--site-divider); font-size: var(--type-meta-size); color: var(--site-secondary);
+  }
+</style>

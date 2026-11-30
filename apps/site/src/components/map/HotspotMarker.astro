@@ -1,0 +1,42 @@
+---
+import HotspotTooltip from "./HotspotTooltip.astro";
+import Symbol from "./Symbol.astro";
+import { sourceLabels, type SymbolSpec } from "../../lib/map-symbols";
+
+interface Props {
+  id: string;
+  hotspot: string;
+  label: string;
+  x: number;
+  y: number;
+  spec: Extract<SymbolSpec, { kind: "hotspot" }>;
+  age: string;
+  power: string;
+  treeCover: string;
+  selected?: boolean;
+}
+const { id, hotspot, label, x, y, spec, age, power, treeCover, selected = false } = Astro.props;
+const tooltipId = `${id}-tooltip`;
+---
+<div class="marker" data-map-marker class:list={[x > 50 && "left"]} style={`--marker-x:${x}%;--marker-y:${y}%`}>
+  <button type="button" data-hotspot-target={hotspot} aria-pressed={selected} aria-describedby={tooltipId} aria-label={label} disabled>
+    <Symbol class="unselected-symbol" spec={{ ...spec, selected: false }} />
+    <Symbol class="selected-symbol" spec={{ ...spec, selected: true }} />
+  </button>
+  <div class="tooltip"><HotspotTooltip id={tooltipId} source={sourceLabels[spec.source]} {age} {power} {treeCover} /></div>
+</div>
+
+<style>
+  .marker { position: absolute; left: var(--marker-x); top: var(--marker-y); transform: translate(-50%, -50%); }
+  .marker:hover, .marker:focus-within { z-index: 1; }
+  button {
+    display: grid; place-items: center; inline-size: var(--space-48); block-size: var(--space-48);
+    padding: 0; border: 0; border-radius: var(--site-radius-control); background: transparent;
+  }
+  button:not(:disabled):hover { background: color-mix(in srgb, var(--map-hover) 20%, transparent); }
+  button:not(:disabled):active { background: color-mix(in srgb, var(--map-hover) 35%, transparent); }
+  button[aria-pressed="true"] :global(.unselected-symbol), button[aria-pressed="false"] :global(.selected-symbol) { display: none; }
+  .tooltip { position: absolute; display: none; inset: 0 auto auto 100%; }
+  .left .tooltip { inset: 0 100% auto auto; }
+  .marker:not([data-tooltip-dismissed]):is(:hover, :focus-within) .tooltip { display: block; }
+</style>

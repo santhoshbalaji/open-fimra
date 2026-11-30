@@ -1,0 +1,10 @@
+---
+import { symbolPaths, symbolSize, type SymbolSpec } from "../../lib/map-symbols";
+
+interface Props { spec: SymbolSpec; class?: string }
+const { spec, class: className } = Astro.props;
+---
+<svg class={className} viewBox={`0 0 ${symbolSize} ${symbolSize}`} width={symbolSize} height={symbolSize} aria-hidden="true">
+  {symbolPaths(spec).map(path => <path d={path.d} fill={path.fill ?? "none"} stroke={path.stroke}
+    stroke-width={path.width} opacity={path.opacity} />)}
+</svg>

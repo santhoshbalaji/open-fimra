@@ -1,0 +1,24 @@
+---
+interface Props { id: string; source: string; age: string; power: string; treeCover: string }
+const { id, source, age, power, treeCover } = Astro.props;
+---
+<div {id} role="tooltip" class="hotspot-tooltip">
+  <strong>{source}</strong>
+  <dl class="mono">
+    <div><dt>Age</dt><dd>{age}</dd></div>
+    <div><dt>Power</dt><dd>{power}</dd></div>
+    <div><dt>Tree cover</dt><dd>{treeCover}</dd></div>
+  </dl>
+</div>
+
+<style>
+  .hotspot-tooltip {
+    inline-size: max-content; max-inline-size: min(50vw, 15rem); padding: var(--space-8) var(--space-12);
+    background: var(--site-raised); border: var(--site-rule) solid var(--site-boundary);
+    border-radius: var(--site-radius-control); box-shadow: var(--site-shadow-float);
+    color: var(--site-ink); font-size: var(--type-control-size);
+  }
+  dl, dd { margin: 0; }
+  dl > div { display: flex; justify-content: space-between; gap: var(--space-8); }
+  dt { color: var(--site-secondary); }
+</style>

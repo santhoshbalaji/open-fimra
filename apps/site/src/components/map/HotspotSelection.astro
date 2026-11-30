@@ -1,0 +1,62 @@
+---
+interface Props { label: string }
+const { label } = Astro.props;
+---
+<section aria-label={label} data-hotspot-selection>
+  <slot />
+  <p role="status" class="sr-only" data-selection-status></p>
+</section>
+
+<script>
+  for (const group of document.querySelectorAll<HTMLElement>("[data-hotspot-selection]")) {
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("[data-hotspot-target]")];
+    const rows = buttons.filter(button => button.hasAttribute("data-result-row"));
+    const details = [...group.querySelectorAll<HTMLElement>("[data-hotspot-detail]")];
+    const status = group.querySelector<HTMLElement>("[data-selection-status]")!;
+
+    function select(id?: string) {
+      buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.hotspotTarget === id)));
+      details.forEach(detail => { detail.hidden = detail.dataset.hotspotDetail !== id; });
+      const detail = details.find(item => !item.hidden);
+      group.dispatchEvent(new CustomEvent("hotspot-selection-change", { bubbles: true, detail: { hotspot: id } }));
+      status.textContent = detail ? `Selected ${detail.getAttribute("aria-label")}` : "Selection cleared";
+    }
+    for (const button of buttons) {
+      button.disabled = false;
+      button.addEventListener("click", () => select(button.dataset.hotspotTarget));
+      const marker = button.closest("[data-map-marker]");
+      marker?.addEventListener("pointerenter", () => marker.removeAttribute("data-tooltip-dismissed"));
+      button.addEventListener("focus", () => marker?.removeAttribute("data-tooltip-dismissed"));
+    }
+    group.addEventListener("map-results-change", () => {
+      if (rows.some(row => row.getAttribute("aria-pressed") === "true" && row.closest("li")?.hidden)) select();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      const tooltip = group.querySelector("[data-map-marker]:hover:not([data-tooltip-dismissed])");
+      tooltip?.setAttribute("data-tooltip-dismissed", "");
+    });
+    group.addEventListener("keydown", event => {
+      const focused = document.activeElement as HTMLButtonElement;
+      const marker = focused.closest("[data-map-marker]");
+      if (event.key === "Escape") {
+        const tooltips = group.querySelectorAll("[data-map-marker]:hover, [data-map-marker]:focus-within");
+        if (tooltips.length && [...tooltips].some(item => !item.hasAttribute("data-tooltip-dismissed"))) {
+          tooltips.forEach(item => item.setAttribute("data-tooltip-dismissed", ""));
+          event.preventDefault();
+        } else if ((marker || rows.includes(focused) || focused.closest("[data-hotspot-detail]")) &&
+          buttons.some(button => button.getAttribute("aria-pressed") === "true")) {
+          event.preventDefault();
+          const activeDetail = focused.closest<HTMLElement>("[data-hotspot-detail]");
+          if (activeDetail) rows.find(row => row.dataset.hotspotTarget === activeDetail.dataset.hotspotDetail)?.focus();
+          select();
+        }
+      }
+      if (!rows.includes(focused) || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      const visible = rows.filter(row => !row.closest("[hidden]"));
+      visible[(visible.indexOf(focused) + offset + visible.length) % visible.length]?.focus();
+    }, { capture: true });
+  }
+</script>

@@ -1,0 +1,104 @@
+---
+interface Props { id: string; title: string; initial?: "peek" | "half" | "full" }
+const { id, title, initial = "peek" } = Astro.props;
+---
+<section class="sheet" data-sheet data-snap={initial} aria-labelledby={`${id}-title`}>
+  <div class="sheet-header">
+    <h3 id={`${id}-title`}>{title}</h3>
+    <button type="button" hidden data-sheet-handle aria-controls={id}>
+      <span class="grip" aria-hidden="true"></span>
+      <span data-sheet-position></span>
+    </button>
+  </div>
+  <div class="body" {id} data-sheet-body><slot /></div>
+</section>
+
+<script>
+  const snaps = ["peek", "half", "full"];
+  const labels = ["Collapsed", "Half height", "Full height"];
+  const phone = matchMedia("(width < 768px)");
+
+  for (const sheet of document.querySelectorAll<HTMLElement>("[data-sheet]")) {
+    const handle = sheet.querySelector<HTMLButtonElement>("[data-sheet-handle]")!;
+    const label = handle.querySelector<HTMLElement>("[data-sheet-position]")!;
+    const title = sheet.querySelector("h3")!.textContent;
+    const body = sheet.querySelector<HTMLElement>("[data-sheet-body]")!;
+    let snap = snaps.indexOf(sheet.dataset.snap!);
+    let dragStart: number | undefined;
+    let dragged = false;
+    let staticMode = false;
+
+    function show(next: number) {
+      snap = Math.min(2, Math.max(0, next));
+      const compact = phone.matches && !staticMode;
+      sheet.dataset.snap = compact ? snaps[snap] : "static";
+      if (compact && snap === 0 && body.contains(document.activeElement)) handle.focus();
+      body.hidden = compact && snap === 0;
+      handle.hidden = !compact;
+      handle.setAttribute("aria-expanded", String(snap > 0));
+      handle.setAttribute("aria-label", `${title} sheet height: ${labels[snap]}. Press to change or use the arrow keys.`);
+      label.textContent = labels[snap];
+    }
+    show(snap);
+    sheet.addEventListener("sheet-static", event => {
+      if (event instanceof CustomEvent) staticMode = event.detail;
+      show(snap);
+    });
+    sheet.addEventListener("sheet-reveal", () => { if (snap === 0) show(1); });
+    phone.addEventListener("change", () => show(snap));
+    handle.addEventListener("click", event => {
+      if (!dragged || !event.detail) show((snap + 1) % snaps.length);
+      dragged = false;
+    });
+    handle.addEventListener("keydown", event => {
+      const next = { ArrowUp: snap + 1, ArrowDown: snap - 1, Home: 0, End: 2 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      show(next);
+    });
+    handle.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      dragStart = event.clientY;
+      dragged = false;
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointerup", event => {
+      if (dragStart === undefined) return;
+      const delta = dragStart - event.clientY;
+      dragStart = undefined;
+      dragged = Math.abs(delta) >= 24;
+      if (dragged) show(snap + Math.sign(delta));
+    });
+    handle.addEventListener("pointercancel", () => { dragStart = undefined; dragged = false; });
+    sheet.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.defaultPrevented && phone.matches && !staticMode && snap) {
+        handle.focus();
+        show(0);
+      }
+    });
+  }
+</script>
+
+<style>
+  .sheet { min-inline-size: 0; background: var(--site-surface); border: var(--site-rule) solid var(--site-divider); border-radius: var(--site-radius-panel); }
+  .sheet-header {
+    display: flex; justify-content: space-between; align-items: center; gap: var(--space-8);
+    border-bottom: var(--site-rule) solid var(--site-divider); padding-inline: var(--space-12);
+    min-block-size: var(--space-48);
+  }
+  h3 { font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
+  button {
+    display: grid; place-items: center; align-content: center; gap: var(--space-4);
+    min-block-size: var(--space-48); padding-inline: var(--space-8); touch-action: none;
+    background: transparent; border: 0; border-radius: var(--site-radius-control); font-size: var(--type-meta-size);
+  }
+  button:hover { background: var(--role-surface-hover); }
+  button:active { background: var(--site-selected); }
+  .grip { width: var(--space-32); height: var(--space-4); border-radius: var(--site-radius-tag); background: var(--site-boundary); }
+  @media (width < 768px) {
+    .sheet { box-shadow: var(--site-shadow-float); }
+    .body { overflow-y: auto; transition: max-block-size var(--motion-dialog) var(--ease-panel); }
+    [data-snap="half"] .body { max-block-size: 30svh; }
+    [data-snap="full"] .body { max-block-size: 65svh; }
+  }
+</style>

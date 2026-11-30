@@ -1,0 +1,47 @@
+---
+import MapState from "../map/MapState.astro";
+import Field from "../ui/Field.astro";
+
+interface Props { id: string }
+const { id } = Astro.props;
+const states = [
+  { value: "loading", label: "Loading" },
+  { value: "empty", label: "Empty" },
+  { value: "delayed", label: "Delayed feed" },
+  { value: "no-results", label: "No results" },
+  { value: "error", label: "Error" },
+] as const;
+---
+<div data-state-specimen>
+  <div data-state-picker hidden><Field kind="select" {id} label="Map state to preview" options={states} /></div>
+  <div class="preview">
+    {states.map(({ value }) => <MapState state={value} />)}
+  </div>
+  <p class="sr-only" role="status" data-map-status></p>
+
+</div>
+
+<script>
+  for (const demo of document.querySelectorAll("[data-state-specimen]")) {
+    const picker = demo.querySelector<HTMLElement>("[data-state-picker]")!;
+    const select = picker.querySelector("select")!;
+    const states = [...demo.querySelectorAll<HTMLElement>("[data-map-state]")];
+    const status = demo.querySelector<HTMLElement>("[data-map-status]")!;
+    function update(announce: boolean) {
+      for (const state of states) state.hidden = state.dataset.mapState !== select.value;
+      if (announce) status.textContent = states.find(state => !state.hidden)?.querySelector("strong")?.textContent ?? "";
+    }
+    update(false);
+    picker.hidden = false;
+    select.addEventListener("change", () => update(true));
+    demo.querySelector("[data-map-retry]")?.addEventListener("click", () => {
+      select.value = "loading";
+      select.focus();
+      update(true);
+    });
+  }
+</script>
+
+<style>
+  .preview { margin-block-start: var(--space-8); border: var(--site-rule) solid var(--site-divider); background: var(--map-land); min-block-size: var(--space-96); }
+</style>

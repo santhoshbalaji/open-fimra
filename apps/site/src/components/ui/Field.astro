@@ -1,0 +1,37 @@
+---
+import "./controls.css";
+interface Common {
+  id: string;
+  name?: string;
+  label: string;
+  value?: string;
+  disabled?: boolean;
+  error?: string;
+  required?: boolean;
+}
+type Props = Common & (
+  { kind: "select"; options: readonly { value: string; label: string; disabled?: boolean }[] } |
+  { kind: "search"; placeholder?: string }
+);
+const props = Astro.props;
+const { id, name = id, label, value, disabled, required, error } = props;
+const errorId = error ? `${id}-error` : undefined;
+---
+<div>
+  <label for={id}>{label}</label>
+  {props.kind === "select" ?
+    <select class="atlas-control" {id} {name} {disabled} {required} aria-invalid={!!error || undefined} aria-describedby={errorId}>
+      {props.options.map(option =>
+        <option value={option.value} selected={value === option.value} disabled={option.disabled}>{option.label}</option>)}
+    </select> :
+    <input class="atlas-control" type="search" {id} {name} {value} placeholder={props.placeholder} {disabled} {required}
+      aria-invalid={!!error || undefined} aria-describedby={errorId} />}
+  {error && <p id={errorId}>{error}</p>}
+</div>
+
+<style>
+  div { display: grid; gap: var(--space-4); }
+  label { font-size: var(--type-control-size); font-weight: var(--type-ui-title-weight); }
+  p { font-size: var(--type-meta-size); color: var(--site-heat); }
+  .atlas-control { inline-size: 100%; min-inline-size: 0; }
+</style>

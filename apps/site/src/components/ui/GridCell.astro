@@ -1,0 +1,11 @@
+---
+interface Props { tablet?: 2 | 3 | 4 | 5 | 6 | 7 | 8; desktop?: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 12 }
+const { tablet = 8, desktop = 12 } = Astro.props;
+---
+<div><slot /></div>
+
+<style define:vars={{ tablet, desktop }}>
+  div { grid-column: 1 / -1; min-inline-size: 0; }
+  @media (min-width: 768px) { div { grid-column: span var(--tablet); } }
+  @media (min-width: 1024px) { div { grid-column: span var(--desktop); } }
+</style>

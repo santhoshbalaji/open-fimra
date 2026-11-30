@@ -4,7 +4,8 @@ import { asset } from "../lib/paths";
 import { firms, source, wc } from "../lib/credits";
 import SiteHead from "../components/SiteHead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import Brand from "../components/Brand.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SkipLink from "../components/SkipLink.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 const number = new Intl.NumberFormat("en-IN");
 const years = ["2021–22", "2022–23", "2023–24", "2024–25", "2025–26"];
@@ -15,10 +16,8 @@ const years = ["2021–22", "2022–23", "2023–24", "2024–25", "2025–26"];
     <SiteHead title="Data and methods — Open FIMRA" description="How Open FIMRA processes and displays public satellite detections over tree cover in India." />
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner methods-header"><Brand href={asset("")} /><a class="source-link" href={asset("")}>Back to the story</a></div>
-    </header>
+    <SkipLink />
+    <SiteHeader current="methods" />
     <main id="main" class="wrap method-page" tabindex="-1">
       <div class="chapter-intro">
         <span class="eyebrow mono">Open FIMRA · Sources</span>
@@ -60,6 +59,6 @@ const years = ["2021–22", "2022–23", "2023–24", "2024–25", "2025–26"];
         </section>
       </div>
     </main>
-    <SiteFooter />
+    <SiteFooter current="methods" />
   </body>
 </html>

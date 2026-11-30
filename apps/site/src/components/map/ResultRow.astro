@@ -1,0 +1,22 @@
+---
+interface Props { hotspot: string; title: string; summary: string; selected?: boolean; ageHours?: number }
+const { hotspot, title, summary, selected = false, ageHours } = Astro.props;
+---
+<li data-observation-age={ageHours}>
+  <button type="button" data-hotspot-target={hotspot} data-result-row aria-pressed={selected} disabled>
+    <strong>{title}</strong><span>{summary}</span>
+  </button>
+</li>
+
+<style>
+  li { list-style: none; border-block-end: var(--site-rule) solid var(--site-divider); }
+  button {
+    inline-size: 100%; text-align: start; display: grid; gap: var(--space-4); min-block-size: var(--space-48);
+    border: 0; border-inline-start: var(--focus-width) solid transparent; background: var(--site-surface);
+    padding: var(--space-8) var(--space-12); transition: background-color var(--motion-control) var(--ease-control);
+    font-size: var(--type-control-size);
+  }
+  span { font-size: var(--type-meta-size); color: var(--site-secondary); }
+  button:hover:not(:disabled) { background: var(--role-surface-hover); }
+  button[aria-pressed="true"], button:active:not(:disabled) { border-inline-start-color: var(--site-accent); background: var(--site-selected); }
+</style>

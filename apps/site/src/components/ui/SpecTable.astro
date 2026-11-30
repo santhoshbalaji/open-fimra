@@ -1,0 +1,31 @@
+---
+interface Props {
+  caption: string;
+  columns?: string[];
+  rows?: readonly (readonly (string | number)[])[];
+}
+const { caption, columns, rows } = Astro.props;
+---
+<table>
+  <caption>{caption}</caption>
+  {columns && <thead><tr>{columns.map(column => <th scope="col">{column}</th>)}</tr></thead>}
+  <tbody>
+    {rows?.map(([label, ...cells]) => <tr><th scope="row">{label}</th>{cells.map(cell => <td>{cell}</td>)}</tr>)}
+    <slot />
+  </tbody>
+</table>
+
+<style>
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: var(--type-numeric); }
+  caption { color: var(--site-secondary); text-align: start; padding-block-end: var(--space-8); font-weight: var(--type-ui-title-weight); }
+  table :global(th), table :global(td) {
+    border-bottom: var(--site-rule) solid var(--site-divider);
+    padding: var(--space-8);
+    text-align: start;
+    vertical-align: top;
+    font-size: var(--type-control-size);
+  }
+  table :global(th) { font-weight: var(--type-ui-title-weight); }
+  table :global(td) { color: var(--site-secondary); }
+  thead { background: var(--site-subtle); }
+</style>

@@ -1,0 +1,19 @@
+---
+interface Props { title?: string; kind?: "notice" | "callout" | "warning" | "error" }
+const { title, kind = "notice" } = Astro.props;
+---
+<div class:list={["notice", kind]}>
+  {title && <strong>{title}</strong>}
+  <div><slot /></div>
+</div>
+
+<style>
+  .notice {
+    border-inline-start: var(--focus-width) solid var(--site-boundary);
+    padding: var(--space-8) var(--space-12); background: var(--site-subtle);
+  }
+  strong { display: block; margin-block-end: var(--space-4); }
+  .callout { border-color: var(--site-accent); }
+  .warning { border-color: var(--role-warning-text); }
+  .error { border-color: var(--site-heat); }
+</style>

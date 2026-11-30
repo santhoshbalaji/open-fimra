@@ -637,8 +637,8 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | Slice | Delivers |
 |---|---|
 | D1 | Set the visual direction for the public pages and shared design system. |
-| D2 | Extend the shared tokens and apply them to the site, agency app, map styles and charts. |
-| D3 | Build the public components and document them at `/design`. |
+| D2 | Extend the shared tokens and apply them to the site, agency app, map styles and charts. Merged in #103. |
+| D3 | Build the public components and document them at `/design`. Delivered in this slice. |
 | D4 | Create illustrations and 3D motion with still and reduced-motion fallbacks. |
 | D5 | Align agency app components with the shared design system. |
 

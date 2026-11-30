@@ -1,0 +1,27 @@
+---
+import Notice from "../ui/Notice.astro";
+import Button from "../ui/Button.astro";
+export type MapStatus = "loading" | "empty" | "delayed" | "no-results" | "error";
+
+interface Props { state: MapStatus; hidden?: boolean; description?: string }
+const { state, hidden, description } = Astro.props;
+const copy = {
+  loading: ["Loading observations", "Waiting for the latest published observations."],
+  empty: ["No published observations", "There are no observations for this area and time window."],
+  delayed: ["Feed delayed", "Showing the most recent published observations."],
+  "no-results": ["No matching hotspots", "Change the filters or expand the time window."],
+  error: ["Observations unavailable", "The published observations could not be loaded."],
+};
+const [title, body] = copy[state];
+---
+<div class="map-state" data-map-state={state} {hidden}>
+  <Notice {title} kind={state === "delayed" ? "warning" : state === "error" ? "error" : "notice"}>
+    <p>{description ?? body}</p>
+    {state === "error" && <Button data-map-retry>Retry</Button>}
+  </Notice>
+</div>
+
+<style>
+  .map-state { padding: var(--space-12); }
+  p + :global(button) { margin-block-start: var(--space-8); }
+</style>

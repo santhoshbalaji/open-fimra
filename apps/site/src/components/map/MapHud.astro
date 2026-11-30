@@ -1,0 +1,14 @@
+---
+import Freshness from "../ui/Freshness.astro";
+interface Props { coordinates: string; source: string; freshness: "current" | "delayed" | "planned"; datetime?: string }
+const { coordinates, source, freshness, datetime } = Astro.props;
+---
+<div class="hud">
+  <p class="mono">{coordinates}</p>
+  <Freshness {source} state={freshness} {datetime} />
+</div>
+
+<style>
+  .hud { padding-inline: var(--space-12); background: var(--site-surface); }
+  p { padding-block-start: var(--space-8); color: var(--site-secondary); }
+</style>

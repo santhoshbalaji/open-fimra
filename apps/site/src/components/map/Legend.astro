@@ -1,0 +1,45 @@
+---
+import Symbol from "./Symbol.astro";
+import { ageSteps, densitySteps, sourceLabels, treeLayerLabel, type HotspotSource, type RampStep, type SymbolSpec } from "../../lib/map-symbols";
+
+interface Props { title?: string; open?: boolean; show?: readonly ("age" | "source" | "confidence" | "density" | "layers")[] }
+const { title = "Map legend", open = true, show = ["age", "source", "confidence", "density", "layers"] } = Astro.props;
+const hotspot = (source: HotspotSource, confidence: "high" | "nominal" | "low", age: RampStep, selected = false): SymbolSpec =>
+  ({ kind: "hotspot", source, confidence, age, selected });
+const groups = [
+  { key: "age", label: "Observation age", symbols: ageSteps.map((label, index) => ({ label, spec: hotspot("noaa", "high", index as RampStep) })) },
+  { key: "source", label: "Source", symbols: (Object.entries(sourceLabels) as [HotspotSource, string][]).map(([source, label]) =>
+    ({ label, spec: hotspot(source, "high", 0) })) },
+  { key: "confidence", label: "Confidence and selection", symbols: [
+    { label: "High", spec: hotspot("noaa", "high", 0) },
+    { label: "Nominal", spec: hotspot("noaa", "nominal", 0) },
+    { label: "Low or unknown", spec: hotspot("noaa", "low", 0) },
+    { label: "Selected", spec: hotspot("noaa", "high", 0, true) },
+  ] },
+  { key: "density", label: "Hotspots per hexagon", symbols: densitySteps.map((label, index) =>
+    ({ label, spec: { kind: "density", step: index as RampStep } as const })) },
+  { key: "layers", label: "Land cover", symbols: [{ label: treeLayerLabel, spec: { kind: "tree" } as const }] },
+] as const;
+---
+<details {open}>
+  <summary>{title}</summary>
+  <dl>
+    {groups.filter(group => show.includes(group.key)).map(({ label, symbols }) => <div>
+      <dt>{label}</dt>
+      <dd><ul>{symbols.map(symbol => <li><Symbol spec={symbol.spec} /> {symbol.label}</li>)}</ul></dd>
+    </div>)}
+  </dl>
+</details>
+
+<style>
+  details { border: var(--site-rule) solid var(--site-divider); border-radius: var(--site-radius-control); background: var(--site-surface); padding-inline: var(--space-12); }
+  summary { cursor: pointer; min-block-size: var(--site-touch); align-content: center; font-weight: var(--type-ui-title-weight); }
+  summary:hover { color: var(--site-accent); }
+  summary:active { background: var(--site-selected); }
+  dl, dd { margin: 0; }
+  dl > div { border-top: var(--site-rule) solid var(--site-divider); padding-block: var(--space-8); }
+  dt { font-size: var(--type-meta-size); font-weight: var(--type-ui-title-weight); }
+  ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); }
+  li { display: flex; align-items: center; gap: var(--space-4); font-size: var(--type-meta-size); }
+  li :global(svg) { flex: none; }
+</style>

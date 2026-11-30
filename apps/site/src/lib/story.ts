@@ -1,15 +1,4 @@
-const root = document.documentElement;
-const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
-
-theme.value = root.dataset.theme ?? "system";
-theme.addEventListener("change", () => {
-  if (theme.value === "system") delete root.dataset.theme;
-  else root.dataset.theme = theme.value;
-  try {
-    localStorage.setItem("fimra-site-theme", theme.value);
-  } catch {}
-});
 
 const upcoming = document.querySelector<HTMLDetailsElement>(".upcoming")!;
 document.addEventListener("click", event => {
