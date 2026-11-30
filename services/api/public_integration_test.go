@@ -172,4 +172,11 @@ func TestPublicProfileIntegration(t *testing.T) {
 	if err := run(ctx, cfg, logger); err == nil || !strings.Contains(err.Error(), "no agency workspaces") {
 		t.Fatalf("public startup should reject a database with workspaces: %v", err)
 	}
+
+	t.Run("runs the installation backfill in public profile", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, "DELETE FROM workspaces WHERE slug = 'synthetic'"); err != nil {
+			t.Fatal(err)
+		}
+		testInstallationBackfill(t, cfg, pool)
+	})
 }

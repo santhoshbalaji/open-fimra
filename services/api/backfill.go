@@ -139,6 +139,10 @@ func finishedDays(ctx context.Context, db backfillDB, req backfillRequest, produ
 		WHERE workspace_id = $1 AND kind = 'backfill' AND source = $2 AND product = $3
 		  AND status = 'succeeded' AND window_start < $5 AND window_end > $4`,
 		req.WorkspaceID, req.Source, product, first, last.AddDate(0, 0, 1))
+	return collectFinishedDays(rows, err, first, last)
+}
+
+func collectFinishedDays(rows pgx.Rows, err error, first, last time.Time) (map[time.Time]bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read finished backfill runs: %w", err)
 	}
