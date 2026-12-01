@@ -11,13 +11,17 @@ const types = {
   ".webm": "video/webm", ".mp4": "video/mp4", ".woff2": "font/woff2",
 };
 
-export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/", directory = dist, published } = {}) {
+export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/", directory = dist, published, origin } = {}) {
   const prefix = base.endsWith("/") ? base : base + "/";
   const cache = new Map();
   const server = createServer(async (request, response) => {
     try {
       const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
       const isPublished = published && pathname.startsWith("/published/");
+      if (isPublished && request.method !== "GET" && request.method !== "HEAD") {
+        response.writeHead(405, { Allow: "GET, HEAD" }).end();
+        return;
+      }
       if (!isPublished && !pathname.startsWith(prefix)) throw new Error("outside site base");
       const root = isPublished ? published() : directory;
       const relative = pathname.slice(isPublished ? "/published/".length : prefix.length) +
@@ -33,7 +37,7 @@ export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/",
       const encoded = gzip && request.headers["accept-encoding"]?.includes("gzip");
       response.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
       if (isPublished) {
-        response.setHeader("Access-Control-Allow-Origin", "*");
+        if (!origin || request.headers.origin === origin) response.setHeader("Access-Control-Allow-Origin", origin ?? "*");
         response.setHeader("Access-Control-Expose-Headers", "Content-Range");
         response.setHeader("Timing-Allow-Origin", "*");
       }

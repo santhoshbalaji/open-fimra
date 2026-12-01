@@ -1,0 +1,42 @@
+:8080 {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Content-Security-Policy "frame-ancestors 'none'"
+		?Cache-Control no-store
+	}
+
+	@published {
+		path /published/*
+		method GET HEAD
+	}
+	handle @published {
+		request_body {
+			max_size 1KB
+		}
+		@fullResponse not header Range *
+		encode @fullResponse gzip
+		reverse_proxy public-api:8080
+	}
+
+	@health {
+		path /healthz
+		method GET HEAD
+	}
+	handle @health {
+		request_body {
+			max_size 1KB
+		}
+		respond "OK" 200
+	}
+
+	handle /published/* {
+		header Allow "GET, HEAD"
+		respond 405
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
-import { checkFireMap } from "./check-fire-map.mjs";
+import { checkFireMap, checkPagesNotice } from "./check-fire-map.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
@@ -14,6 +14,7 @@ const illustrationCaptures = process.env.SITE_ILLUSTRATION_CAPTURES;
 const routes = {
   home: "", map: "map/", agency: "agency/", "agency-deploy": "agency/deploy/",
   "agency-integrate": "agency/integrate/", methods: "methods/", data: "data/", design: "design/",
+  privacy: "privacy/", terms: "terms/",
 };
 const legacyAnchors = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
   "product", "deploy", "open-source", "involved", "footer"];
@@ -440,6 +441,7 @@ try {
   }
 
   await checkSatellitePlayback();
+  await checkPagesNotice(browser);
   await checkFireMap({ browser, axe, sizes });
 
   const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });

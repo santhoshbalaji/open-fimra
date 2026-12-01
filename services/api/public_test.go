@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPublicConfig(t *testing.T) {
@@ -20,11 +21,20 @@ func TestPublicConfig(t *testing.T) {
 	t.Setenv("FIMRA_PROFILE", "public")
 	t.Setenv("FIMRA_DATABASE_URL", "")
 	t.Setenv("FIMRA_PUBLISH_ORIGINS", "")
+	t.Setenv("FIMRA_PUBLIC_CORS_ORIGINS", "")
 	t.Setenv("FIMRA_OIDC_DISCOVERY_URL", "http://unused.example.invalid")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := loadConfig()
 	if cfg.issuer != "" || cfg.discoveryURL != "" || cfg.corsOrigins != "*" {
 		t.Fatal("public profile should use public-file CORS and skip identity provider settings")
+	}
+	t.Setenv("FIMRA_PUBLISH_ORIGINS", "https://staging.example.org")
+	if got := loadConfig().corsOrigins; got != "https://staging.example.org" {
+		t.Fatalf("legacy public CORS setting = %q", got)
+	}
+	t.Setenv("FIMRA_PUBLIC_CORS_ORIGINS", "https://maps.example.org")
+	if got := loadConfig().corsOrigins; got != "https://maps.example.org" {
+		t.Fatalf("public CORS setting = %q", got)
 	}
 	if err := run(context.Background(), cfg, logger); err == nil || !strings.Contains(err.Error(), "FIMRA_DATABASE_URL") {
 		t.Fatalf("missing explicit database: %v", err)
@@ -114,15 +124,43 @@ func TestPublishedFiles(t *testing.T) {
 	request(http.MethodGet, "/published/", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/v/version/.state.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/.publisher/temporary", client, nil, http.StatusNotFound)
+	stamp := time.Now().Truncate(time.Second)
+	pointer := filepath.Join(dir, "latest.json")
+	if err := os.Chtimes(pointer, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	latest := request(http.MethodGet, "/published/latest.json", client,
 		map[string]string{"If-Modified-Since": modified}, http.StatusOK)
-	if latest.Header().Get("Cache-Control") != "public, max-age=15" || latest.Header().Get("Last-Modified") != "" {
+	pointerTag := latest.Header().Get("ETag")
+	if latest.Header().Get("Cache-Control") != "public, max-age=60, stale-while-revalidate=30, stale-if-error=300" ||
+		latest.Header().Get("Last-Modified") != "" || pointerTag == "" {
 		t.Fatalf("unexpected pointer cache headers: %v", latest.Header())
 	}
+	request(http.MethodGet, "/published/latest.json", client, map[string]string{"If-None-Match": pointerTag}, http.StatusNotModified)
+	// Simulate an atomic replacement with identical file size and timestamp.
+	replacement := filepath.Join(dir, ".latest.json")
+	if err := os.WriteFile(replacement, []byte("[]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, pointer); err != nil {
+		t.Fatal(err)
+	}
+	changed := request(http.MethodGet, "/published/latest.json", client, map[string]string{"If-None-Match": pointerTag}, http.StatusOK)
+	if changed.Header().Get("ETag") == pointerTag || changed.Body.String() != "[]\n" {
+		t.Fatalf("replacement pointer did not invalidate the old ETag: %v %q", changed.Header(), changed.Body)
+	}
+	fileHead := request(http.MethodHead, "/published/v/version/hotspots-7d.fgb", client, nil, http.StatusOK)
+	fileTag := fileHead.Header().Get("ETag")
+	if fileTag == "" || fileHead.Header().Get("Last-Modified") == "" || fileHead.Header().Get("Content-Length") != "3" {
+		t.Fatalf("missing immutable file validators or size: %v", fileHead.Header())
+	}
 	flat := request(http.MethodGet, "/published/v/version/hotspots-7d.fgb", client,
-		map[string]string{"Range": "bytes=0-1"}, http.StatusPartialContent)
+		map[string]string{"Range": "bytes=0-1", "If-Range": fileTag}, http.StatusPartialContent)
 	if flat.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
-		flat.Header().Get("Content-Type") != "application/octet-stream" || flat.Body.String() != "{}" {
+		flat.Header().Get("Content-Type") != "application/octet-stream" || flat.Header().Get("ETag") != fileTag || flat.Body.String() != "{}" {
 		t.Fatalf("unexpected immutable range response: %v %q", flat.Header(), flat.Body)
 	}
 

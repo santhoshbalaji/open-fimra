@@ -19,7 +19,7 @@ const rights = [
   { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Credit LANCE FIRMS, operated by NASA’s ESDIS. Observations and derived products may be published with the citation." },
   { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: "Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination." },
   { dataset: "Copernicus Sentinel-3", url: sentinel, terms: "Free to use with attribution", use: "Credit modified output as “Contains modified Copernicus Sentinel data” and include the observation year." },
-  { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted products and derivatives. Meteosat is planned after beta." },
+  { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted Meteosat products and derivatives." },
   { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
   { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
   { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used to derive the Fire Map hillshade." },
@@ -61,7 +61,7 @@ const rights = [
       <tr><th scope="row"><code>scan_m</code>, <code>track_m</code>, <code>brightness_k</code>, <code>frp_mw</code></th><td>Pixel dimensions in metres, brightness temperature in kelvin and fire radiative power in megawatts.</td></tr>
       <tr><th scope="row"><code>confidence</code>, <code>day_night</code></th><td>Source confidence and day or night flag.</td></tr>
       <tr><th scope="row"><code>tree_cover_share</code></th><td>Tree cover (ESA WorldCover 2021), as a percentage of the observed footprint.</td></tr>
-      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>Reserved for administrative names and Local Government Directory codes. Currently empty.</td></tr>
+      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>State and district names and Local Government Directory codes, when assigned.</td></tr>
       <tr><th scope="row"><code>resolution</code>, <code>h3_cell</code>, <code>tree_cover_class</code>, <code>source</code>, <code>count</code></th><td>Summary count per hexagonal cell, tree-cover class and preferred source. Compare counts at one resolution at a time.</td></tr>
     </SpecTable>
   </AtlasSection>

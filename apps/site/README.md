@@ -13,19 +13,21 @@ host. A full `latest.json` URL is also accepted. The previous
 `PUBLIC_FIMRA_PUBLISH_URL` setting still works. The browser resolves links
 within the same publication root and pins all requests to one version until
 the page reloads or the user retries. On a separate host, configure CORS for
-the site's origin and support GET and byte ranges for FlatGeobuf.
+the site's origin and support GET, HEAD and single byte ranges for FlatGeobuf.
 
-At a site base of `/`, the default is `/published/`. The GitHub Pages
-build for https://fimra.cloud sets an empty data URL and displays a Fire Map
-host notice.
-Once a public destination exists, set `PUBLIC_FIRE_MAP_HOST_URL` to its
-map page to turn the notice into a link.
+At a site base of `/`, the default when the setting is absent is `/published/`.
+The GitHub Pages build for `https://fimra.cloud` passes the repository Actions
+variable `FIRE_MAP_DATA_URL` as `PUBLIC_FIRE_MAP_DATA_URL`. When the variable
+is unset or empty, Vite receives an empty string and the map shows a host
+notice. The optional `FIRE_MAP_HOST_URL` repository variable provides a link
+in that notice through `PUBLIC_FIRE_MAP_HOST_URL`. Follow the
+[public launch runbook](../../deploy/README.md#public-launch) to enable live data.
 
 ## Files and map display
 
 | File | Browser use |
 | --- | --- |
-| `latest.json` | Revalidated pointer to an immutable version, its original map cutoff and gzip budgets. |
+| `latest.json` | Short-lived pointer to an immutable version, its original map cutoff and gzip budgets. Retry explicitly revalidates it. |
 | `freshness.json`, `rights.json` | Per-source status, original observation times, attribution, licences and the independent-monitor notice. |
 | `h3-r3.json` through `h3-r6.json` | National overview and progressively finer aggregates. The slider uses the exact published 6 h, 24 h, 72 h and 168 h boundaries. |
 | `hotspots-24h.geojson` | Lightweight tree-cover points for the 24 h list and map. |
@@ -110,9 +112,10 @@ map around their edges and load only when their landscape is in view at zoom
 
 From `apps/site`, run `pnpm lint`, `pnpm test`, `pnpm check`,
 `SITE_BASE=/open-fimra/ pnpm build` and `pnpm test:browser`. The browser
-suite builds a second site with the live configuration, creates a synthetic
-publication in a temporary directory, and serves it with compression and
-HTTP range support. Set `SITE_FIRE_MAP_CAPTURES=/tmp/s14-check` for
+suite runs axe on every HTML route in both themes and viewport sizes. It
+also checks the root Pages build with an empty data URL and a live build
+using synthetic cross-origin publication files with HTTP range support.
+Set `SITE_FIRE_MAP_CAPTURES=/tmp/s15-check` for
 national, close-zoom and selected screenshots in both themes.
 
 The indexed weekly test file is synthetic. Regenerate it with GDAL:

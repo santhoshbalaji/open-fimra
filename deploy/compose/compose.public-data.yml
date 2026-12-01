@@ -1,0 +1,12 @@
+# Apply after compose.public.yml on the public data host.
+services:
+  public-db:
+    restart: unless-stopped
+  public-api:
+    restart: unless-stopped
+  public-web:
+    restart: unless-stopped
+    volumes: !override
+      - ./Caddyfile.public-data:/etc/caddy/Caddyfile:ro
+      - public-caddy-data:/data
+      - public-caddy-config:/config

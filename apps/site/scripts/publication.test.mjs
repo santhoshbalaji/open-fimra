@@ -25,7 +25,8 @@ test("keeps immutable requests in the pinned publication root", async () => {
     return Response.json(snapshot);
   });
   const version = source.version(await source.latest());
-  assert.deepEqual(calls, [["https://data.test/files/latest.json", "no-cache"]]);
+  await source.latest(true);
+  assert.deepEqual(calls, [["https://data.test/files/latest.json", "default"], ["https://data.test/files/latest.json", "no-cache"]]);
   assert.equal(version.freshnessUrl, "https://data.test/files/v/first/freshness.json");
   assert.throws(() => version.url("../other.json"));
   assert.throws(() => version.url("https://elsewhere.test/v/first/rights.json"));
