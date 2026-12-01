@@ -121,8 +121,9 @@ With scripting, the display switches to delayed when the snapshot is seven hours
 
 After merging, a maintainer selects **Settings → Pages → Build and deployment →
 Source → GitHub Actions**, then runs **Public site** from the Actions tab. The
-workflow builds with `SITE_BASE=/open-fimra/` and publishes the static output to
-the `github-pages` environment. It uses GitHub's built-in Pages permissions and
+workflow builds for https://fimra.cloud with `SITE_BASE=/` and publishes the
+static output to the `github-pages` environment. The custom domain is set under
+**Settings → Pages → Custom domain**. It uses GitHub's built-in Pages permissions and
 requires no API keys or configured secrets.
 
 ## Product media and browser checks

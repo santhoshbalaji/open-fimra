@@ -16,7 +16,8 @@ the page reloads or the user retries. On a separate host, configure CORS for
 the site's origin and support GET and byte ranges for FlatGeobuf.
 
 At a site base of `/`, the default is `/published/`. The GitHub Pages
-build at `/open-fimra/` has no data URL and displays a Fire Map host notice.
+build for https://fimra.cloud sets an empty data URL and displays a Fire Map
+host notice.
 Once a public destination exists, set `PUBLIC_FIRE_MAP_HOST_URL` to its
 map page to turn the notice into a link.
 

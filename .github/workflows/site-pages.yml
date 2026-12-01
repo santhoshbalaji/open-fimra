@@ -20,7 +20,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SITE_BASE: /open-fimra/
+  SITE_BASE: /
+  SITE_URL: https://fimra.cloud
+  # Pages serves no published Fire Map files; an empty URL shows the host notice.
+  PUBLIC_FIRE_MAP_DATA_URL: ''
 
 jobs:
   build:
@@ -53,12 +56,10 @@ jobs:
         run: uv run --python 3.12 apps/site/scripts/live.py
       - name: Retain the previous snapshot when refresh fails
         if: steps.live.outcome == 'failure'
-        env:
-          PAGES_OWNER: ${{ github.repository_owner }}
         run: |
           downloaded="$(mktemp)"
           if curl --fail --location --silent --show-error --max-time 15 \
-            "https://${PAGES_OWNER,,}.github.io${SITE_BASE}data/live.json" -o "$downloaded"; then
+            "${SITE_URL}${SITE_BASE}data/live.json" -o "$downloaded"; then
             node apps/site/scripts/restore-live.mjs "$downloaded"
           fi
           rm -f "$downloaded"
