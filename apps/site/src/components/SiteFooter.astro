@@ -1,7 +1,7 @@
 ---
 import { asset } from "../lib/paths";
 import { pages, pageHref, type Page } from "../lib/pages";
-import { blackMarble, firms, independence, officialGuidance, source, wc } from "../lib/credits";
+import { blackMarble, firmsAcknowledgement, independence, officialGuidance, source, wc } from "../lib/credits";
 import Brand from "./Brand.astro";
 
 interface Props { current: Page }
@@ -16,13 +16,14 @@ const { current } = Astro.props;
         <a href={pageHref("design")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
         <a href={source}>Source code</a>
         <a href={source + "/blob/main/LICENSE"}>AGPL-3.0</a>
+        <a href={asset("licenses/third-party.txt")}>Software licences</a>
         <a href={pageHref("privacy")} aria-current={current === "privacy" ? "page" : undefined}>{pages.privacy.label}</a>
         <a href={pageHref("terms")} aria-current={current === "terms" ? "page" : undefined}>{pages.terms.label}</a>
       </nav>
     </div>
     <div id="involved">
       <h2>Data and imagery credits</h2>
-      <p>We acknowledge the use of data and imagery from <a href={firms}>LANCE FIRMS</a> operated by NASA’s Earth Science Data and Information System (ESDIS).</p>
+      <p>{firmsAcknowledgement}</p>
       <p><a href={wc}>ESA WorldCover 2021</a>, <a href={blackMarble}>NASA Black Marble</a>, <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a>, <a href="https://www.naturalearthdata.com/">Natural Earth</a> and <a href="https://celestrak.org/">CelesTrak</a>.</p>
       <nav aria-label="Credits" class="footer-links">
         <a href={pageHref("data")} aria-current={current === "data" ? "page" : undefined}>Data rights and credits</a>

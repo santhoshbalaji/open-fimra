@@ -8,7 +8,7 @@
 | Tech stack | Confirmed (see [section 4.2](#42-tech-stack)) |
 | Licence | AGPL-3.0 |
 
-Open FIMRA is an independent open-source project. It is not an official Government of India system, and it is not affiliated with NASA, the Forest Survey of India (FSI) or the National Remote Sensing Centre (NRSC).
+Open FIMRA is an independent open-source project. It is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India (FSI), the National Remote Sensing Centre (NRSC), NASA, NOAA, ESA, the European Union or EUMETSAT.
 
 ---
 

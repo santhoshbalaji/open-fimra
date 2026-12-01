@@ -86,7 +86,7 @@ def representative_rank(row):
     return row["in_tree_cover"] is None, preference, row["id"]
 
 
-def observations(db, start, end, threshold, sites, mask):
+def observations(db, start, end, threshold, sites, mask, sentinel_years):
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
                   link_end=end + LINK_WINDOW, sources=list(SOURCES), fixed_sites=bool(sites))
     fixed = set(sites)
@@ -102,8 +102,11 @@ def observations(db, start, end, threshold, sites, mask):
             fixed_heat = bool(fixed) and any(tuple(row["heat_cell"]) in fixed for row in covered)
             flag = best["in_tree_cover"]
             classification = {True: "in_tree_cover", False: "outside_tree_cover", None: "unclassified"}[flag]
+            if best["source"] == "cdse":
+                sentinel_years.add(best["observed_at"].year)
             point = None
             if flag and not fixed_heat:
+                sentinel_years.update(row["observed_at"].year for row in records if row["source"] == "cdse")
                 point = {
                     field: (None if isinstance(best[field], float) and not math.isfinite(best[field]) else best[field])
                     for field in POINT_FIELDS

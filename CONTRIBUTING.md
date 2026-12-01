@@ -6,7 +6,7 @@ Thank you for helping. The project is at an early stage: the plan is in [PLAN.md
 
 - **No real agency data.** Do not commit real forest boundaries, staff details, field reports or anything taken from an existing government system. Demo and test data must be synthetic. `make check` blocks geospatial files outside `seed/` and test fixture folders.
 - **No secrets.** Keep passwords and keys in a local `.env` file, which is never committed. `.env.example` lists the variables.
-- **Independence.** Open FIMRA is not an official Government of India system and is not affiliated with NASA, the Forest Survey of India or the National Remote Sensing Centre. Do not use their logos or suggest an endorsement.
+- **Independence.** Open FIMRA is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India, the National Remote Sensing Centre, NASA, NOAA, ESA, the European Union or EUMETSAT. Do not use their logos or suggest an endorsement.
 - **Licence.** Contributions are accepted under the [AGPL-3.0](LICENSE), with the attribution in [NOTICE](NOTICE).
 
 ## Setting up

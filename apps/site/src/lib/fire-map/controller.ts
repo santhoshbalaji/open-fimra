@@ -468,7 +468,6 @@ export function startFireMap(root: HTMLElement) {
         return item;
       }), element("li", terrainNotice));
       rightsPanel.hidden = false;
-      find("[data-map-notice]").textContent = rights.notice;
       detailId = "";
       form.hidden = false;
       if (!cartography) startCartography();

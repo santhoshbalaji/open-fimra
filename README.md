@@ -48,7 +48,7 @@ Details and reasons are in [PLAN.md, section 4.2](PLAN.md#42-tech-stack). The de
 
 ## Independence
 
-Open FIMRA is an independent open-source project. It is not an official Government of India system, and it is not affiliated with NASA, the Forest Survey of India or the National Remote Sensing Centre.
+Open FIMRA is an independent open-source project. It is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India, the National Remote Sensing Centre, NASA, NOAA, ESA, the European Union or EUMETSAT.
 
 This repository must never contain real forest boundaries, staff details or field reports. Demo data is synthetic.
 

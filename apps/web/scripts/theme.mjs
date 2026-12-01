@@ -54,6 +54,8 @@ const fontEntries = [
   ['type-mono', tokens.primitives.font.mono],
   ['type-numeric', tokens.primitives.font.numeric],
 ];
+const siteFontEntries = fontEntries.map(entry =>
+  entry[0] === 'type-mono' ? ['type-mono', tokens.primitives.font.siteMono] : entry);
 const spaceEntries = entries('space', Object.fromEntries(tokens.primitives.spacePx.steps.map(step => [step, step])), px);
 const motionEntries = [
   ...entries('primitive-motion', tokens.primitives.motionMs, ms),
@@ -151,7 +153,7 @@ function siteCss() {
       ...entries('primitive-focus', primitives.focusPx, px),
       ...entries('focus', semantic.focusPx, reference),
       ...entries('site', components.site, path => path === 'primitives.hairlinePx' ? px(primitives.hairlinePx) : reference(path)),
-      ...fontEntries,
+      ...siteFontEntries,
       ...spaceEntries,
       ...motionEntries,
       ...Object.entries(primitives.font.siteSteps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {

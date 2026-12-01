@@ -104,6 +104,8 @@ export async function checkFireMap({ browser, axe, sizes }) {
         page.on("requestfinished", request => finished.push(request.sizes()));
         await page.goto(mapUrl);
         await ready(page);
+        assert.equal(await page.locator("[data-map-notice]").textContent(),
+          "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, other heat can appear, and data can be late. Do not use this map for emergencies. To report a fire, contact the local forest department or call 112.");
         assert.ok(requests.some(url => url.endsWith("h3-r3.json")), "National overview reads aggregate layer");
         assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
         assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
@@ -159,6 +161,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
           const menu = page.getByText("Layers", { exact: true });
           const both = await canvas.screenshot();
           await menu.click();
+          assert.ok(await page.getByText(/observations near borders and coasts may be missing/).isVisible());
           await page.locator("[name=layer][value=tree]").uncheck();
           await menu.click();
           const reliefOnly = await canvas.screenshot();
@@ -337,6 +340,8 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await pageStates.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
     await pageStates.getByRole("link", { name: "Hotspots (CSV)" }).waitFor();
     await axe(pageStates, "Data with live downloads");
+    await pageStates.goto(url + "methods/");
+    await pageStates.getByText("Contains modified Copernicus Sentinel data 2025–2026.", { exact: true }).waitFor();
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
   } finally {

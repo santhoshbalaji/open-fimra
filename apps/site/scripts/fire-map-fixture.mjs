@@ -108,10 +108,12 @@ export async function buildPublication(dir, mode = "live") {
     last_success_at: asOf, newest_observation_at: asOf,
   }));
   const rights = {
-    notice: "Independent satellite monitor. For official guidance, consult the responsible authorities.",
+    notice: "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, other heat can appear, and data can be late. Do not use this map for emergencies. To report a fire, contact the local forest department or call 112.",
     derived_data: { credit: "Open FIMRA Fire Map", license: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
     upstream: [{ id: "firms", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
-      terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" }],
+      terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" },
+    { id: "cdse", credit: "Contains modified Copernicus Sentinel data 2025–2026.",
+      terms: "Free to use with attribution", url: "https://dataspace.copernicus.eu/terms-and-conditions" }],
   };
   await writeFile(join(maps, "freshness.json"), JSON.stringify({
     feeds, as_of: time, enabled_sources: { firms: true, noaa_nodd: true, cdse: true, lsasaf: false },

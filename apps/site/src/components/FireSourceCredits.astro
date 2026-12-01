@@ -1,13 +1,32 @@
 ---
-import { firms } from "../lib/credits";
+import { firmsAcknowledgement, noaa, noaaProcessing, sentinel } from "../lib/credits";
+import { publication } from "../lib/fire-map/config";
+
+const currentYear = new Date().getUTCFullYear();
 ---
-<ul class="feed-credits" role="list">
-  <li><a href={firms}>NASA FIRMS</a>, operated by NASA’s Earth Science Data and Information System (ESDIS).</li>
-  <li><a href="https://registry.opendata.aws/noaa-jpss/">NOAA NESDIS</a> · JPSS VIIRS Enterprise Fire, NOAA Open Data Dissemination.</li>
+<ul class="feed-credits" role="list" data-feed-credits={publication}>
+  <li>{firmsAcknowledgement}</li>
+  <li><a href={noaa}>NOAA NESDIS</a> · JPSS VIIRS Enterprise Fire, NOAA Open Data Dissemination. {noaaProcessing}</li>
   <li><a href="https://lsa-saf.eumetsat.int/en/data/products/fire-products/">EUMETSAT LSA SAF</a> · MSG-IODC FRP-PIXEL (Demonstration, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
-  <li>Contains modified <a href="https://sentinels.copernicus.eu/web/sentinel/terms-conditions">Copernicus Sentinel data</a> 2026.</li>
-  <li><a href="https://fsiforestfire.gov.in/">Forest Survey of India</a> · Official dispatch example.</li>
+  <li>Contains modified <a href={sentinel}>Copernicus Sentinel data</a> <span data-sentinel-year>{currentYear}</span>.</li>
 </ul>
+
+<script>
+  import { openPublication } from "../lib/fire-map/publication";
+  const credits = document.querySelector<HTMLElement>("[data-feed-credits]");
+  const endpoint = credits?.dataset.feedCredits;
+  if (credits && endpoint) void (async () => {
+    try {
+      const publisher = openPublication(endpoint, location.href);
+      const rights = await publisher.version(await publisher.latest()).rights();
+      const sentinel = rights.upstream.find(item => item.id === "cdse");
+      const years = sentinel?.credit.match(/^Contains modified Copernicus Sentinel data (\d{4}(?:–\d{4})?)\.$/);
+      if (years) credits.querySelector("[data-sentinel-year]")!.textContent = years[1];
+    } catch {
+      // Keep the build-year credit if the publication is unavailable.
+    }
+  })();
+</script>
 
 <style>
   .feed-credits {

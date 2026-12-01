@@ -11,23 +11,25 @@ import SourceFreshness from "../../components/SourceFreshness.astro";
 import { asset } from "../../lib/paths";
 import { publication as snapshot, mapHost } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
-import { ccBy, firms, lsaSaf, noaa, sentinel, source, terrainCredit, terrainLicence, terrainNotice, wc } from "../../lib/credits";
+import { ccBy, firms, lsaSaf, noaa, noaaProcessing, sentinel, source, terrainCredit, terrainLicence, terrainNotice, wc } from "../../lib/credits";
 
 const title = "Fire Map data";
 const description = "Versioned downloads, source freshness and the terms that apply to satellite observations, derived data and map layers.";
 const rights = [
-  { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Credit LANCE FIRMS, operated by NASA’s ESDIS. Observations and derived products may be published with the citation." },
-  { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: "Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination." },
+  { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Use NASA’s FIRMS acknowledgement when publishing observations or derived products." },
+  { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: `Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination. ${noaaProcessing}` },
   { dataset: "Copernicus Sentinel-3", url: sentinel, terms: "Free to use with attribution", use: "Credit modified output as “Contains modified Copernicus Sentinel data” and include the observation year." },
   { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted Meteosat products and derivatives." },
   { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
   { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
   { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used for the Fire Map overview." },
   { dataset: "Copernicus DEM GLO-90", url: terrainLicence, terms: "Full, Free & Open licence", use: `Detailed relief ${terrainCredit}. ${terrainNotice}.` },
-  { dataset: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright", terms: "ODbL", use: "Credit OpenStreetMap contributors for basemap use and apply share-alike terms to derived databases." },
-  { dataset: "Google Open Buildings", url: "https://sites.research.google/open-buildings/", terms: "CC BY 4.0 or ODbL", use: "Credit Google Open Buildings and follow the terms of the chosen licence. Outside beta scope." },
-  { dataset: "World Database on Protected Areas", url: "https://www.protectedplanet.net/en/legal", terms: "Display only, no redistribution", use: "Keep off the map until the publisher permits display. Omit source data from downloads and feeds." },
-  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "Use permitted geometry on the server only. The publication policy allows assigned names and Local Government Directory codes." },
+  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "Used on our server only to name the state and district. No Survey of India geometry is published." },
+];
+const unused = [
+  ["OpenStreetMap", "https://www.openstreetmap.org/copyright", "ODbL"],
+  ["Google Open Buildings", "https://sites.research.google/open-buildings/", "CC BY 4.0 or ODbL"],
+  ["World Database on Protected Areas", "https://www.protectedplanet.net/en/legal", "Display only, no redistribution"],
 ];
 ---
 <AtlasPage page="data" {title} {description}>
@@ -70,12 +72,20 @@ const rights = [
   <AtlasSection id="rights" title="Licences and publication rights">
     <Prose>
       <p>Open FIMRA’s own derived data are licensed under <Link href={ccBy}>Creative Commons Attribution 4.0 (CC BY 4.0)</Link>. Displays and downloads retain the provenance and credit of each input dataset. The source terms still apply to material drawn from those datasets.</p>
-      <p>Detections are filtered to India on the server. Points show detections in tree cover outside confirmed fixed heat sites. The summary tables count all observations in scope, including ones with an unknown tree-cover class.</p>
+      <p>Detections are selected for India on the server. Selection near borders and coasts is approximate. Points show detections in tree cover outside confirmed fixed heat sites. The summary tables count all observations in scope, including ones with an unknown tree-cover class.</p>
     </Prose>
     <div class="reading-note">
       <SpecTable caption="Upstream sources and terms" columns={["Dataset", "Terms", "Publication and credit"]}>
         {rights.map(({ dataset, url, terms, use }) => <tr>
           <th scope="row"><Link href={url}>{dataset}</Link></th><td>{terms}</td><td>{use}</td>
+        </tr>)}
+      </SpecTable>
+    </div>
+    <div class="reading-note">
+      <h3>Not used on the public Fire Map</h3>
+      <SpecTable caption="Other datasets and their terms" columns={["Dataset", "Terms"]}>
+        {unused.map(([dataset, url, terms]) => <tr>
+          <th scope="row"><Link href={url}>{dataset}</Link></th><td>{terms}</td>
         </tr>)}
       </SpecTable>
     </div>
