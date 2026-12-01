@@ -1,0 +1,394 @@
+"""Build and atomically publish versioned Fire Map datasets."""
+
+import argparse
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+from publication_formats import (
+    FILES,
+    changed_points,
+    daily,
+    has_activity,
+    map_layers,
+    monthly,
+)
+from publication_rights import MASK_SHA256, MASK_VERSION, rights
+from publication_rows import (
+    SOURCES,
+    as_datetime,
+    compact,
+    freshness,
+    observations,
+    settings,
+    utc_text,
+)
+from shapely import prepare
+from shapely.geometry import shape
+
+# Bump when changing cached formats or publication selection.
+SCHEMA_VERSION = 1
+DAY = timedelta(days=1)
+MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
+
+
+def digest(value):
+    return hashlib.sha256(compact(value).encode("utf-8")).hexdigest()
+
+
+def sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def read_json(path):
+    with path.open(encoding="utf-8") as file:
+        return json.load(file)
+
+
+def write_json(path, value):
+    path.write_text(compact(value) + "\n", encoding="utf-8")
+
+
+def sync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_tree(path):
+    for directory, _, files in os.walk(path, topdown=False):
+        folder = Path(directory)
+        for file in files:
+            entry = folder / file
+            if entry.stat().st_nlink == 1:
+                sync(entry)
+        sync(folder)
+
+
+@contextmanager
+def publisher_lock(root):
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".publisher.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def natural_earth_mask(path):
+    if sha256(path) != MASK_SHA256:
+        raise ValueError("Country mask checksum differs from the pinned Natural Earth release")
+    features = read_json(path)["features"]
+    geometry, = (feature["geometry"] for feature in features if feature["properties"]["ADM0_A3"] == "IND")
+    mask = shape(geometry)
+    if not mask.is_valid or mask.is_empty or mask.geom_type not in {"Polygon", "MultiPolygon"}:
+        raise ValueError("Invalid polygon in the country mask")
+    prepare(mask)
+    return mask
+
+
+def month_before(day, count):
+    ordinal = day.year * 12 + day.month - 1 - count
+    year, month = divmod(ordinal, 12)
+    return day.replace(year=year, month=month + 1, day=1)
+
+
+def dates(start, end):
+    return (start + timedelta(days=offset) for offset in range((end - start).days))
+
+
+def inventory(path, names):
+    return {name: {"sha256": sha256(path / name), "bytes": (path / name).stat().st_size} for name in names}
+
+
+def artifact(path, build):
+    if not path.exists():
+        if not path.parent.exists():
+            path.parent.mkdir()
+            sync(path.parent.parent)
+        with tempfile.TemporaryDirectory(prefix=".tmp-", dir=path.parent) as temp:
+            stage = Path(temp) / "artifact"
+            stage.mkdir()
+            build(stage)
+            write_json(stage / "files.json", inventory(stage, FILES))
+            sync_tree(stage)
+            stage.rename(path)
+            sync(path.parent)
+    return path
+
+
+def link_downloads(stage, path, relative, files):
+    target = stage / relative
+    target.mkdir(parents=True)
+    for name, info in read_json(path / "files.json").items():
+        os.link(path / name, target / name)
+        files[f"{relative}/{name}"] = info
+
+
+def day_builds(db, root, start, end, policy, threshold, sites, mask):
+    revisions = db.execute("""
+        SELECT day, array_agg(relation || ':' || revision::text ORDER BY relation) AS tokens
+        FROM fire_map_publish_days WHERE day >= %s AND day < %s GROUP BY day
+    """, (start, end)).fetchall()
+    tokens = {row["day"]: row["tokens"] for row in revisions}
+    first = db.execute("""
+        SELECT observed_at::date AS day FROM detections
+        WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND source = ANY(%s)
+        ORDER BY observed_at LIMIT 1
+    """, (as_datetime(start), as_datetime(end), list(SOURCES))).fetchone()
+    first_day = first["day"] if first else end
+    builds = {}
+    for day in dates(first_day, end):
+        key = digest([policy, tokens.get(day)])
+        stamp = day.isoformat()
+        path = root / ".publisher" / "days" / stamp / key
+        start_at = as_datetime(day)
+
+        rows = observations(db, start_at, start_at + DAY, threshold, sites, mask)
+        builds[stamp] = artifact(path, partial(daily, rows=rows))
+    return builds
+
+
+def month_builds(root, days, first_month):
+    groups = {}
+    for stamp, path in days.items():
+        month = stamp[:7]
+        if month >= first_month:
+            groups.setdefault(month, []).append(path)
+    builds = {}
+    for month, paths in groups.items():
+        key = digest([str(day.relative_to(root)) for day in paths])
+        path = root / ".publisher" / "months" / month / key
+        builds[month] = artifact(path, partial(monthly, days=paths))
+    return builds
+
+
+def unchanged_observations(old_days, days):
+    # Starting an empty day or aging old downloads out of retention does
+    # not reset the cutoff during a feed outage.
+    return (
+        all(old_days[stamp] == days[stamp] for stamp in old_days.keys() & days.keys())
+        and not any(has_activity(days[stamp]) for stamp in days.keys() - old_days.keys())
+    )
+
+
+def download_days(days, daily_start, months):
+    return {stamp: path for stamp, path in days.items() if stamp >= daily_start or stamp[:7] in months}
+
+
+def write_changes(stage, previous, old_days, days):
+    totals = {"added": 0, "updated": 0, "removed": 0}
+    with (stage / "changes.ndjson.gz").open("wb") as file, \
+            gzip.GzipFile(filename="", fileobj=file, mode="wb", compresslevel=5, mtime=0) as changes:
+        for day in sorted(old_days.keys() | days.keys()):
+            old, new = old_days.get(day), days.get(day)
+            if old == new:
+                continue
+            for entry in changed_points(old, new):
+                totals[entry["op"]] += 1
+                changes.write((compact(entry) + "\n").encode("utf-8"))
+    return {"previous_version": previous, "points": totals, "file": "changes.ndjson.gz"}
+
+
+def retained_versions(root, latest, keep):
+    versions = root / "v"
+    retained = []
+    while latest and len(retained) < keep:
+        path = versions / latest
+        if not (path / ".state.json").is_file():
+            break
+        retained.append(path)
+        latest = read_json(path / ".state.json")["previous_version"]
+    return retained
+
+
+def prune(root, latest, keep):
+    versions = root / "v"
+    retained = retained_versions(root, latest, keep)
+    paths = set()
+    for version in retained:
+        state = read_json(version / ".state.json")
+        paths.update(state["days"].values())
+        paths.update(state["months"].values())
+    expired = [directory for directory in versions.iterdir()
+               if directory not in retained and (directory / ".state.json").is_file()]
+    if expired:
+        with tempfile.TemporaryDirectory(prefix="stage-prune-", dir=root / ".publisher") as trash:
+            for directory in expired:
+                directory.rename(Path(trash) / directory.name)
+            sync(versions)
+    for kind in ("days", "months"):
+        for period in (root / ".publisher" / kind).glob("*"):
+            for path in period.iterdir():
+                if path.is_dir() and str(path.relative_to(root)) not in paths:
+                    shutil.rmtree(path)
+            if not any(period.iterdir()):
+                period.rmdir()
+
+
+def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36):
+    with publisher_lock(root), db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        db.execute("SET LOCAL TIME ZONE 'UTC'")
+        db.execute("SET LOCAL work_mem = '16MB'")
+        db.execute("SET LOCAL jit = off")
+        if db.execute("SELECT EXISTS (SELECT FROM workspaces) AS agency").fetchone()["agency"]:
+            raise ValueError("The publisher requires a dedicated database with no agency workspaces")
+        work = root / ".publisher"
+        for abandoned in work.glob("stage-*"):
+            shutil.rmtree(abandoned)
+        for kind in ("days", "months"):
+            (work / kind).mkdir(parents=True, exist_ok=True)
+        sync(work)
+
+        threshold, sites = settings(db)
+        policy = digest([SCHEMA_VERSION, mask_version, threshold, sites])
+        current_file = root / "latest.json"
+        previous = read_json(current_file)["version"] if current_file.is_file() else None
+        previous_path = root / "v" / previous if previous else None
+        state = read_json(previous_path / ".state.json") if previous_path else {}
+        old_days = {key: root / value for key, value in state.get("days", {}).items()}
+
+        day_start = cutoff.date() - (day_count - 1) * DAY
+        map_start = (cutoff - timedelta(days=7)).date()
+        month_floor = month_before(cutoff.date(), month_count - 1)
+        first = min(day_start, map_start, month_floor)
+        last = cutoff.date() + DAY
+        days = day_builds(db, root, first, last, policy, threshold, sites, mask)
+        months = month_builds(root, days, month_floor.isoformat()[:7])
+        feeds = freshness(db, cutoff)
+        data_cutoff = cutoff
+        polls = [feed for feed in feeds["feeds"] if feed["kind"] == "poll"]
+        retain_map = (bool(previous_path) and bool(polls) and all(feed["status"] == "failed" for feed in polls)
+                      and state["policy"] == policy and unchanged_observations(old_days, days))
+        if retain_map:
+            data_cutoff = datetime.fromisoformat(state["map_as_of"])
+        state_data = {
+            "policy": policy,
+            "days": {stamp: str(path.relative_to(root)) for stamp, path in days.items()},
+            "months": {stamp: str(path.relative_to(root)) for stamp, path in months.items()},
+            "daily_start": day_start.isoformat(),
+            "map_as_of": utc_text(data_cutoff),
+            "as_of": utc_text(cutoff),
+        }
+        cycle = digest([state_data, feeds])
+        if state.get("cycle") == cycle:
+            prune(root, previous, keep)
+            return previous
+        version = cutoff.strftime("%Y%m%dT%H%M%SZ") + "-" + digest([cycle, previous])[:20]
+
+        version_root = root / "v"
+        version_root.mkdir(exist_ok=True)
+        published = version_root / version
+        # If a process died after promoting the version but before replacing
+        # the pointer, the completed directory can be adopted on retry.
+        if not published.exists():
+            with tempfile.TemporaryDirectory(prefix="stage-", dir=work) as temp:
+                stage = Path(temp) / "version"
+                stage.mkdir()
+                files = {}
+                for stamp, path in days.items():
+                    if stamp >= day_start.isoformat():
+                        link_downloads(stage, path, f"daily/{stamp}", files)
+                for stamp, path in months.items():
+                    link_downloads(stage, path, f"monthly/{stamp}", files)
+                if retain_map:
+                    for file in MAP_FILES:
+                        os.link(previous_path / file, stage / file)
+                    map_budget = read_json(previous_path / "manifest.json")["map_budget"]
+                else:
+                    map_budget = map_layers(stage, [path for stamp, path in days.items()
+                                                    if stamp >= map_start.isoformat()], data_cutoff)
+                old_downloads = download_days(old_days, state["daily_start"], state["months"]) if previous else {}
+                downloads = download_days(days, state_data["daily_start"], months)
+                changes = write_changes(stage, previous, old_downloads, downloads)
+                write_json(stage / "freshness.json", feeds)
+                write_json(stage / "rights.json", rights())
+                files.update(inventory(stage, [*MAP_FILES, "rights.json", "freshness.json", changes["file"]]))
+                write_json(stage / "manifest.json", {
+                    "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
+                    "map_as_of": utc_text(data_cutoff), "classification": threshold,
+                    "country_mask": mask_version,
+                    "map_budget": map_budget, "changes": changes, "files": files, **rights(),
+                })
+                write_json(stage / ".state.json", {**state_data, "cycle": cycle, "previous_version": previous})
+                sync_tree(stage)
+                stage.rename(published)
+                sync(version_root)
+                sync(work)
+        # Only the pointer varies at this location. The whole version is now
+        # addressable even if a client reads the pointer during replacement.
+        pointer = {
+            "version": version, "generated_at": utc_text(cutoff), "map_as_of": utc_text(data_cutoff),
+            **{key: f"v/{version}/{name}" for key, name in {
+                "manifest": "manifest.json", "freshness": "freshness.json", "rights": "rights.json",
+                "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
+            }.items()},
+            "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
+            "map_budget": read_json(published / "manifest.json")["map_budget"],
+        }
+        temporary_pointer = root / ".latest.json"
+        write_json(temporary_pointer, pointer)
+        sync(temporary_pointer)
+        temporary_pointer.replace(current_file)
+        sync(root)
+        prune(root, version, keep)
+        return version
+
+
+def env_number(name, default, minimum, maximum):
+    count = int(os.environ.get(name, default))
+    if not minimum <= count <= maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return count
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("once", "watch"))
+    args = parser.parse_args()
+    if os.environ.get("FIMRA_PROFILE") != "public":
+        parser.error("Set FIMRA_PROFILE=public to publish")
+    root = Path(os.environ["FIMRA_PUBLISH_DIR"])
+    mask = natural_earth_mask(Path(os.environ["FIMRA_PUBLISH_MASK"]))
+    interval = env_number("FIMRA_PUBLISH_INTERVAL", 300, 60, 86400)
+    keep = env_number("FIMRA_PUBLISH_KEEP_VERSIONS", 12, 2, 288)
+    days = env_number("FIMRA_PUBLISH_DAILY_DAYS", 1096, 1, 3660)
+    months = env_number("FIMRA_PUBLISH_MONTHLY_MONTHS", 36, 1, 120)
+
+    while True:
+        cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
+        started = time.monotonic()
+        try:
+            with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
+                version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months)
+            print(f"Fire Map {version} ready in {time.monotonic() - started:.1f}s", flush=True)
+        except (psycopg.Error, OSError, ValueError, RuntimeError) as error:
+            # Connection errors may include configuration details. Log only
+            # their class so credentials cannot enter the publisher log.
+            if isinstance(error, psycopg.Error):
+                detail = f" (SQLSTATE {error.sqlstate})" if error.sqlstate else ""
+            else:
+                detail = f" ({error})"
+            print(f"Fire Map publish failed: {type(error).__name__}{detail}", flush=True)
+            if args.mode == "once":
+                return 1
+        if args.mode == "once":
+            return 0
+        time.sleep(interval - time.time() % interval)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

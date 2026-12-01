@@ -61,12 +61,16 @@ maintenance commands require the agency profile.
 
 `GET /healthz` and `GET /readyz` report process and database health. If
 `FIMRA_PUBLISH_DIR` points to a dedicated directory of approved public files,
-`/published/<file>` serves read-only files with a Last-Modified validator,
-byte range support and `Cache-Control: public, no-cache` so caches
-revalidate before reuse. Directory listings are disabled. Cross-origin
+`/published/<file>` serves read-only files with byte range support.
+`latest.json` is cached for 15 seconds. Files under versioned paths are
+immutable. Other approved files use Last-Modified revalidation.
+Directory listings are disabled. Cross-origin
 GET, HEAD and their preflights are enabled for these files only. Set
 `FIMRA_PUBLISH_ORIGINS` to comma-separated origins to restrict browser reads.
 It defaults to `*`. The public profile has no dynamic data API.
+
+See [Publishing](../geo-worker/README.md#publishing) for the snapshot
+publisher, version layout, download schemas and retention.
 
 See the [public Compose stack](../../deploy/README.md#public-fire-map-stack)
 for the separate database, migrations and Caddy origin. See the

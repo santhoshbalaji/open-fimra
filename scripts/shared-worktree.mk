@@ -43,6 +43,7 @@ override DB_COMPOSE := $(SHARED_COMPOSE)
 override GEO_COMPOSE := env FIMRA_DB_NAME=$(FIMRA_DB_NAME) FIMRA_DB_USER=$(FIMRA_DB_USER) FIMRA_DB_PASSWORD=$(FIMRA_DB_PASSWORD) \
 	docker compose --env-file /dev/null -p open-fimra-geo-$(WORKTREE_ID) -f deploy/compose/compose.geo.yml
 override PUBLIC_PROFILE_DB := $(FIMRA_DB_NAME)__public
+override PUBLISHER_DB := $(FIMRA_DB_NAME)__publisher
 override WIZARD_DB := $(FIMRA_DB_NAME)__wizard
 override WALK_DB := $(FIMRA_DB_NAME)__wizard_web
 override FORMS_WALK_DB := $(FIMRA_DB_NAME)__forms_web
@@ -50,7 +51,7 @@ override SUBMISSION_EXPORT_DB := $(FIMRA_DB_NAME)__sub_export
 override MOBILE_DB := $(FIMRA_DB_NAME)__mobile
 
 # Only the explicitly listed databases are ever dropped.
-worktree-databases = $(FIMRA_DB_NAME),$(PUBLIC_PROFILE_DB),$(WIZARD_DB),$(WALK_DB),$(FORMS_WALK_DB),$(SUBMISSION_EXPORT_DB),$(MOBILE_DB)
+worktree-databases = $(FIMRA_DB_NAME),$(PUBLIC_PROFILE_DB),$(PUBLISHER_DB),$(WIZARD_DB),$(WALK_DB),$(FORMS_WALK_DB),$(SUBMISSION_EXPORT_DB),$(MOBILE_DB)
 shared-db = $(SHARED_COMPOSE) exec -T db psql -Xq -U $(FIMRA_DB_USER) -d postgres -v ON_ERROR_STOP=1 \
 	-v base=$(FIMRA_DB_NAME) -v worktree=$(WORKTREE_ID) -v action=$(1) -v databases=$(2) < scripts/shared-db.sql
 recreate-db = $(call shared-db,recreate,$(1))
