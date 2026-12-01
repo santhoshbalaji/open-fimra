@@ -1,9 +1,9 @@
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
 import { snapshotLabel } from "../live";
-import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, nationalBounds, pointCell, pointZoom,
+import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
   type Camera, type Cartography, type Cell, type Layer } from "./cartography";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
-  type Feed, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
+  type Feed, type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 const sourceName = (source: Source) => sourceLabels[publicSources[source]] ?? source;
@@ -44,7 +44,7 @@ function external(href: string, label: string) {
 }
 
 function readState(params: URLSearchParams) {
-  const hours = params.get("window") === "168" ? 168 : 24;
+  const hours = ["7d", "168"].includes(params.get("window") ?? "") ? 168 : 24;
   const age = Number(params.get("age"));
   const source = params.get("source") as Source;
   const confidence = params.get("confidence") as Confidence;
@@ -58,7 +58,7 @@ function readState(params: URLSearchParams) {
     confidence: ["high", "nominal", "low"].includes(confidence) ? confidence : "",
     camera: camera.length === 3 && camera.every(Number.isFinite) && camera[0] >= cameraBounds[0][0] && camera[0] <= cameraBounds[1][0] &&
       camera[1] >= cameraBounds[0][1] && camera[1] <= cameraBounds[1][1] && camera[2] >= 2 && camera[2] <= 15
-      ? { lng: camera[0], lat: camera[1], zoom: camera[2] } : null,
+      ? { lng: camera[0], lat: camera[1], zoom: Math.min(camera[2], maxZoom) } : null,
     layers: new Set<Layer>(layerParams === null ? defaultLayers : layers.filter(layer => layerParams.split(",").includes(layer))),
     id: id && /^\d+$/.test(id) ? id : "",
   };
@@ -69,13 +69,14 @@ function cameraFrom(cartography: Cartography): Camera {
   return { lng, lat, zoom: cartography.map.getZoom() };
 }
 
-function feedStatus(feeds: Feed[]) {
+function feedStatus(feeds: Feed[], enabled: boolean | undefined) {
+  if (enabled === false) return "Not enabled";
   const live = feeds.filter(feed => feed.kind === "poll");
-  if (!live.length) return feeds.length ? "Archive" : "No report";
+  if (!live.length) return feeds.length && enabled === undefined ? "Archive" : "No report";
   if (live.some(feed => feed.status === "failed" || feed.last_success_at &&
     Date.now() - Date.parse(feed.last_success_at) >= pollStaleAfter)) return "Delayed";
   if (live.some(feed => feed.status === "succeeded")) return "Current";
-  return "Awaiting poll";
+  return "No report";
 }
 
 function hotspotSymbol(point: HotspotFeature, cutoff: number) {
@@ -156,7 +157,7 @@ export function startFireMap(root: HTMLElement) {
   function writeState(push: boolean) {
     const url = new URL(location.href);
     for (const [key, value] of Object.entries({
-      window: state.hours === 168 ? "168" : "",
+      window: state.hours === 168 ? "7d" : "",
       age: state.age === state.hours ? "" : String(state.age),
       source: state.source,
       confidence: state.confidence,
@@ -170,19 +171,21 @@ export function startFireMap(root: HTMLElement) {
     if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
   }
 
-  function metadata(feeds: Feed[]) {
+  function metadata({ feeds, enabled_sources: enabled }: Freshness) {
     const strip = find("[data-map-feeds]");
     strip.replaceChildren();
+    let delayed = false;
     for (const source of Object.keys(publicSources) as Source[]) {
       const rows = feeds.filter(row => row.source === source);
-      const status = feedStatus(rows);
+      const status = feedStatus(rows, enabled?.[source]);
+      delayed ||= status === "Delayed";
       const newest = rows.map(row => row.newest_observation_at ?? "").sort().at(-1);
       const item = element("li");
       item.dataset.status = status.toLowerCase();
-      const icon = element("span", ({ Current: "●", Delayed: "▲", Archive: "■", "Awaiting poll": "○", "No report": "○" })[status]);
+      const icon = element("span", ({ Current: "●", Delayed: "▲", Archive: "■", "Not enabled": "⊘", "No report": "○" })[status]);
       icon.setAttribute("aria-hidden", "true");
       item.append(icon, element("strong", shortSource[source]), element("span", status));
-      if (newest) {
+      if (newest && status !== "Not enabled") {
         const timestamp = time(newest);
         timestamp.title = timestamp.textContent ?? "";
         timestamp.textContent = elapsed(newest);
@@ -191,7 +194,7 @@ export function startFireMap(root: HTMLElement) {
       strip.append(item);
     }
     strip.hidden = false;
-    return feeds.some(feed => feed.kind === "poll" && feedStatus([feed]) === "Delayed");
+    return delayed;
   }
 
   function updateList(message?: string) {
@@ -199,7 +202,8 @@ export function startFireMap(root: HTMLElement) {
       ? document.activeElement.dataset.hotspot : undefined;
     const cutoff = Date.parse(version!.snapshot.map_as_of);
     find("[data-list-count]").textContent = message ??
-      `${number.format(visiblePoints.length)} tree-cover hotspots in view`;
+      (visiblePoints.length ? `${number.format(visiblePoints.length)} tree-cover hotspots in view` : "No tree-cover hotspots in view.");
+    find("[data-list-empty]").hidden = Boolean(message || visiblePoints.length);
     const rows = visiblePoints.slice(0, limit).map(point => {
       const p = point.properties;
       const row = element("li");
@@ -325,7 +329,7 @@ export function startFireMap(root: HTMLElement) {
     const budget = initialLayers(snapshot);
     const zoom = mapReady ? cartography!.map.getZoom() : state.camera?.zoom ?? 4;
     const bounds = mapReady ? cartography!.map.getBounds() : undefined;
-    const wantWeek = state.hours === 168 && (zoom >= pointZoom || forceLoad);
+    const wantWeek = state.hours === 168 && (zoom >= pointZoom || forceLoad || !!state.id);
     const weekBounds = bounds ? [Math.floor(bounds.getWest()), Math.floor(bounds.getSouth()),
       Math.ceil(bounds.getEast()), Math.ceil(bounds.getNorth())].join(",") : "65,4,101,40";
     const wantDay = state.hours === 24 && (budget.points || forceLoad || zoom >= pointZoom || !!state.id);
@@ -379,7 +383,7 @@ export function startFireMap(root: HTMLElement) {
       const empty = wantDensity && density.length === 0 && points.length === 0 && !state.source;
       const filtered = Boolean(state.source || state.confidence || state.age !== state.hours);
       status("empty", empty);
-      status("no-results", !empty && filtered && !grouped.size && !visiblePoints.length);
+      status("no-results", !empty && filtered && (wantDensity || pointsReady) && !grouped.size && !visiblePoints.length);
       status("error", false);
     } catch {
       if (token !== update || active !== version) return;
@@ -404,9 +408,15 @@ export function startFireMap(root: HTMLElement) {
   }
 
   function startCartography() {
+    function syncView() {
+      const { lat, lng, zoom } = cameraFrom(cartography!);
+      find("[data-map-view]").textContent =
+        `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${lng.toFixed(2)}° E · z${zoom.toFixed(1)}`;
+    }
     try {
       cartography ??= makeCartography(find("[data-map-surface]"), state.camera, theme(), {
         moved: () => {
+          syncView();
           if (settingView) return;
           state.camera = cameraFrom(cartography!);
           writeState(false);
@@ -418,6 +428,7 @@ export function startFireMap(root: HTMLElement) {
       void cartography.loaded.then(() => {
         cartography!.setTheme(theme());
         mapReady = true;
+        syncView();
         root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
         void refresh();
       });
@@ -440,7 +451,7 @@ export function startFireMap(root: HTMLElement) {
       if (token !== attempt) return;
       version = next;
       const stale = Date.now() - Date.parse(next.snapshot.map_as_of) >= publicationStaleAfter;
-      const delayed = metadata(freshness.feeds);
+      const delayed = metadata(freshness);
       const original = `Map cutoff ${snapshotLabel(next.snapshot.map_as_of)} (${elapsed(next.snapshot.map_as_of)}).`;
       find("[data-map-cutoff]").replaceChildren("Map cutoff ", time(next.snapshot.map_as_of), ` · ${elapsed(next.snapshot.map_as_of)}`);
       status("delayed", stale || delayed, stale ? `The published map is stale. ${original}` :
@@ -525,7 +536,7 @@ export function startFireMap(root: HTMLElement) {
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) {
     button.addEventListener("click", () => {
       const map = cartography!.map;
-      if (button.dataset.zoom === "india") map.fitBounds(nationalBounds, { padding: 52 });
+      if (button.dataset.zoom === "india") map.fitBounds(nationalBounds, { padding: nationalPadding });
       else if (button.dataset.zoom === "in") map.zoomIn();
       else map.zoomOut();
     });
@@ -534,7 +545,7 @@ export function startFireMap(root: HTMLElement) {
     state = readState(new URLSearchParams(location.search));
     settingView = true;
     if (cartography && state.camera) cartography.map.jumpTo({ center: [state.camera.lng, state.camera.lat], zoom: state.camera.zoom });
-    else if (cartography) cartography.map.fitBounds(nationalBounds, { padding: 52, duration: 0 });
+    else if (cartography) cartography.map.fitBounds(nationalBounds, { padding: nationalPadding, duration: 0 });
     settingView = false;
     syncControls();
     void refresh();

@@ -41,39 +41,69 @@ filters apply to points because the aggregate files have no confidence
 dimension. Low and unknown observations share a hollow core.
 
 The cutoff is stale after two hours. A failed poll or six hours since a
-poll's last success is reported as delayed. These display thresholds apply
+poll's last success is reported as delayed. A source marked `false` in
+`freshness.json`'s `enabled_sources` is shown as “Not enabled”. An enabled
+source without a poll report is shown as “No report”. Older publications
+without the field continue to show the status based on their feed records.
+These display thresholds apply
 to publication and feed health. The newest observation can be older after a
 successful poll. All ages refer to the original published timestamps.
 
 The 650 KB cold-load budget includes scripts, fonts, cartography and required
-data. The client reserves up to 110,000 compressed bytes for resolution 3
+data. The client reserves up to 60,000 compressed bytes for resolution 3
 and 24 h points combined, and checks the publisher's flags as well as the
 measured byte sizes. Oversize files wait for explicit loading or zoom.
 Caddy compresses the site and JSON/GeoJSON/CSV publication files. FlatGeobuf
 is served without compression so byte offsets remain valid.
 
+## Shareable map URLs
+
+| Key | Value |
+| --- | --- |
+| `window` | `7d` selects seven days. The default is 24 hours. Existing `168` links still work. |
+| `age` | Oldest observation in hours, one of `6`, `24`, `72` or `168` within the selected window. The default is the full window. |
+| `source` | `firms`, `noaa_nodd`, `cdse` or `lsasaf`. |
+| `confidence` | `high`, `nominal` or `low` (includes unknown). |
+| `layers` | Comma-separated keys from `density`, `hotspots`, `hillshade`, `tree`. Omit for all layers or use an empty value for none. |
+| `hotspot` | Numeric hotspot ID within the window, filters and loaded area. |
+| `view` | Comma-separated longitude, latitude and zoom. Omit for the national view. |
+
+The national seven-day view loads density first. Zoom in or use “Load
+additional observations” to request the indexed points for the current view.
+
 ## Basemap assets
 
-The site build ships a compact derivative of the 0.6 `india-v1` reference
-build. Natural Earth 1:10m land, coastlines, rivers and lakes are simplified
-and quantized. A reduced Web Mercator ETOPO 2022 hillshade is colourized once
-per theme. Physical labels are placed in the site from named landforms and
-water bodies. No boundaries or upstream data services are loaded.
+The site ships simplified Natural Earth 1:10m land, coast, rivers and lakes
+covering 43–122° E and 8° S–52° N. The land rings supply the coastline.
+A reduced Web Mercator ETOPO 2022 hillshade from the 0.6 `india-v1`
+reference build blends into the vector colors at its edges and fades away
+between zooms 6.5 and 8. Physical labels identify landforms and water bodies.
+The vector file is about 78 KB gzip. The national relief is 13 KB for light
+mode and 6 KB for dark mode. The map draws physical geography only.
 
 To regenerate the national assets, run the following from the repository
-root with Shapely 2.1, Pillow and NumPy installed. Move the placement JSON
-to `apps/site/src/assets/fire-map/`.
+root with Shapely 2.1, Pillow and NumPy installed. Get the
+`ne_10m_land.geojson`, `ne_10m_rivers_lake_centerlines.geojson` and
+`ne_10m_lakes.geojson` files from the
+[Natural Earth v5.1.2 release](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson).
 
 ```sh
-python apps/site/scripts/compact-basemap.py /path/to/india-v1/public apps/site/public/fire-map
+python apps/site/scripts/compact-basemap.py /path/to/india-v1/public /path/to/natural-earth apps/site/public/fire-map
 mv apps/site/public/fire-map/etopo-placement.json apps/site/src/assets/fire-map/
 ```
 
-The three optional close-zoom WorldCover overlays come from the approved
-design's light tree-cover rasters. They were resized to 480 px wide or tall
-and re-encoded as WebP. The design's Copernicus DEM GLO-30 hillshades add local terrain detail in
-the same three landscapes. Both overlays load only when a landscape is in
-view at zoom 9 or closer. Credits appear on the map and Data.
+To regenerate the optional close-zoom overlays, add
+`--landscapes /path/to/design-v4/mock/assets/data/landscapes` to the same command.
+The map uses the design's Copernicus DEM GLO-30 hillshade at up to 1,536 px and
+ESA WorldCover 2021 canopy at up to 960 px. Both blend into the underlying
+map around their edges and load only when their landscape is in view at zoom
+8.5 or closer. The maximum zoom is 13.
+
+| Lazy asset pair | Light | Dark |
+| --- | ---: | ---: |
+| Satpura Range | 328 KB | 331 KB |
+| Nilgiri Hills | 348 KB | 351 KB |
+| Lushai Hills | 239 KB | 242 KB |
 
 ## Checks
 

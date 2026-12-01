@@ -62,12 +62,39 @@ export async function checkFireMap({ browser, axe, sizes }) {
         assert.ok(bytes > 0 && bytes <= 650_000, `Fire Map first load was ${bytes} bytes`);
         console.log(`Fire Map ${viewport.width}px ${color} cold load: ${bytes} bytes`);
         const canvas = page.locator(".maplibregl-canvas");
+        const feeds = page.getByRole("list", { name: "Source freshness" });
+        const quiet = feeds.getByRole("listitem").filter({ hasText: "Sentinel-3" });
+        const disabled = feeds.getByRole("listitem").filter({ hasText: "EUMETSAT" });
+        await quiet.getByText("No report", { exact: true }).waitFor();
+        await disabled.getByText("Not enabled", { exact: true }).waitFor();
+        assert.notEqual(await quiet.locator("[aria-hidden=true]").textContent(),
+          await disabled.locator("[aria-hidden=true]").textContent(), "The freshness icons are distinct");
         await page.getByText("Observations grouped in hexagons", { exact: true }).waitFor();
         await axe(page, `live Fire Map ${viewport.width}px ${color}`);
         await capture(page, `national-${viewport.width}-${color}`);
 
+        // Centre the canvas on inland terrain beyond the old 39° N crop.
+        await page.goto(mapUrl + "?view=90,42,5&layers=");
+        await ready(page);
+        const image = (await canvas.screenshot()).toString("base64");
+        const land = await page.evaluate(async image => {
+          const png = await fetch(`data:image/png;base64,${image}`).then(res => res.blob()).then(createImageBitmap);
+          const sample = new OffscreenCanvas(1, 1).getContext("2d");
+          return [[0.67, 0.08], [0.5, 0.5]].map(([x, y]) => {
+            sample.drawImage(png, Math.floor(png.width * x), Math.floor(png.height * y), 1, 1, 0, 0, 1, 1);
+            const rgb = sample.getImageData(0, 0, 1, 1).data.slice(0, 3);
+            return "#" + Array.from(rgb, channel => channel.toString(16).padStart(2, "0")).join("");
+          });
+        }, image);
+        const landColor = color === "light" ? "#efece3" : "#18252c";
+        assert.deepEqual(land, [landColor, landColor], "Land fills the view beyond the national relief frame");
+
+        requests.length = 0;
         await page.goto(mapUrl + "?view=78.38,22.46,9");
         await ready(page);
+        assert.ok(requests.some(url => url.endsWith(`satpura-relief-${color}.webp`)), "Landscape reads its local hillshade");
+        assert.ok(requests.some(url => url.endsWith("satpura-tree.webp")), "Landscape reads its local WorldCover");
+        assert.ok(!requests.some(url => /etopo-|nilgiris-|lushai-/.test(url)), "Landscape skips national relief and offscreen imagery");
         await capture(page, `landscape-${viewport.width}-${color}`);
         await page.goto(mapUrl + "?view=78.38,22.46,13");
         await ready(page);
@@ -100,6 +127,21 @@ export async function checkFireMap({ browser, axe, sizes }) {
     }
 
     const { page, context } = await newPage();
+    await page.goto(mapUrl + "?window=7d&age=72&source=firms&confidence=nominal&layers=density,hotspots,tree&hotspot=4&view=78.40,22.42,12");
+    await ready(page);
+    assert.ok(await page.getByRole("radio", { name: "7 d" }).isChecked());
+    assert.equal(await page.getByRole("slider", { name: "Oldest observation" }).getAttribute("aria-valuetext"), "72 hours");
+    assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "firms");
+    assert.equal(await page.getByLabel("Hotspot confidence").inputValue(), "nominal");
+    assert.deepEqual(await page.locator("[name=layer]:checked").evaluateAll(inputs => inputs.map(input => input.value)),
+      ["density", "hotspots", "tree"]);
+    assert.equal(await page.locator("[data-map-view]").textContent(), "22.42° N, 78.40° E · z12.0");
+    assert.equal(await page.locator("button[data-hotspot='4']").getAttribute("aria-pressed"), "true");
+    await page.getByText("18.6 MW", { exact: true }).waitFor();
+    await page.goto(mapUrl + "?window=168");
+    await ready(page);
+    assert.ok(await page.getByRole("radio", { name: "7 d" }).isChecked(), "Previously shared links restore the weekly window");
+
     const [cellLat, cellLng] = cellToLatLng(latLngToCell(22.46, 78.38, 3));
     await page.goto(mapUrl + `?view=${cellLng},${cellLat},5.5`);
     await ready(page);

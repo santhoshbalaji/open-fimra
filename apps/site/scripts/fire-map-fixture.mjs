@@ -102,7 +102,7 @@ export async function buildPublication(dir, mode = "live") {
     files[path] = { bytes: 0 };
   }
   const asOf = new Date(now - 3_720_000).toISOString();
-  const feeds = sources.map((source, i) => ({
+  const feeds = ["firms", "noaa_nodd"].map((source, i) => ({
     source, kind: "poll", product: "Synthetic",
     status: mode === "stale" && i === 0 ? "failed" : "succeeded",
     last_success_at: asOf, newest_observation_at: asOf,
@@ -113,7 +113,9 @@ export async function buildPublication(dir, mode = "live") {
     upstream: [{ id: "firms", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
       terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" }],
   };
-  await writeFile(join(maps, "freshness.json"), JSON.stringify({ feeds, as_of: time }));
+  await writeFile(join(maps, "freshness.json"), JSON.stringify({
+    feeds, as_of: time, enabled_sources: { firms: true, noaa_nodd: true, cdse: true, lsasaf: false },
+  }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(dir, "latest.json"), JSON.stringify({
@@ -121,6 +123,6 @@ export async function buildPublication(dir, mode = "live") {
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
     map_budget: { overview_initial: true, points_24h_initial: true,
-      overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 175_000 : gzipSync(dayJson).length },
+      overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   }));
 }
