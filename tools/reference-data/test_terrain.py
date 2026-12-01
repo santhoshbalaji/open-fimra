@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
@@ -13,7 +14,7 @@ from pmtiles.tile import TileType
 
 from basemap import spatial_ref
 from sources import fingerprint
-from terrain import build_archives, mercator, relief, tile_feather, WORLD
+from terrain import build, mercator, relief, tile_feather, WORLD
 from terrain_dem import tile_names
 from terrain_publish import archive_name, LAYERS, publish
 
@@ -55,47 +56,53 @@ class TerrainTests(unittest.TestCase):
 
     def check_publication(self, root):
         bounds = (74.0, 15.0, 75.5, 16.5)
-        land = root / "land.geojson"
+        reference = root / "reference"
+        (reference / "analysis").mkdir(parents=True)
+        (reference / "public").mkdir()
+        land = reference / "public/land.geojson"
         ring = [[74.0, 15.0], [74.8, 15.0], [74.8, 16.5], [74.0, 16.5], [74.0, 15.0]]
         land.write_text(json.dumps({"type": "FeatureCollection", "features": [{
             "type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]},
         }]}))
         dem = raster(np.tile(np.linspace(0, 6000, 640, dtype=np.float32), (640, 1)), bounds)
         trees = raster(np.full((640, 640), 80, dtype=np.float32), bounds)
-        build = root / "build"
-        build.mkdir()
+        dem_path = root / "dem.tif"
+        gdal.Translate(str(dem_path), dem).Close()
+        gdal.Translate(str(reference / "analysis/tree-cover.tif"), trees).Close()
         version = "synthetic-v1"
-        build_archives(dem, trees, land, build, root, version, bounds, zooms=(8, 9))
+        with patch("terrain.dem_tiles", return_value=[dem_path]):
+            build(reference, root / "builds", version, bounds)
+        directory = root / "builds" / version
         files = {}
         for layer in LAYERS:
             name = archive_name(layer, version)
-            archive = build / name
+            archive = directory / name
             files[name] = fingerprint(archive)
             reader = Reader(MemorySource(archive.read_bytes()))
             self.assertEqual(reader.header()["tile_type"], TileType.WEBP)
-            self.assertEqual((reader.header()["min_zoom"], reader.header()["max_zoom"]), (8, 9))
+            self.assertEqual((reader.header()["min_zoom"], reader.header()["max_zoom"]), (5, 10))
             tile = Image.open(BytesIO(reader.get(9, *tile_at(74.65, 15.75, 9))))
             transparent, opaque = tile.getchannel("A").getextrema()
             self.assertEqual(transparent, 0)
             self.assertGreater(opaque, 0)
             self.assertIsNone(reader.get(9, *tile_at(75.3, 15.75, 9)))
 
-        manifest = build / "manifest.json"
-        manifest.write_text(json.dumps({"version": version, "files": files}))
+        manifest = directory / "manifest.json"
+        self.assertEqual(json.loads(manifest.read_text())["files"], files)
         root = root / "published"
-        paths = publish(build, root)
+        paths = publish(directory, root)
         pointer_path = root / "basemap/latest.json"
         pointer = pointer_path.read_text()
         self.assertEqual(json.loads(pointer), {"version": version, **paths})
-        self.assertEqual(publish(build, root), paths)
-        archive = build / archive_name("tree", version)
+        self.assertEqual(publish(directory, root), paths)
+        archive = directory / archive_name("tree", version)
         archive.write_bytes(archive.read_bytes() + b"modified")
         with self.assertRaisesRegex(ValueError, "differs from build manifest"):
-            publish(build, root)
+            publish(directory, root)
         files[archive.name] = fingerprint(archive)
         manifest.write_text(json.dumps({"version": version, "files": files}))
         with self.assertRaisesRegex(ValueError, "immutable"):
-            publish(build, root)
+            publish(directory, root)
         self.assertEqual(pointer_path.read_text(), pointer)
 
 

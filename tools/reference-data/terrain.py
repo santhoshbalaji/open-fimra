@@ -23,6 +23,7 @@ WORLD = 2 * math.pi * 6378137
 TILE_SIZE = 256
 ZOOMS = range(5, 11)
 FEATHER = 60_000
+ELEVATION_NODATA = -9999
 DEM_LICENCE = (
     "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/"
     "copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19"
@@ -133,13 +134,13 @@ def webp(value, alpha):
         return output.getvalue()
 
 
-def build_archives(dem, trees, land, output, scratch, version, bounds, zooms=ZOOMS):
+def build_archives(dem, trees, land, output, scratch, version, bounds):
     west, south, east, north = bounds
     extent = (*mercator(west, south), *mercator(east, north))
-    finest, pixel, _ = tile_grid(extent, max(zooms))
-    levels = max(zooms) - min(zooms)
+    finest, pixel, _ = tile_grid(extent, max(ZOOMS))
+    levels = len(ZOOMS) - 1
     elevation = project_raster(dem, scratch / "elevation.tif", finest, pixel, levels,
-                               output_type=gdal.GDT_Float32, nodata=np.nan)
+                               output_type=gdal.GDT_Float32, nodata=ELEVATION_NODATA)
     canopy = project_raster(trees, scratch / "canopy.tif", finest, pixel, levels,
                             output_type=gdal.GDT_Byte, nodata=255)
     projected = gdal.VectorTranslate("", str(land), format="MEM", dstSRS="EPSG:3857")
@@ -152,9 +153,10 @@ def build_archives(dem, trees, land, output, scratch, version, bounds, zooms=ZOO
     mask.FlushCache()
     with ExitStack() as stack:
         archives = {kind: stack.enter_context(write(output / archive_name(kind, version))) for kind in METADATA}
-        for z in zooms:
+        for z in ZOOMS:
+            previous_counts = {kind: archive.addressed_tiles for kind, archive in archives.items()}
             grid, pixel, tiles = tile_grid(extent, z)
-            level = max(zooms) - z
+            level = max(ZOOMS) - z
             coast = level_band(mask, level + 1)
             tree_band = level_band(canopy, level)
             height = level_band(elevation, level)
@@ -176,28 +178,31 @@ def build_archives(dem, trees, land, output, scratch, version, bounds, zooms=ZOO
                 tree = webp((82, 183, 136), envelope * np.clip(fraction, 0, 1))
                 if tree:
                     archives["tree"].write_tile(tileid, tree)
-                heights = tile_window(height, left + x - 1, top + y - 1, TILE_SIZE + 2, np.nan)
+                heights = tile_window(height, left + x - 1, top + y - 1, TILE_SIZE + 2, ELEVATION_NODATA)
+                heights = np.where(heights == ELEVATION_NODATA, np.nan, heights)
                 # Mercator spacing is larger than ground spacing by sec(latitude).
                 ground_step = (pixel / np.cosh(northings * (2 * math.pi / WORLD)))[:, None]
                 brightness, alpha = relief(heights, ground_step)
                 shade = webp(brightness[:, :, None], envelope * alpha)
                 if shade:
                     archives["terrain"].write_tile(tileid, shade)
+            for kind, archive in archives.items():
+                if archive.addressed_tiles == previous_counts[kind]:
+                    raise ValueError(f"No visible {kind} tiles at zoom {z}")
             print(f"Finished zoom {z} ({len(tiles)} candidate tiles)", flush=True)
         for kind, archive in archives.items():
-            if not archive.addressed_tiles:
-                raise ValueError(f"No visible {kind} tiles in the requested area")
             archive.finalize({
                 "tile_type": TileType.WEBP, "tile_compression": Compression.NONE,
                 **{f"{key}_e7": round(value * 1e7) for key, value in zip(
                     ("min_lon", "min_lat", "max_lon", "max_lat"), bounds)},
                 "center_lon_e7": round((west + east) * 5e6), "center_lat_e7": round((south + north) * 5e6),
-                "center_zoom": min(zooms),
+                "center_zoom": min(ZOOMS),
             }, METADATA[kind])
 
 
 def build(reference, root, version, bounds):
     start = time.monotonic()
+    root.mkdir(parents=True, exist_ok=True)
     destination = root / version
     if destination.exists():
         raise ValueError(f"Terrain version already exists: {destination}")
@@ -212,8 +217,8 @@ def build(reference, root, version, bounds):
         scratch = Path(temporary)
         stage = Path(stage_root) / version
         stage.mkdir()
-        dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
-        build_archives(dem, str(trees), land, stage, scratch, version, bounds)
+        with gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=ELEVATION_NODATA) as dem:
+            build_archives(dem, str(trees), land, stage, scratch, version, bounds)
         files = {path.name: fingerprint(path) for path in sorted(stage.iterdir())}
         manifest = {
             "version": version, "bounds_wgs84": bounds, "zooms": list(ZOOMS), "files": files,
