@@ -15,6 +15,21 @@ function buildRootSite(dist, dataUrl, hostUrl = "") {
   assert.equal(build.status, 0, "Root site build");
 }
 
+async function countHotspotPixels(canvas) {
+  const image = (await canvas.screenshot()).toString("base64");
+  return canvas.page().evaluate(async image => {
+    const png = await fetch(`data:image/png;base64,${image}`).then(res => res.blob()).then(createImageBitmap);
+    const sample = new OffscreenCanvas(png.width, png.height).getContext("2d");
+    sample.drawImage(png, 0, 0);
+    const { data } = sample.getImageData(0, 0, png.width, png.height);
+    let pixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > data[i + 1] + 28 && data[i] > data[i + 2] + 20) pixels++;
+    }
+    return pixels;
+  }, image);
+}
+
 export async function checkPagesNotice(browser) {
   const dist = await mkdtemp(join(tmpdir(), "fire-map-pages-"));
   const host = "https://maps.example.invalid/map/";
@@ -127,7 +142,12 @@ export async function checkFireMap({ browser, axe, sizes }) {
         const landColor = color === "light" ? "#efece3" : "#18252c";
         assert.deepEqual(land, [landColor, landColor], "Land fills the view beyond the national relief frame");
 
-        await page.goto(mapUrl + "?view=74.8,15.65,9&layers=hillshade,tree");
+        await Promise.all([
+          ...["terrain", "tree"].map(layer => page.waitForResponse(response =>
+            response.url().endsWith(`synthetic-${layer}.pmtiles`) && response.status() === 206 &&
+            /^bytes [1-9]/.test(response.headers()["content-range"] ?? ""))),
+          page.goto(mapUrl + "?view=74.8,15.65,9&layers=hillshade,tree"),
+        ]);
         await ready(page);
         for (const layer of ["terrain", "tree"]) {
           const ranges = terrainRanges.filter(([url]) => url.endsWith(`synthetic-${layer}.pmtiles`)).map(([, range]) => range);
@@ -147,6 +167,23 @@ export async function checkFireMap({ browser, axe, sizes }) {
           await page.getByLabel("Hillshade", { exact: true }).uncheck();
           await menu.click();
           assert.notDeepEqual(reliefOnly, await canvas.screenshot(), "The hillshade toggle removes relief");
+
+          // Keep density off to isolate the hotspot colours from the hexagons.
+          for (const zoom of [7, 9]) {
+            await page.goto(mapUrl + `?view=74.8,15.65,${zoom}&layers=hotspots,hillshade,tree`);
+            await ready(page);
+            const count = page.locator("[data-list-count]");
+            const listed = await count.textContent();
+            assert.match(listed, /^[1-9][\d,]* tree-cover hotspots in view$/);
+            const hotspotPixels = await countHotspotPixels(canvas);
+            await menu.click();
+            await page.locator("[name=layer][value=hotspots]").uncheck();
+            await menu.click();
+            await page.waitForURL(url => url.searchParams.get("layers") === "hillshade,tree");
+            assert.equal(await count.textContent(), listed);
+            assert.ok(hotspotPixels > await countHotspotPixels(canvas) + 80,
+              `Hotspot symbols draw over the basemap at z${zoom} in ${color} theme (${listed})`);
+          }
         }
         await page.goto(mapUrl + "?view=78.38,22.46,13");
         await ready(page);

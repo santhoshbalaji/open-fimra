@@ -35,7 +35,9 @@ const physicalLabels = [
   ["Western Ghats", 75, 15.8], ["Nilgiri Hills", 76.62, 11.55], ["Lushai Hills", 92.72, 23.48],
   ["Arabian Sea", 67.8, 15.1, true], ["Bay of Bengal", 87.2, 15, true], ["Indian Ocean", 82, 7.4, true],
 ] as const;
-const terrainStart = 6.5;
+const terrainStart = 5;
+const reliefFullZoom = 6;
+const overviewFadeEnd = 7;
 let protocol: Protocol | undefined;
 
 const featureCollection = <T extends Point | Polygon, P>(features: Feature<T, P>[] = []): FeatureCollection<T, P> =>
@@ -254,7 +256,8 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     if (header.tileType !== TileType.Webp && header.tileType !== TileType.Png) return;
     protocol.add(archive);
     map.addSource(layer, { type: "raster", url: `pmtiles://${url}`, tileSize: 256 });
-    map.addLayer({ id: layer, type: "raster", source: layer, minzoom: terrainStart - 0.25,
+    // Keep the raster basemap below water, density cells and hotspot symbols.
+    map.addLayer({ id: layer, type: "raster", source: layer, minzoom: terrainStart,
       paint: { "raster-fade-duration": 0 },
     }, layer === "terrain" && map.getLayer("tree") ? "tree" : "water");
     updateTerrain();
@@ -264,6 +267,7 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     const showHillshade = enabled.has("hillshade");
     const showTree = enabled.has("tree");
     const hasRelief = Boolean(map.getLayer("terrain"));
+    const relief = palette.relief[currentTheme];
     if (showHillshade) {
       const url = asset(`fire-map/etopo-${currentTheme}.webp`);
       const overview = map.getSource<ImageSource>("hillshade");
@@ -276,26 +280,29 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
         overview.updateImage({ url });
       }
       overviewTheme = currentTheme;
-      map.setPaintProperty("hillshade", "raster-opacity",
-        ["interpolate", ["linear"], ["zoom"], terrainStart, 1, 8, hasRelief ? 0.24 : 0.68]);
+      // Detailed relief is transparent on flat ground. Retain the overview
+      // beneath it and ease it back once the detailed layer reaches full strength.
+      map.setPaintProperty("hillshade", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
+        reliefFullZoom, 1, overviewFadeEnd, hasRelief ? relief.overviewOpacity : 0.68]);
     }
     if (map.getLayer("hillshade")) visibility(["hillshade"], showHillshade);
     if (hasRelief) {
       visibility(["terrain"], showHillshade);
       map.setPaintProperty("terrain", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
-        terrainStart, 0, 8, currentTheme === "light" ? 0.92 : 0.77]);
+        terrainStart, 0, reliefFullZoom, relief.detailOpacity]);
+      map.setPaintProperty("terrain", "raster-brightness-min", relief.shadowBrightness);
     }
     if (map.getLayer("tree")) {
       visibility(["tree"], showTree);
       map.setPaintProperty("tree", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
-        terrainStart, 0, 8, currentTheme === "light" ? 0.38 : 0.29]);
+        terrainStart + 0.5, 0, reliefFullZoom + 0.5, currentTheme === "light" ? 0.38 : 0.29]);
       map.setPaintProperty("tree", "raster-brightness-max", currentTheme === "light" ? 0.55 : 1);
     }
     requestTerrain();
   }
 
   function requestTerrain() {
-    if (!requestedTerrain && map.getZoom() >= terrainStart - 0.25 &&
+    if (!requestedTerrain && map.getZoom() >= terrainStart &&
         (enabled.has("hillshade") || enabled.has("tree"))) {
       requestedTerrain = true;
       void terrainUrls().then(urls => {

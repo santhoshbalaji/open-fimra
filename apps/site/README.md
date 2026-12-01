@@ -80,8 +80,9 @@ The site ships simplified Natural Earth 1:10m land, coast, rivers and lakes
 covering 43–122° E and 8° S–52° N. The land rings supply the coastline.
 A reduced Web Mercator ETOPO 2022 hillshade from the `india-v1` reference
 build blends into the vector colors at its edges. Copernicus GLO-90 relief
-and WorldCover tree cover blend in from zoom 6.5 to 8. The archives contain
-256 px tiles through tile zoom 10. MapLibre reuses the finest tiles at
+fades in from map zoom 5 to 6, and WorldCover tree cover from 5.5 to 6.5.
+The ETOPO backdrop eases back between zoom 6 and 7. The archives contain
+256 px tiles at tile zooms 5 through 10. MapLibre reuses the finest tiles at
 closer views up to the map's zoom limit of 13. Physical labels identify
 landforms and water bodies.
 The vector file is about 78 KB gzip. The national relief is 13 KB for light
