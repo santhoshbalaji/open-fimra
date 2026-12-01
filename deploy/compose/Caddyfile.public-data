@@ -17,7 +17,9 @@
 		}
 		@fullResponse not header Range *
 		encode @fullResponse gzip
-		reverse_proxy public-api:8080
+		reverse_proxy public-api:8080 {
+			header_down -X-Content-Type-Options
+		}
 	}
 
 	@health {
@@ -38,5 +40,10 @@
 
 	handle {
 		respond 404
+	}
+
+	handle_errors {
+		header Cache-Control no-store
+		respond "{http.error.status_text}" {http.error.status_code}
 	}
 }

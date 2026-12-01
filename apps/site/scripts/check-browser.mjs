@@ -158,7 +158,7 @@ async function checkSatellitePlayback() {
     const requested = await sceneTransfers(page);
     assert.ok(requested.some(pathname => pathname.includes("satellite-scene")));
     assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
-    assert.equal(await pass.getByRole("button", { name: "Pause pass" }).count(), 1);
+    await pass.getByRole("button", { name: "Pause pass" }).waitFor();
     if (illustrationCaptures) {
       // A frame midway through playback shows the scan lines and the newly visible hotspots.
       await page.waitForTimeout(5100);
