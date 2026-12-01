@@ -3,6 +3,7 @@
 | Folder | Contents |
 |---|---|
 | `compose/` | Docker Compose files for the public Fire Map, development stack and agency geo worker. |
+| `scripts/` | Public database backups, restore drills, health checks and load replay. |
 
 ## Public Fire Map stack
 
@@ -25,7 +26,6 @@ Configure any satellite feeds to enable using the environment example. The
 profile and links to the feed settings.
 
 ```sh
-docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml config --quiet
 docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml up -d --build --wait
 ```
 
@@ -47,6 +47,221 @@ before populating the directory.
 
 To stop the stack and keep its data, run
 `docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml down`.
+
+## Public launch
+
+The maintainer runs the data-only stack on the origin host. GitHub Pages
+serves `https://fimra.cloud`. The browser reads the published files from
+`https://data.fimra.cloud/published/` through Cloudflare.
+
+### Start the origin
+
+Use a dedicated Compose project and a private `.env.public` based on
+`compose/public/.env.example`. Set `FIMRA_PUBLIC_CORS_ORIGINS=https://fimra.cloud`,
+`FIMRA_PUBLIC_DB_PASSWORD`, `FIMRA_INGEST_BOUNDS` and the absolute paths
+`FIMRA_PUBLISH_DIR`, `FIMRA_PUBLISH_MASK` and `FIMRA_REFERENCE_DIR`. On the
+arm64 Mac, set `FIMRA_PUBLIC_DB_IMAGE=imresamu/postgis:17-3.5`. The host
+loopback port is `18205` unless `FIMRA_PUBLIC_WEB_PORT` is set. Enable the
+approved feeds in the env file. The reference data and mask must be in place
+for enrichment and publishing to start. See the [geo worker guide](../services/geo-worker/README.md#publishing).
+
+From the repository root on the launch host, use Docker Compose 2.24.4 or
+newer. The second Compose file selects the data-only Caddy config and removes
+the site build mount, so the origin can start without an Astro build.
+
+```sh
+docker compose -p open-fimra-public --env-file .env.public \
+  -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+  --profile enrichment --profile publishing up -d --build --wait
+```
+
+Caddy accepts GET and HEAD on `/published/*` and `/healthz`. It caps request
+bodies at 1 KB, adds `nosniff`, a no-referrer policy and framing protection,
+and returns 404 for the site and API routes. `/healthz` checks Caddy.
+The host health script checks the private API and its database. Browser
+requests use simple GETs and single byte ranges. The CORS allowlist governs
+which sites can read responses from browser scripts. The files are public.
+
+### Configure Cloudflare
+
+1. Create one public Tunnel hostname, `data.fimra.cloud`, pointing to
+   `http://public-web:8080` when `cloudflared` joins the public Compose network.
+   If `cloudflared` runs directly on the Mac, use `http://127.0.0.1:18205`
+   with the configured host port. Use a final `http_status:404` ingress rule
+   for a locally managed tunnel. Set zone SSL/TLS encryption to **Full** and
+   use HTTPS for public requests. The tunnel forwards HTTP on the local hop.
+   Keep the public API and database on the private Compose network. [Cloudflare Tunnel origin settings](https://developers.cloudflare.com/tunnel/troubleshooting/https-origins/)
+2. Add a Cache Rule with expression
+   `(http.host eq "data.fimra.cloud" and starts_with(http.request.uri.path, "/published/") and http.request.method in {"GET" "HEAD"})`.
+   Set **Eligible for cache**. For Edge TTL, use the origin cache-control
+   header and bypass caching if it is absent. Set Browser TTL to **Respect
+   origin**. Keep the default cache key, which includes the browser's `Origin`
+   header. Keep **Always Online** off so the pointer's stale-on-error policy
+   can apply. The pointer is fresh for 60 seconds, with 30 seconds of
+   stale-while-revalidate and 300 seconds of stale-if-error. Versioned files
+   are immutable for one year. Keep `.fgb` responses uncompressed and
+   confirm `Content-Length` on a full response and `206` on a range read.
+   Use the same default key on cold and warm measurements. [Cache Rule settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/), [default cache keys](https://developers.cloudflare.com/cache/how-to/cache-keys/), [range behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
+3. Add one rate-limiting rule for `http.host eq "data.fimra.cloud"` and
+   paths starting with `/published/`. Count by source IP. Start with
+   **120 requests per 10 seconds**, and **Block** for 10 seconds. Confirm
+   ordinary map sessions stay below the limit and verify a `429` during a
+   controlled staging check. [Cloudflare rate-limiting rules](https://developers.cloudflare.com/waf/rate-limiting-rules/)
+4. Keep optional analytics, injected scripts and cookie-setting challenges
+   off for the public site and data host. Review the privacy notice against
+   the actual settings before enabling the map.
+
+### Back up the database and test recovery
+
+Run these from the deployment checkout with Python 3.9 or later and Docker
+Compose. Use a private directory outside the checkout that is dedicated to
+this installation. The examples use `/srv/fire-map/backups`. On the Mac,
+use the absolute path chosen for the launch host. Pass `--project` if the
+Compose project has a different name.
+
+```sh
+python3 deploy/scripts/public-ops.py --env-file .env.public --backup-dir /srv/fire-map/backups backup
+python3 deploy/scripts/public-ops.py --env-file .env.public --backup-dir /srv/fire-map/backups restore-test
+```
+
+The backup uses the credentials from the Compose environment file inside
+`public-db`. It writes a custom-format dump to a temporary file and verifies
+its table of contents with `pg_restore --list` before renaming it atomically.
+Retention keeps the newest backup for each of 14 UTC days and 8 ISO weeks.
+A dump can cover both a daily and weekly slot. Schedule a daily backup and
+keep an off-host copy of completed dumps. Store a protected copy of the
+deployment environment file and reference inputs separately.
+
+The restore drill uses the newest completed dump and the running database's
+PostGIS image. It restores into a uniquely named container with fresh storage
+and no network. It checks the migrations, PostGIS extension, absence of
+agency workspaces, and counts for detections, enrichment and ingest runs.
+The drill removes the container and its data volume. Run it before launch
+and after database upgrades.
+
+Backups cover the public database. The published directory can be
+regenerated by the publisher using the restored database, reference inputs
+and country mask, so it is excluded from the backups.
+
+### Monitor the host
+
+```sh
+python3 deploy/scripts/public-ops.py --env-file .env.public --backup-dir /srv/fire-map/backups health
+```
+
+The script prints one line for each check and exits with status 1 if a check
+fails. It checks API readiness, the pointer generation time and map cutoff
+(two hours), the last successful poll of each enabled feed (six hours), free
+space for the published files and database volume (10 GiB each), and the
+newest backup (30 hours). For each enabled source it checks the published
+poll status and flags missing reports. Successful polls can record zero
+detections. Run `health --help` with the same global arguments to see the
+threshold options. To send failures to a webhook, set
+`FIMRA_PUBLIC_HEALTH_WEBHOOK_URL` in the scheduler's private environment.
+The script POSTs JSON with a `text` field containing the failed summaries.
+
+Run `health` every five minutes with cron, a LaunchAgent or a systemd timer.
+For cron, set `PATH` so the job finds Python and Docker.
+
+```cron
+*/5 * * * * /usr/bin/python3 /opt/open-fimra/deploy/scripts/public-ops.py --env-file /opt/open-fimra/.env.public --backup-dir /srv/fire-map/backups health
+```
+
+### Scheduler examples
+
+For macOS, this LaunchAgent plist runs the backup daily. Replace absolute
+paths for the deployment and the Docker CLI. For a separate health agent,
+change its label and action, and use `StartInterval` of `300` in place of
+`StartCalendarInterval`. Use the account that owns the running Docker context.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.openfimra.public-backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/python3</string>
+    <string>/opt/open-fimra/deploy/scripts/public-ops.py</string>
+    <string>--env-file</string><string>/opt/open-fimra/.env.public</string>
+    <string>--backup-dir</string><string>/srv/fire-map/backups</string>
+    <string>backup</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>
+</dict>
+</plist>
+```
+
+The Linux equivalent pairs `fimra-public-backup.service` with
+`fimra-public-backup.timer`. Set the user to an account with access to the
+public Docker deployment and backup directory.
+
+```ini
+# fimra-public-backup.service
+[Unit]
+Description=Back up the Open FIMRA public database
+
+[Service]
+Type=oneshot
+User=fimra
+ExecStart=/usr/bin/python3 /opt/open-fimra/deploy/scripts/public-ops.py --env-file /opt/open-fimra/.env.public --backup-dir /srv/fire-map/backups backup
+```
+
+```ini
+# fimra-public-backup.timer
+[Unit]
+Description=Daily Open FIMRA public database backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+### Check the origin and enable Pages
+
+Verify the public origin before setting the Pages variable. Check `/healthz`
+for `200`. Check `/`, `/map/`, `/readyz`, an API path and a private publisher
+path such as `/published/.latest.json` for `404`. A POST to a published file
+should return `405`. A HEAD request for `latest.json` should return the
+pointer cache policy and ETag, `Vary: Origin` and the site's CORS header with
+`Origin: https://fimra.cloud`. An unlisted origin receives no CORS grant.
+
+```sh
+data=https://data.fimra.cloud/published
+curl -fsSI -H 'Origin: https://fimra.cloud' "$data/latest.json"
+weekly=$(curl -fsS -H 'Origin: https://fimra.cloud' "$data/latest.json" | \
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["points_7d"])')
+curl -fsS -D - -o /dev/null -H 'Origin: https://fimra.cloud' -H 'Range: bytes=0-7' "$data/$weekly"
+python3 deploy/scripts/public-load.py "$data/" --clients 8
+```
+
+The replay starts concurrent clients with empty local caches. Each reads
+`latest.json`, the national overview, 24-hour points and two byte ranges of
+the pinned seven-day FlatGeobuf. It reports p50/p95 latency per file category
+and across the whole session, errors and any Cloudflare cache statuses. For a
+cold CDN comparison, use an unpublished staging test on its own route or a
+new version that the edge has yet to cache. Repeat with the same client count
+and record the warm results. Keep client counts below the public rate limit
+for ordinary latency measurements.
+
+Review `/privacy/`, `/terms/` and the data credits with the live hosting
+settings. In the GitHub repository's **Settings → Secrets and variables →
+Actions → Variables**, set `FIRE_MAP_DATA_URL` to
+`https://data.fimra.cloud/published/`. Leave `FIRE_MAP_HOST_URL` unset unless
+there is a separate page to link to from the host notice. Run the **Public
+site** workflow on `main` to publish the change, then open `/map/` and
+`/data/` on `fimra.cloud`. Confirm the map renders and zoomed seven-day views
+make successful range requests. To return to the host notice, clear
+`FIRE_MAP_DATA_URL` and run the same workflow.
 
 ### Fire Map terrain
 

@@ -411,6 +411,7 @@ check: token-check ## Run the repository checks that continuous integration runs
 	$(SHARED_COMPOSE) config --quiet
 	docker compose --env-file /dev/null -f deploy/compose/compose.geo.yml config --quiet
 	docker compose --env-file deploy/compose/public/.env.example -f deploy/compose/compose.public.yml config --quiet
+	docker compose --env-file deploy/compose/public/.env.example -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml config --quiet
 	@echo "Compose file is valid."
 
 # The standalone Dart SDK can check the output without fetching Flutter packages.

@@ -9,6 +9,8 @@ export const pages = {
   methods: { label: "Methods", path: "methods/" },
   data: { label: "Data", path: "data/" },
   design: { label: "Design", path: "design/" },
+  privacy: { label: "Privacy notice", path: "privacy/" },
+  terms: { label: "Terms of use", path: "terms/" },
 } as const;
 
 export type Page = keyof typeof pages;

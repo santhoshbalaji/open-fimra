@@ -109,8 +109,8 @@ export function openPublication(setting: string, page: string, request = fetch) 
   }
 
   return {
-    async latest() {
-      const snapshot = await json<Snapshot>(pointer.href, { cache: "no-cache" });
+    async latest(revalidate = false) {
+      const snapshot = await json<Snapshot>(pointer.href, { cache: revalidate ? "no-cache" : "default" });
       if (!snapshot.version || !Number.isFinite(Date.parse(snapshot.map_as_of)) ||
           !Number.isFinite(Date.parse(snapshot.generated_at))) throw new Error("Invalid publication pointer");
       return snapshot;

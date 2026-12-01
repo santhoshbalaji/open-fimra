@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -97,16 +99,28 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 			return
 		}
 		modified := info.ModTime()
+		etag := fmt.Sprintf(`"%x-%x"`, modified.UnixNano(), info.Size())
 		switch {
-		case name == "latest.json":
-			h.Set("Cache-Control", "public, max-age=15")
-			// Two complete publications can occur in the same second.
-			modified = time.Time{}
-		case strings.HasPrefix(name, "v/"):
+		case strings.HasPrefix(name, "v/") && strings.Contains(name[2:], "/"):
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		case path.Base(name) == "latest.json":
+			digest := sha256.New()
+			if _, err := io.Copy(digest, file); err != nil {
+				http.Error(w, "could not read publication pointer", http.StatusInternalServerError)
+				return
+			}
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				http.Error(w, "could not read publication pointer", http.StatusInternalServerError)
+				return
+			}
+			etag = fmt.Sprintf(`"%x"`, digest.Sum(nil))
+			h.Set("Cache-Control", "public, max-age=60, stale-while-revalidate=30, stale-if-error=300")
+			// A timestamp rounded to seconds cannot distinguish atomic pointer replacements.
+			modified = time.Time{}
 		default:
 			h.Set("Cache-Control", "public, no-cache")
 		}
+		h.Set("ETag", etag)
 		switch strings.ToLower(path.Ext(name)) {
 		case ".csv":
 			h.Set("Content-Type", "text/csv; charset=utf-8")

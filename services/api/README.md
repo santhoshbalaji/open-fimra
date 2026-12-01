@@ -62,12 +62,13 @@ maintenance commands require the agency profile.
 `GET /healthz` and `GET /readyz` report process and database health. If
 `FIMRA_PUBLISH_DIR` points to a dedicated directory of approved public files,
 `/published/<file>` serves read-only files with byte range support.
-`latest.json` is cached for 15 seconds. Files under versioned paths are
-immutable. Other approved files use Last-Modified revalidation.
-Directory listings are disabled. Cross-origin
-GET, HEAD and their preflights are enabled for these files only. Set
-`FIMRA_PUBLISH_ORIGINS` to comma-separated origins to restrict browser reads.
-It defaults to `*`. The public profile has no dynamic data API.
+`latest.json` is fresh for 60 seconds and uses a content ETag for revalidation.
+Versioned files use a one-year immutable cache policy, an ETag and Last-Modified.
+Other approved files revalidate before reuse. Directory listings are disabled.
+Set `FIMRA_PUBLIC_CORS_ORIGINS` to a comma-separated list of allowed browser
+origins. The fallback is `FIMRA_PUBLISH_ORIGINS` or `*`. The API accepts GET,
+HEAD and their preflights for the files. The data-host Caddy profile exposes
+GET and HEAD for browser requests using simple single-byte-range headers.
 
 See [Publishing](../geo-worker/README.md#publishing) for the snapshot
 publisher, version layout, download schemas and retention.

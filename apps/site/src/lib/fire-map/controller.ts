@@ -439,7 +439,7 @@ export function startFireMap(root: HTMLElement) {
     }
   }
 
-  async function load() {
+  async function load(revalidate = false) {
     const token = ++attempt;
     ++update;
     loading = true;
@@ -447,7 +447,7 @@ export function startFireMap(root: HTMLElement) {
     status("error", false);
     try {
       const publication = openPublication(root.dataset.endpoint!, location.href);
-      const next = publication.version(await publication.latest());
+      const next = publication.version(await publication.latest(revalidate));
       const [freshness, rights] = await Promise.all([next.freshness(), next.rights()]);
       if (token !== attempt) return;
       version = next;
@@ -509,7 +509,7 @@ export function startFireMap(root: HTMLElement) {
     void refresh();
   });
   loadLayers.addEventListener("click", () => { forceLoad = true; void refresh(); });
-  find("[data-map-retry]").addEventListener("click", () => { void load(); });
+  find("[data-map-retry]").addEventListener("click", () => { void load(true); });
   find("[data-clear-selection]").addEventListener("click", () => {
     const row = Array.from(list.querySelectorAll("button")).find(button => button.dataset.hotspot === state.id);
     choose("", false);
