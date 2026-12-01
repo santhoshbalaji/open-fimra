@@ -1,0 +1,126 @@
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { latLngToCell } from "h3-js";
+import { csvFormat } from "d3-dsv";
+
+export const fixtureTime = new Date("2026-04-14T10:00:00Z");
+const hour = 3_600_000;
+const ages = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"];
+const sources = ["firms", "noaa_nodd", "cdse"];
+const landscape = [78.38, 22.46];
+function point(id, coordinates, age, source, now, admin = false) {
+  return {
+    type: "Feature", geometry: { type: "Point", coordinates },
+    properties: {
+      hotspot_id: String(id), observed_at: new Date(now - age * hour).toISOString(),
+      source, tree_cover_share: 72.5, confidence: ["high", "nominal", "low"][id % 3],
+      state: admin ? "Demo State" : "", state_lgd_code: admin ? "999" : "",
+      district: admin ? "Demo District" : "", district_lgd_code: admin ? "9999" : "",
+    },
+  };
+}
+
+export async function buildPublication(dir, mode = "live") {
+  if (mode === "missing") {
+    await mkdir(dir, { recursive: true });
+    return;
+  }
+  const now = +fixtureTime - (mode === "stale" ? 31 * hour : 0);
+  const time = new Date(now).toISOString();
+  const version = "synthetic-" + mode;
+  const prefix = `v/${version}/`;
+  const maps = join(dir, prefix);
+  await mkdir(maps, { recursive: true });
+  const first = [point(1, landscape, 1, "firms", now, true),
+    point(2, [78.48, 22.51], 2, "noaa_nodd", now, true),
+    point(3, [78.34, 22.5], 12, "cdse", now, true), point(4, [78.4, 22.42], 52, "firms", now, true)];
+  const clustered = [[78.38, 22.46], [76.62, 11.55], [92.72, 23.48], [84, 18.5], [80.3, 24.4],
+    [74.8, 15.65], [86.9, 22.1], [73.3, 20.8], [77.2, 13.9], [94.1, 25.4], [77, 29.1],
+    [73.7, 25.7], [82.5, 25.1], [79.5, 11.1], [93.4, 27.1]];
+  // Deterministic spread across wire formats, age, duplicate cell counts and zooms.
+  let seed = 76;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  }
+  const extras = Array.from({ length: 7400 }, (_, i) => {
+    const [x, y] = clustered[i % clustered.length];
+    return point(i + 10, [x + (random() - 0.5) * 1.2, y + (random() - 0.5) * 0.94],
+      3 + random() * 154, sources[i % 3], now, i % 15 === 0);
+  });
+  const points = mode === "empty" ? [] : [...first, ...extras];
+  const day = { type: "FeatureCollection", features: points.filter(p => Date.parse(p.properties.observed_at) > now - 24 * hour) };
+  const week = { type: "FeatureCollection", features: points };
+  const dayJson = JSON.stringify(day);
+  await writeFile(join(maps, "hotspots-24h.geojson"), dayJson);
+  if (mode === "live") {
+    if (process.env.FIRE_MAP_FIXTURE_EXPORT) {
+      await writeFile(join(process.env.FIRE_MAP_FIXTURE_EXPORT, "hotspots-7d.geojson"),
+        JSON.stringify({ ...week, features: [...first, ...extras.filter(p => p.properties.hotspot_id % 25 === 0)] }));
+    } else {
+      await copyFile(new URL("./fixtures/hotspots-7d.fgb", import.meta.url), join(maps, "hotspots-7d.fgb"));
+    }
+  }
+  const h3 = {};
+  let overviewBytes = 0;
+  for (const resolution of [3, 4, 5, 6]) {
+    const counts = new Map();
+    for (const [i, { properties: p, geometry }] of points.entries()) {
+      const [lng, lat] = geometry.coordinates;
+      const id = latLngToCell(lat, lng, resolution);
+      const age = (now - Date.parse(p.observed_at)) / hour;
+      const bucket = ages[age < 6 ? 0 : age < 24 ? 1 : age < 72 ? 2 : 3];
+      for (const classification of ["in_tree_cover", i % 2 ? "outside_tree_cover" : "unclassified"]) {
+        const key = [id, classification, p.source, bucket].join(",");
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    const rows = [...counts].map(([key, value]) => [...key.split(","), value]);
+    const data = JSON.stringify({ resolution, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows });
+    if (resolution === 3) overviewBytes = gzipSync(data).length;
+    const file = `h3-r${resolution}.json`;
+    h3[resolution] = prefix + file;
+    await writeFile(join(maps, file), data);
+  }
+  const daily = new Map();
+  for (const { geometry, properties: p } of points) {
+    const date = p.observed_at.slice(0, 10);
+    if (!daily.has(date)) daily.set(date, []);
+    daily.get(date).push({
+      ...p, longitude: geometry.coordinates[0], latitude: geometry.coordinates[1],
+      satellite: p.source === "cdse" ? "Sentinel-3A" : "NOAA-20", scan_m: 375, track_m: 390, frp_mw: 18.6,
+      source_records: JSON.stringify([{ id: p.hotspot_id, source: p.source, product: "Synthetic VIIRS",
+        satellite: "NOAA-20", observed_at: p.observed_at }]),
+    });
+  }
+  const files = {};
+  for (const [date, records] of daily) {
+    const path = `daily/${date}/points.csv`;
+    await mkdir(join(maps, "daily", date), { recursive: true });
+    await writeFile(join(maps, path), csvFormat(records));
+    files[path] = { bytes: 0 };
+  }
+  const asOf = new Date(now - 3_720_000).toISOString();
+  const feeds = sources.map((source, i) => ({
+    source, kind: "poll", product: "Synthetic",
+    status: mode === "stale" && i === 0 ? "failed" : "succeeded",
+    last_success_at: asOf, newest_observation_at: asOf,
+  }));
+  const rights = {
+    notice: "Independent satellite monitor. For official guidance, consult the responsible authorities.",
+    derived_data: { credit: "Open FIMRA Fire Map", license: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+    upstream: [{ id: "firms", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
+      terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" }],
+  };
+  await writeFile(join(maps, "freshness.json"), JSON.stringify({ feeds, as_of: time }));
+  await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
+  await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
+  await writeFile(join(dir, "latest.json"), JSON.stringify({
+    version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
+    freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
+    points_7d: prefix + "hotspots-7d.fgb",
+    map_budget: { overview_initial: true, points_24h_initial: true,
+      overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 175_000 : gzipSync(dayJson).length },
+  }));
+}

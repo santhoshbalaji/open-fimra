@@ -15,7 +15,7 @@ import psycopg
 import pyarrow.parquet as pq
 from osgeo import gdal
 from psycopg.rows import dict_row
-from publication_formats import age_bucket, map_layers
+from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_rows import product_satellites, satellite_name
 from publish_fire_map import publish, read_json, sha256
 from shapely import box, from_wkb, prepare
@@ -100,6 +100,33 @@ class PublicationUnitTests(unittest.TestCase):
             self.assertEqual(read_json(path / "hotspots-24h.geojson")["features"], [])
             with gdal.OpenEx(str(path / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
                 self.assertEqual(flat.GetLayer().GetFeatureCount(), 0)
+
+    def test_map_formats_carry_optional_point_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            day = root / "day"
+            day.mkdir()
+            observed = NOW - timedelta(hours=1)
+            fields = {field: None for field in POINTS.names}
+            fields.update(hotspot_id="41", observed_at=observed, source="firms",
+                          longitude=78, latitude=22, tree_cover_share=74, confidence="n",
+                          state="Demo State", state_lgd_code="999")
+            daily(day, iter([
+                (observed, 22, 78, "in_tree_cover", "firms", fields),
+                (observed, 22, 79, "outside_tree_cover", "firms", None),
+            ]))
+            map_layers(root, [day], NOW)
+            features = read_json(root / "hotspots-24h.geojson")["features"]
+            self.assertEqual(len(features), 1)
+            props = features[0]["properties"]
+            self.assertEqual((props["confidence"], props["state"], props["state_lgd_code"]),
+                             ("n", "Demo State", "999"))
+            self.assertNotIn("district", props)
+            with gdal.OpenEx(str(root / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
+                feature = flat.GetLayer().GetNextFeature()
+                self.assertEqual(feature.GetField("confidence"), "n")
+                self.assertEqual(feature.GetField("state_lgd_code"), "999")
+                self.assertIsNone(feature.GetField("district"))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")

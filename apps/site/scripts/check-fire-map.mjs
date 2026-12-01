@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { cellToLatLng, latLngToCell } from "h3-js";
+import { join } from "node:path";
+import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { serveDist } from "./serve-dist.mjs";
+
+export async function checkFireMap({ browser, axe, sizes }) {
+  const root = await mkdtemp(join(tmpdir(), "fire-map-browser-"));
+  const captures = process.env.SITE_FIRE_MAP_CAPTURES;
+  const dist = join(root, "dist");
+  let mode = "live";
+  let server;
+  try {
+    if (captures) await mkdir(captures, { recursive: true });
+    for (const variant of ["live", "empty", "stale", "missing", "oversize"]) {
+      await buildPublication(join(root, variant), variant);
+    }
+    const build = spawnSync(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      stdio: "inherit",
+    });
+    assert.equal(build.status, 0, "Live site build");
+    ({ server } = await serveDist({ base: "/", directory: dist, published: () => join(root, mode) }));
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const mapUrl = url + "map/";
+    async function newPage(viewport = sizes.desktop, colorScheme = "light") {
+      const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(fixtureTime);
+      return { context, page };
+    }
+    async function capture(page, name) {
+      if (captures) await page.screenshot({ path: join(captures, `map-${name}.png`), scale: "css" });
+    }
+    async function ready(page) {
+      await page.locator("[data-map-tools]").first().waitFor();
+      await page.locator("[data-map-state=loading]").waitFor({ state: "hidden" });
+      await page.waitForLoadState("networkidle");
+    }
+    for (const viewport of Object.values(sizes)) {
+      for (const color of ["light", "dark"]) {
+        const { page, context } = await newPage(viewport, color);
+        const errors = [];
+        page.on("pageerror", e => errors.push(e.message));
+        page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+        const requests = [];
+        const finished = [];
+        page.on("request", request => requests.push(request.url()));
+        page.on("requestfinished", request => finished.push(request.sizes()));
+        await page.goto(mapUrl);
+        await ready(page);
+        assert.ok(requests.some(url => url.endsWith("h3-r3.json")), "National overview reads aggregate layer");
+        assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
+        assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
+        assert.ok(!requests.some(url => /fgb|\/daily\/|tree\.webp|relief-.*\.webp/.test(url)), "First load defers week, details and tree imagery");
+        assert.ok(requests.every(href => href.startsWith(url) || href.startsWith("blob:")), "No external map requests");
+        const bytes = (await Promise.all(finished)).reduce((sum, size) =>
+          sum + size.responseHeadersSize + size.responseBodySize, 0);
+        assert.ok(bytes > 0 && bytes <= 650_000, `Fire Map first load was ${bytes} bytes`);
+        console.log(`Fire Map ${viewport.width}px ${color} cold load: ${bytes} bytes`);
+        const canvas = page.locator(".maplibregl-canvas");
+        await page.getByText("Observations grouped in hexagons", { exact: true }).waitFor();
+        await axe(page, `live Fire Map ${viewport.width}px ${color}`);
+        await capture(page, `national-${viewport.width}-${color}`);
+
+        await page.goto(mapUrl + "?view=78.38,22.46,9");
+        await ready(page);
+        await capture(page, `landscape-${viewport.width}-${color}`);
+        await page.goto(mapUrl + "?view=78.38,22.46,13");
+        await ready(page);
+        await capture(page, `detail-${viewport.width}-${color}`);
+        const center = await canvas.evaluate(node => ({ x: node.clientWidth / 2, y: node.clientHeight / 2 }));
+        await canvas.hover({ position: center });
+        await page.locator(".fire-tooltip-content, .fire-tooltip .maplibregl-popup-content").waitFor();
+        await canvas.click({ position: center });
+        await page.getByText("18.6 MW", { exact: true }).waitFor();
+        assert.match(page.url(), /hotspot=1/);
+        assert.equal(await page.locator("button[data-hotspot='1']").getAttribute("aria-pressed"), "true");
+        await page.getByText("375 × 390 m", { exact: true }).waitFor();
+        await page.getByRole("link", { name: "Download the daily records (CSV)" }).waitFor();
+        await axe(page, `selected Fire Map ${viewport.width}px ${color}`);
+        await capture(page, `selected-${viewport.width}-${color}`);
+        if (viewport.width === 390) {
+          const handle = page.locator("[data-sheet-handle]");
+          assert.equal(await page.locator("[data-sheet]").getAttribute("data-snap"), "half");
+          await capture(page, `sheet-half-390-${color}`);
+          await handle.press("End");
+          assert.equal(await page.locator("[data-sheet]").getAttribute("data-snap"), "full");
+          await capture(page, `sheet-full-390-${color}`);
+          await handle.press("Escape");
+          assert.equal(await page.locator("[data-sheet]").getAttribute("data-snap"), "peek");
+          assert.equal(await handle.getAttribute("aria-expanded"), "false");
+        }
+        assert.deepEqual(errors, [], `Rendering errors at ${viewport.width} ${color}`);
+        await context.close();
+      }
+    }
+
+    const { page, context } = await newPage();
+    const [cellLat, cellLng] = cellToLatLng(latLngToCell(22.46, 78.38, 3));
+    await page.goto(mapUrl + `?view=${cellLng},${cellLat},5.5`);
+    await ready(page);
+    const canvas = page.locator(".maplibregl-canvas");
+    const center = await canvas.evaluate(node => ({ x: node.clientWidth / 2, y: node.clientHeight / 2 }));
+    await canvas.hover({ position: center });
+    await page.getByText(/observations in this cell/).waitFor();
+    await canvas.click({ position: center });
+    await page.waitForURL(url => Number(url.searchParams.get("view")?.split(",")[2]) >= 7.8);
+    assert.ok(!/hotspot=/.test(page.url()), "Aggregate click changes zoom without selecting a point");
+    await page.goto(mapUrl + "?view=78.38,22.46,9");
+    await ready(page);
+    const first = page.locator("button[data-hotspot='1']");
+    await first.focus();
+    await first.press("ArrowDown");
+    const second = page.locator("button[data-hotspot='2']");
+    assert.equal(await second.evaluate(node => node === document.activeElement), true);
+    await second.press("Enter");
+    await page.locator("[data-map-detail]").getByText("NOAA VIIRS direct", { exact: true }).waitFor();
+    await page.reload();
+    await ready(page);
+    assert.match(page.url(), /hotspot=2/);
+    assert.equal(await second.getAttribute("aria-pressed"), "true");
+    await page.getByText("State and district tree-cover counts in view").click();
+    await page.getByText(/^Demo District ·/).waitFor();
+
+    await page.getByLabel("Source", { exact: true }).selectOption("lsasaf");
+    await page.locator("[data-map-state=no-results]").waitFor();
+    assert.equal(await page.locator("button[data-hotspot]").count(), 0);
+    await page.getByLabel("Source", { exact: true }).selectOption("firms");
+    await first.waitFor();
+    await page.getByLabel("Hotspot confidence").selectOption("high");
+    await first.waitFor({ state: "hidden" });
+    await page.getByLabel("Hotspot confidence").selectOption("");
+    await page.getByRole("slider", { name: "Oldest observation" }).press("Home");
+    assert.equal(await page.getByRole("slider", { name: "Oldest observation" }).getAttribute("aria-valuetext"), "6 hours");
+    await page.getByText("Layers", { exact: true }).click();
+    await page.getByLabel("Hillshade", { exact: true }).uncheck();
+    const range = page.waitForResponse(response => response.url().endsWith(".fgb") && response.status() === 206);
+    await page.getByRole("radio", { name: "7 d" }).press("Space");
+    await range;
+    await page.locator("button[data-hotspot='4']").waitFor();
+    await page.reload();
+    await ready(page);
+    assert.ok(await page.getByRole("radio", { name: "7 d" }).isChecked());
+    assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "firms");
+    assert.ok(!await page.getByLabel("Hillshade", { exact: true }).isChecked());
+    assert.match(page.url(), /view=78\.4800/);
+    await context.close();
+    console.log("Fire Map aggregate and point selection, filters, range reads and URL state passed");
+
+    const states = await newPage();
+    const pageStates = states.page;
+    await pageStates.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
+    await pageStates.goto(mapUrl, { waitUntil: "commit" });
+    await pageStates.locator("[data-map-state=error]").waitFor();
+    await pageStates.unroute("**/published/latest.json");
+    mode = "missing";
+    await pageStates.getByRole("button", { name: "Retry", exact: true }).click();
+    await pageStates.getByText("The published observation files are missing or could not be reached.").waitFor();
+    mode = "empty";
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    await pageStates.route("**/published/latest.json", async route => {
+      await hold;
+      await route.continue();
+    });
+    await pageStates.getByRole("button", { name: "Retry", exact: true }).click();
+    await pageStates.locator("[data-map-state=loading]").waitFor();
+    release();
+    await pageStates.locator("[data-map-state=empty]").waitFor();
+    await pageStates.unroute("**/published/latest.json");
+    mode = "stale";
+    await pageStates.goto(mapUrl);
+    await pageStates.locator("[data-map-state=delayed]").getByText(/1 d 7 h ago/).waitFor();
+    await pageStates.getByRole("list", { name: "Source freshness" }).getByText("Delayed", { exact: true }).first().waitFor();
+    mode = "oversize";
+    let dayRequests = 0;
+    pageStates.on("request", request => { if (request.url().endsWith("hotspots-24h.geojson")) dayRequests++; });
+    await pageStates.goto(mapUrl);
+    await ready(pageStates);
+    assert.equal(dayRequests, 0);
+    await pageStates.getByRole("button", { name: "Load additional observations" }).click();
+    await pageStates.locator("button[data-hotspot='1']").waitFor();
+    assert.equal(dayRequests, 1);
+
+    mode = "live";
+    await pageStates.goto(url + "data/");
+    await pageStates.getByRole("link", { name: "Source freshness (JSON)" }).waitFor();
+    await pageStates.getByRole("link", { name: "Version manifest (JSON)" }).waitFor();
+    await pageStates.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
+    await pageStates.getByRole("link", { name: "Hotspots (CSV)" }).waitFor();
+    await states.context.close();
+    console.log("Fire Map publication states, retry, budget gate and downloads passed");
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+}

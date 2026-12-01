@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
+import { checkFireMap } from "./check-fire-map.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
@@ -429,12 +430,8 @@ try {
         if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);
         if (route === "design") await checkDesign(page, size, colorScheme);
         if (route === "map") {
-          assert.ok(await page.getByText("Illustrative data", { exact: true }).isVisible());
-          const list = page.getByRole("radio", { name: "List" });
-          await page.getByRole("radio", { name: "Map" }).focus();
-          await page.keyboard.press("ArrowRight");
-          assert.ok(await list.isChecked());
-          assert.equal(await page.locator("[data-result-row]:visible").count(), 3);
+          assert.ok(await page.getByText("The live map runs on the Fire Map host.").isVisible());
+          assert.equal(await page.locator("canvas").count(), 0);
         }
         assert.deepEqual(issues, [], label);
         await context.close();
@@ -443,6 +440,7 @@ try {
   }
 
   await checkSatellitePlayback();
+  await checkFireMap({ browser, axe, sizes });
 
   const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
   const issues = collectProblems(tour);

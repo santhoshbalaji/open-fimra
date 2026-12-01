@@ -11,13 +11,13 @@ It uses its own PostGIS database, Compose network and volumes. A one-shot
 service applies the migrations before the API starts. Run it with its own
 environment file and dedicated credentials, published files and backups.
 
-From the repository root, run `make site-build` to build the Astro site and
+From the repository root, run `PUBLIC_FIRE_MAP_DATA_URL=/published/ make site-build`
+to build the Astro site and
 copy `deploy/compose/public/.env.example` to `.env.public`. Set
 `FIMRA_PUBLIC_DB_PASSWORD` to a unique password using letters, digits, hyphens
 and underscores. Set `FIMRA_INGEST_BOUNDS` and the absolute host path
 `FIMRA_PUBLISH_DIR`. This directory can start empty. Keep it readable by the
-container and use it only for approved public files. The publisher arrives in
-slice 1.3. The default site build path is `apps/site/dist`. Set
+container and use it only for approved public files. The default site build path is `apps/site/dist`. Set
 `FIMRA_PUBLIC_SITE_DIR` to an absolute path to use another build.
 
 Configure any satellite feeds to enable using the environment example. The

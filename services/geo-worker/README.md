@@ -493,21 +493,18 @@ switching database installations or restoring a database to an earlier point.
 | `v/<version>/manifest.json` | Schema and policy versions, rights and non-official notice, file paths, lengths in bytes and SHA-256 of each public file except the manifest itself. |
 | `v/<version>/rights.json` | Licence and attribution for derived data and each upstream dataset. Applies to the map and downloads. |
 | `v/<version>/freshness.json` | Feed status, last successful poll or archive fetch, newest observation, delay in seconds at `as_of`, known gaps and satellite details. |
-| `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source and tree-cover share. Caddy serves gzip to clients that accept it. |
+| `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source, confidence, optional administrative names and codes, and tree-cover share. Caddy serves gzip to clients that accept it. |
 | `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Use its spatial index and HTTP byte ranges to fetch visible points as needed. |
 | `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
 | `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv` and `aggregates.parquet`. Days and months start at midnight UTC. |
 | `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
 
-For slice 1.4, resolve links from `latest.json` relative to `/published/`.
-Fetch resolution 3 for overview and resolutions 4–6 as needed on zoom.
-Use `map_budget.overview_initial` and `map_budget.points_24h_initial` to
-decide which layers to fetch at first load. They gate measured gzip sizes at a
-combined 250 KiB, leaving about 110 KB in the 650 KB page budget after the
-MapLibre bundle. Fetch larger layers on demand. For a statically hosted site served from a
-different origin, set `PUBLIC_FIMRA_PUBLISH_URL` at build time to the full
-`latest.json` URL. The seven-day FlatGeobuf is
-always on demand. Use `map_as_of` when displaying the age buckets.
+The site resolves links from `latest.json` relative to the publication
+directory. The `map_budget.overview_initial` and `map_budget.points_24h_initial`
+flags gate measured gzip sizes at a combined 110,000 bytes. Larger layers
+load on demand. The seven-day FlatGeobuf is always on demand.
+See the [site data contract](../../apps/site/README.md#files-and-map-display)
+for configuration and display behavior.
 
 Age buckets use `lt_6h`, `6h_24h`, `1d_3d`, `3d_7d` with inclusive lower
 bounds and exclusive upper bounds. H3 JSON contains a `columns` array and

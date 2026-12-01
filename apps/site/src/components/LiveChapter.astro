@@ -8,6 +8,7 @@ import Stat from "./ui/Stat.astro";
 import Timestamp from "./ui/Timestamp.astro";
 import SourceFreshness from "./SourceFreshness.astro";
 import { live, snapshotLabel } from "../lib/live";
+import { publication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 
 const fmt = new Intl.NumberFormat("en-IN");
@@ -20,6 +21,7 @@ const timestamps = [
   <Grid contained={false}>
     <GridCell tablet={4} desktop={5}>
       <Prose>
+        {publication && <p data-published-count data-endpoint={publication} hidden></p>}
         <p>The latest available seven-day count of NASA FIRMS observations from NOAA-20 and NOAA-21 over India. One fire can produce several detections.</p>
         {live.start && live.updatedAt && live.count !== null ? <>
           <Stat label="Detections over tree cover" value={fmt.format(live.count)}
@@ -47,3 +49,27 @@ const timestamps = [
   dt { color: var(--site-secondary); font-size: var(--type-control-size); }
   dd { margin: 0; }
 </style>
+
+<script>
+  import { ageBuckets, initialLayers, openPublication } from "../lib/fire-map/publication";
+  import { snapshotLabel } from "../lib/live";
+  const count = document.querySelector<HTMLElement>("[data-published-count]");
+  if (count) {
+    const observer = new IntersectionObserver(async ([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      try {
+        const source = openPublication(count.dataset.endpoint!, location.href);
+        const latest = await source.latest();
+        if (!initialLayers(latest).overview) return;
+        const rows = await source.version(latest).cells(3);
+        const total = rows.reduce((sum, row) => sum + (ageBuckets.indexOf(row[3]) < 2 ? row[4] : 0), 0);
+        count.textContent = `The multi-source Fire Map groups ${total.toLocaleString("en-IN")} observations in the 24 hours ending ${snapshotLabel(latest.map_as_of)}.`;
+        count.hidden = false;
+      } catch {
+        // The archived FIRMS section remains available.
+      }
+    });
+    observer.observe(count.parentElement!);
+  }
+</script>

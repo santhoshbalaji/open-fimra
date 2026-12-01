@@ -9,10 +9,14 @@
     "check": "node scripts/orbit.mjs && astro check",
     "lint": "node ../web/scripts/theme.mjs --check && node --test ../web/scripts/theme.test.mjs",
     "preview": "astro preview",
-    "test:browser": "node scripts/check-browser.mjs"
+    "test:browser": "node scripts/check-browser.mjs",
+    "test": "node --experimental-strip-types --test scripts/publication.test.mjs"
   },
   "dependencies": {
     "astro": "^5.18.0",
+    "d3-dsv": "^3.0.2",
+    "flatgeobuf": "^4.6.1",
+    "h3-js": "^4.5.0",
     "maplibre-gl": "^5.24.0",
     "satellite.js": "^6.0.2",
     "three": "0.170.0"
@@ -20,6 +24,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.6",
     "@axe-core/playwright": "4.14.1",
+    "@types/d3-dsv": "^3.0.7",
     "@types/geojson": "^7946.0.16",
     "@types/three": "0.170.0",
     "playwright": "1.63.0",

@@ -1,0 +1,225 @@
+---
+import BottomSheet from "./BottomSheet.astro";
+import Legend from "./Legend.astro";
+import MapState from "./MapState.astro";
+import SegmentedControl from "../ui/SegmentedControl.astro";
+import { pageHref } from "../../lib/pages";
+import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
+import { publicSources } from "../../lib/fire-map/publication";
+
+interface Props { endpoint: string }
+const { endpoint } = Astro.props;
+const layers = [
+  ["density", "Hotspot density"],
+  ["hotspots", "Tree-cover hotspots"],
+  ["hillshade", "Hillshade"],
+  ["tree", treeLayerLabel],
+];
+---
+<div class="fire-map" data-fire-map data-endpoint={endpoint}>
+  <div class="map-title">
+    <h1>Fire Map</h1>
+    <p data-map-cutoff class="cutoff"></p>
+    <a href={pageHref("data")}>Data &amp; credits</a>
+  </div>
+  <ul class="feed-strip" aria-label="Source freshness" data-map-feeds hidden></ul>
+  <div class="workspace">
+    <section class="map-stage" aria-label="Fire Map viewer">
+      <div class="map-surface" data-map-surface></div>
+      <div class="map-tools" data-map-tools hidden>
+        <details class="layer-menu">
+          <summary>Layers</summary>
+          <fieldset aria-label="Map layers">
+            {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
+            <p class="map-meta">Tree-cover imagery appears over parts of the Satpura Range, Nilgiri Hills and Lushai Hills.</p>
+          </fieldset>
+        </details>
+        <div class="map-legend"><Legend open={false} show={["density", "source", "age", "confidence"]} /></div>
+        <div class="zoom-controls" aria-label="Map navigation" role="group">
+          <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+          <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+          <button type="button" data-zoom="india">India</button>
+        </div>
+      </div>
+      <div class="map-status" aria-live="polite">
+        <MapState state="loading" />
+        <MapState state="empty" hidden />
+        <MapState state="delayed" hidden />
+        <MapState state="no-results" hidden />
+        <MapState state="error" hidden />
+        <p class="map-meta map-render-status" data-map-render-status hidden></p>
+      </div>
+      <div class="map-foot" data-map-tools hidden>
+        <p data-map-mode></p>
+        <p>Natural Earth · ETOPO · Copernicus DEM</p>
+      </div>
+    </section>
+    <div class="results-sheet">
+      <BottomSheet id="fire-map-results" headingLevel={2} title="Hotspot list">
+        <div class="results-content">
+          <p class="map-meta" role="status" data-list-count></p>
+          <section class="inspector" data-map-detail aria-label="Selected hotspot" hidden>
+            <div class="inspector-heading">
+              <h2>Selected hotspot</h2>
+              <button type="button" data-clear-selection aria-label="Clear selected hotspot">×</button>
+            </div>
+            <div data-detail-content></div>
+          </section>
+          <ol data-map-results aria-label="Tree-cover hotspots"></ol>
+          <button type="button" data-more-results hidden>Show more hotspots</button>
+          <details class="region-summary" data-region-summary hidden>
+            <summary>State and district tree-cover counts in view</summary>
+            <ul></ul>
+          </details>
+        </div>
+      </BottomSheet>
+    </div>
+  </div>
+  <form class="map-filters" data-map-filters hidden>
+    <SegmentedControl name="window" label="Time window" value="24"
+      options={[{ value: "24", label: "24 h" }, { value: "168", label: "7 d" }]} />
+    <div class="scrub-label">
+      <label for="fire-map-age">Oldest observation</label>
+      <div class="scrub-control">
+        <input type="range" min="0" max="1" value="1" aria-valuetext="24 hours" name="age" id="fire-map-age" />
+        <output for="fire-map-age" data-map-age>24 h</output>
+      </div>
+    </div>
+    <label><span>Source</span>
+      <select name="source" aria-label="Source">
+        <option value="">All sources</option>
+        {Object.entries(publicSources).map(([id, symbol]) => <option value={id}>{sourceLabels[symbol]}</option>)}
+      </select>
+    </label>
+    <label><span>Hotspot confidence</span>
+      <select name="confidence" aria-label="Hotspot confidence">
+        <option value="">All confidence levels</option><option value="high">High</option>
+        <option value="nominal">Nominal</option><option value="low">Low or unknown</option>
+      </select>
+    </label>
+    <button type="button" data-load-layers hidden>Load additional observations</button>
+  </form>
+  <div class="map-notices">
+    <p data-map-notice>Independent satellite monitor. For official guidance, consult the responsible authorities.</p>
+    <details data-map-rights hidden><summary>Observation rights</summary><ul></ul></details>
+  </div>
+  <noscript><style>.fire-map [data-map-state="loading"]{display:none}</style>
+    <p class="map-noscript">The live map and list need JavaScript. <a href={pageHref("data")}>Find published files on the data page.</a></p>
+  </noscript>
+</div>
+
+<script>
+  import { startFireMap } from "../../lib/fire-map/controller";
+  const root = document.querySelector<HTMLElement>("[data-fire-map]");
+  if (root) startFireMap(root);
+</script>
+
+<style is:global>
+  .fire-main { --map-chrome: var(--site-surface); }
+  .fire-map {
+    min-height: calc(100svh - 56px); display: grid;
+    grid-template-rows: auto auto minmax(380px, 1fr) auto auto;
+    height: calc(100svh - 56px);
+    color: var(--site-ink); background: var(--map-chrome);
+    font-size: var(--type-control-size);
+  }
+  .fire-map .map-title, .fire-map .map-notices, .fire-map .feed-strip { border-bottom: var(--site-rule) solid var(--site-divider); }
+  .fire-map .map-title {
+    grid-row: 1;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-16);
+    padding: var(--space-4) var(--space-16); min-height: var(--space-48);
+  }
+  .fire-map h1 { font-size: 1.65rem; margin: 0; letter-spacing: -.025em; }
+  .fire-map .map-title a { margin-inline-start: auto; }
+  .fire-map .map-meta, .fire-map .cutoff { color: var(--site-secondary); font-size: var(--type-meta-size); }
+  .fire-map .feed-strip {
+    grid-row: 2;
+    list-style: none; margin: 0; padding: var(--space-4) var(--space-16);
+    display: flex; gap: var(--space-4) var(--space-16); flex-wrap: wrap;
+    font-size: var(--type-meta-size); color: var(--site-secondary);
+  }
+  .fire-map .feed-strip li { display: flex; align-items: center; gap: var(--space-4); }
+  .fire-map .feed-strip strong { color: var(--site-ink); }
+  .fire-map .feed-strip [data-status=delayed] { color: var(--site-warning-ink, var(--site-ink)); }
+  .fire-map .workspace { grid-row: 3; display: grid; grid-template-columns: minmax(0,1fr) minmax(255px, 23vw); min-height: 0; position: relative; }
+  .fire-map .map-stage { min-width: 0; position: relative; isolation: isolate; background: var(--map-canvas); }
+  .fire-map .map-surface { position: absolute; inset: 0; }
+  .fire-map .map-tools { z-index: 2; position: absolute; inset: 12px 12px auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; pointer-events: none; }
+  .fire-map .map-tools > * { pointer-events: auto; }
+  .fire-map .layer-menu { background: var(--map-chrome); border: var(--site-rule) solid var(--site-divider); padding-inline: 12px; border-radius: var(--site-radius-control); max-width: min(290px, 100%); }
+  .fire-map .layer-menu > summary { min-height: var(--site-touch); align-content: center; cursor: pointer; font-weight: 600; }
+  .fire-map .layer-menu fieldset { border: 0; padding: 0 0 12px; margin: 0; min-width: 0; }
+  .fire-map .layer-menu label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+  .fire-map .map-legend { max-width: min(290px, 100%); }
+  .fire-map .zoom-controls { margin-inline-start: auto; display: grid; }
+  .fire-map button {
+    background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary);
+    border-radius: var(--site-radius-control); padding-inline: var(--space-12); min-height: var(--site-touch);
+  }
+  .fire-map button:hover { background: var(--role-surface-hover); }
+  .fire-map .zoom-controls button + button { margin-top: -1px; }
+  .fire-map .map-foot {
+    position: absolute; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 0 var(--space-12); padding: var(--space-4) var(--space-12);
+    background: var(--map-chrome); border-block-start: var(--site-rule) solid var(--site-divider);
+    font-size: var(--type-meta-size); color: var(--site-secondary);
+  }
+  .fire-map .map-status { z-index: 1; position: absolute; max-width: 27rem; inset: 62px auto auto 0; pointer-events: none; }
+  .fire-map [data-map-state], .fire-map .map-render-status { pointer-events: auto; }
+  .fire-map .map-render-status { background: var(--map-chrome); padding: var(--space-8); margin: var(--space-12); }
+  .fire-map .map-status [data-map-state] { padding-block-end: 0; }
+  .fire-map .results-sheet { min-width: 0; overflow: auto; border-inline-start: var(--site-rule) solid var(--site-divider); }
+  .fire-map .results-sheet [data-sheet] { border: 0; }
+  .fire-map .results-content { padding: var(--space-8) var(--space-12); }
+  .fire-map .inspector { background: var(--site-raised); border-block: var(--site-rule) solid var(--site-divider); margin-top: var(--space-8); padding: var(--space-8); }
+  .fire-map .inspector-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); }
+  .fire-map .inspector h2 { font: 600 1rem/1.2 var(--type-family); margin: 0; }
+  .fire-map .inspector dl { display: grid; grid-template-columns: minmax(0,4fr) minmax(0,6fr); gap: var(--space-4) var(--space-8); margin: var(--space-8) 0; }
+  .fire-map .inspector dt { color: var(--site-secondary); }
+  .fire-map .inspector dd { margin: 0; }
+  .fire-map .inspector ul, .fire-map .region-summary ul { margin: 4px 0 0; padding-inline-start: 16px; }
+  .fire-map [data-map-results] { margin: var(--space-8) 0; padding: 0; list-style: none; }
+  .fire-map [data-map-results] button {
+    text-align: start; width: 100%; display: grid; grid-template-columns: 24px minmax(0,1fr);
+    align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-4);
+    border-width: var(--site-rule) 0 0; border-color: var(--site-divider); border-radius: 0;
+  }
+  .fire-map [data-map-results] button[aria-pressed="true"] { background: var(--site-selected); }
+  .fire-map [data-map-results] small { display: block; color: var(--site-secondary); }
+  .fire-map .region-summary summary, .fire-map .map-notices summary { cursor: pointer; }
+  .fire-map .map-filters {
+    grid-row: 4; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8) var(--space-16);
+    padding: var(--space-8) var(--space-16); border-top: var(--site-rule) solid var(--site-divider);
+  }
+  .fire-map .map-filters > label { min-width: 0; display: grid; gap: var(--space-4); font-weight: 600; }
+  .fire-map .map-filters select {
+    min-height: var(--site-touch); background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary);
+    border-radius: var(--site-radius-control); width: 100%; max-width: 14rem; font-weight: 400;
+  }
+  .fire-map .scrub-label { display: grid; gap: var(--space-4); flex: 1; min-width: 8rem; font-weight: 600; }
+  .fire-map .scrub-control { display: flex; align-items: center; min-height: var(--site-touch); gap: var(--space-8); }
+  .fire-map .scrub-control input { min-width: 0; flex: 1; min-height: var(--site-touch); margin: 0; accent-color: var(--site-accent); }
+  .fire-map .scrub-control output { min-width: 3em; text-align: end; font-variant-numeric: tabular-nums; }
+  .fire-map .map-notices { grid-row: 5; display: flex; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-16); font-size: var(--type-meta-size); }
+  .fire-map .map-notices details[open] { width: min(28rem, 55%); }
+  .fire-map .map-noscript { padding: var(--space-12); }
+  .fire-map .maplibregl-popup { pointer-events: none; }
+  .fire-map .maplibregl-popup-content { padding: 5px 10px; color: var(--site-ink); background: var(--site-surface); }
+  .fire-map .maplibregl-popup-tip { display: none; }
+  @media (height < 770px) and (width >= 768px) { .fire-map { height: auto; } }
+  @media (width < 768px) {
+    .fire-map { height: auto; grid-template-rows: auto auto minmax(310px,1fr) auto auto; }
+    .fire-map .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; }
+    .fire-map .results-sheet { border-inline-start: 0; overflow: visible; }
+    .fire-map .results-sheet [data-sheet] { border-top: var(--site-rule) solid var(--site-divider); }
+    .fire-map .results-sheet [data-snap="half"], .fire-map .results-sheet [data-snap="full"] { position: absolute; z-index: 3; inset: auto 0 -9rem; }
+    .fire-map:has([data-snap="half"], [data-snap="full"]) .map-filters { visibility: hidden; }
+    .fire-map .results-sheet:has([data-snap="half"], [data-snap="full"]) { min-height: var(--space-48); }
+    .fire-map .map-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fire-map .map-notices { flex-wrap: wrap; }
+    .fire-map .map-notices details[open] { width: 100%; }
+    .fire-map .feed-strip {
+    grid-row: 2; column-gap: var(--space-8); }
+    .fire-map .feed-strip li { flex-wrap: wrap; }
+  }
+</style>
