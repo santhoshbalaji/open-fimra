@@ -155,6 +155,19 @@ button .chevron { width: 14px; }
 .welcome h1, .welcome h2 { font-size: var(--text-title); font-weight: 600; }
 .welcome p { max-width: 48ch; }
 .welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.demo-notice {
+  padding: var(--space-8) var(--space-16);
+  border-block-end: var(--rule) solid var(--color-divider);
+  background: var(--color-surface);
+  text-align: center;
+}
+.demo-accounts { text-align: start; }
+.demo-accounts dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-4) var(--space-16);
+  margin-block-start: var(--space-8);
+}
 fimra-dashboard { display: block; height: 100%; overflow: auto; }
 
 

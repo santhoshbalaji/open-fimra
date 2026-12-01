@@ -15,6 +15,29 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
+func TestDiscoverProviderThroughBackchannel(t *testing.T) {
+	const issuer = "https://login.example.test/realms/demo"
+	for _, advertised := range []string{"", issuer, "https://unrelated.example.test/realms/demo"} {
+		t.Run(advertised, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				metadataIssuer := advertised
+				if advertised == "" {
+					metadataIssuer = "http://" + r.Host
+				}
+				writeJSON(w, http.StatusOK, map[string]string{
+					"issuer": metadataIssuer, "jwks_uri": "http://" + r.Host + "/keys",
+				})
+			}))
+			defer server.Close()
+
+			_, err := discoverProviderAt(t.Context(), server.URL, issuer)
+			if wantErr := advertised != "" && advertised != issuer; (err != nil) != wantErr {
+				t.Fatalf("discovery error = %v, want error %t", err, wantErr)
+			}
+		})
+	}
+}
+
 func TestRequireBearerToken(t *testing.T) {
 	key, signer := testSigner(t)
 	_, wrongSigner := testSigner(t)

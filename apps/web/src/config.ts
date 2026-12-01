@@ -4,6 +4,7 @@ export interface WebConfig {
   issuer: string;
   clientId: string;
   apiBaseUrl: string;
+  demo?: boolean;
   languages?: string[];
   workspaceLanguages?: Record<string, string>;
 }

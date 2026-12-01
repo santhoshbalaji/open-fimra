@@ -316,3 +316,72 @@ Expect HTTP 206, `Content-Range: bytes 0-16383/<archive size>`, an
 
 The production single-server bundle, offline install bundle and Helm chart
 come in later phases.
+
+### Public agency demo
+
+The demo at `app.fimra.cloud` uses an isolated Compose project named
+`open-fimra-demo`. It has its own PostGIS volume and Keycloak realm.
+Only Caddy publishes a host port, at `127.0.0.1:18305`. The API, database
+and identity service are on an internal network without Internet access.
+Satellite polling and outbound notifications are disabled. The web app
+lists the public accounts for the five agency roles. Use made-up details
+only. File uploads are turned off and the optional geo-worker is omitted.
+
+From the checkout root, create a private `.env.demo` file with two distinct
+random passwords. The commands below generate hex passwords suitable for
+interpolation in the database connection URL.
+
+```sh
+umask 077
+{
+  printf 'FIMRA_DEMO_DB_PASSWORD='
+  openssl rand -hex 32
+  printf 'FIMRA_DEMO_KEYCLOAK_DB_PASSWORD='
+  openssl rand -hex 32
+  printf '%s\n' 'FIMRA_DEMO_DB_IMAGE=imresamu/postgis:17-3.5'
+} > .env.demo
+
+docker compose --project-name open-fimra-demo --env-file .env.demo \
+  -f deploy/compose/compose.demo.yml config --quiet
+docker compose --project-name open-fimra-demo --env-file .env.demo \
+  -f deploy/compose/compose.demo.yml up -d --build --wait
+python3 deploy/scripts/demo-ops.py health
+```
+
+The image override selects native PostGIS on an arm64 Mac running OrbStack.
+An amd64 host can omit it and use the official image. Leave
+`FIMRA_DEMO_ORIGIN` unset for `https://app.fimra.cloud`. For a disposable
+local smoke test, set it to `http://127.0.0.1:18305` before first start.
+Keycloak imports its exact callback and sign-out URLs on first start with
+a fresh volume.
+
+Route the `app.fimra.cloud` Cloudflare Tunnel hostname to
+`http://127.0.0.1:18305` and preserve the public Host header. Use HTTPS at
+Cloudflare and bypass edge caching for the hostname. After checking the origin
+and signing in through the tunnel, set the repository variable `AGENCY_DEMO_URL`
+to `https://app.fimra.cloud` and run the **Public site** workflow on `main`.
+The agency page shows **Try the demo** when this variable is set.
+
+Run `python3 deploy/scripts/demo-ops.py --env-file /absolute/path/to/.env.demo reset`
+to restore the demo. The command stops the front door and API, recreates the
+agency database and files, loads the synthetic fixtures with times relative to
+the current clock, and waits for the demo to return. The Keycloak realm
+and existing sign-in sessions are preserved. If reseeding fails, the command
+leaves the front door stopped. Run reset again after resolving the error.
+
+On macOS, create a user LaunchAgent for the account that runs OrbStack.
+Set `ProgramArguments` to the absolute paths of Python 3 and
+`deploy/scripts/demo-ops.py`, followed by `--env-file`, the absolute path of
+the demo env file and `reset`. Set `StartCalendarInterval` to hour 3 and
+minute 0 in host time. Give the agent a `PATH` that includes the directory
+containing the OrbStack Docker CLI, and set `StandardOutPath` and
+`StandardErrorPath` to operator-managed logs. A sleeping Mac runs the job
+after waking. The container logs rotate automatically.
+
+For verification on a disposable stack running at the loopback origin, run
+`python3 deploy/scripts/demo-smoke.py --env-file /absolute/path/to/.env.demo`.
+It checks the public routes and resets that stack after inserting test data.
+With the site dependencies and Playwright Chromium installed, also run
+`node apps/site/scripts/check-agency-demo.mjs` to check browser sign-in and
+sign-out. Remove the disposable stack and volumes with
+`docker compose --project-name open-fimra-demo --env-file .env.demo -f deploy/compose/compose.demo.yml down -v`.

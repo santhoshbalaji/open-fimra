@@ -1,0 +1,150 @@
+{
+	admin off
+	persist_config off
+	servers {
+		# Only loopback publishes this listener. Cloudflare supplies the
+		# client address through the host's tunnel.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+		timeouts {
+			read_header 5s
+			read_body 20s
+			idle 30s
+		}
+	}
+}
+
+(demo_headers) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cache-Control no-store
+	}
+}
+
+(demo_identity) {
+	reverse_proxy demo-keycloak:8080 {
+		header_up X-Forwarded-Host {$FIMRA_DEMO_HOSTPORT}
+		header_up X-Forwarded-Proto {$FIMRA_DEMO_SCHEME}
+		header_up -X-Forwarded-Port
+		header_up -X-Forwarded-Prefix
+		header_down -X-Frame-Options
+		header_down -Referrer-Policy
+		header_down -X-Content-Type-Options
+	}
+}
+
+:8080 {
+	import demo_headers
+	root * /srv/web
+	route {
+		@wrongHost not expression `{http.request.hostport} == "{$FIMRA_DEMO_HOSTPORT}"`
+		respond @wrongHost 421
+
+		@tls expression `"{$FIMRA_DEMO_SCHEME}" == "https"`
+		header @tls Strict-Transport-Security "max-age=31536000"
+
+		# Demo edits use forms. Keep files supplied by the demo seed available
+		# to read while restricting visitors to fictional text and map inputs.
+		@binaryUploads {
+			method POST PUT
+			path_regexp ^/api/v1/workspaces/[^/]+/(layer-imports/?|(alerts|operations-records)/[^/]+/attachments/[^/]+/?)$
+		}
+		respond @binaryUploads 403
+
+		@api path /api /api/*
+		handle @api {
+			route {
+				request_body {
+					max_size 1MiB
+				}
+				rate_limit {
+					zone api_edits {
+						match {
+							not method GET HEAD OPTIONS
+						}
+						key {client_ip}
+						ipv6_prefix 64
+						window 1m
+						events 90
+					}
+				}
+				reverse_proxy demo-api:8080 {
+					header_down -X-Content-Type-Options
+				}
+			}
+		}
+
+		@oidcRead {
+			method GET HEAD
+			path /realms/open-fimra-demo/.well-known/openid-configuration /realms/open-fimra-demo/protocol/openid-connect/certs /resources/*
+		}
+		handle @oidcRead {
+			request_body {
+				max_size 1KiB
+			}
+			import demo_identity
+		}
+
+		@accountAction {
+			path /realms/open-fimra-demo/protocol/openid-connect/auth
+			query kc_action=*
+		}
+		respond @accountAction 404
+
+		@oidcSession {
+			method GET POST OPTIONS
+			path /realms/open-fimra-demo/protocol/openid-connect/auth /realms/open-fimra-demo/protocol/openid-connect/token /realms/open-fimra-demo/protocol/openid-connect/logout /realms/open-fimra-demo/protocol/openid-connect/userinfo /realms/open-fimra-demo/login-actions/authenticate /realms/open-fimra-demo/login-actions/restart
+		}
+		handle @oidcSession {
+			route {
+				request_body {
+					max_size 16KiB
+				}
+				rate_limit {
+					zone oidc_session {
+						key {client_ip}
+						ipv6_prefix 64
+						window 1m
+						events 45
+					}
+				}
+				import demo_identity
+			}
+		}
+
+		@private path /admin* /realms* /resources* /metrics* /health* /readyz* /livez* /lb-check* /q/* /actuator/* /ogc* /.well-known*
+		handle @private {
+			respond 404
+		}
+
+		@static method GET HEAD
+		handle @static {
+			route {
+				request_body {
+					max_size 1KiB
+				}
+				header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+				handle /config.json {
+					header Content-Type application/json
+					respond `{"issuer":"{$FIMRA_DEMO_ORIGIN}/realms/open-fimra-demo","clientId":"open-fimra-web","apiBaseUrl":"{$FIMRA_DEMO_ORIGIN}","demo":true}`
+				}
+				encode gzip
+				try_files {path} /index.html
+				file_server
+			}
+		}
+
+		handle {
+			header Allow "GET, HEAD"
+			respond 405
+		}
+	}
+
+	handle_errors {
+		import demo_headers
+		respond "{http.error.status_text}" {http.error.status_code}
+	}
+}

@@ -1,4 +1,5 @@
 import { translate } from './language';
+import { WEB_CONFIG } from './config';
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { Component, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -38,6 +39,7 @@ import { WallDisplay } from './wall-display';
 })
 export class App implements OnInit {
   protected readonly msg = translate;
+  protected readonly demo = inject(WEB_CONFIG).demo === true;
   readonly workspace = inject(WorkspaceService);
   readonly auth = inject(AuthService);
   readonly appearance = inject(ThemeService);

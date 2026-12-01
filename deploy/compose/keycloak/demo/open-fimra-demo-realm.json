@@ -1,0 +1,179 @@
+{
+  "realm": "open-fimra-demo",
+  "displayName": "Open FIMRA Demo",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": false,
+  "bruteForceProtected": false,
+  "rememberMe": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 14400,
+  "requiredActions": [
+    {
+      "alias": "UPDATE_PASSWORD",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "providerId": "UPDATE_PROFILE",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "VERIFY_EMAIL",
+      "providerId": "VERIFY_EMAIL",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "CONFIGURE_TOTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_EMAIL",
+      "providerId": "UPDATE_EMAIL",
+      "enabled": false,
+      "defaultAction": false
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "open-fimra-web",
+      "name": "Open FIMRA web app",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "${FIMRA_DEMO_ORIGIN}/callback"
+      ],
+      "webOrigins": [
+        "${FIMRA_DEMO_ORIGIN}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${FIMRA_DEMO_ORIGIN}/signed-out"
+      },
+      "protocolMappers": [
+        {
+          "name": "api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "open-fimra-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ],
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "open-fimra-api",
+      "name": "Open FIMRA core API",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "id": "d0000000-0000-4000-8000-0000000000a1",
+      "username": "state.admin",
+      "enabled": true,
+      "email": "state.admin@example.invalid",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "State Administrator",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d0000000-0000-4000-8000-0000000000a2",
+      "username": "division.officer",
+      "enabled": true,
+      "email": "division.officer@example.invalid",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Division Officer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d0000000-0000-4000-8000-0000000000a3",
+      "username": "beat.guard",
+      "enabled": true,
+      "email": "beat.guard@example.invalid",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Beat Guard",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d0000000-0000-4000-8000-0000000000b8",
+      "username": "community.caller",
+      "enabled": true,
+      "email": "community.caller@example.invalid",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Community Caller",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d0000000-0000-4000-8000-0000000000b9",
+      "username": "district.liaison",
+      "enabled": true,
+      "email": "district.liaison@example.invalid",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "District Liaison",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

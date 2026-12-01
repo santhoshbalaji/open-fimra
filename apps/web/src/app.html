@@ -1,5 +1,8 @@
 <a class="shell-button skip-link" href="#task" (click)="skipToContent($event)">{{ msg('Skip to content') }}</a>
 <fimra-live-status class="sr-only" [message]="routeAnnouncement()" />
+@if (demo) {
+  <p class="demo-notice">Demo with made-up data. Changes reset every night.</p>
+}
 @if (auth.user(); as user) {
   @let name = user.profile.name || user.profile.preferred_username || user.profile.email || msg('User');
   @if (workspace.current(); as current) {
@@ -150,8 +153,23 @@
       <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
     } @else {
       <h1>{{ msg('Sign in to Open FIMRA') }}</h1>
-      <p>{{ msg('Use your department account to open your workspace.') }}</p>
+      @if (!demo) {
+        <p>{{ msg('Use your department account to open your workspace.') }}</p>
+      }
       <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
+    }
+    @if (demo && !auth.opening()) {
+      <section class="demo-accounts" aria-labelledby="demo-accounts-heading">
+        <h2 id="demo-accounts-heading">Public demo accounts</h2>
+        <p>Use the password <code>demo</code> for any account. Enter made-up details only.</p>
+        <dl>
+          <dt>State administrator</dt><dd><code>state.admin</code></dd>
+          <dt>Division officer</dt><dd><code>division.officer</code></dd>
+          <dt>Field staff</dt><dd><code>beat.guard</code></dd>
+          <dt>Community caller</dt><dd><code>community.caller</code></dd>
+          <dt>District liaison</dt><dd><code>district.liaison</code></dd>
+        </dl>
+      </section>
     }
   </main>
 }

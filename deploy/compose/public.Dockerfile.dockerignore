@@ -9,6 +9,9 @@
 !packages/state-extract/**
 !db/migrations/
 !db/migrations/**
+!seed/demo-state/*.sql
+!packages/connectors/firms/fixtures/demo.csv
+!deploy/compose/demo-seed.sh
 
 **/.env
 **/.env.*

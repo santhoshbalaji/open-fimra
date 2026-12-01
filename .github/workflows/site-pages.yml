@@ -25,6 +25,7 @@ env:
   # An unset repository variable is passed as an empty string and shows the host notice.
   PUBLIC_FIRE_MAP_DATA_URL: ${{ vars.FIRE_MAP_DATA_URL }}
   PUBLIC_FIRE_MAP_HOST_URL: ${{ vars.FIRE_MAP_HOST_URL }}
+  PUBLIC_AGENCY_DEMO_URL: ${{ vars.AGENCY_DEMO_URL }}
 
 jobs:
   build:

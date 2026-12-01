@@ -15,6 +15,7 @@ import { pageHref } from "../../lib/pages";
 
 const title = "Agency edition";
 const description = "A self-hosted system for forest agencies to monitor possible fires, assign field checks and review reports. Internal records stay on the agency’s own servers.";
+const demoUrl = import.meta.env.PUBLIC_AGENCY_DEMO_URL?.trim();
 const implemented = [
   ["Monitoring and routing", "Match satellite detections to published forest and beat layers. Route cases to the responsible unit or to a review queue."],
   ["Notifications and dashboard", "Notify officers in the app, with optional email. Dashboard totals, the map and the queue follow each user’s permissions."],
@@ -32,7 +33,8 @@ const planned = [
   <PageHeading {title} {description} />
   <Notice title="Early development"><p>The agency edition runs end to end on synthetic data. It is not ready for real use.</p></Notice>
   <div class="page-actions">
-    <Link href={pageHref("deploy")} variant="primary">Self-hosting guide</Link>
+    {demoUrl && <Link href={demoUrl} variant="primary" external>Try the demo</Link>}
+    <Link href={pageHref("deploy")} variant={demoUrl ? "secondary" : "primary"}>Self-hosting guide</Link>
     <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
   </div>
 
