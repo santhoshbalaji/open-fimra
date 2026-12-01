@@ -65,7 +65,7 @@ class TerrainTests(unittest.TestCase):
         build = root / "build"
         build.mkdir()
         version = "synthetic-v1"
-        build_archives(dem, trees, land, build, version, bounds, zooms=(8, 9))
+        build_archives(dem, trees, land, build, root, version, bounds, zooms=(8, 9))
         files = {}
         for layer in LAYERS:
             name = archive_name(layer, version)

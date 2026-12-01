@@ -454,9 +454,9 @@ with source credit and the liability notice. Both are in the archive
 metadata and the site's data credits. [AWS Open Data registry](https://registry.opendata.aws/copernicus-dem/)
 and [COP-DEM-GLO-90-F licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19).
 
-GDAL reprojects the elevation to a tiled scratch raster with overviews
-and samples it and the reference's ESA WorldCover tree-cover fraction COG
-to 256 px Web Mercator tiles at zooms 5–10.
+GDAL reprojects the elevation and the reference's ESA WorldCover tree-cover
+fraction COG once into aligned scratch rasters with overviews. The builder
+reads 256 px Web Mercator tiles directly from those grids at zooms 5–10.
 Overlapping elevation windows provide slope samples across tile edges.
 Four light directions give shaded relief. The reference's Natural Earth
 land layer masks both sets of tiles, and a 60 km feather blends across

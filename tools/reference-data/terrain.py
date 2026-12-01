@@ -60,27 +60,34 @@ def tile_grid(extent, z):
     return bounds, span / TILE_SIZE, tiles
 
 
-def project_elevation(tiles, extent, scratch):
-    dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
-    grid, step, _ = tile_grid(extent, max(ZOOMS))
-    print("Projecting the DEM to the finest tile grid", flush=True)
-    elevation = gdal.Warp(str(scratch / "elevation.tif"), dem, format="GTiff",
-                          dstSRS="EPSG:3857", outputBounds=grid, xRes=step, yRes=step,
-                          resampleAlg="average", dstNodata=np.nan, outputType=gdal.GDT_Float32,
-                          multithread=True, warpMemoryLimit=128,
-                          creationOptions=["TILED=YES", "COMPRESS=ZSTD", "PREDICTOR=3", "SPARSE_OK=YES"])
-    print("Building elevation overviews for the lower tile zooms", flush=True)
-    elevation.BuildOverviews("AVERAGE", [2 ** level for level in range(1, len(ZOOMS))])
-    elevation.FlushCache()
-    return elevation
+def project_raster(source, path, grid, step, levels, *, output_type, nodata):
+    print(f"Projecting {path.stem} to the finest tile grid", flush=True)
+    raster = gdal.Warp(str(path), source, format="GTiff", dstSRS="EPSG:3857",
+                       outputBounds=grid, xRes=step, yRes=step, resampleAlg="average",
+                       dstNodata=nodata, outputType=output_type, multithread=True, warpMemoryLimit=128,
+                       creationOptions=["TILED=YES", "COMPRESS=ZSTD", "SPARSE_OK=YES"])
+    raster.BuildOverviews("AVERAGE", [2 ** level for level in range(1, levels + 1)])
+    raster.FlushCache()
+    return raster
 
 
-def warp(source, bounds, step, *, halo=0):
-    west, south, east, north = bounds
-    return gdal.Warp("", source, format="VRT", dstSRS="EPSG:3857", resampleAlg="average",
-                     outputBounds=(west - halo * step, south - halo * step, east + halo * step, north + halo * step),
-                     xRes=step, yRes=step, dstNodata=np.nan, outputType=gdal.GDT_Float32,
-                     warpMemoryLimit=64, errorThreshold=0)
+def level_band(raster, level):
+    band = raster.GetRasterBand(1)
+    return band.GetOverview(level - 1) if level else band
+
+
+def tile_window(band, x, y, size, fill):
+    # Lower-zoom tiles can extend beyond the aligned source grid.
+    left, top = max(x, 0), max(y, 0)
+    width = min(x + size, band.XSize) - left
+    height = min(y + size, band.YSize) - top
+    if width == size and height == size:
+        return band.ReadAsArray(left, top, width, height)
+    pixels = np.full((size, size), fill, dtype=np.float32)
+    if width > 0 and height > 0:
+        dx, dy = left - x, top - y
+        pixels[dy:dy + height, dx:dx + width] = band.ReadAsArray(left, top, width, height)
+    return pixels
 
 
 def tile_feather(x, y, extent):
@@ -126,44 +133,53 @@ def webp(value, alpha):
         return output.getvalue()
 
 
-def build_archives(dem, trees, land, output, version, bounds, zooms=ZOOMS):
+def build_archives(dem, trees, land, output, scratch, version, bounds, zooms=ZOOMS):
     west, south, east, north = bounds
     extent = (*mercator(west, south), *mercator(east, north))
-    grid, pixel, _ = tile_grid(extent, max(zooms))
+    finest, pixel, _ = tile_grid(extent, max(zooms))
+    levels = max(zooms) - min(zooms)
+    elevation = project_raster(dem, scratch / "elevation.tif", finest, pixel, levels,
+                               output_type=gdal.GDT_Float32, nodata=np.nan)
+    canopy = project_raster(trees, scratch / "canopy.tif", finest, pixel, levels,
+                            output_type=gdal.GDT_Byte, nodata=255)
     projected = gdal.VectorTranslate("", str(land), format="MEM", dstSRS="EPSG:3857")
     # Rasterize at twice the finest tile resolution and average to give
     # coastlines subpixel coverage. This scratch raster lives on disk.
-    mask = gdal.Rasterize(str(output.parent / "land.tif"), projected, outputBounds=grid,
+    mask = gdal.Rasterize(str(scratch / "land.tif"), projected, outputBounds=finest,
                           xRes=pixel / 2, yRes=pixel / 2, burnValues=[255], outputType=gdal.GDT_Byte,
                           creationOptions=["TILED=YES", "COMPRESS=DEFLATE", "SPARSE_OK=YES"])
-    mask.BuildOverviews("AVERAGE", [2 ** level for level in range(1, max(zooms) - min(zooms) + 2)])
+    mask.BuildOverviews("AVERAGE", [2 ** level for level in range(1, levels + 2)])
     mask.FlushCache()
     with ExitStack() as stack:
         archives = {kind: stack.enter_context(write(output / archive_name(kind, version))) for kind in METADATA}
         for z in zooms:
             grid, pixel, tiles = tile_grid(extent, z)
-            coast = warp(mask, grid, pixel)
-            canopy = warp(trees, grid, pixel)
-            height = warp(dem, grid, pixel, halo=1)
+            level = max(zooms) - z
+            coast = level_band(mask, level + 1)
+            tree_band = level_band(canopy, level)
+            height = level_band(elevation, level)
+            left = round((grid[0] - finest[0]) / pixel)
+            top = round((finest[3] - grid[3]) / pixel)
+            indices = np.arange(TILE_SIZE) + 0.5
             for tileid, tx, ty in tiles:
                 x, y = tx * TILE_SIZE, ty * TILE_SIZE
-                land_pixels = np.nan_to_num(coast.ReadAsArray(x, y, TILE_SIZE, TILE_SIZE)) / 255
+                land_pixels = tile_window(coast, left + x, top + y, TILE_SIZE, 0) / 255
                 if not land_pixels.any():
                     continue
-                indices = np.arange(TILE_SIZE) + 0.5
                 eastings = grid[0] + (x + indices) * pixel
                 northings = grid[3] - (y + indices) * pixel
                 envelope = land_pixels * tile_feather(eastings, northings, extent)
                 if not envelope.any():
                     continue
-                fraction = np.nan_to_num(canopy.ReadAsArray(x, y, TILE_SIZE, TILE_SIZE)) / 100
+                fraction = tile_window(tree_band, left + x, top + y, TILE_SIZE, 255)
+                fraction = np.where(fraction == 255, 0, fraction) / 100
                 tree = webp((82, 183, 136), envelope * np.clip(fraction, 0, 1))
                 if tree:
                     archives["tree"].write_tile(tileid, tree)
-                elevation = height.ReadAsArray(x, y, TILE_SIZE + 2, TILE_SIZE + 2)
+                heights = tile_window(height, left + x - 1, top + y - 1, TILE_SIZE + 2, np.nan)
                 # Mercator spacing is larger than ground spacing by sec(latitude).
                 ground_step = (pixel / np.cosh(northings * (2 * math.pi / WORLD)))[:, None]
-                brightness, alpha = relief(elevation, ground_step)
+                brightness, alpha = relief(heights, ground_step)
                 shade = webp(brightness[:, :, None], envelope * alpha)
                 if shade:
                     archives["terrain"].write_tile(tileid, shade)
@@ -191,13 +207,13 @@ def build(reference, root, version, bounds):
         if not path.is_file():
             raise ValueError(f"Missing reference data: {path}")
     tiles = dem_tiles(root / "dem-copernicus-glo90-2021", bounds)
-    with tempfile.TemporaryDirectory(prefix=".terrain-", dir=root) as temporary:
+    with (tempfile.TemporaryDirectory(prefix=".terrain-", dir=root) as stage_root,
+          tempfile.TemporaryDirectory(prefix="fimra-terrain-") as temporary):
         scratch = Path(temporary)
-        stage = scratch / version
+        stage = Path(stage_root) / version
         stage.mkdir()
-        west, south, east, north = bounds
-        dem = project_elevation(tiles, (*mercator(west, south), *mercator(east, north)), scratch)
-        build_archives(dem, str(trees), land, stage, version, bounds)
+        dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
+        build_archives(dem, str(trees), land, stage, scratch, version, bounds)
         files = {path.name: fingerprint(path) for path in sorted(stage.iterdir())}
         manifest = {
             "version": version, "bounds_wgs84": bounds, "zooms": list(ZOOMS), "files": files,
