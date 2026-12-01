@@ -64,6 +64,8 @@ interface Rights {
 }
 interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
 interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
+export type TerrainLayer = "terrain" | "tree";
+export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
 
 function memoize<K, V>(load: (key: K) => Promise<V>, limit = 16) {
   const cache = new Map<K, Promise<V>>();
@@ -122,6 +124,16 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }, 8);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
+        async terrain(): Promise<TerrainUrls> {
+          const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });
+          const urls: TerrainUrls = {};
+          for (const layer of ["terrain", "tree"] as const) {
+            const path = index[layer];
+            if (typeof path !== "string" || !path.endsWith(".pmtiles")) continue;
+            try { urls[layer] = url(path); } catch { /* Skip invalid optional archives. */ }
+          }
+          return urls;
+        },
         freshness: () => json<Freshness>(url(snapshot.freshness)),
         rights: () => json<Rights>(url(snapshot.rights)),
         manifest: () => json<Manifest>(manifestUrl),

@@ -1,4 +1,4 @@
-import { Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
+import { addProtocol, Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
   type LngLatBoundsLike, type MapGeoJSONFeature } from "maplibre-gl";
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import { cellToBoundary, cellToLatLng, isValidCell, latLngToCell } from "h3-js";
@@ -6,7 +6,9 @@ import tokens from "../../../../../docs/design-system/tokens.json";
 import placement from "../../assets/fire-map/etopo-placement.json";
 import { asset } from "../paths";
 import { mapSymbolImage, sourceLabels, type MapTheme, type RampStep } from "../map-symbols";
-import { ageHours, confidenceClass, hour, publicSources, type HotspotFeature, type Source } from "./publication";
+import type { Protocol } from "pmtiles";
+import { ageHours, confidenceClass, hour, publicSources, type HotspotFeature, type Source,
+  type TerrainLayer, type TerrainUrls } from "./publication";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 export const nationalBounds: LngLatBoundsLike = [[67, 6.3], [98, 37]];
@@ -33,11 +35,10 @@ const physicalLabels = [
   ["Western Ghats", 75, 15.8], ["Nilgiri Hills", 76.62, 11.55], ["Lushai Hills", 92.72, 23.48],
   ["Arabian Sea", 67.8, 15.1, true], ["Bay of Bengal", 87.2, 15, true], ["Indian Ocean", 82, 7.4, true],
 ] as const;
-const trees = [
-  { id: "satpura", bounds: [78.18, 22.28, 78.58, 22.64] },
-  { id: "nilgiris", bounds: [76.42, 11.37, 76.82, 11.73] },
-  { id: "lushai", bounds: [92.52, 23.3, 92.92, 23.66] },
-] as const;
+const terrainStart = 5;
+const reliefFullZoom = 6;
+const overviewFadeEnd = 7;
+let protocol: Protocol | undefined;
 
 const featureCollection = <T extends Point | Polygon, P>(features: Feature<T, P>[] = []): FeatureCollection<T, P> =>
   ({ type: "FeatureCollection", features });
@@ -76,7 +77,8 @@ function ramp(input: ExpressionSpecification, colors: string[]): ExpressionSpeci
   return ["step", input, colors[0], 4, colors[1], 10, colors[2], 20, colors[3]];
 }
 
-export function makeCartography(container: HTMLElement, camera: Camera | null, theme: MapTheme, callbacks: {
+export function makeCartography(container: HTMLElement, camera: Camera | null, theme: MapTheme,
+  terrainUrls: () => Promise<TerrainUrls>, callbacks: {
   moved: () => void;
   select: (id: string) => void;
   status: (message: string) => void;
@@ -89,6 +91,7 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
       { bounds: nationalBounds, fitBoundsOptions: { padding: nationalPadding } }),
     style: {
       version: 8,
+      ...(matchMedia("(prefers-reduced-motion: reduce)").matches ? { transition: { duration: 0 } } : {}),
       sources: {
         physical: { type: "geojson", data: featureCollection() },
         labels: { type: "geojson", data: featureCollection(physicalLabels.map(([label, lng, lat]) => ({
@@ -231,42 +234,83 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     (map.getSource("centers") as GeoJSONSource).setData(featureCollection(centers));
   }
 
-  const reliefThemes = new Map<string, MapTheme>();
+  let overviewTheme: MapTheme | undefined;
+  let requestedTerrain = false;
 
-  function updateRelief(id: string, prefix: string, coordinates: typeof imageCoordinates, before: string, visible: boolean) {
-    const existing = map.getSource<ImageSource>(id);
-    if (visible) {
-      const url = asset(`fire-map/${prefix}-${currentTheme}.webp`);
-      if (!existing) {
-        map.addSource(id, { type: "image", url, coordinates });
-        map.addLayer({ id, type: "raster", source: id, paint: {
-          "raster-fade-duration": 0,
-          "raster-opacity": id === "hillshade" ? ["interpolate", ["linear"], ["zoom"], 6.5, 1, 8, 0] : 1,
-        } }, before);
-      } else if (reliefThemes.get(id) !== currentTheme) existing.updateImage({ url });
-      reliefThemes.set(id, currentTheme);
+  async function attachTerrain(layer: TerrainLayer, url: string) {
+    const { PMTiles, Protocol, TileType } = await import("pmtiles");
+    if (!protocol) {
+      const handler = new Protocol();
+      const transparentTile = Uint8Array.from(atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
+      byte => byte.charCodeAt(0));
+      addProtocol("pmtiles", async (request, abort) => {
+        const response = await handler.tile(request, abort);
+        // Transparent raster data lets MapLibre complete sparse tile requests.
+        return response.data === null ? { data: transparentTile } : response;
+      });
+      protocol = handler;
     }
-    if (map.getLayer(id)) visibility([id], visible);
+    const archive = new PMTiles(url);
+    const header = await archive.getHeader();
+    if (header.tileType !== TileType.Webp && header.tileType !== TileType.Png) return;
+    protocol.add(archive);
+    map.addSource(layer, { type: "raster", url: `pmtiles://${url}`, tileSize: 256 });
+    // Keep the raster basemap below water, density cells and hotspot symbols.
+    map.addLayer({ id: layer, type: "raster", source: layer, minzoom: terrainStart,
+      paint: { "raster-fade-duration": 0 },
+    }, layer === "terrain" && map.getLayer("tree") ? "tree" : "water");
+    updateTerrain();
   }
 
   function updateTerrain() {
-    const zoom = map.getZoom();
     const showHillshade = enabled.has("hillshade");
-    updateRelief("hillshade", "etopo", imageCoordinates, "water", zoom < 8 && showHillshade);
-    for (const { id, bounds: [w, s, e, n] } of trees) {
-      const visible = zoom >= 8.5 && map.getBounds().intersects([[w, s], [e, n]]);
-      const coordinates = [[w, n], [e, n], [e, s], [w, s]] as typeof imageCoordinates;
-      const tree = `tree-${id}`;
-      const relief = `relief-${id}`;
-      const showTree = visible && enabled.has("tree");
-      updateRelief(relief, `${id}-relief`, coordinates, map.getLayer(tree) ? tree : "water", visible && showHillshade);
-      if (showTree && !map.getLayer(tree)) {
-        map.addSource(tree, { type: "image", url: asset(`fire-map/${id}-tree.webp`), coordinates });
-        map.addLayer({ id: tree, type: "raster", source: tree, paint: {
-          "raster-opacity": 0.63, "raster-fade-duration": 0,
-        } }, "water");
+    const showTree = enabled.has("tree");
+    const hasRelief = Boolean(map.getLayer("terrain"));
+    const relief = palette.relief[currentTheme];
+    if (showHillshade) {
+      const url = asset(`fire-map/etopo-${currentTheme}.webp`);
+      const overview = map.getSource<ImageSource>("hillshade");
+      if (!overview) {
+        map.addSource("hillshade", { type: "image", url, coordinates: imageCoordinates });
+        map.addLayer({ id: "hillshade", type: "raster", source: "hillshade",
+          paint: { "raster-fade-duration": 0 } },
+        hasRelief ? "terrain" : map.getLayer("tree") ? "tree" : "water");
+      } else if (overviewTheme !== currentTheme) {
+        overview.updateImage({ url });
       }
-      if (map.getLayer(tree)) visibility([tree], showTree);
+      overviewTheme = currentTheme;
+      // Detailed relief is transparent on flat ground. Retain the overview
+      // beneath it and ease it back once the detailed layer reaches full strength.
+      map.setPaintProperty("hillshade", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
+        reliefFullZoom, 1, overviewFadeEnd, hasRelief ? relief.overviewOpacity : 0.68]);
+    }
+    if (map.getLayer("hillshade")) visibility(["hillshade"], showHillshade);
+    if (hasRelief) {
+      visibility(["terrain"], showHillshade);
+      map.setPaintProperty("terrain", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
+        terrainStart, 0, reliefFullZoom, relief.detailOpacity]);
+      map.setPaintProperty("terrain", "raster-brightness-min", relief.shadowBrightness);
+    }
+    if (map.getLayer("tree")) {
+      visibility(["tree"], showTree);
+      map.setPaintProperty("tree", "raster-opacity", ["interpolate", ["linear"], ["zoom"],
+        terrainStart + 0.5, 0, reliefFullZoom + 0.5, currentTheme === "light" ? 0.38 : 0.29]);
+      map.setPaintProperty("tree", "raster-brightness-max", currentTheme === "light" ? 0.55 : 1);
+    }
+    requestTerrain();
+  }
+
+  function requestTerrain() {
+    if (!requestedTerrain && map.getZoom() >= terrainStart &&
+        (enabled.has("hillshade") || enabled.has("tree"))) {
+      requestedTerrain = true;
+      void terrainUrls().then(urls => {
+        for (const layer of ["terrain", "tree"] as const) {
+          const url = urls[layer];
+          if (url) void attachTerrain(layer, url).catch(() => {});
+        }
+      }).catch(() => {});
     }
   }
 
@@ -351,6 +395,9 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     if (!ready) return;
     updateTerrain();
     callbacks.moved();
+  });
+  map.on("zoom", () => {
+    if (ready) requestTerrain();
   });
   map.on("error", () => callbacks.status("Some map layers could not be drawn. The hotspot list is still available."));
   map.getCanvas().setAttribute("aria-label", "Satellite hotspot map");

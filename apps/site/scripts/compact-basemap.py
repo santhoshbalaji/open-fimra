@@ -13,7 +13,6 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("reference_public", type=Path)
 parser.add_argument("natural_earth", type=Path, help="Directory containing the Natural Earth 1:10m physical GeoJSON files")
 parser.add_argument("output", type=Path)
-parser.add_argument("--landscapes", type=Path, help="Design v4 landscape imagery directory")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 
@@ -106,11 +105,3 @@ for theme, ground, sea in (("light", [239, 236, 227], [205, 224, 232]),
     image = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8")).convert("RGBA")
     feather(image, .08).save(args.output / f"etopo-{theme}.webp", quality=54, method=6)
 write("etopo-placement.json", coordinates)
-
-if args.landscapes:
-    for landscape in ("satpura", "nilgiris", "lushai"):
-        for layer, size, quality in (("relief-light", 1536, 70), ("relief-dark", 1536, 70), ("tree-light", 960, 62)):
-            image = Image.open(args.landscapes / f"{landscape}-{layer}.webp").convert("RGBA")
-            image.thumbnail((size, size), Image.Resampling.LANCZOS)
-            name = layer if layer != "tree-light" else "tree"
-            feather(image, .1).save(args.output / f"{landscape}-{name}.webp", quality=quality, alpha_quality=65, method=6)

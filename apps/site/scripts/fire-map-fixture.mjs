@@ -118,6 +118,17 @@ export async function buildPublication(dir, mode = "live") {
   }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
+  if (mode === "live") {
+    const basemap = join(dir, "basemap");
+    const terrain = {};
+    await mkdir(basemap, { recursive: true });
+    for (const layer of ["terrain", "tree"]) {
+      const name = `synthetic-${layer}.pmtiles`;
+      await copyFile(new URL(`./fixtures/${name}`, import.meta.url), join(maps, name));
+      terrain[layer] = prefix + name;
+    }
+    await writeFile(join(basemap, "latest.json"), JSON.stringify({ version, ...terrain }));
+  }
   await writeFile(join(dir, "latest.json"), JSON.stringify({
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",

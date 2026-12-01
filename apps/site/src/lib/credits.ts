@@ -8,3 +8,6 @@ export const ccBy = "https://creativecommons.org/licenses/by/4.0/";
 export const noaa = "https://registry.opendata.aws/noaa-jpss/";
 export const sentinel = "https://dataspace.copernicus.eu/terms-and-conditions";
 export const lsaSaf = "https://lsa-saf.eumetsat.int/en/data/products/fire-products/";
+export const terrainLicence = "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19";
+export const terrainCredit = "produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
+export const terrainNotice = "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90";

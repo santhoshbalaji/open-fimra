@@ -1,5 +1,6 @@
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
 import { snapshotLabel } from "../live";
+import { terrainCredit, terrainLicence, terrainNotice } from "../credits";
 import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
   type Camera, type Cartography, type Cell, type Layer } from "./cartography";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
@@ -414,7 +415,7 @@ export function startFireMap(root: HTMLElement) {
         `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${lng.toFixed(2)}° E · z${zoom.toFixed(1)}`;
     }
     try {
-      cartography ??= makeCartography(find("[data-map-surface]"), state.camera, theme(), {
+      cartography ??= makeCartography(find("[data-map-surface]"), state.camera, theme(), () => version!.terrain(), {
         moved: () => {
           syncView();
           if (settingView) return;
@@ -460,12 +461,12 @@ export function startFireMap(root: HTMLElement) {
       const credits = [external(rights.derived_data.url, `${rights.derived_data.credit} · ${rights.derived_data.license}`),
         ...rights.upstream.map(item => external(item.url, `${item.credit} · ${item.terms}`)),
         external("https://doi.org/10.25921/fd45-gt74", "NOAA NCEI ETOPO 2022 · CC0 1.0"),
-        external("https://registry.opendata.aws/copernicus-dem/", "Copernicus DEM GLO-30 · © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA")];
+        external(terrainLicence, terrainCredit)];
       rightsPanel.querySelector("ul")!.replaceChildren(...credits.map(link => {
         const item = element("li");
         item.append(link);
         return item;
-      }));
+      }), element("li", terrainNotice));
       rightsPanel.hidden = false;
       find("[data-map-notice]").textContent = rights.notice;
       detailId = "";

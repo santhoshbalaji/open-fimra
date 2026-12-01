@@ -41,7 +41,7 @@ export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/",
         response.setHeader("Access-Control-Expose-Headers", "Content-Range");
         response.setHeader("Timing-Allow-Origin", "*");
       }
-      if (isPublished && extname(file) === ".fgb") {
+      if (isPublished && /\.(fgb|pmtiles)$/.test(file)) {
         response.setHeader("Accept-Ranges", "bytes");
         const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
         if (range) {
