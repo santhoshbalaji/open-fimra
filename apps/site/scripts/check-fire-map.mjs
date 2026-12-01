@@ -7,24 +7,55 @@ import { join } from "node:path";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
+function buildRootSite(dist, dataUrl, hostUrl = "") {
+  const build = spawnSync(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
+    env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl },
+    stdio: "inherit",
+  });
+  assert.equal(build.status, 0, "Root site build");
+}
+
+export async function checkPagesNotice(browser) {
+  const dist = await mkdtemp(join(tmpdir(), "fire-map-pages-"));
+  const host = "https://maps.example.invalid/map/";
+  let site;
+  let page;
+  try {
+    buildRootSite(dist, "", host);
+    site = await serveDist({ base: "/", directory: dist });
+    page = await browser.newPage();
+    const published = [];
+    page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/published/")) published.push(request.url()); });
+    await page.goto(site.url + "map/");
+    assert.ok(await page.getByText("The live map runs on the Fire Map host.").isVisible());
+    assert.equal(await page.getByRole("link", { name: "Open the live Fire Map" }).getAttribute("href"), host);
+    assert.equal(await page.locator("canvas").count(), 0);
+    assert.deepEqual(published, []);
+    console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
+  } finally {
+    await page?.close();
+    if (site) await new Promise(resolve => site.server.close(resolve));
+    await rm(dist, { recursive: true, force: true });
+  }
+}
+
 export async function checkFireMap({ browser, axe, sizes }) {
   const root = await mkdtemp(join(tmpdir(), "fire-map-browser-"));
   const captures = process.env.SITE_FIRE_MAP_CAPTURES;
   const dist = join(root, "dist");
   let mode = "live";
-  let server;
+  let site;
+  let data;
   try {
     if (captures) await mkdir(captures, { recursive: true });
     for (const variant of ["live", "empty", "stale", "missing", "oversize"]) {
       await buildPublication(join(root, variant), variant);
     }
-    const build = spawnSync(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
-      stdio: "inherit",
-    });
-    assert.equal(build.status, 0, "Live site build");
-    ({ server } = await serveDist({ base: "/", directory: dist, published: () => join(root, mode) }));
-    const url = `http://127.0.0.1:${server.address().port}/`;
+    site = await serveDist({ base: "/", directory: dist });
+    const { url } = site;
+    data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
+    const dataUrl = data.url + "published/";
+    buildRootSite(dist, dataUrl);
     const mapUrl = url + "map/";
     async function newPage(viewport = sizes.desktop, colorScheme = "light") {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
@@ -56,7 +87,8 @@ export async function checkFireMap({ browser, axe, sizes }) {
         assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
         assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
         assert.ok(!requests.some(url => /fgb|\/daily\/|tree\.webp|relief-.*\.webp/.test(url)), "First load defers week, details and tree imagery");
-        assert.ok(requests.every(href => href.startsWith(url) || href.startsWith("blob:")), "No external map requests");
+        assert.ok(requests.every(href => href.startsWith(url) || href.startsWith(dataUrl) || href.startsWith("blob:")),
+          "Map requests stay on the site and configured data host");
         const bytes = (await Promise.all(finished)).reduce((sum, size) =>
           sum + size.responseHeadersSize + size.responseBodySize, 0);
         assert.ok(bytes > 0 && bytes <= 650_000, `Fire Map first load was ${bytes} bytes`);
@@ -180,9 +212,10 @@ export async function checkFireMap({ browser, axe, sizes }) {
     assert.equal(await page.getByRole("slider", { name: "Oldest observation" }).getAttribute("aria-valuetext"), "6 hours");
     await page.getByText("Layers", { exact: true }).click();
     await page.getByLabel("Hillshade", { exact: true }).uncheck();
-    const range = page.waitForResponse(response => response.url().endsWith(".fgb") && response.status() === 206);
+    const range = page.waitForResponse(response => response.url().startsWith(dataUrl) &&
+      response.url().endsWith(".fgb") && response.status() === 206);
     await page.getByRole("radio", { name: "7 d" }).press("Space");
-    await range;
+    assert.match((await range).request().headers().range, /^bytes=\d+-\d*$/);
     await page.locator("button[data-hotspot='4']").waitFor();
     await page.reload();
     await ready(page);
@@ -234,10 +267,11 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await pageStates.getByRole("link", { name: "Version manifest (JSON)" }).waitFor();
     await pageStates.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
     await pageStates.getByRole("link", { name: "Hotspots (CSV)" }).waitFor();
+    await axe(pageStates, "Data with live downloads");
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
+    await Promise.all([site, data].filter(Boolean).map(({ server }) => new Promise(resolve => server.close(resolve))));
     await rm(root, { recursive: true, force: true });
   }
 }

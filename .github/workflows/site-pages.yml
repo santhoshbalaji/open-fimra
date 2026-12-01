@@ -22,8 +22,9 @@ concurrency:
 env:
   SITE_BASE: /
   SITE_URL: https://fimra.cloud
-  # Pages serves no published Fire Map files; an empty URL shows the host notice.
-  PUBLIC_FIRE_MAP_DATA_URL: ''
+  # An unset repository variable is passed as an empty string and shows the host notice.
+  PUBLIC_FIRE_MAP_DATA_URL: ${{ vars.FIRE_MAP_DATA_URL }}
+  PUBLIC_FIRE_MAP_HOST_URL: ${{ vars.FIRE_MAP_HOST_URL }}
 
 jobs:
   build:

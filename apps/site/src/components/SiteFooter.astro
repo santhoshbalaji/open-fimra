@@ -1,6 +1,6 @@
 ---
 import { asset } from "../lib/paths";
-import { pageHref, type Page } from "../lib/pages";
+import { pages, pageHref, type Page } from "../lib/pages";
 import { blackMarble, firms, independence, officialGuidance, source, wc } from "../lib/credits";
 import Brand from "./Brand.astro";
 
@@ -16,6 +16,8 @@ const { current } = Astro.props;
         <a href={pageHref("design")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
         <a href={source}>Source code</a>
         <a href={source + "/blob/main/LICENSE"}>AGPL-3.0</a>
+        <a href={pageHref("privacy")} aria-current={current === "privacy" ? "page" : undefined}>{pages.privacy.label}</a>
+        <a href={pageHref("terms")} aria-current={current === "terms" ? "page" : undefined}>{pages.terms.label}</a>
       </nav>
     </div>
     <div id="involved">

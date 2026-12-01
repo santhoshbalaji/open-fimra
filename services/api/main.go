@@ -50,7 +50,7 @@ func loadConfig() config {
 			publishDir:  strings.TrimSpace(os.Getenv("FIMRA_PUBLISH_DIR")),
 			httpAddr:    envOr("FIMRA_HTTP_ADDR", "127.0.0.1:18090"),
 			firmsMapKey: strings.TrimSpace(os.Getenv("FIMRA_FIRMS_MAP_KEY")),
-			corsOrigins: envOr("FIMRA_PUBLISH_ORIGINS", "*"),
+			corsOrigins: envOr("FIMRA_PUBLIC_CORS_ORIGINS", envOr("FIMRA_PUBLISH_ORIGINS", "*")),
 		}
 	}
 	issuer := envOr("FIMRA_OIDC_ISSUER", "http://127.0.0.1:18180/realms/open-fimra")

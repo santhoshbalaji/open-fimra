@@ -1,0 +1,35 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import AtlasSection from "../components/ui/AtlasSection.astro";
+import Link from "../components/ui/Link.astro";
+import PageHeading from "../components/ui/PageHeading.astro";
+import Prose from "../components/ui/Prose.astro";
+import { source } from "../lib/credits";
+import { pageHref } from "../lib/pages";
+
+const title = "Privacy notice";
+const description = "What happens when you visit the Open FIMRA public site or load Fire Map data.";
+---
+<AtlasPage page="privacy" {title} {description}>
+  <PageHeading {title} {description} />
+
+  <AtlasSection id="browser" title="Your browser">
+    <Prose>
+      <p>The public site and Fire Map do not use cookies, accounts, analytics or trackers. When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="hosting" title="Hosting and request logs">
+    <Prose>
+      <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
+      <p>See the <Link href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</Link> and the <Link href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</Link>.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="contact" title="Questions and feedback">
+    <Prose>
+      <p>For privacy questions, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. Issues are public, so leave out personal information.</p>
+      <p>For the sources and licences of the satellite and map data, see <Link href={pageHref("data")}>Fire Map data</Link>.</p>
+    </Prose>
+  </AtlasSection>
+</AtlasPage>

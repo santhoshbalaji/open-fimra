@@ -1,0 +1,36 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import AtlasSection from "../components/ui/AtlasSection.astro";
+import Link from "../components/ui/Link.astro";
+import PageHeading from "../components/ui/PageHeading.astro";
+import Prose from "../components/ui/Prose.astro";
+import { independence, source } from "../lib/credits";
+import { pageHref } from "../lib/pages";
+
+const title = "Terms of use";
+const description = "How to use the Open FIMRA public site, Fire Map and published data.";
+---
+<AtlasPage page="terms" {title} {description}>
+  <PageHeading {title} {description} />
+
+  <AtlasSection id="safety" title="Fire reporting and emergencies">
+    <Prose>
+      <p><strong>Do not use the Fire Map for emergencies.</strong> Report fires to the local forest department or call <a href="tel:112">112</a> in India.</p>
+      <p>Satellite hotspots show possible fires. Fires can be missed and other sources of heat can appear as hotspots. Data may arrive late. Follow guidance from the responsible authorities.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="independence" title="Independence and availability">
+    <Prose>
+      <p>{independence}</p>
+      <p>The site, map and downloads are provided as is, without any warranty. Open FIMRA does not guarantee accuracy, completeness, timeliness or availability.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="reuse" title="Reusing data">
+    <Prose>
+      <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
+      <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>.</p>
+    </Prose>
+  </AtlasSection>
+</AtlasPage>

@@ -653,7 +653,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | 1.2 | Store footprints and tree-cover shares. Calibrate classification thresholds and identify fixed heat sources from the backfill. Merged in #114 (calibration run pending on the backfill). | 0.2, 0.6, 1.1 |
 | 1.3 | Publish versioned snapshots, source freshness, CSV and GeoParquet downloads and change files. Include rights and credits for each dataset. Merged in #116. | 0.5, 1.2 |
 | 1.4 | Build the map and accessible list from published files. Include detection and source details, state and district summaries, freshness and the non-official notice. Merged in #117. | 0.6, 1.0, 1.3, D3 |
-| 1.5 | Launch the separate public stack behind the CDN. Check access controls, rate limits, backup and restore, monitoring, cold-cache load and accessibility. Review public wording and publish the privacy notice and terms. | 0.7, 1.4 |
+| 1.5 | Prepare launch with a data-only origin, a Pages configuration switch, CDN and rate-limit settings, backup and restore checks, health checks, a cold-cache load replay and automated accessibility checks. Add the privacy notice and terms of use. The maintainer applies the launch runbook and enables the live map. | 0.7, 1.4 |
 
 #### Phase 2. Fire events
 
