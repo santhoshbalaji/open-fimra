@@ -48,6 +48,38 @@ before populating the directory.
 To stop the stack and keep its data, run
 `docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/compose.public.yml down`.
 
+### Fire Map terrain
+
+Build the archives using the [geo-worker terrain instructions](../services/geo-worker/README.md#fire-map-terrain).
+On the data host, run this command with the build directory and the host
+directory that backs `/published/`:
+
+```sh
+python3 tools/reference-data/terrain_publish.py \
+  "$HOME/fimra-data/reference/terrain/india-v1" "$FIMRA_PUBLISH_DIR"
+```
+
+The installer verifies the archives against the build manifest, copies them
+to `v/basemap-india-v1/`, then switches `basemap/latest.json` atomically.
+The observation publisher manages snapshot directories separately. Use a
+new `TERRAIN_VERSION` for each changed build. Keep older archives available
+for clients that already resolved them. Serve the terrain pointer with
+revalidation and the versioned archives with immutable caching.
+
+From outside the host, verify the pointer and test a browser-style range
+request through the CDN:
+
+```sh
+curl -fsS https://data.fimra.cloud/published/basemap/latest.json
+curl -fsS -D - -o /dev/null -r 0-16383 -H 'Origin: https://fimra.cloud' \
+  https://data.fimra.cloud/published/v/basemap-india-v1/terrain-india-v1.pmtiles
+```
+
+Expect HTTP 206, `Content-Range: bytes 0-16383/<archive size>`, an
+`Access-Control-Allow-Origin` value that allows the site, and
+`Access-Control-Expose-Headers` containing `Content-Range`. Repeat for
+`tree-india-v1.pmtiles`.
+
 ## Agency deployment
 
 The production single-server bundle, offline install bundle and Helm chart

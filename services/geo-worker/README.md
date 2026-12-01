@@ -426,6 +426,43 @@ these jobs yet. Wiring them in takes a few steps:
    is ready, serves `result_file` as
    `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
 
+## Fire Map terrain
+
+From the repository root, build the reference tooling and run the terrain
+builder against the existing `india-v1` reference:
+
+```sh
+source "$HOME/.config/open-fimra/project-env"
+make reference-image terrain-image
+make terrain-build REF_VERSION=india-v1 TERRAIN_VERSION=india-v1 \
+  FIMRA_INGEST_BOUNDS=66,5,100,39
+make terrain-test
+```
+
+`FIMRA_REFERENCE_ROOT` defaults to `$HOME/fimra-data/reference`.
+`FIMRA_TERRAIN_ROOT` defaults to the `terrain` subdirectory of that root.
+The builder caches anonymous GLO-90 COGs there in
+`dem-copernicus-glo90-2021/` and emits both archives and a size, checksum
+and provenance manifest in `terrain/india-v1/` under the reference root
+with the default paths. A changed build needs a new `TERRAIN_VERSION`.
+The container is capped at 2 GiB RAM and two CPUs. Allow about 6 GB of disk
+space for the nationwide source cache and build.
+
+The relief uses the public AWS copy of Copernicus DEM GLO-90, release
+2021. The Full, Free & Open licence permits adaptation and redistribution
+with source credit and the liability notice. Both are in the archive
+metadata and the site's data credits. [AWS Open Data registry](https://registry.opendata.aws/copernicus-dem/)
+and [COP-DEM-GLO-90-F licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19).
+
+GDAL reprojects the elevation and the reference's ESA WorldCover
+tree-cover fraction COG to 256 px Web Mercator tiles at zooms 5–10.
+Overlapping elevation windows provide slope samples across tile edges.
+Four light directions give shaded relief. The reference's Natural Earth
+land layer masks both sets of tiles, and a 60 km feather blends across
+the rectangular coverage edge. Lossless WebP preserves alpha at the
+coastline and keeps tree cover and relief in separate PMTiles archives.
+See the [data host installation steps](../../deploy/README.md#fire-map-terrain).
+
 ## Publishing
 
 The public publisher runs as a separate geo-worker command. It uses the worker's

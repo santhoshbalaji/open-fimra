@@ -453,6 +453,7 @@ site-lint: ## Check the public site's generated design tokens and contrast pairs
 	cd apps/site && $(PNPM) run lint
 
 REFERENCE_IMAGE ?= open-fimra-reference-tools
+TERRAIN_IMAGE ?= open-fimra-terrain-tools
 REFERENCE_CONTAINER = docker run --rm --cpus 2 --memory 2g -e PYTHONDONTWRITEBYTECODE=1 \
 	-v "$(CURDIR)/tools/reference-data:/tool:ro" --entrypoint python
 
@@ -474,6 +475,23 @@ reference-verify: ## Verify REF_VERSION or the current reference build
 
 reference-test: ## Test synthetic tree-cover footprints and public output validation
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_reference.py
+
+.PHONY: terrain-image terrain-build terrain-test
+terrain-image: ## Add PMTiles tools to the reference image
+	docker build --build-arg REFERENCE_IMAGE="$(REFERENCE_IMAGE)" -f tools/reference-data/terrain.Dockerfile \
+		-t "$(TERRAIN_IMAGE)" tools/reference-data
+
+terrain-build: export TERRAIN_IMAGE := $(TERRAIN_IMAGE)
+terrain-build: export TERRAIN_VERSION := $(TERRAIN_VERSION)
+terrain-build: export REF_VERSION := $(REF_VERSION)
+terrain-build: export FIMRA_REFERENCE_ROOT := $(FIMRA_REFERENCE_ROOT)
+terrain-build: export FIMRA_TERRAIN_ROOT := $(FIMRA_TERRAIN_ROOT)
+terrain-build: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
+terrain-build: ## Build versioned Fire Map terrain outside Git (set REF_VERSION and TERRAIN_VERSION)
+	bash tools/reference-data/run.sh terrain
+
+terrain-test: ## Test terrain tiling and publication on synthetic data
+	$(REFERENCE_CONTAINER) --network none "$(TERRAIN_IMAGE)" /tool/test_terrain.py
 
 reference-admin-test: ## Test the private administrative loader on synthetic polygons in an owned worktree database
 ifeq ($(FIMRA_SHARED),1)

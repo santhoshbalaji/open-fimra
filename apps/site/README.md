@@ -76,9 +76,12 @@ additional observations” to request the indexed points for the current view.
 
 The site ships simplified Natural Earth 1:10m land, coast, rivers and lakes
 covering 43–122° E and 8° S–52° N. The land rings supply the coastline.
-A reduced Web Mercator ETOPO 2022 hillshade from the 0.6 `india-v1`
-reference build blends into the vector colors at its edges and fades away
-between zooms 6.5 and 8. Physical labels identify landforms and water bodies.
+A reduced Web Mercator ETOPO 2022 hillshade from the `india-v1` reference
+build blends into the vector colors at its edges. Copernicus GLO-90 relief
+and WorldCover tree cover blend in from zoom 6.5 to 8. The archives contain
+256 px tiles through tile zoom 10. MapLibre reuses the finest tiles at
+closer views up to the map's zoom limit of 13. Physical labels identify
+landforms and water bodies.
 The vector file is about 78 KB gzip. The national relief is 13 KB for light
 mode and 6 KB for dark mode. The map draws physical geography only.
 
@@ -93,18 +96,13 @@ python apps/site/scripts/compact-basemap.py /path/to/india-v1/public /path/to/na
 mv apps/site/public/fire-map/etopo-placement.json apps/site/src/assets/fire-map/
 ```
 
-To regenerate the optional close-zoom overlays, add
-`--landscapes /path/to/design-v4/mock/assets/data/landscapes` to the same command.
-The map uses the design's Copernicus DEM GLO-30 hillshade at up to 1,536 px and
-ESA WorldCover 2021 canopy at up to 960 px. Both blend into the underlying
-map around their edges and load only when their landscape is in view at zoom
-8.5 or closer. The maximum zoom is 13.
-
-| Lazy asset pair | Light | Dark |
-| --- | ---: | ---: |
-| Satpura Range | 328 KB | 331 KB |
-| Nilgiri Hills | 348 KB | 351 KB |
-| Lushai Hills | 239 KB | 242 KB |
+The site discovers the optional terrain archives via
+`basemap/latest.json` relative to the publication root. It uses HTTP byte
+ranges for the two PMTiles archives and keeps the ETOPO overview if the
+terrain is unavailable. The Hillshade toggle controls both elevation
+layers and the tree-cover toggle controls the WorldCover archive. See the
+[terrain build](../../services/geo-worker/README.md#fire-map-terrain) and
+[deployment steps](../../deploy/README.md#fire-map-terrain).
 
 ## Checks
 
@@ -112,7 +110,8 @@ From `apps/site`, run `pnpm lint`, `pnpm test`, `pnpm check`,
 `SITE_BASE=/open-fimra/ pnpm build` and `pnpm test:browser`. The browser
 suite builds a second site with the live configuration, creates a synthetic
 publication in a temporary directory, and serves it with compression and
-HTTP range support. Set `SITE_FIRE_MAP_CAPTURES=/tmp/s14-check` for
+HTTP range support, including the synthetic terrain archives. Set
+`SITE_FIRE_MAP_CAPTURES=/tmp/s14-check` for
 national, close-zoom and selected screenshots in both themes.
 
 The indexed weekly test file is synthetic. Regenerate it with GDAL:

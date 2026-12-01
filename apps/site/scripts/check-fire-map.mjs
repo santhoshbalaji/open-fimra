@@ -47,15 +47,21 @@ export async function checkFireMap({ browser, axe, sizes }) {
         page.on("pageerror", e => errors.push(e.message));
         page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
         const requests = [];
+        const terrainRanges = [];
         const finished = [];
         page.on("request", request => requests.push(request.url()));
+        page.on("response", response => {
+          if (response.url().endsWith(".pmtiles") && response.status() === 206) {
+            terrainRanges.push([response.url(), response.headers()["content-range"]]);
+          }
+        });
         page.on("requestfinished", request => finished.push(request.sizes()));
         await page.goto(mapUrl);
         await ready(page);
         assert.ok(requests.some(url => url.endsWith("h3-r3.json")), "National overview reads aggregate layer");
         assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
         assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
-        assert.ok(!requests.some(url => /fgb|\/daily\/|tree\.webp|relief-.*\.webp/.test(url)), "First load defers week, details and tree imagery");
+        assert.ok(!requests.some(url => /fgb|\/daily\/|\/basemap\/|\.pmtiles/.test(url)), "First load defers week, details and terrain");
         assert.ok(requests.every(href => href.startsWith(url) || href.startsWith("blob:")), "No external map requests");
         const bytes = (await Promise.all(finished)).reduce((sum, size) =>
           sum + size.responseHeadersSize + size.responseBodySize, 0);
@@ -89,13 +95,22 @@ export async function checkFireMap({ browser, axe, sizes }) {
         const landColor = color === "light" ? "#efece3" : "#18252c";
         assert.deepEqual(land, [landColor, landColor], "Land fills the view beyond the national relief frame");
 
-        requests.length = 0;
-        await page.goto(mapUrl + "?view=78.38,22.46,9");
+        await page.goto(mapUrl + "?view=74.8,15.65,9&layers=hillshade,tree");
         await ready(page);
-        assert.ok(requests.some(url => url.endsWith(`satpura-relief-${color}.webp`)), "Landscape reads its local hillshade");
-        assert.ok(requests.some(url => url.endsWith("satpura-tree.webp")), "Landscape reads its local WorldCover");
-        assert.ok(!requests.some(url => /etopo-|nilgiris-|lushai-/.test(url)), "Landscape skips national relief and offscreen imagery");
-        await capture(page, `landscape-${viewport.width}-${color}`);
+        for (const layer of ["terrain", "tree"]) {
+          const ranges = terrainRanges.filter(([url]) => url.endsWith(`synthetic-${layer}.pmtiles`)).map(([, range]) => range);
+          assert.ok(ranges.some(range => /^bytes 0-/.test(range)), `${layer} reads the header by range`);
+          assert.ok(ranges.some(range => /^bytes [1-9]/.test(range)), `${layer} reads the visible WebP tile by range`);
+        }
+        await capture(page, `terrain-${viewport.width}-${color}`);
+        if (viewport === sizes.desktop) {
+          const both = await canvas.screenshot();
+          await page.locator("[name=layer][value=tree]").uncheck();
+          const reliefOnly = await canvas.screenshot();
+          assert.notDeepEqual(both, reliefOnly, "The tree toggle removes the rendered tree tiles");
+          await page.getByLabel("Hillshade", { exact: true }).uncheck();
+          assert.notDeepEqual(reliefOnly, await canvas.screenshot(), "The hillshade toggle removes relief");
+        }
         await page.goto(mapUrl + "?view=78.38,22.46,13");
         await ready(page);
         await capture(page, `detail-${viewport.width}-${color}`);
@@ -124,6 +139,18 @@ export async function checkFireMap({ browser, axe, sizes }) {
         assert.deepEqual(errors, [], `Rendering errors at ${viewport.width} ${color}`);
         await context.close();
       }
+    }
+    {
+      const { page, context } = await newPage();
+      await page.route("**/*.pmtiles", route => route.fulfill({ status: 404 }));
+      const overview = page.waitForResponse(response => response.url().endsWith("etopo-light.webp") && response.ok());
+      await page.goto(mapUrl + "?view=74.8,15.65,9");
+      await overview;
+      await ready(page);
+      assert.ok(await page.locator(".maplibregl-canvas").isVisible());
+      assert.ok(await page.locator("[data-map-render-status]").isHidden());
+      assert.ok(await page.locator("[data-map-state=error]").isHidden());
+      await context.close();
     }
 
     const { page, context } = await newPage();
