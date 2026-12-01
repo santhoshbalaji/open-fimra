@@ -252,7 +252,7 @@ func agencyRuntime(ctx context.Context, pool *pgxpool.Pool, cfg config, logger *
 	if err != nil {
 		return nil, nil, err
 	}
-	provider, err := discoverProvider(ctx, cfg.discoveryURL)
+	provider, err := discoverProviderAt(ctx, cfg.discoveryURL, cfg.issuer)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not discover the OpenID Connect provider at %s: %w", cfg.discoveryURL, err)
 	}

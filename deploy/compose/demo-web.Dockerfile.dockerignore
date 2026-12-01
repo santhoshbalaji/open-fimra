@@ -1,0 +1,17 @@
+**
+!apps/web/**
+!apps/site/public/fonts/**
+!apps/site/src/fonts/**
+!docs/design-system/*.json
+!docs/design-system/logo/**
+!packages/map-symbols/**
+!packages/form-schema/ts/**
+!packages/form-schema/form.schema.json
+!services/geo-worker/situation-report-symbols.json
+!deploy/compose/Caddyfile.demo
+
+**/.env
+**/.env.*
+**/node_modules
+**/.angular
+**/dist

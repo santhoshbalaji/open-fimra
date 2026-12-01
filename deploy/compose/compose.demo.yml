@@ -1,0 +1,169 @@
+name: open-fimra-demo
+
+x-demo-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-demo-image: &runtime
+  image: open-fimra-demo-runtime:local
+  build:
+    context: ../..
+    dockerfile: deploy/compose/public.Dockerfile
+    target: demo
+
+x-demo-origin: &origin ${FIMRA_DEMO_ORIGIN:-https://app.fimra.cloud}
+
+x-demo-db-url: &database-url postgres://fimra_demo:${FIMRA_DEMO_DB_PASSWORD:?set a dedicated demo database password}@demo-db:5432/fimra_demo?sslmode=disable
+
+services:
+  demo-db:
+    # On arm64, use FIMRA_DEMO_DB_IMAGE=imresamu/postgis:17-3.5.
+    image: ${FIMRA_DEMO_DB_IMAGE:-postgis/postgis:17-3.5}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: fimra_demo
+      POSTGRES_PASSWORD: ${FIMRA_DEMO_DB_PASSWORD:?set a dedicated demo database password}
+      FIMRA_DEMO_KEYCLOAK_DB_PASSWORD: ${FIMRA_DEMO_KEYCLOAK_DB_PASSWORD:?set a dedicated Keycloak database password}
+    volumes:
+      - demo-postgis:/var/lib/postgresql/data
+      - ./demo-db-init.sh:/docker-entrypoint-initdb.d/30-demo-keycloak.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fimra_demo -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 120s
+    mem_limit: 768m
+    cpus: 1.0
+    logging: *logging
+    restart: unless-stopped
+
+  demo-keycloak:
+    build: ./keycloak/demo
+    command: ["start", "--optimized", "--import-realm"]
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    environment:
+      FIMRA_DEMO_ORIGIN: *origin
+      KC_HOSTNAME: *origin
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB_URL: jdbc:postgresql://demo-db:5432/demo_keycloak
+      KC_DB_USERNAME: demo_keycloak
+      KC_DB_PASSWORD: ${FIMRA_DEMO_KEYCLOAK_DB_PASSWORD:?set a dedicated Keycloak database password}
+      KC_DB_POOL_MAX_SIZE: "10"
+      KC_CACHE: local
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r protocol status reason <&3 && [ "$$status" = 200 ]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 90s
+    mem_limit: 1280m
+    cpus: 1.5
+    logging: *logging
+    restart: unless-stopped
+
+  demo-seed:
+    <<: *runtime
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/demo-seed"]
+    environment:
+      FIMRA_DATABASE_URL: *database-url
+      FIMRA_ATTACHMENT_DIR: /demo-files/attachments
+      PGHOST: demo-db
+      PGUSER: fimra_demo
+      PGPASSWORD: ${FIMRA_DEMO_DB_PASSWORD:?set a dedicated demo database password}
+    volumes:
+      - demo-files:/demo-files
+    mem_limit: 384m
+    cpus: 1.0
+    logging: *logging
+
+  demo-api:
+    <<: *runtime
+    depends_on:
+      demo-seed:
+        condition: service_completed_successfully
+      demo-keycloak:
+        condition: service_healthy
+    environment:
+      FIMRA_PROFILE: agency
+      FIMRA_DATABASE_URL: *database-url
+      FIMRA_HTTP_ADDR: "0.0.0.0:8080"
+      FIMRA_OIDC_ISSUER: ${FIMRA_DEMO_ORIGIN:-https://app.fimra.cloud}/realms/open-fimra-demo
+      FIMRA_OIDC_DISCOVERY_URL: http://demo-keycloak:8080/realms/open-fimra-demo
+      FIMRA_CORS_ORIGINS: *origin
+      FIMRA_FIRMS_MAP_KEY: ""
+      FIMRA_NOAA_NODD_ENABLED: "false"
+      FIMRA_CDSE_ENABLED: "false"
+      FIMRA_LSASAF_ENABLED: "false"
+      FIMRA_SMTP_ADDR: ""
+      FIMRA_PUSH_SERVERS: ""
+      FIMRA_UPLOAD_DIR: /demo-files/uploads
+      FIMRA_EXPORT_DIR: /demo-files/exports
+      FIMRA_ATTACHMENT_DIR: /demo-files/attachments
+      GOMEMLIMIT: 360MiB
+    volumes:
+      - demo-files:/demo-files
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 25s
+    mem_limit: 448m
+    cpus: 1.0
+    logging: *logging
+    restart: unless-stopped
+
+  demo-web:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/demo-web.Dockerfile
+    depends_on:
+      demo-api:
+        condition: service_healthy
+    environment:
+      FIMRA_DEMO_ORIGIN: *origin
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export FIMRA_DEMO_HOSTPORT="$${FIMRA_DEMO_ORIGIN#*://}"
+        export FIMRA_DEMO_SCHEME="$${FIMRA_DEMO_ORIGIN%%://*}"
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "127.0.0.1:18305:8080"
+    networks: [default, edge]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'wget -qO /dev/null --header="Host: $${FIMRA_DEMO_ORIGIN#*://}" http://127.0.0.1:8080/config.json'
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+    cpus: 0.5
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  demo-postgis:
+  demo-files:
+
+networks:
+  default:
+    internal: true
+  edge: {}

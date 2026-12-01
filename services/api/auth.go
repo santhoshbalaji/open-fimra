@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -32,7 +33,31 @@ type authenticator struct {
 }
 
 func discoverProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
-	return oidc.NewProvider(oidc.ClientContext(ctx, &http.Client{Timeout: 5 * time.Second}), issuer)
+	return discoverProviderAt(ctx, issuer, issuer)
+}
+
+func discoverProviderAt(ctx context.Context, discoveryURL, issuer string) (*oidc.Provider, error) {
+	ctx = oidc.ClientContext(ctx, &http.Client{Timeout: 5 * time.Second})
+	if discoveryURL == issuer {
+		return oidc.NewProvider(ctx, issuer)
+	}
+
+	// A provider behind a proxy may advertise its public issuer while
+	// serving discovery and signing keys over its private backchannel.
+	provider, err := oidc.NewProvider(oidc.InsecureIssuerURLContext(ctx, issuer), discoveryURL)
+	if err != nil {
+		return nil, err
+	}
+	var metadata struct {
+		Issuer string `json:"issuer"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return nil, err
+	}
+	if metadata.Issuer != issuer && metadata.Issuer != discoveryURL {
+		return nil, fmt.Errorf("OIDC discovery returned unexpected issuer %q", metadata.Issuer)
+	}
+	return provider, nil
 }
 
 // newAuthenticator accepts tokens from issuer and from any extra issuers,
