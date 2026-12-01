@@ -1,0 +1,294 @@
+"""Synthetic publication policy, reader validation, and scale benchmark."""
+
+import csv
+import gzip
+import json
+import os
+import tempfile
+import time
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import psycopg
+import pyarrow.parquet as pq
+from osgeo import gdal
+from psycopg.rows import dict_row
+from publication_formats import age_bucket, map_layers
+from publication_rows import product_satellites, satellite_name
+from publish_fire_map import publish, read_json, sha256
+from shapely import box, from_wkb, prepare
+
+NOW = datetime(2026, 1, 16, 12, tzinfo=UTC)
+MASK = box(72, 12, 88, 28)
+prepare(MASK)
+POLICY = "synthetic"
+
+
+def database():
+    return psycopg.connect(autocommit=True, row_factory=dict_row)
+
+
+def threshold(db, name="tc50-india-v1", value=50):
+    db.execute("INSERT INTO fire_map_thresholds VALUES (%s, 'india-v1', 'test-method', %s)", (name, value))
+    db.execute("""
+        INSERT INTO fire_map_threshold_setting VALUES (true, %s)
+        ON CONFLICT (singleton) DO UPDATE SET version = excluded.version
+    """, (name,))
+
+
+def poll(db, started, observed, success):
+    db.execute("""
+        INSERT INTO ingest_runs (kind, source, product, window_start, window_end, started_at, finished_at,
+                                 status, error_message, installation_poll, fetched_at,
+                                 latest_observed_at, latest_by_satellite)
+        VALUES ('poll', 'firms', 'VIIRS_NOAA20_NRT', %s, %s, %s, %s, %s, %s, true, %s, %s, %s)
+    """, (started - timedelta(days=1), started, started, started, "succeeded" if success else "failed",
+          None if success else "synthetic failure", started if success else None, observed,
+          json.dumps({"N20": observed.isoformat()}) if observed else None))
+
+
+def insert(db, key, stamp, lon, lat, share=None, *, source="firms", product="VIIRS_NOAA20_NRT"):
+    point_id = db.execute("""
+        INSERT INTO detections (source, product, source_key, satellite, instrument, observed_at, geom)
+        VALUES (%s, %s, %s, 'N20', 'VIIRS', %s, ST_SetSRID(ST_Point(%s, %s), 4326))
+        RETURNING id
+    """, (source, product, key, stamp, lon, lat)).fetchone()["id"]
+    if share is not None:
+        classify(db, point_id, stamp, share)
+    return point_id
+
+
+def classify(db, point_id, stamp, share):
+    db.execute("""
+        UPDATE detection_enrichment
+        SET reference_version = t.reference_version, share_method_version = t.share_method_version,
+            threshold_version = t.version, tree_cover_share = %s, in_tree_cover = %s >= t.tree_cover_threshold
+        FROM fire_map_threshold_setting s JOIN fire_map_thresholds t USING (version)
+        WHERE (detection_id, observed_at) = (%s, %s)
+    """, (share, share, point_id, stamp))
+
+
+def link(db, alias, stamp, primary, anchor):
+    db.execute("""
+        INSERT INTO detection_links (detection_id, observed_at, primary_id, primary_observed_at, reason, distance_m)
+        VALUES (%s, %s, %s, %s, 'same_observation', 0)
+    """, (alias, stamp, primary, anchor))
+
+
+def changes(version):
+    with gzip.open(version / "changes.ndjson.gz", "rt", encoding="utf-8") as file:
+        return [json.loads(line) for line in file]
+
+
+class PublicationUnitTests(unittest.TestCase):
+    def test_bucket_edges(self):
+        self.assertEqual([age_bucket(timedelta(hours=n)) for n in (0, 5, 6, 23, 24, 71, 72, 167)],
+                         ["lt_6h", "lt_6h", "6h_24h", "6h_24h", "1d_3d", "1d_3d", "3d_7d", "3d_7d"])
+
+
+    def test_satellite_aliases(self):
+        self.assertEqual(satellite_name("n20"), product_satellites("VIIRS_NOAA20_EFIRE")[0])
+        self.assertEqual(satellite_name("S3A"), product_satellites("SLSTR_S3A_FRP")[0])
+
+    def test_empty_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            budget = map_layers(path, [], NOW)
+            self.assertTrue(budget["points_24h_initial"])
+            self.assertEqual(read_json(path / "hotspots-24h.geojson")["features"], [])
+            with gdal.OpenEx(str(path / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
+                self.assertEqual(flat.GetLayer().GetFeatureCount(), 0)
+
+
+@unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
+class PublicationIntegration(unittest.TestCase):
+    def test_policy_revisions_and_atomic_retention(self):
+        with tempfile.TemporaryDirectory() as tmp, database() as db:
+            root = Path(tmp)
+            db.execute("SELECT ensure_detection_partition('2026-01-01')")
+            threshold(db)
+            anchor = NOW.replace(hour=0) - timedelta(minutes=1)
+            other = NOW - timedelta(hours=2)
+            primary = insert(db, "nrt", anchor, 79, 21, 60)
+            noaa = insert(db, "direct", anchor + timedelta(minutes=1), 79, 21, 62, source="noaa_nodd")
+            link(db, noaa, anchor + timedelta(minutes=1), primary, anchor)
+            insert(db, "low", other, 80, 22, 20)
+            insert(db, "missing", other, 81, 23)
+            insert(db, "outside", other, 90, 25, 90)
+            fixed = insert(db, "confirmed", other, 75, 15, 95)
+            pending = insert(db, "pending", other, 82, 24, 90)
+            db.execute("""
+                INSERT INTO fixed_heat_sites (grid_x, grid_y, geom, reference_version, share_method_version,
+                                              detector_version, evidence, review_status)
+                SELECT cell[1], cell[2], geom, 'india-v1', 'test-method', 'test', '{}', review
+                FROM (SELECT geom, fixed_heat_cell(geom) AS cell,
+                             CASE WHEN id = %s THEN 'confirmed' ELSE 'pending' END AS review
+                      FROM detections WHERE id IN (%s, %s)) points
+            """, (fixed, fixed, pending))
+            poll(db, NOW - timedelta(minutes=10), other, True)
+
+            def run(cutoff):
+                return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2)
+
+            v1 = run(NOW)
+            self.assertEqual(run(NOW), v1)
+            pointer = read_json(root / "latest.json")
+            self.assertEqual(root / pointer["manifest"], v1 / "manifest.json")
+            manifest = read_json(v1 / "manifest.json")
+            for name, record in manifest["files"].items():
+                self.assertEqual(sha256(v1 / name), record["sha256"])
+            self.assertEqual(manifest["derived_data"]["license"], "CC BY 4.0")
+
+            month = v1 / "monthly" / "2026-01"
+            with (month / "points.csv").open(newline="", encoding="utf-8") as file:
+                csv_rows = list(csv.DictReader(file))
+            parquet = pq.ParquetFile(month / "points.geoparquet")
+            rows = parquet.read().to_pylist()
+            self.assertEqual([row["hotspot_id"] for row in rows], [str(primary), str(pending)])
+            self.assertEqual([row["hotspot_id"] for row in csv_rows], [str(primary), str(pending)])
+            self.assertEqual(csv_rows[0]["observed_at"], "2026-01-15T23:59:00Z")
+            self.assertIsNone(rows[0]["state_lgd_code"])
+            self.assertEqual(len(json.loads(rows[0]["source_records"])), 2)
+            self.assertEqual(json.loads(parquet.schema_arrow.metadata[b"geo"])["primary_column"], "geometry")
+            self.assertEqual(from_wkb(rows[0]["geometry"]).coords[:], [(79, 21)])
+            with gdal.OpenEx(str(v1 / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
+                self.assertEqual(flat.GetLayer().GetFeatureCount(), 2)
+            self.assertEqual(len(read_json(v1 / "hotspots-24h.geojson")["features"]), 2)
+            for resolution in (3, 4, 5, 6):
+                agg = read_json(v1 / f"h3-r{resolution}.json")["rows"]
+                self.assertEqual(sum(row[-1] for row in agg), 5)
+                self.assertEqual(sum(row[-1] for row in agg if row[1] == "in_tree_cover"), 3)
+                self.assertEqual(sum(row[-1] for row in agg if row[1] == "unclassified"), 1)
+            all_agg = pq.read_table(month / "aggregates.parquet").to_pylist()
+            self.assertEqual(sum(row["count"] for row in all_agg), 20)
+            self.assertEqual({change["op"] for change in changes(v1)}, {"added"})
+
+            sp = insert(db, "standard", anchor, 79, 21, 64, product="VIIRS_NOAA20_SP")
+            link(db, sp, anchor, primary, anchor)
+            second_time = NOW + timedelta(minutes=5)
+            original_replace = Path.replace
+
+            def interrupted(path, target):
+                if target == root / "latest.json":
+                    self.assertEqual(read_json(target), pointer)
+                    self.assertTrue((root / pointer["manifest"]).is_file())
+                    raise OSError("simulated interruption during pointer swap")
+                return original_replace(path, target)
+
+            with patch.object(Path, "replace", interrupted), self.assertRaises(OSError):
+                run(second_time)
+            self.assertEqual(read_json(root / "latest.json"), pointer)
+            v2 = run(second_time)
+            self.assertEqual([(item["op"], item["point"]["hotspot_id"], item["point"]["product"])
+                              for item in changes(v2)], [("updated", str(primary), "VIIRS_NOAA20_SP")])
+            poll(db, second_time, None, False)
+            v3 = run(second_time + timedelta(minutes=5))
+            self.assertFalse(v1.exists())
+            self.assertTrue(v2.exists())
+            self.assertTrue(v3.exists())
+            self.assertEqual((v2 / "daily/2026-01-16/points.csv").stat().st_ino,
+                             (v3 / "daily/2026-01-16/points.csv").stat().st_ino)
+            data = read_json(v3 / "freshness.json")["feeds"][0]
+            self.assertEqual(data["last_success_at"], "2026-01-16T11:50:00Z")
+            self.assertEqual(data["newest_observation_at"], "2026-01-16T10:00:00Z")
+            self.assertEqual(data["status"], "failed")
+            self.assertEqual(data["known_gaps"][0]["reason"], "poll_failed")
+            self.assertEqual(data["satellites"][0]["delay_seconds"], 7800)
+            self.assertEqual(read_json(v3 / "manifest.json")["map_as_of"], "2026-01-16T12:05:00Z")
+            self.assertEqual(sha256(v3 / "hotspots-24h.geojson"), sha256(v2 / "hotspots-24h.geojson"))
+
+            threshold(db, "tc80-india-v1", 80)
+            classify(db, primary, anchor, 60)
+            classify(db, sp, anchor, 64)
+            classify(db, pending, other, 90)
+            v4 = run(second_time + timedelta(minutes=10))
+            self.assertEqual(changes(v4), [{"op": "removed", "hotspot_id": str(primary)}])
+            self.assertFalse(v2.exists())
+            self.assertEqual(read_json(root / "latest.json")["version"], v4.name)
+
+            # The aliases can cross midnight. An update on the alias day can
+            # replace the preferred record in the preceding day's download.
+            classify(db, noaa, anchor + timedelta(minutes=1), 62)
+            v5 = run(second_time + timedelta(minutes=15))
+            self.assertNotEqual(read_json(v5 / ".state.json")["days"]["2026-01-15"],
+                                read_json(v4 / ".state.json")["days"]["2026-01-15"])
+            self.assertEqual(changes(v5), [])
+
+            tomorrow = run(NOW + timedelta(hours=12, minutes=5))
+            self.assertTrue((tomorrow / "daily/2026-01-17/points.csv").is_file())
+            self.assertEqual(read_json(tomorrow / "manifest.json")["map_as_of"],
+                             read_json(v5 / "manifest.json")["map_as_of"])
+
+
+@unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-benchmark", "optional scale benchmark")
+class PublicationBenchmark(unittest.TestCase):
+    def test_benchmark(self):
+        with tempfile.TemporaryDirectory(dir="/exports") as tmp, database() as db:
+            threshold(db)
+            root = Path(tmp)
+            db.execute("SET TIME ZONE 'UTC'")
+            db.execute("SELECT setseed(0.13)")
+            # Both rows come from one CTE. Skip normal ingest triggers
+            # and FK checks while loading this disposable benchmark data.
+            db.execute("SET session_replication_role = replica")
+            db.execute("SET synchronous_commit = off")
+            period = 1000
+            per_day = 7000
+            first = NOW.replace(hour=0) - timedelta(days=period - 1)
+            started = time.monotonic()
+            for offset in range(0, period, 10):
+                start = first + timedelta(days=offset)
+                end = start + timedelta(days=10)
+                with db.transaction():
+                    db.execute("SELECT ensure_detection_partition(%s)", (start.date(),))
+                    db.execute("SELECT ensure_detection_partition(%s)", ((end - timedelta(days=1)).date(),))
+                    db.execute("""
+                        WITH added AS (
+                            INSERT INTO detections (source, product, source_key, satellite, instrument,
+                                                    observed_at, geom, frp_mw)
+                            SELECT 'firms', 'VIIRS_NOAA20_SP', t::text || ':' || i, 'N20', 'VIIRS',
+                                   t + (i %% 720) * interval '1 minute',
+                                   ST_SetSRID(ST_Point(
+                                       76 + (i %% 40) * 0.08 + random() * 0.12,
+                                       17 + (i %% 21) * 0.09 + random() * 0.12), 4326), 5 + i %% 23
+                            FROM generate_series(%s::timestamptz, %s::timestamptz - interval '1 day',
+                                                 interval '1 day') t
+                            CROSS JOIN generate_series(1, %s) i
+                            RETURNING id, observed_at
+                        )
+                        INSERT INTO detection_enrichment (detection_id, observed_at, tree_cover_share,
+                            reference_version, share_method_version, in_tree_cover, threshold_version)
+                        SELECT id, observed_at, CASE WHEN id %% 10 = 0 THEN 80 ELSE 20 END,
+                               'india-v1', 'test-method', id %% 10 = 0, 'tc50-india-v1'
+                        FROM added
+                    """, (start, end, per_day))
+                if (offset + 10) % 200 == 0:
+                    print(f"Loaded {(offset + 10) * per_day:,} observations", flush=True)
+            db.execute("SET session_replication_role = origin")
+            db.execute("SET synchronous_commit = on")
+            print(f"Seeded {period * per_day:,} observations in {time.monotonic() - started:.1f}s", flush=True)
+
+            def cycle(label, now):
+                started = time.monotonic()
+                version = publish(db, root, now, MASK, POLICY, keep=3)
+                seconds = time.monotonic() - started
+                manifest = read_json(root / "v" / version / "manifest.json")
+                files = manifest["files"]
+                metrics = {kind: sum(value["bytes"] for name, value in files.items() if name.startswith(kind))
+                           for kind in ("daily/", "monthly/", "h3-", "hotspots-24h", "hotspots-7d", "changes.")}
+                sizes = {}
+                for path in root.rglob("*"):
+                    if path.is_file():
+                        stat = path.stat()
+                        sizes[stat.st_ino] = stat.st_blocks * 512
+                print(f"{label}: {seconds:.2f}s, bytes {metrics}, gzip {manifest['map_budget']}, "
+                      f"allocated bytes {sum(sizes.values())}", flush=True)
+
+            cycle("initial", NOW)
+            with db.transaction():
+                for i in range(100):
+                    insert(db, f"next:{i}", NOW, 79 + i / 1000, 21, 80 if i % 10 == 0 else 20)
+            cycle("new poll (100 detections)", NOW + timedelta(minutes=5))
+            cycle("idle tick", NOW + timedelta(minutes=10))

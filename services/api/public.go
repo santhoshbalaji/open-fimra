@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -95,7 +96,17 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		h.Set("Cache-Control", "public, no-cache")
+		modified := info.ModTime()
+		switch {
+		case name == "latest.json":
+			h.Set("Cache-Control", "public, max-age=15")
+			// Two complete publications can occur in the same second.
+			modified = time.Time{}
+		case strings.HasPrefix(name, "v/"):
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			h.Set("Cache-Control", "public, no-cache")
+		}
 		switch strings.ToLower(path.Ext(name)) {
 		case ".csv":
 			h.Set("Content-Type", "text/csv; charset=utf-8")
@@ -103,9 +114,11 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 			h.Set("Content-Type", "application/geo+json")
 		case ".parquet", ".geoparquet":
 			h.Set("Content-Type", "application/vnd.apache.parquet")
-		case ".pmtiles":
+		case ".fgb", ".pmtiles":
 			h.Set("Content-Type", "application/octet-stream")
+		case ".gz":
+			h.Set("Content-Type", "application/gzip")
 		}
-		http.ServeContent(w, r, path.Base(name), info.ModTime(), file)
+		http.ServeContent(w, r, path.Base(name), modified, file)
 	}
 }

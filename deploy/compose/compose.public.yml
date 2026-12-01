@@ -9,6 +9,13 @@ x-public-runtime: &public-runtime
     context: ../..
     dockerfile: deploy/compose/public.Dockerfile
 
+x-public-geo-build: &public-geo-build
+  context: ../../services/geo-worker
+  additional_contexts:
+    form-schema: ../../packages/form-schema
+    design-system: ../../docs/design-system
+    report-locales: ../../apps/web/public/locales
+
 services:
   public-db:
     # postgis/postgis is published for amd64 only. On arm64 hosts set
@@ -72,12 +79,7 @@ services:
 
   public-enrichment:
     profiles: [enrichment]
-    build:
-      context: ../../services/geo-worker
-      additional_contexts:
-        form-schema: ../../packages/form-schema
-        design-system: ../../docs/design-system
-        report-locales: ../../apps/web/public/locales
+    build: *public-geo-build
     depends_on:
       public-migrate:
         condition: service_completed_successfully
@@ -94,6 +96,40 @@ services:
     command: ["python", "detection_enrichment.py", "watch"]
     mem_limit: 512m
     read_only: true
+    restart: unless-stopped
+
+  public-publisher:
+    profiles: [publishing]
+    build: *public-geo-build
+    depends_on:
+      public-migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *public-database
+      FIMRA_PROFILE: public
+      FIMRA_PUBLISH_DIR: /published
+      FIMRA_PUBLISH_MASK: /country-mask.geojson
+      FIMRA_PUBLISH_INTERVAL: ${FIMRA_PUBLISH_INTERVAL:-300}
+      FIMRA_PUBLISH_KEEP_VERSIONS: ${FIMRA_PUBLISH_KEEP_VERSIONS:-12}
+      FIMRA_PUBLISH_DAILY_DAYS: ${FIMRA_PUBLISH_DAILY_DAYS:-1096}
+      FIMRA_PUBLISH_MONTHLY_MONTHS: ${FIMRA_PUBLISH_MONTHLY_MONTHS:-36}
+    volumes:
+      - type: bind
+        source: ${FIMRA_PUBLISH_DIR:?set the host path to published files}
+        target: /published
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FIMRA_PUBLISH_MASK:-/srv/fire-map/country-mask.geojson}
+        target: /country-mask.geojson
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["python", "publish_fire_map.py", "watch"]
+    mem_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
     restart: unless-stopped
 
   public-web:

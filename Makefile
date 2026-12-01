@@ -521,6 +521,25 @@ detection-enrichment-test:
 	@exit 2
 endif
 
+.PHONY: publisher-test publisher-benchmark geo-lint
+geo-lint: ## Check Python source syntax
+	python3 -c 'import ast, pathlib; [ast.parse(p.read_text(), filename=str(p)) for p in pathlib.Path("services/geo-worker").glob("*.py")]'
+
+publisher-test: ## Test publication against a dedicated database on the shared stack
+publisher-benchmark: ## Benchmark publication with 7 million synthetic detections on the shared stack
+ifeq ($(FIMRA_SHARED),1)
+publisher-test publisher-benchmark: | worktree-db-owned
+	@$(call recreate-db,$(PUBLISHER_DB))
+	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(call database-url,$(PUBLISHER_DB))" up
+	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
+	$(GEO_COMPOSE) build geo-worker
+	$(GEO_COMPOSE) run --rm --no-deps -e PGDATABASE=$(PUBLISHER_DB) -e FIMRA_PUBLISHER_TEST=$@ geo-worker python -m unittest -v test_publish_fire_map
+else
+publisher-test publisher-benchmark:
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
 geo-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 geo-test-integration: export FIMRA_OIDC_ISSUER := $(FIMRA_OIDC_ISSUER)
 geo-test-integration: export FIMRA_OIDC_AUDIENCE := $(FIMRA_OIDC_AUDIENCE)

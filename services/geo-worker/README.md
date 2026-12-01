@@ -425,3 +425,175 @@ these jobs yet. Wiring them in takes a few steps:
 3. A download endpoint inserts an export row from a form version and, when it
    is ready, serves `result_file` as
    `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
+
+## Publishing
+
+The public publisher runs as a separate geo-worker command. It uses the worker's
+PostgreSQL client and GDAL drivers, H3 for cells, and Arrow for streaming CSV
+and Parquet in bounded batches. It requires a dedicated public database with
+no agency workspaces and an active tree-cover threshold. For the beta use
+`tc50-india-v1` at 50% on `india-v1`. Run enrichment alongside the publisher.
+Pending enrichment counts as unclassified until the active threshold, reference
+and share method agree.
+
+### Run on the public deployment
+
+The country mask is Natural Earth 1:10m (India viewpoint), used privately to
+filter regional ingest results to India. Fetch it outside Git and outside the
+published directory. The publisher verifies the pinned SHA-256 and selects the
+India feature. Set `FIMRA_PUBLISH_MASK` in the public env file to its absolute
+host path.
+
+```sh
+mask=/srv/fire-map/country-mask.geojson
+curl -fL https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries_ind.geojson -o "$mask"
+```
+
+Expected SHA-256 is
+`3e67a5a6ddeff3247ca8400cd2514fd4a5ac6e5432823b25d610a7028597d45f`.
+The publishing directory and mask file must exist before starting Compose.
+Use the same public Compose project and env file as the public API. For example,
+from the repository root, with `PUBLIC_ENV` pointing to the deployment env file:
+
+```sh
+public() { docker compose --env-file "$PUBLIC_ENV" -f deploy/compose/compose.public.yml "$@"; }
+
+public build public-api
+public build public-publisher
+public run --rm public-migrate
+public run --rm --no-deps public-publisher python publish_fire_map.py once
+public up -d public-api public-publisher
+public up -d --no-deps --force-recreate public-web
+public logs -f public-publisher
+```
+
+The one-shot command builds the full retained archive on an empty publication
+directory. Repeat it after interruption to reuse completed day and month
+artifacts. The continuous command runs every `FIMRA_PUBLISH_INTERVAL` seconds
+(default 300), with one writer per directory. A publication reads a consistent
+database snapshot. Migration 49 records affected UTC days in the same
+transactions as detection, link and enrichment writes. Late observations
+rebuild those days and their months. A changed threshold, mask or confirmed
+site list invalidates the cached policy. The publisher refreshes rolling
+map windows and their age buckets on every tick.
+
+If the process reports a failure, the previous pointer remains available unless
+the new version was already committed. Verify `latest.json` and retry `once`.
+Disk pressure can leave reusable artifacts under `.publisher/`. Successful
+runs reclaim artifacts and abandoned versions. Use the same POSIX filesystem
+for the publication and its hidden work directory, with atomic rename,
+hard-link and file-lock support. Use a fresh publication directory when
+switching database installations or restoring a database to an earlier point.
+
+### Layout and retention
+
+| Path under `/published/` | Content |
+|---|---|
+| `latest.json` | Small pointer with relative paths, version, generated time, map cutoff and compressed map sizes. Cache lifetime is 15 seconds. |
+| `v/<version>/manifest.json` | Schema and policy versions, rights and non-official notice, file paths, lengths in bytes and SHA-256 of each public file except the manifest itself. |
+| `v/<version>/rights.json` | Licence and attribution for derived data and each upstream dataset. Applies to the map and downloads. |
+| `v/<version>/freshness.json` | Feed status, last successful poll or archive fetch, newest observation, delay in seconds at `as_of`, known gaps and satellite details. |
+| `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source and tree-cover share. Caddy serves gzip to clients that accept it. |
+| `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Use its spatial index and HTTP byte ranges to fetch visible points as needed. |
+| `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
+| `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv` and `aggregates.parquet`. Days and months start at midnight UTC. |
+| `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
+
+For slice 1.4, resolve links from `latest.json` relative to `/published/`.
+Fetch resolution 3 for overview and resolutions 4–6 as needed on zoom.
+Use `map_budget.overview_initial` and `map_budget.points_24h_initial` to
+decide which layers to fetch at first load. They gate measured gzip sizes at a
+combined 250 KiB, leaving about 110 KB in the 650 KB page budget after the
+MapLibre bundle. Fetch larger layers on demand. For a statically hosted site served from a
+different origin, set `PUBLIC_FIMRA_PUBLISH_URL` at build time to the full
+`latest.json` URL. The seven-day FlatGeobuf is
+always on demand. Use `map_as_of` when displaying the age buckets.
+
+Age buckets use `lt_6h`, `6h_24h`, `1d_3d`, `3d_7d` with inclusive lower
+bounds and exclusive upper bounds. H3 JSON contains a `columns` array and
+positional `rows`. Aggregate counts are exclusive by preferred source and
+tree-cover class. Each H3 resolution sums to the same number. Use only one
+resolution when computing totals. Confirmed fixed heat sites remain in counts.
+The files contain no boundary geometry or exact coordinates for excluded
+observations.
+
+Live feed failures preserve the prior observation and success timestamps. The
+delay continues to grow from the original observation time. Healthy sources
+continue publishing, and observations from failed feeds remain in the rolling
+windows while they are in range. When every live feed has failed and the
+underlying records and policy are unchanged, the previous map files and their
+original cutoff carry forward. A successful empty poll advances only the
+successful poll time. Archive gaps summarize unresolved failed fetch windows.
+Cloud and pass coverage are unknown.
+
+Each version is immutable. The pointer swaps after all files have been written
+and synced. The default retention is 12 versions, 1,096 UTC days and 36 UTC
+months, including the current partial day and month. Set
+`FIMRA_PUBLISH_KEEP_VERSIONS`, `FIMRA_PUBLISH_DAILY_DAYS` and
+`FIMRA_PUBLISH_MONTHLY_MONTHS` to adjust them. Unchanged versions share download
+inodes. Disk use depends on observation volume and the amount of history that
+changes at once. A complete policy change can retain two full archives until
+the older versions expire. Each additional policy change in the retention
+window can keep another archive. Interrupted builds retain completed files
+for the next attempt. The initial change file contains all published points.
+The publisher keeps its internal filenames under hidden paths which are blocked
+by the file server.
+
+### Download schemas and changes
+
+UTF-8 CSV uses headers, blank nulls and RFC 3339 UTC timestamps. GeoParquet
+uses UTC timestamps, typed nulls and a WKB Point column in longitude/latitude
+order (OGC:CRS84). Geometry refers to the preferred source's point.
+
+| Point field | Meaning |
+|---|---|
+| `hotspot_id` | Decimal text identifier rooted in the first linked observation. Stable across enrichment and preferred-record updates. |
+| `observed_at` | UTC time of that first record, used for period membership and changes. |
+| `longitude`, `latitude`, `geometry` | Decimal degrees. The `geometry` column is present in GeoParquet only. |
+| `source`, `product`, `satellite`, `instrument` | Preferred source record. Among records with current enrichment, FIRMS standard processing precedes FIRMS near-real-time data, then other sources. |
+| `scan_m`, `track_m`, `brightness_k`, `frp_mw` | Scan and track in metres, brightness temperature in kelvin, fire radiative power in megawatts. |
+| `confidence`, `day_night` | Source confidence as text, and `D` or `N` when supplied. |
+| `tree_cover_share` | Tree cover (ESA WorldCover 2021), in percent of the footprint. |
+| `source_records` | JSON text containing record ID, source, product, satellite and original UTC observation timestamp for each member. |
+| `state`, `state_lgd_code`, `district`, `district_lgd_code` | Nullable names and Local Government Directory codes. Reserved for private administrative reference assignment. |
+
+Aggregate tables have `resolution`, `h3_cell` (hexadecimal H3 ID),
+`tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`),
+`source` and integer `count`. Monthly summaries add up the daily counts. The
+aggregate Parquet contains H3 identifiers, which readers can expand into
+their hexagon geometry.
+
+Read changes in manifest order using `changes.previous_version`. Each line
+has `op` (`added`, `updated` or `removed`) and either a complete `point`
+record or the removed `hotspot_id`. Removal can reflect a new policy or an
+observation aging out of all retained downloads. Threshold, reference and
+method revisions are also in the manifest. Refresh aggregate tables by
+comparing file checksums in consecutive manifests. If a version in the chain
+has expired, resync from the current downloads.
+
+Run `make publisher-test` on an owned shared worktree database to test the
+publication contract. Run `make publisher-benchmark` on the same stack to seed
+and time seven million synthetic observations in a disposable database.
+
+### Synthetic benchmark
+
+The shared stack on the Mac used emulated amd64 PostGIS and an arm64 worker
+writing to a host bind mount. The fixture used one clustered source and 10%
+tree-cover points across 1,000 days. The first publish took 695.5 seconds
+after seeding. A cycle with 100 new observations took 12.4 seconds and an
+idle cycle took 10.2 seconds.
+
+| Output | Measured size |
+|---|---:|
+| 24-hour point GeoJSON | 151 KB raw, 18 KB gzip |
+| Resolution 3 overview | 0.7 KB gzip |
+| Seven-day point FlatGeobuf | 838 KB |
+| All four seven-day H3 tables | 618 KB raw |
+| Daily archive, points and summaries | 350 MB |
+| Monthly archive, points and summaries | 214 MB |
+| Initial and 100-observation change files | 25.6 MB and 418 bytes |
+| Disk allocated after three versions, including the build cache | 659 MB |
+
+Staging sizes depend on season, geography, source mix and the classified
+share. Read `map_budget` from staging's `latest.json` after its initial
+publish to see the actual first-load layer sizes.

@@ -13,13 +13,15 @@ import { pageHref } from "../../lib/pages";
 import { ccBy, firms, lsaSaf, noaa, sentinel, source, wc } from "../../lib/credits";
 
 const title = "Fire Map data";
-const description = "Publication plans, source freshness and the terms that apply to satellite observations, derived data and map layers.";
+const snapshot = import.meta.env.PUBLIC_FIMRA_PUBLISH_URL ?? (import.meta.env.BASE_URL === "/" ? "/published/latest.json" : "");
+const description = "Versioned downloads, source freshness and the terms that apply to satellite observations, derived data and map layers.";
 const rights = [
   { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Credit LANCE FIRMS, operated by NASA’s ESDIS. Observations and derived products may be published with the citation." },
   { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: "Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination." },
   { dataset: "Copernicus Sentinel-3", url: sentinel, terms: "Free to use with attribution", use: "Credit modified output as “Contains modified Copernicus Sentinel data” and include the observation year." },
   { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted products and derivatives. Meteosat is planned after beta." },
   { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
+  { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
   { dataset: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright", terms: "ODbL", use: "Credit OpenStreetMap contributors for basemap use and apply share-alike terms to derived databases." },
   { dataset: "Google Open Buildings", url: "https://sites.research.google/open-buildings/", terms: "CC BY 4.0 or ODbL", use: "Credit Google Open Buildings and follow the terms of the chosen licence. Outside beta scope." },
   { dataset: "World Database on Protected Areas", url: "https://www.protectedplanet.net/en/legal", terms: "Display only, no redistribution", use: "Keep off the map until the publisher permits display. Omit source data from downloads and feeds." },
@@ -33,7 +35,7 @@ const rights = [
     <Grid contained={false}>
       <GridCell tablet={4} desktop={5}>
         <Prose>
-          <p>Versioned Fire Map downloads are in preparation. The beta will publish CSV and GeoParquet downloads that match the map and its summaries, with source records and licence information.</p>
+          <p>The {snapshot ? <Link href={snapshot}>latest snapshot index</Link> : <span><code>/published/latest.json</code> index on the Fire Map data host</span>} links to source freshness, licence credits and the download manifest. The manifest lists daily and monthly hotspot CSV and GeoParquet files, H3 summary tables and changes since the preceding version.</p>
           <p>The existing weekly snapshot on the home page uses NASA FIRMS only. The time below is when the snapshot was produced, in Indian Standard Time and UTC.</p>
           <Link href={pageHref("home") + "#live"}>View the seven-day snapshot</Link>
         </Prose>
@@ -42,10 +44,23 @@ const rights = [
     </Grid>
   </AtlasSection>
 
+  <AtlasSection id="schema" title="Download fields">
+    <SpecTable caption="Hotspot records and summary tables" columns={["Field", "Meaning"]}>
+      <tr><th scope="row"><code>hotspot_id</code>, <code>observed_at</code></th><td>Stable observation identifier and original observation time in UTC.</td></tr>
+      <tr><th scope="row"><code>longitude</code>, <code>latitude</code>, <code>geometry</code></th><td>Point coordinates in decimal degrees, with point geometry in GeoParquet.</td></tr>
+      <tr><th scope="row"><code>source</code>, <code>product</code>, <code>satellite</code>, <code>instrument</code>, <code>source_records</code></th><td>Preferred observation and a JSON list of the records linked to it.</td></tr>
+      <tr><th scope="row"><code>scan_m</code>, <code>track_m</code>, <code>brightness_k</code>, <code>frp_mw</code></th><td>Pixel dimensions in metres, brightness temperature in kelvin and fire radiative power in megawatts.</td></tr>
+      <tr><th scope="row"><code>confidence</code>, <code>day_night</code></th><td>Source confidence and day or night flag.</td></tr>
+      <tr><th scope="row"><code>tree_cover_share</code></th><td>Tree cover (ESA WorldCover 2021), as a percentage of the observed footprint.</td></tr>
+      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>Reserved for administrative names and Local Government Directory codes. Currently empty.</td></tr>
+      <tr><th scope="row"><code>resolution</code>, <code>h3_cell</code>, <code>tree_cover_class</code>, <code>source</code>, <code>count</code></th><td>Summary count per hexagonal cell, tree-cover class and preferred source. Compare counts at one resolution at a time.</td></tr>
+    </SpecTable>
+  </AtlasSection>
+
   <AtlasSection id="rights" title="Licences and publication rights">
     <Prose>
-      <p>Open FIMRA’s own derived data will be licensed under <Link href={ccBy}>Creative Commons Attribution 4.0 (CC BY 4.0)</Link>. Displays and downloads will retain the provenance and credit of each input dataset. The source terms still apply to material drawn from those datasets.</p>
-      <p>Public maps will show no political boundaries. Detections will be clipped to India during processing. Only detections in tree cover will be published as points. Other detections will be published as counts grouped into cells.</p>
+      <p>Open FIMRA’s own derived data are licensed under <Link href={ccBy}>Creative Commons Attribution 4.0 (CC BY 4.0)</Link>. Displays and downloads retain the provenance and credit of each input dataset. The source terms still apply to material drawn from those datasets.</p>
+      <p>Detections are filtered to India on the server. Points show detections in tree cover outside confirmed fixed heat sites. The summary tables count all observations in scope, including ones with an unknown tree-cover class.</p>
     </Prose>
     <div class="reading-note">
       <SpecTable caption="Upstream sources and terms" columns={["Dataset", "Terms", "Publication and credit"]}>

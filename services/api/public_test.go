@@ -41,6 +41,15 @@ func TestPublishedFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "hotspots.geojson"), []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"v/version/hotspots-7d.fgb", "v/version/.state.json", ".publisher/temporary", "latest.json"} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	outside := filepath.Join(t.TempDir(), "private.json")
 	if err := os.WriteFile(outside, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
@@ -103,6 +112,19 @@ func TestPublishedFiles(t *testing.T) {
 	request(http.MethodPost, target, client, nil, http.StatusMethodNotAllowed)
 	request(http.MethodGet, "/published/private.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/", client, nil, http.StatusNotFound)
+	request(http.MethodGet, "/published/v/version/.state.json", client, nil, http.StatusNotFound)
+	request(http.MethodGet, "/published/.publisher/temporary", client, nil, http.StatusNotFound)
+	latest := request(http.MethodGet, "/published/latest.json", client,
+		map[string]string{"If-Modified-Since": modified}, http.StatusOK)
+	if latest.Header().Get("Cache-Control") != "public, max-age=15" || latest.Header().Get("Last-Modified") != "" {
+		t.Fatalf("unexpected pointer cache headers: %v", latest.Header())
+	}
+	flat := request(http.MethodGet, "/published/v/version/hotspots-7d.fgb", client,
+		map[string]string{"Range": "bytes=0-1"}, http.StatusPartialContent)
+	if flat.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
+		flat.Header().Get("Content-Type") != "application/octet-stream" || flat.Body.String() != "{}" {
+		t.Fatalf("unexpected immutable range response: %v %q", flat.Header(), flat.Body)
+	}
 
 	for _, url := range []string{"/healthz", "/api/v1/me", "/ogc/workspaces/demo"} {
 		code := http.StatusNotFound
