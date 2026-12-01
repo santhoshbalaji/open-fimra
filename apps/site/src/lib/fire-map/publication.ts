@@ -7,7 +7,8 @@ export type Source = keyof typeof publicSources;
 export const ageBuckets = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"] as const;
 export const hour = 3_600_000;
 export const ageHours = [0, 6, 24, 72] as const;
-export const initialDataBytes = 110_000;
+// Leave 590 KB of the 650 KB cold-load budget for the site and feed metadata.
+export const initialDataBytes = 60_000;
 
 export interface Snapshot {
   version: string;
@@ -50,6 +51,11 @@ export interface Feed {
   status: string;
   last_success_at: string | null;
   newest_observation_at: string | null;
+}
+export interface Freshness {
+  feeds: Feed[];
+  as_of: string;
+  enabled_sources?: Partial<Record<Source, boolean>>;
 }
 interface Rights {
   notice: string;
@@ -116,7 +122,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }, 8);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
-        freshness: () => json<{ feeds: Feed[]; as_of: string }>(url(snapshot.freshness)),
+        freshness: () => json<Freshness>(url(snapshot.freshness)),
         rights: () => json<Rights>(url(snapshot.rights)),
         manifest: () => json<Manifest>(manifestUrl),
         download(path: string) {

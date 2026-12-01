@@ -477,6 +477,14 @@ rebuild those days and their months. A changed threshold, mask or confirmed
 site list invalidates the cached policy. The publisher refreshes rolling
 map windows and their age buckets on every tick.
 
+`freshness.json` includes `enabled_sources` booleans for `firms`,
+`noaa_nodd`, `cdse` and `lsasaf`, alongside the existing poll and
+archive records. Public Compose mirrors `FIMRA_NOAA_NODD_ENABLED`,
+`FIMRA_CDSE_ENABLED` and `FIMRA_LSASAF_ENABLED` from the API configuration.
+It passes `FIMRA_FIRMS_ENABLED=true` when the API's FIRMS map key is set.
+The publisher receives only the enablement flags. Set the same flags
+explicitly when launching the publisher outside Compose.
+
 If the process reports a failure, the previous pointer remains available unless
 the new version was already committed. Verify `latest.json` and retry `once`.
 Disk pressure can leave reusable artifacts under `.publisher/`. Successful

@@ -67,7 +67,7 @@ test("maps confidence and defers data beyond the actual initial byte limit", () 
   assert.deepEqual(["h", "N", "low", "85", "62", "9", undefined].map(confidenceClass),
     ["high", "nominal", "low", "high", "nominal", "low", "low"]);
   assert.deepEqual(initialLayers(snapshot), { overview: true, points: true });
-  assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, points_24h_gzip_bytes: 200_000 } }),
+  assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, points_24h_gzip_bytes: 85_000 } }),
     { overview: true, points: false });
   assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, overview_initial: false } }),
     { overview: false, points: false });

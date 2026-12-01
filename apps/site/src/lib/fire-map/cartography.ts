@@ -10,7 +10,9 @@ import { ageHours, confidenceClass, hour, publicSources, type HotspotFeature, ty
 import "maplibre-gl/dist/maplibre-gl.css";
 
 export const nationalBounds: LngLatBoundsLike = [[67, 6.3], [98, 37]];
+export const nationalPadding = { top: 42, left: 16, right: 16, bottom: 12 };
 export const pointZoom = 6.4;
+export const maxZoom = 13;
 export const layers = ["density", "hotspots", "hillshade", "tree"] as const;
 export type Layer = typeof layers[number];
 export const defaultLayers = ["density", "hotspots", "hillshade", "tree"] as const;
@@ -25,10 +27,11 @@ const { map: palette } = tokens;
 const densityFade: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], pointZoom, 1, 7.8, 0];
 const densityOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], pointZoom, palette.density.opacity, 7.8, 0];
 const pointFade: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 6.15, 0, 7.55, 1];
+const otherDensityOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], pointZoom, 0, 7.8, 0.48, 10.5, 0.12, 13, 0.05];
 const physicalLabels = [
   ["Himalaya", 82.2, 30.5], ["Thar Desert", 71.1, 27.3], ["Satpura Range", 78.38, 22.46],
   ["Western Ghats", 75, 15.8], ["Nilgiri Hills", 76.62, 11.55], ["Lushai Hills", 92.72, 23.48],
-  ["Arabian Sea", 67.8, 15.1], ["Bay of Bengal", 87.2, 15], ["Indian Ocean", 82, 7.4],
+  ["Arabian Sea", 67.8, 15.1, true], ["Bay of Bengal", 87.2, 15, true], ["Indian Ocean", 82, 7.4, true],
 ] as const;
 const trees = [
   { id: "satpura", bounds: [78.18, 22.28, 78.58, 22.64] },
@@ -44,24 +47,30 @@ export function ageIndex(observedAt: string, cutoff: number): RampStep {
   return Math.max(0, ageHours.findLastIndex(start => hours >= start)) as RampStep;
 }
 
-function sprite(text: string, foreground: string, halo: string, label: boolean) {
+function sprite(text: string, foreground: string, halo: string, kind: "land" | "water" | "count") {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
-  const font = label ? "italic 26px Georgia" : "600 22px system-ui";
+  const font = kind === "water" ? "italic 25px Georgia" : kind === "land" ? "600 19px system-ui" : "700 20px system-ui";
+  const spacing = kind === "land" ? "1.5px" : "0px";
+  ctx.letterSpacing = spacing;
   ctx.font = font;
   canvas.width = Math.ceil(ctx.measureText(text).width) + 12;
-  canvas.height = 36;
+  canvas.height = 32;
   ctx.font = font;
+  ctx.letterSpacing = spacing;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
-  ctx.lineWidth = label ? 5 : 4;
+  ctx.lineWidth = kind === "count" ? 2 : 6;
   ctx.strokeStyle = halo;
-  ctx.strokeText(text, canvas.width / 2, 18);
+  ctx.strokeText(text, canvas.width / 2, 16);
   ctx.fillStyle = foreground;
-  ctx.fillText(text, canvas.width / 2, 18);
+  ctx.fillText(text, canvas.width / 2, 16);
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
+
+const densityOutline = (theme: MapTheme) =>
+  theme === "light" ? palette.light.selectionHalo : palette.dark.densityOutline;
 
 function ramp(input: ExpressionSpecification, colors: string[]): ExpressionSpecification {
   return ["step", input, colors[0], 4, colors[1], 10, colors[2], 20, colors[3]];
@@ -74,10 +83,10 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
 }) {
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false,
-    touchPitch: false, maxPitch: 0, minZoom: 2, maxZoom: 15, maxBounds: cameraBounds, renderWorldCopies: false,
+    touchPitch: false, maxPitch: 0, minZoom: 2, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false,
     pixelRatio: Math.min(devicePixelRatio, 2),
     ...(camera ? { center: [camera.lng, camera.lat], zoom: camera.zoom } :
-      { bounds: nationalBounds, fitBoundsOptions: { padding: { top: 42, left: 16, right: 16, bottom: 62 } } }),
+      { bounds: nationalBounds, fitBoundsOptions: { padding: nationalPadding } }),
     style: {
       version: 8,
       sources: {
@@ -85,7 +94,6 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
         labels: { type: "geojson", data: featureCollection(physicalLabels.map(([label, lng, lat]) => ({
           type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: { label },
         }))) },
-        hillshade: { type: "image", url: asset(`fire-map/etopo-${theme}.webp`), coordinates: imageCoordinates },
         density: { type: "geojson", data: featureCollection<Polygon, CellProperties>() },
         centers: { type: "geojson", data: featureCollection<Point, CellProperties>() },
         hotspots: { type: "geojson", data: featureCollection() },
@@ -94,33 +102,37 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
       layers: [
         { id: "ocean", type: "background", paint: { "background-color": palette[theme].canvas } },
         { id: "land", type: "fill", source: "physical", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": palette[theme].land } },
-        { id: "hillshade", type: "raster", source: "hillshade", paint: { "raster-fade-duration": 0 } },
         { id: "water", type: "fill", source: "physical", filter: ["==", ["get", "layer"], "lakes"], paint: { "fill-color": palette[theme].water } },
-        { id: "coast", type: "line", source: "physical", filter: ["==", ["get", "layer"], "coastline"],
+        { id: "coast", type: "line", source: "physical", filter: ["==", ["get", "layer"], "land"],
           paint: { "line-color": palette[theme].coastline, "line-width": 0.9, "line-opacity": 0.75 } },
         { id: "rivers", type: "line", source: "physical", filter: ["==", ["get", "layer"], "rivers"],
           paint: { "line-color": palette[theme].river, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.45, 10, 1.3] } },
-        { id: "labels", type: "symbol", source: "labels", layout: { "icon-image": ["concat", "label-", ["get", "label"]], "icon-padding": 6 } },
         { id: "density", type: "fill", source: "density", paint: {
           "fill-color": ramp(["get", "total"], palette.density[theme]),
-          "fill-outline-color": palette[theme].densityOutline, "fill-opacity": densityOpacity,
+          "fill-outline-color": densityOutline(theme), "fill-opacity": densityOpacity,
         } },
         { id: "other-density", type: "fill", source: "density", filter: [">", ["get", "other"], 0], paint: {
           "fill-color": ramp(["get", "other"], palette.density[theme]),
-          "fill-outline-color": palette[theme].densityOutline,
-          "fill-opacity": ["interpolate", ["linear"], ["zoom"], pointZoom, 0, 7.8, 0.64, 10.5, 0.18, 13, 0.08],
+          "fill-outline-color": densityOutline(theme), "fill-opacity": otherDensityOpacity,
         } },
-        { id: "density-count", type: "symbol", source: "centers", minzoom: 3.6, layout: {
-          "icon-image": ["get", "totalLabel"], "icon-padding": 2,
+        { id: "density-count", type: "symbol", source: "centers", layout: {
+          "icon-image": ["get", "totalLabel"], "icon-padding": 1, "symbol-sort-key": ["-", ["get", "total"]],
         }, paint: { "icon-opacity": densityFade } },
-        { id: "other-count", type: "symbol", source: "centers", minzoom: 7.5,
-          filter: [">", ["get", "other"], 0], layout: { "icon-image": ["get", "otherLabel"], "icon-padding": 2 } },
+        { id: "other-count", type: "symbol", source: "centers", minzoom: 7.5, maxzoom: 11,
+          filter: [">", ["get", "other"], 0], layout: { "icon-image": ["get", "otherLabel"], "icon-padding": 2 },
+          paint: { "icon-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0, 8, 0.85, 9.5, 0.65, 11, 0] } },
         { id: "hotspots", type: "symbol", source: "hotspots", minzoom: 6.15, layout: {
-          "icon-image": ["get", "symbol"], "icon-allow-overlap": true, "icon-ignore-placement": true,
+          "icon-image": ["get", "symbol"], "icon-overlap": "cooperative",
           "icon-size": ["interpolate", ["linear"], ["zoom"], 6.15, 0.58, 7.6, 0.92, 13, 1.2],
         }, paint: { "icon-opacity": pointFade } },
         { id: "highlight", type: "symbol", source: "highlight", layout: {
           "icon-image": ["get", "symbol"], "icon-size": 1.42, "icon-allow-overlap": true, "icon-ignore-placement": true,
+        } },
+        // Higher layers reserve symbol space first. Keep physical names legible
+        // over fills and let regular hotspots and cell counts yield to them.
+        { id: "labels", type: "symbol", source: "labels", layout: {
+          "icon-image": ["concat", "label-", ["get", "label"]], "icon-padding": 3,
+          "icon-offset": ["interpolate", ["linear"], ["zoom"], 6, ["literal", [0, 0]], 8, ["literal", [0, -52]]],
         } },
       ],
     },
@@ -155,8 +167,9 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
         image(id, mapSymbolImage({ kind: "hotspot", source, confidence, age, selected }, currentTheme));
       }
     }
-    for (const [label] of physicalLabels) image(`label-${label}`, sprite(label,
-      palette[currentTheme].physicalLabel, palette[currentTheme].labelHalo, true));
+    for (const [label, , , water] of physicalLabels) image(`label-${label}`, sprite(
+      water ? label : label.toUpperCase(), palette[currentTheme].physicalLabel,
+      palette[currentTheme].labelHalo, water ? "water" : "land"));
     for (const id of sprites) {
       map.removeImage(id);
     }
@@ -194,9 +207,9 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     const text = formatCount(count);
     const id = "count-" + text;
     if (!sprites.has(id)) {
-      const pale = currentTheme === "light" ? count < 10 : count >= 20;
+      const pale = currentTheme === "light" ? count < 10 : count >= 10;
       image(id, sprite(text, pale ? palette.light.ageOutline : palette.dark.ageOutline,
-        pale ? palette.light.labelHalo : palette.dark.labelHalo, false));
+        pale ? palette.light.labelHalo : palette.dark.labelHalo, "count"));
       sprites.add(id);
     }
     return id;
@@ -219,31 +232,40 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   }
 
   const reliefThemes = new Map<string, MapTheme>();
+
+  function updateRelief(id: string, prefix: string, coordinates: typeof imageCoordinates, before: string, visible: boolean) {
+    const existing = map.getSource<ImageSource>(id);
+    if (visible) {
+      const url = asset(`fire-map/${prefix}-${currentTheme}.webp`);
+      if (!existing) {
+        map.addSource(id, { type: "image", url, coordinates });
+        map.addLayer({ id, type: "raster", source: id, paint: {
+          "raster-fade-duration": 0,
+          "raster-opacity": id === "hillshade" ? ["interpolate", ["linear"], ["zoom"], 6.5, 1, 8, 0] : 1,
+        } }, before);
+      } else if (reliefThemes.get(id) !== currentTheme) existing.updateImage({ url });
+      reliefThemes.set(id, currentTheme);
+    }
+    if (map.getLayer(id)) visibility([id], visible);
+  }
+
   function updateTerrain() {
+    const zoom = map.getZoom();
+    const showHillshade = enabled.has("hillshade");
+    updateRelief("hillshade", "etopo", imageCoordinates, "water", zoom < 8 && showHillshade);
     for (const { id, bounds: [w, s, e, n] } of trees) {
-      const visible = map.getZoom() >= 9 && map.getBounds().intersects([[w, s], [e, n]]);
+      const visible = zoom >= 8.5 && map.getBounds().intersects([[w, s], [e, n]]);
       const coordinates = [[w, n], [e, n], [e, s], [w, s]] as typeof imageCoordinates;
       const tree = `tree-${id}`;
       const relief = `relief-${id}`;
-      const showRelief = visible && enabled.has("hillshade");
       const showTree = visible && enabled.has("tree");
-      if (showRelief) {
-        const url = asset(`fire-map/${id}-relief-${currentTheme}.webp`);
-        const existing = map.getSource<ImageSource>(relief);
-        if (!existing) {
-          map.addSource(relief, { type: "image", url, coordinates });
-          map.addLayer({ id: relief, type: "raster", source: relief, paint: { "raster-fade-duration": 0 } },
-            map.getLayer(tree) ? tree : "water");
-        } else if (reliefThemes.get(id) !== currentTheme) existing.updateImage({ url });
-        reliefThemes.set(id, currentTheme);
-      }
+      updateRelief(relief, `${id}-relief`, coordinates, map.getLayer(tree) ? tree : "water", visible && showHillshade);
       if (showTree && !map.getLayer(tree)) {
         map.addSource(tree, { type: "image", url: asset(`fire-map/${id}-tree.webp`), coordinates });
         map.addLayer({ id: tree, type: "raster", source: tree, paint: {
           "raster-opacity": 0.63, "raster-fade-duration": 0,
         } }, "water");
       }
-      if (map.getLayer(relief)) visibility([relief], showRelief);
       if (map.getLayer(tree)) visibility([tree], showTree);
     }
   }
@@ -260,7 +282,6 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     map.setPaintProperty("density", "fill-opacity", pointsReady && enabled.has("hotspots")
       ? densityOpacity : palette.density.opacity);
     map.setPaintProperty("density-count", "icon-opacity", pointsReady && enabled.has("hotspots") ? densityFade : 1);
-    visibility(["hillshade"], enabled.has("hillshade"));
     updateTerrain();
   }
 
@@ -275,8 +296,7 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     map.setPaintProperty("rivers", "line-color", colors.river);
     map.setPaintProperty("density", "fill-color", ramp(["get", "total"], palette.density[next]));
     map.setPaintProperty("other-density", "fill-color", ramp(["get", "other"], palette.density[next]));
-    for (const name of ["density", "other-density"]) map.setPaintProperty(name, "fill-outline-color", colors.densityOutline);
-    (map.getSource("hillshade") as ImageSource).updateImage({ url: asset(`fire-map/etopo-${next}.webp`) });
+    for (const name of ["density", "other-density"]) map.setPaintProperty(name, "fill-outline-color", densityOutline(next));
     registerSymbols();
     setDensity(lastCells);
     updateTerrain();

@@ -238,7 +238,7 @@ def prune(root, latest, keep):
                 period.rmdir()
 
 
-def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36):
+def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36, enabled_sources=None):
     with publisher_lock(root), db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
@@ -269,6 +269,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         days = day_builds(db, root, first, last, policy, threshold, sites, mask)
         months = month_builds(root, days, month_floor.isoformat()[:7])
         feeds = freshness(db, cutoff)
+        if enabled_sources:
+            feeds["enabled_sources"] = enabled_sources
         data_cutoff = cutoff
         polls = [feed for feed in feeds["feeds"] if feed["kind"] == "poll"]
         retain_map = (bool(previous_path) and bool(polls) and all(feed["status"] == "failed" for feed in polls)
@@ -355,6 +357,15 @@ def env_number(name, default, minimum, maximum):
     return count
 
 
+def configured_sources():
+    switches = {source: f"FIMRA_{source.upper()}_ENABLED" for source in SOURCES}
+    # Accept the true values used by the public API's strconv.ParseBool.
+    return {
+        source: os.environ[name] in ("1", "t", "T", "true", "TRUE", "True")
+        for source, name in switches.items() if name in os.environ
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("once", "watch"))
@@ -367,13 +378,15 @@ def main():
     keep = env_number("FIMRA_PUBLISH_KEEP_VERSIONS", 12, 2, 288)
     days = env_number("FIMRA_PUBLISH_DAILY_DAYS", 1096, 1, 3660)
     months = env_number("FIMRA_PUBLISH_MONTHLY_MONTHS", 36, 1, 120)
+    enabled_sources = configured_sources()
 
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
         started = time.monotonic()
         try:
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
-                version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months)
+                version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
+                                  enabled_sources=enabled_sources)
             print(f"Fire Map {version} ready in {time.monotonic() - started:.1f}s", flush=True)
         except (psycopg.Error, OSError, ValueError, RuntimeError) as error:
             # Connection errors may include configuration details. Log only

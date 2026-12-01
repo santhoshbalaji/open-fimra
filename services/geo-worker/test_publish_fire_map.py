@@ -17,7 +17,7 @@ from osgeo import gdal
 from psycopg.rows import dict_row
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_rows import product_satellites, satellite_name
-from publish_fire_map import publish, read_json, sha256
+from publish_fire_map import configured_sources, publish, read_json, sha256
 from shapely import box, from_wkb, prepare
 
 NOW = datetime(2026, 1, 16, 12, tzinfo=UTC)
@@ -83,6 +83,13 @@ def changes(version):
 
 
 class PublicationUnitTests(unittest.TestCase):
+    def test_configured_source_flags(self):
+        with patch.dict(os.environ, {"FIMRA_FIRMS_ENABLED": "true", "FIMRA_NOAA_NODD_ENABLED": "1",
+                                     "FIMRA_CDSE_ENABLED": "false", "FIMRA_LSASAF_ENABLED": ""}, clear=True):
+            self.assertEqual(configured_sources(), {"firms": True, "noaa_nodd": True, "cdse": False, "lsasaf": False})
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(configured_sources(), {})
+
     def test_bucket_edges(self):
         self.assertEqual([age_bucket(timedelta(hours=n)) for n in (0, 5, 6, 23, 24, 71, 72, 167)],
                          ["lt_6h", "lt_6h", "6h_24h", "6h_24h", "1d_3d", "1d_3d", "3d_7d", "3d_7d"])
@@ -157,7 +164,9 @@ class PublicationIntegration(unittest.TestCase):
             poll(db, NOW - timedelta(minutes=10), other, True)
 
             def run(cutoff):
-                return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2)
+                return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2,
+                                            enabled_sources={"firms": True, "noaa_nodd": False, "cdse": False,
+                                                             "lsasaf": False})
 
             v1 = run(NOW)
             self.assertEqual(run(NOW), v1)
@@ -217,7 +226,10 @@ class PublicationIntegration(unittest.TestCase):
             self.assertTrue(v3.exists())
             self.assertEqual((v2 / "daily/2026-01-16/points.csv").stat().st_ino,
                              (v3 / "daily/2026-01-16/points.csv").stat().st_ino)
-            data = read_json(v3 / "freshness.json")["feeds"][0]
+            freshness = read_json(v3 / "freshness.json")
+            self.assertEqual(freshness["enabled_sources"], {"firms": True, "noaa_nodd": False, "cdse": False,
+                                                           "lsasaf": False})
+            data = freshness["feeds"][0]
             self.assertEqual(data["last_success_at"], "2026-01-16T11:50:00Z")
             self.assertEqual(data["newest_observation_at"], "2026-01-16T10:00:00Z")
             self.assertEqual(data["status"], "failed")

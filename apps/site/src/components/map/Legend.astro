@@ -2,8 +2,8 @@
 import Symbol from "./Symbol.astro";
 import { ageSteps, densitySteps, sourceLabels, treeLayerLabel, type HotspotSource, type RampStep, type SymbolSpec } from "../../lib/map-symbols";
 
-interface Props { title?: string; open?: boolean; show?: readonly ("age" | "source" | "confidence" | "density" | "layers")[] }
-const { title = "Map legend", open = true, show = ["age", "source", "confidence", "density", "layers"] } = Astro.props;
+interface Props { title?: string; name?: string; open?: boolean; show?: readonly ("age" | "source" | "confidence" | "density" | "layers")[] }
+const { title = "Map legend", name, open = true, show = ["age", "source", "confidence", "density", "layers"] } = Astro.props;
 const hotspot = (source: HotspotSource, confidence: "high" | "nominal" | "low", age: RampStep, selected = false): SymbolSpec =>
   ({ kind: "hotspot", source, confidence, age, selected });
 const groups = [
@@ -21,7 +21,7 @@ const groups = [
   { key: "layers", label: "Land cover", symbols: [{ label: treeLayerLabel, spec: { kind: "tree" } as const }] },
 ] as const;
 ---
-<details {open}>
+<details {name} {open}>
   <summary>{title}</summary>
   <dl>
     {groups.filter(group => show.includes(group.key)).map(({ label, symbols }) => <div>
