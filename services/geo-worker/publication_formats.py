@@ -16,7 +16,8 @@ from publication_rows import compact, utc_text
 
 BATCH_SIZE = 8192
 RESOLUTIONS = (3, 4, 5, 6)
-MAP_INITIAL_BYTES = 250 * 1024
+MAP_INITIAL_BYTES = 110_000
+MAP_POINT_TEXT = ("hotspot_id", "source", "confidence", "state", "state_lgd_code", "district", "district_lgd_code")
 POINTS = pa.schema([
     ("hotspot_id", pa.string()), ("observed_at", pa.timestamp("us", tz="UTC")),
     ("longitude", pa.float64()), ("latitude", pa.float64()),
@@ -152,7 +153,7 @@ def map_layers(path, days, cutoff):
         flat = ogr.GetDriverByName("FlatGeobuf").CreateDataSource(str(path / "hotspots-7d.fgb"))
         stack.callback(flat.Close)
         layer = flat.CreateLayer("hotspots", crs, ogr.wkbPoint)
-        for field in ("hotspot_id", "observed_at", "source"):
+        for field in (*MAP_POINT_TEXT, "observed_at"):
             layer.CreateField(ogr.FieldDefn(field, ogr.OFTString))
         layer.CreateField(ogr.FieldDefn("tree_cover_share", ogr.OFTReal))
         first = True
@@ -163,12 +164,12 @@ def map_layers(path, days, cutoff):
                     age = age_bucket(cutoff - observed)
                     for res, cell in cells(row["cell"]):
                         counts[res, cell, row["tree_cover_class"], row["source"], age] += 1
-            fields = ["hotspot_id", "observed_at", "longitude", "latitude", "source", "tree_cover_share"]
+            fields = [*MAP_POINT_TEXT, "observed_at", "longitude", "latitude", "tree_cover_share"]
             for row in parquet_rows(day / "points.geoparquet", fields):
                 observed = row["observed_at"]
                 if not week < observed <= cutoff:
                     continue
-                props = {key: row[key] for key in ("hotspot_id", "source", "tree_cover_share")}
+                props = {key: row[key] for key in (*MAP_POINT_TEXT, "tree_cover_share") if row[key] is not None}
                 props["observed_at"] = utc_text(observed)
                 coords = [row["longitude"], row["latitude"]]
                 feature = ogr.Feature(layer.GetLayerDefn())

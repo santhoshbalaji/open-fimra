@@ -9,11 +9,11 @@ import Prose from "../../components/ui/Prose.astro";
 import SpecTable from "../../components/ui/SpecTable.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { asset } from "../../lib/paths";
+import { publication as snapshot, mapHost } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import { ccBy, firms, lsaSaf, noaa, sentinel, source, wc } from "../../lib/credits";
 
 const title = "Fire Map data";
-const snapshot = import.meta.env.PUBLIC_FIMRA_PUBLISH_URL ?? (import.meta.env.BASE_URL === "/" ? "/published/latest.json" : "");
 const description = "Versioned downloads, source freshness and the terms that apply to satellite observations, derived data and map layers.";
 const rights = [
   { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Credit LANCE FIRMS, operated by NASA’s ESDIS. Observations and derived products may be published with the citation." },
@@ -22,6 +22,7 @@ const rights = [
   { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted products and derivatives. Meteosat is planned after beta." },
   { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
   { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
+  { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used to derive the Fire Map hillshade." },
   { dataset: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright", terms: "ODbL", use: "Credit OpenStreetMap contributors for basemap use and apply share-alike terms to derived databases." },
   { dataset: "Google Open Buildings", url: "https://sites.research.google/open-buildings/", terms: "CC BY 4.0 or ODbL", use: "Credit Google Open Buildings and follow the terms of the chosen licence. Outside beta scope." },
   { dataset: "World Database on Protected Areas", url: "https://www.protectedplanet.net/en/legal", terms: "Display only, no redistribution", use: "Keep off the map until the publisher permits display. Omit source data from downloads and feeds." },
@@ -35,8 +36,16 @@ const rights = [
     <Grid contained={false}>
       <GridCell tablet={4} desktop={5}>
         <Prose>
-          <p>The {snapshot ? <Link href={snapshot}>latest snapshot index</Link> : <span><code>/published/latest.json</code> index on the Fire Map data host</span>} links to source freshness, licence credits and the download manifest. The manifest lists daily and monthly hotspot CSV and GeoParquet files, H3 summary tables and changes since the preceding version.</p>
-          <p>The existing weekly snapshot on the home page uses NASA FIRMS only. The time below is when the snapshot was produced, in Indian Standard Time and UTC.</p>
+          {snapshot ? <div data-public-downloads data-endpoint={snapshot}>
+            <p data-download-status role="status">Reading the publication index…</p>
+            <ul data-download-links hidden></ul>
+            <button type="button" data-download-browse hidden>Browse daily and monthly downloads</button>
+            <label data-download-period hidden>Period <select aria-label="Download period"></select></label>
+            <ul data-download-files hidden></ul>
+            <noscript><p>Find the files in the <a href={snapshot.endsWith(".json") ? snapshot : snapshot.replace(/\/$/, "") + "/latest.json"}>latest snapshot index</a>.</p></noscript>
+          </div> : <p>The Fire Map host provides the live downloads, source freshness and version manifest. {mapHost && <Link href={mapHost}>Open the Fire Map</Link>}</p>}
+          <p>The archive contains daily and monthly hotspot CSV and GeoParquet files, H3 summary tables and changes since the preceding version.</p>
+          <p>The weekly snapshot on the home page uses NASA FIRMS only. The time below is when the snapshot was produced, in Indian Standard Time and UTC.</p>
           <Link href={pageHref("home") + "#live"}>View the seven-day snapshot</Link>
         </Prose>
       </GridCell>
@@ -78,3 +87,61 @@ const rights = [
     </Prose>
   </AtlasSection>
 </AtlasPage>
+
+<script>
+  import { openPublication } from "../../lib/fire-map/publication";
+  const panel = document.querySelector<HTMLElement>("[data-public-downloads]");
+  if (panel) void (async () => {
+    const status = panel.querySelector<HTMLElement>("[data-download-status]")!;
+    const links = panel.querySelector<HTMLUListElement>("[data-download-links]")!;
+    const button = panel.querySelector<HTMLButtonElement>("[data-download-browse]")!;
+    const period = panel.querySelector<HTMLLabelElement>("[data-download-period]")!;
+    const select = period.querySelector("select")!;
+    const files = panel.querySelector<HTMLUListElement>("[data-download-files]")!;
+    function link(name: string, href: string) {
+      const row = document.createElement("li");
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.textContent = name;
+      row.append(anchor);
+      return row;
+    }
+    try {
+      const publisher = openPublication(panel.dataset.endpoint!, location.href);
+      const latest = await publisher.latest();
+      const version = publisher.version(latest);
+      links.replaceChildren(link("Source freshness (JSON)", version.freshnessUrl),
+        link("Version manifest (JSON)", version.manifestUrl), link("Publication rights (JSON)", version.rightsUrl));
+      links.hidden = false;
+      button.hidden = false;
+      status.textContent = "";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        status.textContent = "Reading the archive manifest…";
+        try {
+          const manifest = await version.manifest();
+          const archive = Object.keys(manifest.files).filter(path => /^(daily|monthly)\//.test(path));
+          const periods = Array.from(new Set(archive.map(path => path.slice(0, path.lastIndexOf("/"))))).sort().reverse();
+          select.replaceChildren(...periods.map(id => new Option(id.replace("daily/", "Day · ").replace("monthly/", "Month · "), id)));
+          const labels: Record<string, string> = { "points.csv": "Hotspots (CSV)", "points.geoparquet": "Hotspots (GeoParquet)",
+            "aggregates.csv": "H3 counts (CSV)", "aggregates.parquet": "H3 counts (Parquet)" };
+          function showPeriod() {
+            files.replaceChildren(...archive.filter(path => path.startsWith(select.value + "/")).map(path =>
+              link(labels[path.split("/").at(-1)!], version.download(path))));
+          }
+          select.addEventListener("change", showPeriod);
+          showPeriod();
+          files.hidden = period.hidden = !periods.length;
+          button.hidden = true;
+          status.textContent = periods.length ? "" : "The manifest has no daily or monthly files.";
+          if (periods.length) select.focus();
+        } catch {
+          status.textContent = "The manifest could not be loaded. Try again.";
+          button.disabled = false;
+        }
+      });
+    } catch {
+      status.textContent = "The publication index is unavailable.";
+    }
+  })();
+</script>

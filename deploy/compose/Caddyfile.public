@@ -5,6 +5,7 @@
 	}
 
 	handle {
+		encode gzip
 		root * /srv/site
 		file_server
 	}

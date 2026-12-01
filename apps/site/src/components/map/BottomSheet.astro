@@ -1,10 +1,11 @@
 ---
-interface Props { id: string; title: string; initial?: "peek" | "half" | "full" }
-const { id, title, initial = "peek" } = Astro.props;
+interface Props { id: string; title: string; headingLevel?: 2 | 3; initial?: "peek" | "half" | "full" }
+const { id, title, headingLevel = 3, initial = "peek" } = Astro.props;
+const Heading = headingLevel === 2 ? "h2" : "h3";
 ---
 <section class="sheet" data-sheet data-snap={initial} aria-labelledby={`${id}-title`}>
   <div class="sheet-header">
-    <h3 id={`${id}-title`}>{title}</h3>
+    <Heading id={`${id}-title`} data-sheet-title>{title}</Heading>
     <button type="button" hidden data-sheet-handle aria-controls={id}>
       <span class="grip" aria-hidden="true"></span>
       <span data-sheet-position></span>
@@ -21,7 +22,7 @@ const { id, title, initial = "peek" } = Astro.props;
   for (const sheet of document.querySelectorAll<HTMLElement>("[data-sheet]")) {
     const handle = sheet.querySelector<HTMLButtonElement>("[data-sheet-handle]")!;
     const label = handle.querySelector<HTMLElement>("[data-sheet-position]")!;
-    const title = sheet.querySelector("h3")!.textContent;
+    const title = sheet.querySelector("[data-sheet-title]")!.textContent;
     const body = sheet.querySelector<HTMLElement>("[data-sheet-body]")!;
     let snap = snaps.indexOf(sheet.dataset.snap!);
     let dragStart: number | undefined;
@@ -86,7 +87,7 @@ const { id, title, initial = "peek" } = Astro.props;
     border-bottom: var(--site-rule) solid var(--site-divider); padding-inline: var(--space-12);
     min-block-size: var(--space-48);
   }
-  h3 { font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
+  [data-sheet-title] { margin: 0; font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
   button {
     display: grid; place-items: center; align-content: center; gap: var(--space-4);
     min-block-size: var(--space-48); padding-inline: var(--space-8); touch-action: none;

@@ -35,6 +35,7 @@ jobs:
           cache-dependency-path: apps/site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm test
       - run: pnpm build
       - run: pnpm check
       - run: pnpm exec playwright install --with-deps chromium

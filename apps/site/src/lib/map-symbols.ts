@@ -3,13 +3,14 @@ import tokens from "../../../../docs/design-system/tokens.json";
 
 const { map } = tokens;
 export type MapTheme = "light" | "dark";
-export type HotspotSource = keyof typeof map.sources;
+export type HotspotSource = keyof typeof map.sources | "meteosat";
 export type Confidence = keyof typeof map.confidence;
 export type RampStep = 0 | 1 | 2 | 3;
 
 export const sourceLabels: Record<HotspotSource, string> = {
   noaa: "NOAA VIIRS direct",
   firms: "NASA FIRMS",
+  meteosat: "EUMETSAT LSA SAF SEVIRI",
   sentinel3: "Copernicus Sentinel-3 SLSTR",
 };
 export const treeLayerLabel = "Tree cover (ESA WorldCover 2021)";
@@ -24,8 +25,8 @@ export type SymbolSpec =
 const size = 24;
 export const symbolSize = size;
 const mark = (shape: MarkShape, radius: number) => markPath(shape, size / 2, radius);
-const radii = { circle: 6, square: 6, diamond: 8 };
-const insetRadii = { circle: 4.25, square: 4, diamond: 5.5 };
+const radii = { circle: 6, square: 6, diamond: 8, triangle: 7 };
+const insetRadii = { circle: 4.25, square: 4, diamond: 5.5, triangle: 4 };
 interface Path { d: string; fill?: string; stroke?: string; width?: number; opacity?: number }
 const mapColor = (css: string, value: string, theme?: MapTheme) => theme ? value : `var(--map-${css})`;
 
@@ -48,7 +49,7 @@ export function symbolPaths(spec: SymbolSpec, theme?: MapTheme): Path[] {
   const outline = mapColor("age-outline", palette.ageOutline, theme);
   const cutout = mapColor("symbol-cutout", palette.symbolCutout, theme);
   const core = map.confidence[spec.confidence];
-  const shape = map.sources[spec.source] as MarkShape;
+  const shape = spec.source === "meteosat" ? "triangle" : map.sources[spec.source] as MarkShape;
   const paths: Path[] = spec.selected ? [
     { d: mark("circle", 10), stroke: mapColor("selection-halo", palette.selectionHalo, theme), width: 3 },
     { d: mark("circle", 10), stroke: mapColor("selection", palette.selection, theme), width: 1.5 },

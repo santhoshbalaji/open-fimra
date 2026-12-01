@@ -11,7 +11,7 @@ import Prose from "../components/ui/Prose.astro";
 import { pageHref } from "../lib/pages";
 
 const title = "Satellite hotspots over India";
-const description = "Open FIMRA is building a public Fire Map. A separate, self-hosted edition supports forest agencies. Both share one open-source codebase.";
+const description = "Open FIMRA publishes satellite observations of possible fires. A separate, self-hosted edition supports forest agencies. Both share one open-source codebase.";
 ---
 <AtlasPage page="home" title={`${title} | Open FIMRA`} {description} mainClass="home">
   <OrbitalHero {title} {description}>
@@ -24,7 +24,7 @@ const description = "Open FIMRA is building a public Fire Map. A separate, self-
 
     <div id="space">
       <AtlasSection id="journey" title="How a hotspot reaches the map">
-        <Prose><p>The Fire Map beta will combine observations from several feeds. It will show individual hotspots in tree cover and group detections elsewhere into map cells.</p></Prose>
+        <Prose><p>The Fire Map combines observations from several feeds. It shows individual hotspots in tree cover and groups observations elsewhere into map cells.</p></Prose>
         <HotspotJourney headingLevel={3} />
         <div class="page-actions" id="fire-sources"><Link href={pageHref("methods") + "#fire-feed-methods"}>Satellite sources and feed timing</Link></div>
       </AtlasSection>
@@ -36,7 +36,7 @@ const description = "Open FIMRA is building a public Fire Map. A separate, self-
           <Prose>
             <h3>Open FIMRA Fire Map</h3>
             <p>A public map of satellite hotspots, with source timestamps and planned downloads. It will be read-only and open without a login.</p>
-            <Link href={pageHref("map")}>See the Fire Map preview</Link>
+            <Link href={pageHref("map")}>Open the Fire Map</Link>
           </Prose>
         </GridCell>
         <GridCell tablet={4} desktop={5}>
@@ -63,7 +63,7 @@ const description = "Open FIMRA is building a public Fire Map. A separate, self-
         </GridCell>
         <GridCell tablet={4} desktop={7}>
           <Prose>
-            <p>Versioned Fire Map snapshots are planned. Open FIMRA will publish its own derived data under CC BY 4.0 and credit each upstream dataset.</p>
+            <p>Fire Map snapshots are published as versioned files. Open FIMRA licenses its own derived data under CC BY 4.0 and credits each upstream dataset.</p>
             <Link href={pageHref("data")}>Read the data and licence notes</Link>
           </Prose>
         </GridCell>

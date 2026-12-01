@@ -1,0 +1,198 @@
+import type { Feature, FeatureCollection, Point } from "geojson";
+import type { Confidence } from "../map-symbols";
+import { csvParse } from "d3-dsv";
+
+export const publicSources = { firms: "firms", noaa_nodd: "noaa", cdse: "sentinel3", lsasaf: "meteosat" } as const;
+export type Source = keyof typeof publicSources;
+export const ageBuckets = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"] as const;
+export const hour = 3_600_000;
+export const ageHours = [0, 6, 24, 72] as const;
+export const initialDataBytes = 110_000;
+
+export interface Snapshot {
+  version: string;
+  generated_at: string;
+  map_as_of: string;
+  manifest: string;
+  rights: string;
+  freshness: string;
+  points_24h: string;
+  points_7d: string;
+  h3: Record<number, string>;
+  map_budget: {
+    overview_gzip_bytes: number;
+    points_24h_gzip_bytes: number;
+    overview_initial: boolean;
+    points_24h_initial: boolean;
+  };
+}
+
+export interface Hotspot {
+  hotspot_id: string;
+  observed_at: string;
+  source: Source;
+  confidence?: string;
+  tree_cover_share: number;
+  state?: string;
+  state_lgd_code?: string;
+  district?: string;
+  district_lgd_code?: string;
+}
+
+export type Hotspots = FeatureCollection<Point, Hotspot>;
+export type HotspotFeature = Feature<Point, Hotspot>;
+export type CellRow = [string, "in_tree_cover" | "outside_tree_cover" | "unclassified", Source, typeof ageBuckets[number], number];
+interface CellFile { resolution: number; columns: string[]; rows: CellRow[] }
+export interface Feed {
+  source: Source;
+  product: string;
+  kind: string;
+  status: string;
+  last_success_at: string | null;
+  newest_observation_at: string | null;
+}
+interface Rights {
+  notice: string;
+  derived_data: { license: string; url: string; credit: string };
+  upstream: { id: string; credit: string; terms: string; url: string }[];
+}
+interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
+interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
+
+function memoize<K, V>(load: (key: K) => Promise<V>, limit = 16) {
+  const cache = new Map<K, Promise<V>>();
+  return (key: K) => {
+    const existing = cache.get(key);
+    if (existing) return existing;
+    const task = load(key).catch(error => {
+      if (cache.get(key) === task) cache.delete(key);
+      throw error;
+    });
+    cache.set(key, task);
+    if (cache.size > limit) cache.delete(cache.keys().next().value!);
+    return task;
+  };
+}
+
+export function pointerUrl(setting: string, page: string): URL {
+  const url = new URL(setting, page);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Invalid publication URL");
+  if (!url.pathname.endsWith(".json")) url.pathname = url.pathname.replace(/\/?$/, "/latest.json");
+  return url;
+}
+
+export function openPublication(setting: string, page: string, request = fetch) {
+  const pointer = pointerUrl(setting, page);
+  const root = new URL(".", pointer);
+  function url(path: string) {
+    const target = new URL(path, root);
+    if (target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) {
+      throw new Error("File is outside the publication root");
+    }
+    return target.href;
+  }
+  async function read(href: string, options?: RequestInit) {
+    const response = await request(href, { signal: AbortSignal.timeout(20_000), ...options });
+    if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`);
+    return response;
+  }
+  async function json<T>(href: string, options?: RequestInit): Promise<T> {
+    return (await read(href, options)).json();
+  }
+
+  return {
+    async latest() {
+      const snapshot = await json<Snapshot>(pointer.href, { cache: "no-cache" });
+      if (!snapshot.version || !Number.isFinite(Date.parse(snapshot.map_as_of)) ||
+          !Number.isFinite(Date.parse(snapshot.generated_at))) throw new Error("Invalid publication pointer");
+      return snapshot;
+    },
+    version(snapshot: Snapshot) {
+      const manifestUrl = url(snapshot.manifest);
+      const versionRoot = new URL(".", manifestUrl);
+      const dayFiles = memoize(async (day: string) => {
+        const response = await read(new URL(`daily/${day}/points.csv`, versionRoot).href);
+        return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
+      }, 8);
+      return {
+        snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
+        freshness: () => json<{ feeds: Feed[]; as_of: string }>(url(snapshot.freshness)),
+        rights: () => json<Rights>(url(snapshot.rights)),
+        manifest: () => json<Manifest>(manifestUrl),
+        download(path: string) {
+          if (!/^(daily\/\d{4}-\d{2}-\d{2}|monthly\/\d{4}-\d{2})\/(points\.(csv|geoparquet)|aggregates\.(csv|parquet))$/.test(path)) {
+            throw new Error("Invalid download path");
+          }
+          return new URL(path, versionRoot).href;
+        },
+        cells: memoize(async (resolution: number) => {
+          const { rows, columns } = await json<CellFile>(url(snapshot.h3[resolution]));
+          if (columns.join(",") !== "h3_cell,tree_cover_class,source,age,count") throw new Error("Unsupported H3 columns");
+          return rows;
+        }),
+        dayPoints: memoize(async (_: "points") => {
+          const collection = await json<Hotspots>(url(snapshot.points_24h));
+          if (collection.type !== "FeatureCollection" || !Array.isArray(collection.features)) {
+            throw new Error("Invalid hotspot collection");
+          }
+          return collection.features.filter(isHotspot);
+        }),
+        weekPoints: memoize(async (bounds: string) => {
+          const { deserialize } = await import("flatgeobuf/geojson");
+          const [minX, minY, maxX, maxY] = bounds.split(",").map(Number);
+          const features: HotspotFeature[] = [];
+          const weeklyUrl = url(snapshot.points_7d);
+          try {
+            for await (const feature of deserialize(weeklyUrl, {
+              rect: { minX, minY, maxX, maxY },
+            })) {
+              if (isHotspot(feature)) features.push(feature);
+            }
+          } catch (error) {
+            // GDAL omits the spatial index from an empty FlatGeobuf.
+            if (!(error instanceof Error) || !error.message.startsWith("No index found")) throw error;
+            const { readMetadata } = await import("flatgeobuf/generic");
+            if ((await readMetadata(weeklyUrl)).featuresCount !== 0) throw error;
+          }
+          return features;
+        }, 8),
+        async detail(point: Hotspot) {
+          const day = new Date(point.observed_at).toISOString().slice(0, 10);
+          const record = (await dayFiles(day)).get(point.hotspot_id);
+          if (!record) throw new Error("Observation is absent from the daily file");
+          return { record, linked: JSON.parse(record.source_records ?? "[]") as SourceRecord[],
+            download: new URL(`daily/${day}/points.csv`, versionRoot).href };
+        },
+      };
+    },
+  };
+}
+
+export type PublishedVersion = ReturnType<ReturnType<typeof openPublication>["version"]>;
+
+function isHotspot(feature: unknown): feature is HotspotFeature {
+  const point = feature as HotspotFeature;
+  return point?.geometry?.type === "Point" && point.geometry.coordinates.length >= 2 &&
+    point.geometry.coordinates.every(Number.isFinite) && Object.hasOwn(publicSources, point.properties?.source) &&
+    typeof point.properties.hotspot_id === "string" && Number.isFinite(Date.parse(point.properties.observed_at)) &&
+    Number.isFinite(point.properties.tree_cover_share);
+}
+
+export function confidenceClass(raw?: string): Confidence {
+  const text = raw?.trim().toLowerCase();
+  if (text === "high" || text === "h") return "high";
+  if (text === "nominal" || text === "n" || text === "medium") return "nominal";
+  if (text && /^\d+(\.\d+)?$/.test(text)) {
+    const percent = Number(text);
+    if (percent >= 80) return "high";
+    if (percent >= 30) return "nominal";
+  }
+  return "low";
+}
+
+export function initialLayers(snapshot: Snapshot) {
+  const budget = snapshot.map_budget;
+  const overview = budget.overview_initial && budget.overview_gzip_bytes <= initialDataBytes;
+  return { overview, points: overview && budget.points_24h_initial &&
+    budget.points_24h_gzip_bytes + budget.overview_gzip_bytes <= initialDataBytes };
+}
