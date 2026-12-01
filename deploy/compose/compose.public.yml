@@ -21,6 +21,18 @@ services:
     # postgis/postgis is published for amd64 only. On arm64 hosts set
     # FIMRA_PUBLIC_DB_IMAGE to an arm64 build of the same PostGIS version.
     image: ${FIMRA_PUBLIC_DB_IMAGE:-postgis/postgis:17-3.5}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${FIMRA_PUBLIC_DB_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${FIMRA_PUBLIC_DB_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - work_mem=${FIMRA_PUBLIC_DB_WORK_MEM:-8MB}
+      - -c
+      - maintenance_work_mem=${FIMRA_PUBLIC_DB_MAINTENANCE_WORK_MEM:-128MB}
+      - -c
+      - random_page_cost=${FIMRA_PUBLIC_DB_RANDOM_PAGE_COST:-1.1}
     environment:
       POSTGRES_DB: fimra_public
       POSTGRES_USER: fimra_public

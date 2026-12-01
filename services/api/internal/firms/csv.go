@@ -62,6 +62,9 @@ type Observation struct {
 	Confidence  string            `json:"confidence"`
 	DayNight    string            `json:"day_night"`
 	Raw         map[string]string `json:"raw"`
+
+	// NativeIDHasObservedAt means equal native IDs encode the same observation time.
+	NativeIDHasObservedAt bool `json:"-"`
 }
 
 func Parse(input io.Reader, product string) ([]Observation, error) {
