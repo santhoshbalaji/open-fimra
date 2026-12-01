@@ -107,6 +107,22 @@ layers and the tree-cover toggle controls the WorldCover archive. See the
 [terrain build](../../services/geo-worker/README.md#fire-map-terrain) and
 [deployment steps](../../deploy/README.md#fire-map-terrain).
 
+## Fonts
+
+The site serves FIMRA Mono, a renamed copy of the Latin IBM Plex Mono subset
+originally checked in with the site. FontTools changed the family, full,
+PostScript and unique names. The glyphs and metrics are identical. See the
+[IBM copyright and SIL Open Font License](public/fonts/ibmplexmono-OFL.txt).
+
+## Software licences
+
+Astro writes `licenses/third-party.txt` from the installed licences of the
+browser bundle, MapLibre's prebundled dependencies and satellite.js, which
+generates the orbital data. The build also includes
+release notices for [PMTiles 4.5.0](https://github.com/protomaps/PMTiles/blob/3b10e67edb65c6b04549f74c0279cef8328d859c/LICENSE)
+and [zstd-wasm 0.0.27](https://github.com/bokuweb/zstd-wasm/blob/87277ab93c2861d6c265a2ff43c7e7fb14d9a8c5/README.md#license),
+whose npm tarballs omit licence files.
+
 ## Checks
 
 From `apps/site`, run `pnpm lint`, `pnpm test`, `pnpm check`,

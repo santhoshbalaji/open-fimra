@@ -11,7 +11,9 @@ const title = "Terms of use";
 const description = "How to use the Open FIMRA public site, Fire Map and published data.";
 ---
 <AtlasPage page="terms" {title} {description}>
-  <PageHeading {title} {description} />
+  <PageHeading {title} {description}>
+    <p>Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+  </PageHeading>
 
   <AtlasSection id="safety" title="Fire reporting and emergencies">
     <Prose>
@@ -31,6 +33,7 @@ const description = "How to use the Open FIMRA public site, Fire Map and publish
     <Prose>
       <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
       <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>.</p>
+      <p>We may update these terms. The date above shows when they last changed.</p>
     </Prose>
   </AtlasSection>
 </AtlasPage>

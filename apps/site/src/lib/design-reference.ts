@@ -49,9 +49,9 @@ export const colourRows = (Object.keys(tokens.semantic.color) as Role[]).map(rol
 }));
 
 const editorialRoles = new Set(["display", "heading", "subhead"]);
-function fontFamily(role: string): "Newsreader" | "IBM Plex Mono" | "Inter" {
+function fontFamily(role: string): "Newsreader" | "FIMRA Mono" | "Inter" {
   if (editorialRoles.has(role)) return "Newsreader";
-  return role === "telemetry" ? "IBM Plex Mono" : "Inter";
+  return role === "telemetry" ? "FIMRA Mono" : "Inter";
 }
 export const typeRows = Object.entries(tokens.primitives.font.siteSteps).map(([role, spec]) => ({
   role: cssName(role),

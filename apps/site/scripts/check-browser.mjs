@@ -395,6 +395,13 @@ async function checkLinks() {
     }
   }
   for (const anchor of legacyAnchors) assert.ok(documents.get(url).has(anchor), `Missing home anchor #${anchor}`);
+  const software = await page.request.get(url + "licenses/third-party.txt");
+  const licences = await software.text();
+  for (const name of ["d3-dsv", "flatgeobuf", "h3-js", "maplibre-gl", "pmtiles", "satellite.js", "three"]) {
+    assert.ok(licences.includes(`\n${name}@`), `Missing licence for ${name}`);
+  }
+  assert.match(licences, /Apache License/);
+  assert.match(licences, /Protomaps LLC/);
   for (const name of ["season", "live"]) {
     const response = await page.request.get(url + `data/${name}-map.svg`);
     assert.equal(response.status(), 200);

@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 from osgeo import gdal
 from psycopg.rows import dict_row
 from publication_formats import POINTS, age_bucket, daily, map_layers
+from publication_rights import rights
 from publication_rows import product_satellites, satellite_name
 from publish_fire_map import configured_sources, publish, read_json, sha256
 from shapely import box, from_wkb, prepare
@@ -83,6 +84,21 @@ def changes(version):
 
 
 class PublicationUnitTests(unittest.TestCase):
+    def test_rights_state_emergency_limits_and_observation_years(self):
+        for years, expected in [
+            (set(), "No Copernicus Sentinel-3 observations in this snapshot."),
+            ({2026}, "Contains modified Copernicus Sentinel data 2026."),
+            ({2027, 2025, 2026}, "Contains modified Copernicus Sentinel data 2025–2027."),
+        ]:
+            publication = rights(years)
+            self.assertEqual(publication["notice"],
+                             "Independent satellite observations, not an official service. Hotspots are possible "
+                             "fires: fires can be missed, other heat can appear, and data can be late. "
+                             "Do not use this map for emergencies. To report a fire, contact the local forest "
+                             "department or call 112.")
+            sentinel = next(item for item in publication["upstream"] if item["id"] == "cdse")
+            self.assertEqual(sentinel["credit"], expected)
+
     def test_configured_source_flags(self):
         with patch.dict(os.environ, {"FIMRA_FIRMS_ENABLED": "true", "FIMRA_NOAA_NODD_ENABLED": "1",
                                      "FIMRA_CDSE_ENABLED": "false", "FIMRA_LSASAF_ENABLED": ""}, clear=True):
@@ -259,6 +275,17 @@ class PublicationIntegration(unittest.TestCase):
             self.assertTrue((tomorrow / "daily/2026-01-17/points.csv").is_file())
             self.assertEqual(read_json(tomorrow / "manifest.json")["map_as_of"],
                              read_json(v5 / "manifest.json")["map_as_of"])
+
+            december = NOW.replace(year=2025, month=12, day=31)
+            db.execute("SELECT ensure_detection_partition('2025-12-01')")
+            insert(db, "older-sentinel", december, 78, 22, 90, source="cdse", product="SLSTR_S3A_FRP")
+            insert(db, "newer-sentinel", other, 80, 22, source="cdse", product="SLSTR_S3B_FRP")
+            current = run(NOW + timedelta(hours=12, minutes=10))
+            published_rights = read_json(current / "rights.json")
+            sentinel = next(item for item in published_rights["upstream"] if item["id"] == "cdse")
+            self.assertEqual(sentinel["credit"], "Contains modified Copernicus Sentinel data 2025–2026.")
+            manifest = read_json(current / "manifest.json")
+            self.assertEqual({key: manifest[key] for key in published_rights}, published_rights)
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-benchmark", "optional scale benchmark")

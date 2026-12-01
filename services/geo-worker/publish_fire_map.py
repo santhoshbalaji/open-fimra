@@ -38,7 +38,7 @@ from shapely import prepare
 from shapely.geometry import shape
 
 # Bump when changing cached formats or publication selection.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DAY = timedelta(days=1)
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
 
@@ -137,6 +137,12 @@ def link_downloads(stage, path, relative, files):
         files[f"{relative}/{name}"] = info
 
 
+def build_day(path, db, start, threshold, sites, mask):
+    sentinel_years = set()
+    daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years))
+    write_json(path / "sentinel-years.json", sorted(sentinel_years))
+
+
 def day_builds(db, root, start, end, policy, threshold, sites, mask):
     revisions = db.execute("""
         SELECT day, array_agg(relation || ':' || revision::text ORDER BY relation) AS tokens
@@ -154,10 +160,8 @@ def day_builds(db, root, start, end, policy, threshold, sites, mask):
         key = digest([policy, tokens.get(day)])
         stamp = day.isoformat()
         path = root / ".publisher" / "days" / stamp / key
-        start_at = as_datetime(day)
-
-        rows = observations(db, start_at, start_at + DAY, threshold, sites, mask)
-        builds[stamp] = artifact(path, partial(daily, rows=rows))
+        builds[stamp] = artifact(path, partial(build_day, db=db, start=as_datetime(day),
+                                              threshold=threshold, sites=sites, mask=mask))
     return builds
 
 
@@ -285,7 +289,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
         }
-        cycle = digest([state_data, feeds])
+        snapshot_rights = rights({year for path in days.values() for year in read_json(path / "sentinel-years.json")})
+        cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             prune(root, previous, keep)
             return previous
@@ -317,13 +322,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 downloads = download_days(days, state_data["daily_start"], months)
                 changes = write_changes(stage, previous, old_downloads, downloads)
                 write_json(stage / "freshness.json", feeds)
-                write_json(stage / "rights.json", rights())
+                write_json(stage / "rights.json", snapshot_rights)
                 files.update(inventory(stage, [*MAP_FILES, "rights.json", "freshness.json", changes["file"]]))
                 write_json(stage / "manifest.json", {
                     "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
                     "map_as_of": utc_text(data_cutoff), "classification": threshold,
                     "country_mask": mask_version,
-                    "map_budget": map_budget, "changes": changes, "files": files, **rights(),
+                    "map_budget": map_budget, "changes": changes, "files": files, **snapshot_rights,
                 })
                 write_json(stage / ".state.json", {**state_data, "cycle": cycle, "previous_version": previous})
                 sync_tree(stage)

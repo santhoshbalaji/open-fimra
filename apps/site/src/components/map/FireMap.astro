@@ -3,6 +3,7 @@ import BottomSheet from "./BottomSheet.astro";
 import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
 import SegmentedControl from "../ui/SegmentedControl.astro";
+import { fireMapNotice } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
@@ -33,6 +34,7 @@ const layers = [
             {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
             <p class="map-meta">Detailed relief and tree cover fade in as you zoom in.</p>
           </fieldset>
+          <p class="map-meta map-boundaries">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
         </details>
         <div class="map-legend"><Legend name="fire-map-tools" open={false} show={["density", "source", "age", "confidence"]} /></div>
         <div class="zoom-controls" aria-label="Map navigation" role="group">
@@ -104,7 +106,7 @@ const layers = [
     <button type="button" data-load-layers hidden>Load additional observations</button>
   </form>
   <div class="map-notices">
-    <p data-map-notice>Independent satellite monitor. For official guidance, consult the responsible authorities.</p>
+    <p data-map-notice>{fireMapNotice}</p>
     <details data-map-rights hidden><summary>Observation rights</summary><ul></ul></details>
   </div>
   <noscript><style>.fire-map [data-map-state="loading"]{display:none}</style>
@@ -158,6 +160,7 @@ const layers = [
   .fire-map .layer-menu { background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary); padding-inline: 12px; border-radius: var(--site-radius-control); max-width: min(290px, 100%); }
   .fire-map .layer-menu > summary { min-height: var(--site-touch); align-content: center; cursor: pointer; font-weight: 600; }
   .fire-map .layer-menu fieldset { border: 0; padding: 0 0 12px; margin: 0; min-width: 0; }
+  .fire-map .map-boundaries { margin-block: 0 var(--space-12); }
   .fire-map .layer-menu label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
   .fire-map .map-legend { max-width: min(290px, 100%); }
   .fire-map .map-legend details { border-color: var(--site-boundary); }

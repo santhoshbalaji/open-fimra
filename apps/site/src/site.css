@@ -12,8 +12,8 @@
   font-display: swap;
 }
 @font-face {
-  font-family: "IBM Plex Mono";
-  src: url("./fonts/plex-mono-latin.woff2") format("woff2");
+  font-family: "FIMRA Mono";
+  src: url("./fonts/fimra-mono-latin.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
