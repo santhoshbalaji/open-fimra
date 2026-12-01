@@ -50,9 +50,9 @@ To stop the stack and keep its data, run
 
 ### Fire Map terrain
 
-Build the archives using the [geo-worker terrain instructions](../services/geo-worker/README.md#fire-map-terrain).
-On the data host, run this command with the build directory and the host
-directory that backs `/published/`:
+Build the archives on the reference machine. On the data host, pass the
+build directory and the host directory that backs `/published/` to the
+installer. [Terrain build instructions](../services/geo-worker/README.md#fire-map-terrain)
 
 ```sh
 python3 tools/reference-data/terrain_publish.py \
@@ -67,7 +67,7 @@ for clients that already resolved them. Serve the terrain pointer with
 revalidation and the versioned archives with immutable caching.
 
 From outside the host, verify the pointer and test a browser-style range
-request through the CDN:
+request through the CDN.
 
 ```sh
 curl -fsS https://data.fimra.cloud/published/basemap/latest.json

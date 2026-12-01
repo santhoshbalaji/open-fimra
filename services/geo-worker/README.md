@@ -429,7 +429,7 @@ these jobs yet. Wiring them in takes a few steps:
 ## Fire Map terrain
 
 From the repository root, build the reference tooling and run the terrain
-builder against the existing `india-v1` reference:
+builder against the existing `india-v1` reference.
 
 ```sh
 source "$HOME/.config/open-fimra/project-env"
@@ -445,7 +445,7 @@ The builder caches anonymous GLO-90 COGs there in
 `dem-copernicus-glo90-2021/` and emits both archives and a size, checksum
 and provenance manifest in `terrain/india-v1/` under the reference root
 with the default paths. A changed build needs a new `TERRAIN_VERSION`.
-The container is capped at 2 GiB RAM and two CPUs. Allow about 6 GB of disk
+The container is capped at 2 GiB RAM and two CPUs. Allow about 8 GB of disk
 space for the nationwide source cache and build.
 
 The relief uses the public AWS copy of Copernicus DEM GLO-90, release
@@ -454,8 +454,9 @@ with source credit and the liability notice. Both are in the archive
 metadata and the site's data credits. [AWS Open Data registry](https://registry.opendata.aws/copernicus-dem/)
 and [COP-DEM-GLO-90-F licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19).
 
-GDAL reprojects the elevation and the reference's ESA WorldCover
-tree-cover fraction COG to 256 px Web Mercator tiles at zooms 5–10.
+GDAL reprojects the elevation to a tiled scratch raster with overviews
+and samples it and the reference's ESA WorldCover tree-cover fraction COG
+to 256 px Web Mercator tiles at zooms 5–10.
 Overlapping elevation windows provide slope samples across tile edges.
 Four light directions give shaded relief. The reference's Natural Earth
 land layer masks both sets of tiles, and a 60 km feather blends across

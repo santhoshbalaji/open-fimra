@@ -60,6 +60,21 @@ def tile_grid(extent, z):
     return bounds, span / TILE_SIZE, tiles
 
 
+def project_elevation(tiles, extent, scratch):
+    dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
+    grid, step, _ = tile_grid(extent, max(ZOOMS))
+    print("Projecting the DEM to the finest tile grid", flush=True)
+    elevation = gdal.Warp(str(scratch / "elevation.tif"), dem, format="GTiff",
+                          dstSRS="EPSG:3857", outputBounds=grid, xRes=step, yRes=step,
+                          resampleAlg="average", dstNodata=np.nan, outputType=gdal.GDT_Float32,
+                          multithread=True, warpMemoryLimit=128,
+                          creationOptions=["TILED=YES", "COMPRESS=ZSTD", "PREDICTOR=3", "SPARSE_OK=YES"])
+    print("Building elevation overviews for the lower tile zooms", flush=True)
+    elevation.BuildOverviews("AVERAGE", [2 ** level for level in range(1, len(ZOOMS))])
+    elevation.FlushCache()
+    return elevation
+
+
 def warp(source, bounds, step, *, halo=0):
     west, south, east, north = bounds
     return gdal.Warp("", source, format="VRT", dstSRS="EPSG:3857", resampleAlg="average",
@@ -180,12 +195,8 @@ def build(reference, root, version, bounds):
         scratch = Path(temporary)
         stage = scratch / version
         stage.mkdir()
-        dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
-        # Reprojection can select the source COG overviews when the mosaic
-        # advertises them. This keeps small zooms from scanning native pixels.
-        with gdal.config_option("VRT_VIRTUAL_OVERVIEWS", "YES"):
-            dem.BuildOverviews("AVERAGE", [2, 4])
-        dem.FlushCache()
+        west, south, east, north = bounds
+        dem = project_elevation(tiles, (*mercator(west, south), *mercator(east, north)), scratch)
         build_archives(dem, str(trees), land, stage, version, bounds)
         files = {path.name: fingerprint(path) for path in sorted(stage.iterdir())}
         manifest = {
@@ -212,6 +223,8 @@ def main():
     if any((path / ".git").exists() for path in (root, *root.parents)):
         parser.error("Terrain data must live outside Git working trees")
     gdal.UseExceptions()
+    gdal.SetConfigOption("GDAL_NUM_THREADS", "2")
+    gdal.SetConfigOption("VRT_NUM_THREADS", "2")
     gdal.SetCacheMax(128 * 1024 * 1024)
     build(args.reference.expanduser(), root, args.version, args.bounds)
 
