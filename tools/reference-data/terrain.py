@@ -119,8 +119,9 @@ def build_archives(dem, trees, land, output, version, bounds, zooms=ZOOMS):
     # Rasterize at twice the finest tile resolution and average to give
     # coastlines subpixel coverage. This scratch raster lives on disk.
     mask = gdal.Rasterize(str(output.parent / "land.tif"), projected, outputBounds=grid,
-                          xRes=pixel / 2, yRes=pixel / 2, burnValues=[1], outputType=gdal.GDT_Byte,
+                          xRes=pixel / 2, yRes=pixel / 2, burnValues=[255], outputType=gdal.GDT_Byte,
                           creationOptions=["TILED=YES", "COMPRESS=DEFLATE", "SPARSE_OK=YES"])
+    mask.BuildOverviews("AVERAGE", [2 ** level for level in range(1, max(zooms) - min(zooms) + 2)])
     mask.FlushCache()
     with ExitStack() as stack:
         archives = {kind: stack.enter_context(write(output / archive_name(kind, version))) for kind in METADATA}
@@ -131,7 +132,7 @@ def build_archives(dem, trees, land, output, version, bounds, zooms=ZOOMS):
             height = warp(dem, grid, pixel, halo=1)
             for tileid, tx, ty in tiles:
                 x, y = tx * TILE_SIZE, ty * TILE_SIZE
-                land_pixels = np.nan_to_num(coast.ReadAsArray(x, y, TILE_SIZE, TILE_SIZE))
+                land_pixels = np.nan_to_num(coast.ReadAsArray(x, y, TILE_SIZE, TILE_SIZE)) / 255
                 if not land_pixels.any():
                     continue
                 indices = np.arange(TILE_SIZE) + 0.5
@@ -180,6 +181,10 @@ def build(reference, root, version, bounds):
         stage = scratch / version
         stage.mkdir()
         dem = gdal.BuildVRT(str(scratch / "dem.vrt"), [str(tile) for tile in tiles], VRTNodata=-9999)
+        # Reprojection can select the source COG overviews when the mosaic
+        # advertises them. This keeps small zooms from scanning native pixels.
+        with gdal.config_option("VRT_VIRTUAL_OVERVIEWS", "YES"):
+            dem.BuildOverviews("AVERAGE", [2, 4])
         dem.FlushCache()
         build_archives(dem, str(trees), land, stage, version, bounds)
         files = {path.name: fingerprint(path) for path in sorted(stage.iterdir())}

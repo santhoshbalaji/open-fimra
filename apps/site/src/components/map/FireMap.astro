@@ -31,7 +31,7 @@ const layers = [
           <summary>Layers</summary>
           <fieldset aria-label="Map layers">
             {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
-            <p class="map-meta">Tree-cover imagery appears over parts of the Satpura Range, Nilgiri Hills and Lushai Hills.</p>
+            <p class="map-meta">Detailed relief and tree cover fade in as you zoom in.</p>
           </fieldset>
         </details>
         <div class="map-legend"><Legend name="fire-map-tools" open={false} show={["density", "source", "age", "confidence"]} /></div>

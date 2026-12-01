@@ -104,11 +104,16 @@ export async function checkFireMap({ browser, axe, sizes }) {
         }
         await capture(page, `terrain-${viewport.width}-${color}`);
         if (viewport === sizes.desktop) {
+          const menu = page.getByText("Layers", { exact: true });
           const both = await canvas.screenshot();
+          await menu.click();
           await page.locator("[name=layer][value=tree]").uncheck();
+          await menu.click();
           const reliefOnly = await canvas.screenshot();
           assert.notDeepEqual(both, reliefOnly, "The tree toggle removes the rendered tree tiles");
+          await menu.click();
           await page.getByLabel("Hillshade", { exact: true }).uncheck();
+          await menu.click();
           assert.notDeepEqual(reliefOnly, await canvas.screenshot(), "The hillshade toggle removes relief");
         }
         await page.goto(mapUrl + "?view=78.38,22.46,13");

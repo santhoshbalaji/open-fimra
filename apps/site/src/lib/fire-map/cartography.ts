@@ -238,8 +238,16 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   async function attachTerrain(layer: TerrainLayer, url: string) {
     const { PMTiles, Protocol, TileType } = await import("pmtiles");
     if (!protocol) {
-      protocol = new Protocol();
-      addProtocol("pmtiles", protocol.tile);
+      const handler = new Protocol();
+      const transparentTile = Uint8Array.from(atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
+      byte => byte.charCodeAt(0));
+      addProtocol("pmtiles", async (request, abort) => {
+        const response = await handler.tile(request, abort);
+        // Transparent raster data lets MapLibre complete sparse tile requests.
+        return response.data === null ? { data: transparentTile } : response;
+      });
+      protocol = handler;
     }
     const archive = new PMTiles(url);
     const header = await archive.getHeader();
