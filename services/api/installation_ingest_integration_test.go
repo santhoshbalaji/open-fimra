@@ -11,7 +11,57 @@ import (
 	"time"
 
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/nodd"
 )
+
+func TestIngestAcrossMonthlyPartitions(t *testing.T) {
+	ctx, pool := notificationTestDB(t)
+	ctx = context.WithValue(ctx, publicIngestKey{}, true)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+
+	midnight := time.Date(2022, 2, 1, 0, 0, 0, 0, time.UTC)
+	point := firms.Observation{Latitude: 40, Longitude: -115, Satellite: "N21", Instrument: "VIIRS"}
+	store := func(source, product string, point firms.Observation, inserted, linked int) {
+		t.Helper()
+		counts, err := runIngest(ctx, tx, ingestRun{Source: source, Product: product},
+			func(context.Context) ([]firms.Observation, error) { return []firms.Observation{point}, nil })
+		if err != nil || counts.Inserted != inserted || counts.Linked != linked {
+			t.Fatalf("store %s at %s: got %+v, %v, want %d inserts and %d links", product, point.ObservedAt, counts, err, inserted, linked)
+		}
+	}
+	const nrt, standard, efire = "VIIRS_NOAA21_NRT", "VIIRS_NOAA21_SP", "VIIRS_NOAA21_EFIRE"
+	point.ObservedAt = midnight.Add(-3 * time.Minute)
+	store(firms.Source, standard, point, 1, 0)
+	point.ObservedAt = midnight.Add(-time.Minute)
+	store(nodd.Source, efire, point, 1, 1)
+	// The near NOAA record is in the previous partition. Its primary is four minutes away.
+	point.ObservedAt = midnight.Add(time.Minute)
+	store(firms.Source, nrt, point, 1, 1)
+	var primary time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT l.primary_observed_at FROM detection_links l JOIN detections d
+		ON (d.id, d.observed_at) = (l.detection_id, l.observed_at)
+		WHERE d.source = 'firms' AND d.source_key = $1 AND d.observed_at = $2`,
+		point.SourceKey(firms.Source, nrt), point.ObservedAt).Scan(&primary)
+	if err != nil || !primary.Equal(midnight.Add(-3*time.Minute)) {
+		t.Fatalf("link primary: got %s, %v, want the previous month's standard record", primary, err)
+	}
+	point.ObservedAt = point.ObservedAt.Add(30 * time.Second)
+	store(firms.Source, nrt, point, 0, 0)
+	// This candidate sees the same primary, where the existing NRT link reserves the product.
+	point.ObservedAt = midnight.Add(-2 * time.Minute)
+	store(firms.Source, nrt, point, 1, 0)
+
+	point.NativeID = "synthetic-id-without-a-time"
+	point.ObservedAt = midnight.Add(-24 * time.Hour)
+	store("synthetic", "native", point, 1, 0)
+	point.ObservedAt = midnight.Add(24 * time.Hour)
+	store("synthetic", "native", point, 0, 0)
+}
 
 func TestInstallationIngestIntegration(t *testing.T) {
 	if os.Getenv("FIMRA_API_INTEGRATION") != "1" {

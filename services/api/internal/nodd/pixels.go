@@ -138,8 +138,9 @@ func readPixels(file api.ReadSeekerCloser, g granule, sat Satellite, boxes []bou
 		raw["granule_start"], raw["granule_end"] = g.Start.Format(timestamp), g.End.Format(timestamp)
 		raw["object_last_modified"] = g.Modified.Format(timestamp)
 		pixel := firms.Observation{
-			NativeID: fmt.Sprintf("%s:%d:%d", g.ID, line, sample),
-			Latitude: *lat, Longitude: *lon, ObservedAt: g.Start,
+			NativeID:              fmt.Sprintf("%s:%d:%d", g.ID, line, sample),
+			NativeIDHasObservedAt: true,
+			Latitude:              *lat, Longitude: *lon, ObservedAt: g.Start,
 			Satellite: strings.ToUpper(sat.Code), Instrument: "VIIRS",
 			FRP: nativeNumber(raw["FP_FireRadiativePower"]), Brightness: nativeNumber(raw["FP_BT4um"]),
 			Confidence: fireConfidence(raw["FP_FireMask"]), Raw: raw,

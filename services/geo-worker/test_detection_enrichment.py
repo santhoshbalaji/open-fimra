@@ -139,6 +139,8 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 INSERT INTO lsasaf_footprints (detection_id, slot, line, pixel, footprint)
                 VALUES (%s, '2080-01-04', 1, 1, ST_MakeEnvelope(80.020, 20.010, 80.030, 20.020, 4326))
             """, (native,))
+            awaiting_native = self.add(conn, date(2080, 2, 4), 80.025, "awaiting-meteosat-footprint",
+                                       source="lsasaf", product="SEVIRI_IODC_FRP", instrument="SEVIRI")
             missing = self.add(conn, date(2080, 1, 7), 80.0, "no-data")
             while bootstrap_batch(conn, 3):
                 pass
@@ -149,6 +151,9 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 footprints += result
             self.assertEqual(footprints, 39)
             self.assertEqual(footprint_batch(conn, 5), 0)
+            self.assertIsNone(conn.execute("""
+                SELECT footprint_method FROM detection_enrichment WHERE detection_id = %s
+            """, (awaiting_native,)).fetchone()["footprint_method"])
             self.assertTrue(conn.execute("""
                 SELECT ST_Equals(v.footprint, f.footprint) AS equal
                 FROM shared_detection_enrichment v JOIN lsasaf_footprints f USING (detection_id)

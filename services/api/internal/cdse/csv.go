@@ -161,6 +161,7 @@ func observation(raw map[string]string, satellite, granuleStart string) (firms.O
 	// ignoring processing time, collection version and CSV row order.
 	o.NativeID = fmt.Sprintf("%s:%s:%s:%.6f:%.6f", satellite, granuleStart,
 		o.ObservedAt.Format(time.RFC3339Nano), o.Latitude, o.Longitude)
+	o.NativeIDHasObservedAt = true
 	return o, nil
 }
 

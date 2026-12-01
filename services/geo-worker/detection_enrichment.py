@@ -49,40 +49,38 @@ BOOTSTRAP = """
 # detections lets the planner scan every partition for each batch, which grows
 # with the table. The LIMIT in the lateral lookups keeps them per row.
 FOOTPRINTS = """
-    WITH batch AS MATERIALIZED (
-        SELECT e.detection_id, e.observed_at,
-               EXISTS (SELECT FROM lsasaf_footprints f
-                       WHERE (f.detection_id, f.slot) = (e.detection_id, e.observed_at)) AS native
-        FROM detection_enrichment e
-        WHERE e.footprint_method IS NULL AND (
-            EXISTS (SELECT FROM lsasaf_footprints f
-                    WHERE (f.detection_id, f.slot) = (e.detection_id, e.observed_at))
-            OR NOT EXISTS (SELECT FROM detections d
-                           WHERE (d.id, d.observed_at) = (e.detection_id, e.observed_at)
-                             AND d.source = 'lsasaf'))
-        ORDER BY e.detection_id, e.observed_at LIMIT %s
-    )
-    SELECT batch.*, ST_X(d.geom) AS lon, ST_Y(d.geom) AS lat,
+    SELECT e.detection_id, e.observed_at, COALESCE(f.native, false) AS native,
+           ST_X(d.geom) AS lon, ST_Y(d.geom) AS lat,
            CASE d.source WHEN 'cdse' THEN 'SLSTR'
                          WHEN 'nodd' THEN 'VIIRS' WHEN 'noaa_nodd' THEN 'VIIRS'
                          ELSE upper(d.instrument) END AS instrument,
            d.product, d.scan_m, d.track_m, d.raw->>'scan_azimuth_deg' AS azimuth
-    FROM batch
+    FROM detection_enrichment e
     CROSS JOIN LATERAL (
         SELECT geom, source, instrument, product, scan_m, track_m, raw
         FROM detections d
-        WHERE d.id = batch.detection_id AND d.observed_at = batch.observed_at
+        WHERE (d.id, d.observed_at) = (e.detection_id, e.observed_at)
         LIMIT 1
     ) d
+    LEFT JOIN LATERAL (
+        SELECT true AS native FROM lsasaf_footprints f
+        WHERE (f.detection_id, f.slot) = (e.detection_id, e.observed_at)
+        LIMIT 1
+    ) f ON true
+    WHERE e.footprint_method IS NULL AND (f.native OR d.source <> 'lsasaf')
+    ORDER BY e.detection_id, e.observed_at LIMIT %s
 """
 
+SHARE_VERSION_COLUMNS = (
+    "COALESCE(reference_version, '')",
+    "COALESCE(share_method_version, '')",
+    "COALESCE(threshold_version, '')",
+)
 SHARES = """
     WITH batch AS MATERIALIZED (
         SELECT *
         FROM detection_enrichment
-        WHERE footprint_method IS NOT NULL AND (
-            COALESCE(reference_version, ''), COALESCE(share_method_version, ''), COALESCE(threshold_version, '')
-        ) {comparison} (%s, %s, %s)
+        WHERE footprint_method IS NOT NULL AND {version_range}
         ORDER BY COALESCE(reference_version, ''), COALESCE(share_method_version, ''),
                  COALESCE(threshold_version, ''), detection_id, observed_at
         LIMIT %s
@@ -187,10 +185,17 @@ def active_threshold(conn, reference_version):
 
 def share_batch(conn, raster, reference_version, threshold, limit):
     target = (reference_version, SHARE_METHOD, threshold["version"] if threshold else "")
-    rows = conn.execute(SHARES.format(comparison="<"), (*target, limit, *target[:2])).fetchall()
-    if len(rows) < limit:
-        rows.extend(conn.execute(SHARES.format(comparison=">"),
-                                  (*target, limit - len(rows), *target[:2])).fetchall())
+    rows = []
+    # Keep the version order while giving the index an equality prefix and a
+    # range on the first differing column. A row comparison can walk the
+    # whole index when most rows have the current versions.
+    for column, comparison in ((0, "<"), (1, "<"), (2, "<"), (2, ">"), (1, ">"), (0, ">")):
+        conditions = [f"{key} = %s" for key in SHARE_VERSION_COLUMNS[:column]]
+        conditions.append(f"{SHARE_VERSION_COLUMNS[column]} {comparison} %s")
+        sql = SHARES.format(version_range=" AND ".join(conditions))
+        rows.extend(conn.execute(sql, (*target[:column + 1], limit - len(rows), *target[:2])).fetchall())
+        if len(rows) == limit:
+            break
     updates = []
     for row in rows:
         share = row["tree_cover_share"]

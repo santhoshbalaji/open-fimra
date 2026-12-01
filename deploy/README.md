@@ -31,6 +31,21 @@ docker compose -p open-fimra-public --env-file .env.public -f deploy/compose/com
 
 The official `postgis/postgis` image is built for amd64 only. Under emulation on an arm64 host, database server processes crashed during India-wide ingestion. On arm64, set `FIMRA_PUBLIC_DB_IMAGE` to an arm64 build of the same PostGIS version, such as `imresamu/postgis:17-3.5`. The first start loads the PostGIS extensions, so the database health check allows five minutes.
 
+Set these overrides in `.env.public` if the public database needs different settings.
+
+| Variable | Default | PostgreSQL setting |
+|---|---:|---|
+| `FIMRA_PUBLIC_DB_SHARED_BUFFERS` | `512MB` | `shared_buffers` |
+| `FIMRA_PUBLIC_DB_EFFECTIVE_CACHE_SIZE` | `4GB` | `effective_cache_size` |
+| `FIMRA_PUBLIC_DB_WORK_MEM` | `8MB` | `work_mem` |
+| `FIMRA_PUBLIC_DB_MAINTENANCE_WORK_MEM` | `128MB` | `maintenance_work_mem` |
+| `FIMRA_PUBLIC_DB_RANDOM_PAGE_COST` | `1.1` | `random_page_cost` for SSD storage |
+
+Size these values for the memory available to Docker. PostgreSQL uses `effective_cache_size`
+only to estimate the cost of a plan. Each sort or hash can use its own `work_mem`
+allocation, including in parallel workers. Applying a change to these settings through
+Compose recreates the database container using its existing data volume.
+
 The default project name is `open-fimra-public`. Caddy is the only service
 with a published host port. It listens at `127.0.0.1:18205` by default.
 `FIMRA_PUBLIC_WEB_PORT` overrides that port. On the Compose network, Caddy
@@ -155,8 +170,10 @@ fails. It checks API readiness, the pointer generation time and map cutoff
 space for the published files and database volume (10 GiB each), and the
 newest backup (30 hours). For each enabled source it checks the published
 poll status and flags missing reports. Successful polls can record zero
-detections. Run `health --help` with the same global arguments to see the
-threshold options. To send failures to a webhook, set
+detections. Each Docker command has 45 seconds by default. Set `health --timeout 60`
+or `FIMRA_PUBLIC_HEALTH_TIMEOUT_SECONDS=60` in the scheduler's environment to give
+each command more time. The command-line option takes precedence. Run `health --help`
+with the same global arguments to see the threshold options. To send failures to a webhook, set
 `FIMRA_PUBLIC_HEALTH_WEBHOOK_URL` in the scheduler's private environment.
 The script POSTs JSON with a `text` field containing the failed summaries.
 

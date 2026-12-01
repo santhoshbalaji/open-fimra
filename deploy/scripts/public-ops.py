@@ -194,12 +194,12 @@ def health(args):
             report(label, ok, detail)
 
     def ready():
-        run(api + ["wget", "-qO", "/dev/null", "-T", "8", "http://127.0.0.1:8080/readyz"],
-            "public-api readiness", timeout=15)
+        run(api + ["wget", "-qO", "/dev/null", "-T", str(args.timeout), "http://127.0.0.1:8080/readyz"],
+            "public-api readiness", timeout=args.timeout)
         return True, "API and database ready"
 
     def read_json(name):
-        return json.loads(run(api + ["cat", f"/published/{name}"], "read publication JSON", timeout=15))
+        return json.loads(run(api + ["cat", f"/published/{name}"], "read publication JSON", timeout=args.timeout))
 
     pointer = None
 
@@ -240,7 +240,7 @@ def health(args):
         return True, "freshness file readable"
 
     def disk(probe):
-        result = run(probe, "check disk space", timeout=15)
+        result = run(probe, "check disk space", timeout=args.timeout)
         free = int(result.splitlines()[-1].split()[3]) / (1024 * 1024)
         return free >= args.min_free_gib, f"{free:.2f} GiB free, minimum {args.min_free_gib} GiB"
 
@@ -291,6 +291,8 @@ def main():
     commands.add_parser("backup", help="take and verify a custom-format PostgreSQL dump")
     commands.add_parser("restore-test", help="restore the newest dump in isolated PostGIS")
     probe = commands.add_parser("health", help="check the running deployment and backups")
+    probe.add_argument("--timeout", type=positive, default=os.environ.get("FIMRA_PUBLIC_HEALTH_TIMEOUT_SECONDS", "45"),
+                       help="seconds per Docker command (default: 45 or FIMRA_PUBLIC_HEALTH_TIMEOUT_SECONDS)")
     probe.add_argument("--publication-max-age-minutes", type=positive, default=120)
     probe.add_argument("--feed-max-age-minutes", type=positive, default=360)
     probe.add_argument("--min-free-gib", type=positive, default=10)

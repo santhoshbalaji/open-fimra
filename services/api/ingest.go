@@ -222,10 +222,12 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 	}
 	type record struct {
 		firms.Observation
-		SourceKey string `json:"source_key"`
+		SourceKey       string     `json:"source_key"`
+		SourceKeyMinute *time.Time `json:"source_key_minute,omitempty"`
 	}
 	records := make([]record, 0, len(observations))
 	months := make(map[time.Time]struct{})
+	first, last := observations[0].ObservedAt, observations[0].ObservedAt
 	var scope *string
 	if run.WorkspaceOnly {
 		if run.WorkspaceID == nil {
@@ -238,7 +240,18 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 		if scope != nil {
 			key = *scope + ":" + key
 		}
-		records = append(records, record{o, key})
+		row := record{Observation: o, SourceKey: key}
+		if o.NativeID == "" || o.NativeIDHasObservedAt {
+			minute := o.ObservedAt.UTC().Truncate(time.Minute)
+			row.SourceKeyMinute = &minute
+		}
+		records = append(records, row)
+		if o.ObservedAt.Before(first) {
+			first = o.ObservedAt
+		}
+		if o.ObservedAt.After(last) {
+			last = o.ObservedAt
+		}
 		year, month, _ := o.ObservedAt.UTC().Date()
 		months[time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)] = struct{}{}
 	}
@@ -263,7 +276,13 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 		return fmt.Errorf("disable JIT for detection ingest: %w", err)
 	}
 	crossSource, crossProducts := noddCounterparts(run.Source, run.Product)
-	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope, crossProducts, crossSource, run.Coverage, run.installationBackfill()).
+	// Enclose the per-record two-minute link windows. Round outwards so the
+	// batch bounds also enclose timestamps rounded by PostgreSQL's JSON parser.
+	const linkWindow = 2 * time.Minute
+	linkStart := first.UTC().Truncate(time.Minute).Add(-linkWindow)
+	linkEnd := last.UTC().Truncate(time.Minute).Add(time.Minute + linkWindow)
+	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope,
+		crossProducts, crossSource, run.Coverage, run.installationBackfill(), linkStart, linkEnd).
 		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite)
 	if err != nil {
 		return fmt.Errorf("insert and link detections: %w", err)
