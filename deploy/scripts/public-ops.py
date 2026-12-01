@@ -122,19 +122,25 @@ def restore_dump(args, filename, dump):
     try:
         # Use the live service's image, with fresh storage, no network and no live credentials.
         run(["docker", "run", "--detach", "--network", "none", "--name", name,
-             "--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--env", "POSTGRES_DB=fimra_restore", image],
+             "--env", "POSTGRES_HOST_AUTH_METHOD=trust", image],
             "start isolated PostGIS container", timeout=30)
         started = True
         deadline = time.monotonic() + 300
         while True:
             try:
-                run(db + ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "fimra_restore"],
+                run(db + ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"],
                     "PostGIS readiness", timeout=5)
                 break
             except CheckError:
                 if time.monotonic() >= deadline:
                     raise CheckError("isolated PostGIS did not become ready") from None
                 time.sleep(2)
+        # The PostGIS image's init scripts add extensions and the topology and tiger
+        # schemas to its default database. Restore into a clean copy of template0
+        # so the dump's own CREATE SCHEMA statements do not collide.
+        run(db + ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
+                  "-c", "CREATE DATABASE fimra_restore TEMPLATE template0"],
+            "create restore database", timeout=60)
         run(db + ["pg_restore", "--exit-on-error", "--no-owner", "--no-privileges", "-U", "postgres",
                   "--dbname=fimra_restore"], "restore newest backup", stdin=dump)
         rows = run(db + ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "fimra_restore",
