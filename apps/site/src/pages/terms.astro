@@ -12,7 +12,7 @@ const description = "How to use the Open FIMRA public site, Fire Map and publish
 ---
 <AtlasPage page="terms" {title} {description}>
   <PageHeading {title} {description}>
-    <p>Last updated <time datetime="2026-12-01">1 December 2026</time></p>
+    <p>Last updated <time datetime="2026-12-02">2 December 2026</time></p>
   </PageHeading>
 
   <AtlasSection id="safety" title="Fire reporting and emergencies">
@@ -24,6 +24,7 @@ const description = "How to use the Open FIMRA public site, Fire Map and publish
 
   <AtlasSection id="independence" title="Independence and availability">
     <Prose>
+      <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India.</p>
       <p>{independence}</p>
       <p>The site, map and downloads are provided as is, without any warranty. Open FIMRA does not guarantee accuracy, completeness, timeliness or availability.</p>
     </Prose>
@@ -32,7 +33,13 @@ const description = "How to use the Open FIMRA public site, Fire Map and publish
   <AtlasSection id="reuse" title="Reusing data">
     <Prose>
       <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
-      <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>.</p>
+      <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. For anything personal or private, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="law" title="Governing law and changes">
+    <Prose>
+      <p>These terms are governed by the laws of India, and the courts at Chennai have jurisdiction.</p>
       <p>We may update these terms. The date above shows when they last changed.</p>
     </Prose>
   </AtlasSection>
