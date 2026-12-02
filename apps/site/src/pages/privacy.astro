@@ -7,7 +7,7 @@ import Prose from "../components/ui/Prose.astro";
 import { pageHref } from "../lib/pages";
 
 const title = "Privacy notice";
-const description = "What happens when you visit the Open FIMRA public site or load Fire Map data.";
+const description = "What happens when you visit the Open FIMRA site, load Fire Map data or use the hosted agency demo.";
 ---
 <AtlasPage page="privacy" {title} {description}>
   <PageHeading {title} {description}>
@@ -16,7 +16,7 @@ const description = "What happens when you visit the Open FIMRA public site or l
 
   <AtlasSection id="operator" title="Who runs this site">
     <Prose>
-      <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India (“we”). We decide how the public site and Fire Map data are served, and this notice explains what personal data that involves.</p>
+      <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India (“we”). We run the public site, serve the Fire Map data and host the agency demo.</p>
     </Prose>
   </AtlasSection>
 
@@ -32,6 +32,16 @@ const description = "What happens when you visit the Open FIMRA public site or l
       <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
       <p>GitHub and Cloudflare may process request logs outside India. Our own data server does not keep access logs.</p>
       <p>See the <Link href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</Link> and the <Link href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</Link>.</p>
+    </Prose>
+  </AtlasSection>
+
+  <AtlasSection id="demo" title="Hosted agency demo">
+    <Prose>
+      <p><Link href="https://app.fimra.cloud/">app.fimra.cloud</Link> is a shared demo with made-up data and public accounts. Other visitors with the same role or wider access can see and change your entries.</p>
+      <p>We reset the demo app’s database and files every night. This clears your entries and the app’s record of changes. Sign-in sessions expire separately.</p>
+      <p>The sign-in server records your demo account, IP address and browser for the session. A session expires after 30 minutes without a refresh or four hours after sign-in, whichever comes first. The server clears expired sessions. It does not save a sign-in event history in its database. Failed sign-in attempts may appear in rotating server logs.</p>
+      <p>Our demo proxy keeps no access log. Cloudflare may process request logs as described above. The demo sends no email or push notifications. Notices can appear inside the demo.</p>
+      <p>Use only made-up details. If you need an entry removed before the next reset, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
     </Prose>
   </AtlasSection>
 

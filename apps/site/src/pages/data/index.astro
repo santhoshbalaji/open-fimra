@@ -24,7 +24,7 @@ const rights = [
   { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
   { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used for the Fire Map overview." },
   { dataset: "Copernicus DEM GLO-90", url: terrainLicence, terms: "Full, Free & Open licence", use: `Detailed relief ${terrainCredit}. ${terrainNotice}.` },
-  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "Used on our server only to name the state and district. No Survey of India geometry is published." },
+  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "We plan to use these data on our server only to name the state and district. The state and district names and codes are empty for now. No Survey of India geometry is published." },
 ];
 const unused = [
   ["OpenStreetMap", "https://www.openstreetmap.org/copyright", "ODbL"],
@@ -135,7 +135,8 @@ const unused = [
           const periods = Array.from(new Set(archive.map(path => path.slice(0, path.lastIndexOf("/"))))).sort().reverse();
           select.replaceChildren(...periods.map(id => new Option(id.replace("daily/", "Day · ").replace("monthly/", "Month · "), id)));
           const labels: Record<string, string> = { "points.csv": "Hotspots (CSV)", "points.geoparquet": "Hotspots (GeoParquet)",
-            "aggregates.csv": "H3 counts (CSV)", "aggregates.parquet": "H3 counts (Parquet)" };
+            "aggregates.csv": "H3 counts (CSV)", "aggregates.parquet": "H3 counts (Parquet)",
+            "README.txt": "Notice, licence and credits (TXT)" };
           function showPeriod() {
             files.replaceChildren(...archive.filter(path => path.startsWith(select.value + "/")).map(path =>
               link(labels[path.split("/").at(-1)!], version.download(path))));

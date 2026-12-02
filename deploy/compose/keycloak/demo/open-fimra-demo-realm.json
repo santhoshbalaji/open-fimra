@@ -1,6 +1,7 @@
 {
   "realm": "open-fimra-demo",
   "displayName": "Open FIMRA Demo",
+  "displayNameHtml": "<strong>Open FIMRA Demo</strong><p>Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.</p>",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

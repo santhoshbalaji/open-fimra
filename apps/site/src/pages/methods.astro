@@ -13,7 +13,7 @@ import FeedTiming from "../components/illustration/FeedTiming.astro";
 import FireSeasonCalendar from "../components/illustration/FireSeasonCalendar.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 import season from "../../data/season.json";
-import { firms, source, wc } from "../lib/credits";
+import { blankMapNotice, firms, source, wc } from "../lib/credits";
 import { treeLayerLabel } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
@@ -108,6 +108,7 @@ const archive = years.map((year, i) => [year, number.format(season.trend[i]), nu
 
   <AtlasSection id="limits" title="Limits of satellite observations">
     <Prose>
+      <p>{blankMapNotice}</p>
       <p>A hotspot marks a possible fire. Several observations can come from the same fire. Cloud, the satellite’s viewing angle and time between passes affect which fires the sensor can see.</p>
       <p>Agricultural burning and other persistent heat sources can look like fires. The tree-cover check helps describe the land below the pixel. It cannot measure the size or cause of a fire, verify a fire on the ground or estimate the area burned.</p>
       <p><Link href={pageHref("data")}>Data licences and credits</Link> · <Link href={asset("licenses/illustration.txt")}>Illustration credits</Link></p>

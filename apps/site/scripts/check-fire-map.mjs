@@ -104,8 +104,9 @@ export async function checkFireMap({ browser, axe, sizes }) {
         page.on("requestfinished", request => finished.push(request.sizes()));
         await page.goto(mapUrl);
         await ready(page);
-        assert.equal(await page.locator("[data-map-notice]").textContent(),
-          "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, other heat can appear, and data can be late. Do not use this map for emergencies. To report a fire, contact the local forest department or call 112.");
+        assert.match(await page.locator("[data-map-notice]").textContent(),
+          /^In an emergency in India, call 112\. To report a fire, contact the local forest department\./);
+        assert.ok(await page.getByText("A blank area doesn't mean there's no fire.", { exact: false }).isVisible());
         assert.ok(requests.some(url => url.endsWith("h3-r3.json")), "National overview reads aggregate layer");
         assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
         assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
@@ -318,6 +319,8 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await pageStates.locator("[data-map-state=loading]").waitFor();
     release();
     await pageStates.locator("[data-map-state=empty]").waitFor();
+    await pageStates.getByText("Observation rights", { exact: true }).click();
+    await pageStates.getByText("No Copernicus Sentinel-3 observations in this snapshot.", { exact: true }).waitFor();
     await pageStates.unroute("**/published/latest.json");
     mode = "stale";
     await pageStates.goto(mapUrl);
@@ -339,9 +342,20 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await pageStates.getByRole("link", { name: "Version manifest (JSON)" }).waitFor();
     await pageStates.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
     await pageStates.getByRole("link", { name: "Hotspots (CSV)" }).waitFor();
+    const readme = pageStates.getByRole("link", { name: "Notice, licence and credits (TXT)" });
+    assert.match(await readme.getAttribute("href"), /\/daily\/[^/]+\/README\.txt$/);
     await axe(pageStates, "Data with live downloads");
     await pageStates.goto(url + "methods/");
     await pageStates.getByText("Contains modified Copernicus Sentinel data 2025–2026.", { exact: true }).waitFor();
+    await pageStates.route("**/rights.json", route => route.fulfill({ status: 503 }));
+    await pageStates.reload();
+    assert.equal(await pageStates.locator("[data-sentinel-credit]").textContent(), "Copernicus Sentinel data.");
+    await pageStates.goto(mapUrl);
+    await ready(pageStates);
+    await pageStates.getByText("Observation rights", { exact: true }).click();
+    await pageStates.getByRole("link", { name: "Copernicus Sentinel data.", exact: true }).waitFor();
+    assert.equal(await pageStates.locator("[data-map-rights]").getByRole("link", { name: "Data licences and credits" })
+      .getAttribute("href"), "/data/#rights");
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
   } finally {

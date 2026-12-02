@@ -1,7 +1,13 @@
 <a class="shell-button skip-link" href="#task" (click)="skipToContent($event)">{{ msg('Skip to content') }}</a>
 <fimra-live-status class="sr-only" [message]="routeAnnouncement()" />
 @if (demo) {
-  <p class="demo-notice">Demo with made-up data. Changes reset every night.</p>
+  <div class="demo-notice">
+    <p>Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.</p>
+    <p class="demo-notice-links">
+      <a href="https://fimra.cloud/privacy/#demo">Demo privacy notice</a>
+      <a href="https://github.com/santhoshbalaji/open-fimra">Source code</a>
+    </p>
+  </div>
 }
 @if (auth.user(); as user) {
   @let name = user.profile.name || user.profile.preferred_username || user.profile.email || msg('User');

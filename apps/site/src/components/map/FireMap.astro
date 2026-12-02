@@ -3,7 +3,7 @@ import BottomSheet from "./BottomSheet.astro";
 import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
 import SegmentedControl from "../ui/SegmentedControl.astro";
-import { fireMapNotice } from "../../lib/credits";
+import { blankMapNotice, fireMapNotice, sentinelCreditFallback } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
@@ -107,7 +107,12 @@ const layers = [
   </form>
   <div class="map-notices">
     <p data-map-notice>{fireMapNotice}</p>
-    <details data-map-rights hidden><summary>Observation rights</summary><ul></ul></details>
+    <p>{blankMapNotice}</p>
+    <details data-map-rights>
+      <summary>Observation rights</summary>
+      <ul><li>{sentinelCreditFallback}</li></ul>
+      <a href={pageHref("data") + "#rights"}>Data licences and credits</a>
+    </details>
   </div>
   <noscript><style>.fire-map [data-map-state="loading"]{display:none}</style>
     <p class="map-noscript">The live map and list need JavaScript. <a href={pageHref("data")}>Find published files on the data page.</a></p>

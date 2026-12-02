@@ -542,7 +542,7 @@ switching database installations or restoring a database to an earlier point.
 | `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source, confidence, optional administrative names and codes, and tree-cover share. Caddy serves gzip to clients that accept it. |
 | `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Use its spatial index and HTTP byte ranges to fetch visible points as needed. |
 | `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
-| `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv` and `aggregates.parquet`. Days and months start at midnight UTC. |
+| `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and a `README.txt` with the safety notice, licence and source credits. Days and months start at midnight UTC. |
 | `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
 
 The site resolves links from `latest.json` relative to the publication
@@ -551,6 +551,9 @@ flags gate measured gzip sizes at a combined 110,000 bytes. Larger layers
 load on demand. The seven-day FlatGeobuf is always on demand.
 See the [site data contract](../../apps/site/README.md#files-and-map-display)
 for configuration and display behavior.
+
+Keep the period’s `README.txt` with downloaded tables. GeoParquet and Parquet
+also carry `notice`, `license`, `license_url` and `credits_url` in their file metadata.
 
 Age buckets use `lt_6h`, `6h_24h`, `1d_3d`, `3d_7d` with inclusive lower
 bounds and exclusive upper bounds. H3 JSON contains a `columns` array and

@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 from osgeo import gdal
 from psycopg.rows import dict_row
 from publication_formats import POINTS, age_bucket, daily, map_layers
-from publication_rights import rights
+from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import product_satellites, satellite_name
 from publish_fire_map import configured_sources, publish, read_json, sha256
 from shapely import box, from_wkb, prepare
@@ -91,13 +91,19 @@ class PublicationUnitTests(unittest.TestCase):
             ({2027, 2025, 2026}, "Contains modified Copernicus Sentinel data 2025–2027."),
         ]:
             publication = rights(years)
-            self.assertEqual(publication["notice"],
-                             "Independent satellite observations, not an official service. Hotspots are possible "
-                             "fires: fires can be missed, other heat can appear, and data can be late. "
-                             "Do not use this map for emergencies. To report a fire, contact the local forest "
-                             "department or call 112.")
+            self.assertTrue(publication["notice"].startswith(
+                "In an emergency in India, call 112. To report a fire, contact the local forest department."))
             sentinel = next(item for item in publication["upstream"] if item["id"] == "cdse")
             self.assertEqual(sentinel["credit"], expected)
+
+    def test_download_readme_credits_only_actual_sentinel_years(self):
+        readme = download_readme({2026, 2024})
+        for text in (NOTICE, CC_BY, RIGHTS_URL, "Credit Open FIMRA Fire Map", "snapshot date or version",
+                     "indicate any changes", "Contains modified Copernicus Sentinel data 2024, 2026.",
+                     "NASA", "Source: NOAA/NESDIS.", "ESA WorldCover", "EUMETSAT LSA SAF"):
+            self.assertIn(text, readme)
+        self.assertNotIn("2025", readme)
+        self.assertNotIn("modified Copernicus Sentinel data 20", download_readme(set()))
 
     def test_configured_source_flags(self):
         with patch.dict(os.environ, {"FIMRA_FIRMS_ENABLED": "true", "FIMRA_NOAA_NODD_ENABLED": "1",
@@ -194,6 +200,19 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(manifest["derived_data"]["license"], "CC BY 4.0")
 
             month = v1 / "monthly" / "2026-01"
+            day = v1 / "daily" / "2026-01-15"
+            for folder in (day, month):
+                readme_path = folder / "README.txt"
+                record = manifest["files"][str(readme_path.relative_to(v1))]
+                self.assertEqual(record["bytes"], readme_path.stat().st_size)
+                self.assertIn(NOTICE, readme_path.read_text(encoding="utf-8"))
+                for name in ("points.geoparquet", "aggregates.parquet"):
+                    metadata = pq.read_metadata(folder / name).metadata
+                    self.assertEqual(metadata[b"notice"], NOTICE.encode())
+                    self.assertEqual(metadata[b"license"], b"CC BY 4.0")
+                    self.assertEqual(metadata[b"license_url"], CC_BY.encode())
+                    self.assertEqual(metadata[b"credits_url"], RIGHTS_URL.encode())
+
             with (month / "points.csv").open(newline="", encoding="utf-8") as file:
                 csv_rows = list(csv.DictReader(file))
             parquet = pq.ParquetFile(month / "points.geoparquet")
@@ -240,8 +259,8 @@ class PublicationIntegration(unittest.TestCase):
             self.assertFalse(v1.exists())
             self.assertTrue(v2.exists())
             self.assertTrue(v3.exists())
-            self.assertEqual((v2 / "daily/2026-01-16/points.csv").stat().st_ino,
-                             (v3 / "daily/2026-01-16/points.csv").stat().st_ino)
+            for name in ("daily/2026-01-16/points.csv", "daily/2026-01-16/README.txt", "monthly/2026-01/README.txt"):
+                self.assertTrue((v2 / name).samefile(v3 / name))
             freshness = read_json(v3 / "freshness.json")
             self.assertEqual(freshness["enabled_sources"], {"firms": True, "noaa_nodd": False, "cdse": False,
                                                            "lsasaf": False})
@@ -286,6 +305,12 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(sentinel["credit"], "Contains modified Copernicus Sentinel data 2025–2026.")
             manifest = read_json(current / "manifest.json")
             self.assertEqual({key: manifest[key] for key in published_rights}, published_rights)
+            for period, year in [("daily/2025-12-31", 2025), ("monthly/2025-12", 2025),
+                                 ("daily/2026-01-16", 2026), ("monthly/2026-01", 2026)]:
+                readme = (current / period / "README.txt").read_text(encoding="utf-8")
+                self.assertIn(f"Contains modified Copernicus Sentinel data {year}.", readme)
+            self.assertNotIn("modified Copernicus Sentinel data 20",
+                             (current / "daily/2026-01-17/README.txt").read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-benchmark", "optional scale benchmark")

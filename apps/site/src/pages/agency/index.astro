@@ -14,7 +14,7 @@ import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
 const title = "Agency edition";
-const description = "A self-hosted system for forest agencies to monitor possible fires, assign field checks and review reports. Internal records stay on the agency’s own servers.";
+const description = "A system for forest agencies to monitor possible fires, assign field checks and review reports. In self-hosted installations, internal records stay on the agency’s own servers.";
 const demoUrl = import.meta.env.PUBLIC_AGENCY_DEMO_URL?.trim();
 const implemented = [
   ["Monitoring and routing", "Match satellite detections to published forest and beat layers. Route cases to the responsible unit or to a review queue."],
@@ -31,7 +31,7 @@ const planned = [
 ---
 <AtlasPage page="agency" {title} {description}>
   <PageHeading {title} {description} />
-  <Notice title="Early development"><p>The agency edition runs end to end on synthetic data. It is not ready for real use.</p></Notice>
+  <Notice title="Early development"><p>The agency edition is not ready for real use. {demoUrl && "Open FIMRA hosts the demo using made-up data."}</p></Notice>
   <div class="page-actions">
     {demoUrl && <Link href={demoUrl} variant="primary" external>Try the demo</Link>}
     <Link href={pageHref("deploy")} variant={demoUrl ? "secondary" : "primary"}>Self-hosting guide</Link>

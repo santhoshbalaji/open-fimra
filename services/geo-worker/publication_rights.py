@@ -1,10 +1,13 @@
 """Attribution and terms distributed with every Fire Map snapshot."""
 
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
+LICENSE = "CC BY 4.0"
+CREDIT = "Open FIMRA Fire Map"
+RIGHTS_URL = "https://fimra.cloud/data/#rights"
 NOTICE = (
-    "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, "
-    "other heat can appear, and data can be late. Do not use this map for emergencies. "
-    "To report a fire, contact the local forest department or call 112."
+    "In an emergency in India, call 112. To report a fire, contact the local forest department. "
+    "Do not use this map for emergencies. These are independent satellite observations. Hotspots show possible fires. "
+    "Satellites can miss fires or pick up other heat. Data can arrive late."
 )
 FIRMS_ACKNOWLEDGEMENT = (
     "We acknowledge the use of data and/or imagery from NASA's Fire Information for Resource Management System "
@@ -28,7 +31,7 @@ UPSTREAM = [
         "id": "noaa_nodd", "dataset": "NOAA JPSS VIIRS Enterprise Active Fire", "terms": "Public domain",
         "url": "https://registry.opendata.aws/noaa-jpss/",
         "credit": ("NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, via NOAA Open Data Dissemination (NODD). "
-                   "Processed by Open FIMRA; not original NOAA data."),
+                   "Source: NOAA/NESDIS. Open FIMRA filters and processes these observations."),
         "use": "NOAA satellite observations and their aggregates when present",
     },
     {
@@ -46,7 +49,7 @@ UPSTREAM = [
     {
         "id": "lsasaf", "dataset": "EUMETSAT LSA SAF SEVIRI FRP", "terms": "CC BY 4.0",
         "url": "https://lsa-saf.eumetsat.int/en/data/products/fire-products/", "license_url": CC_BY,
-        "credit": "EUMETSAT LSA SAF fire radiative power data.",
+        "credit": "EUMETSAT LSA SAF MSG-IODC SEVIRI FRP-PIXEL fire radiative power data.",
         "use": "Meteosat satellite observations and their aggregates when present",
     },
     {
@@ -66,12 +69,33 @@ def sentinel_credit(years):
     return f"Contains modified Copernicus Sentinel data {period}."
 
 
+def download_readme(sentinel_years):
+    lines = [
+        CREDIT, "", NOTICE, "",
+        f"Open FIMRA's own derived data are licensed under {LICENSE} ({CC_BY}).",
+        f"Credit {CREDIT}, give the snapshot date or version, link to {RIGHTS_URL} and indicate any changes.",
+        "Keep the credits for any upstream data you reuse. Their terms still apply.", "",
+        "Fire Map source credits (where used in these downloads)",
+    ]
+    for item in UPSTREAM:
+        if item["id"] == "cdse":
+            if not sentinel_years:
+                continue
+            years = ", ".join(str(year) for year in sorted(sentinel_years))
+            credit = f"Contains modified Copernicus Sentinel data {years}."
+        else:
+            credit = item["credit"]
+        lines.append(f"- {credit} {item.get('citation_url', item['url'])}")
+    lines.extend(("", f"Full credits and source terms: {RIGHTS_URL}"))
+    return "\n".join(lines) + "\n"
+
+
 def rights(sentinel_years):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = observations + ["worldcover", "natural_earth"]
     return {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
-        "derived_data": {"license": "CC BY 4.0", "url": CC_BY, "credit": "Open FIMRA Fire Map"},
+        "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
         "upstream": [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
                      for item in UPSTREAM],
         "datasets": {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 const origin = "http://127.0.0.1:18305";
-const notice = "Demo with made-up data. Changes reset every night.";
+const notice = "Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.";
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 
 try {
@@ -14,8 +14,11 @@ try {
   });
   await page.goto(origin);
   await page.getByText(notice, { exact: true }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Demo privacy notice" }).getAttribute("href"), "https://fimra.cloud/privacy/#demo");
+  assert.equal(await page.getByRole("link", { name: "Source code" }).getAttribute("href"), "https://github.com/santhoshbalaji/open-fimra");
   await page.getByText("state.admin", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByText(notice, { exact: true }).waitFor();
   await page.locator("#username").fill("state.admin");
   await page.locator("#password").fill("demo");
   const me = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me");
