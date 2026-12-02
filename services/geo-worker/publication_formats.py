@@ -12,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from h3.api import basic_int as h3
 from osgeo import gdal, ogr, osr
+from publication_rights import CC_BY, LICENSE, NOTICE, RIGHTS_URL
 from publication_rows import compact, utc_text
 
 BATCH_SIZE = 8192
@@ -39,7 +40,13 @@ ACTIVITY = pa.schema([
     ("observed_at", pa.timestamp("us", tz="UTC")), ("cell", pa.uint64()),
     ("tree_cover_class", pa.string()), ("source", pa.string()),
 ])
-FILES = ("points.csv", "points.geoparquet", "aggregates.csv", "aggregates.parquet")
+FILES = ("points.csv", "points.geoparquet", "aggregates.csv", "aggregates.parquet", "README.txt")
+DOWNLOAD_METADATA = {
+    b"notice": NOTICE.encode(),
+    b"license": LICENSE.encode(),
+    b"license_url": CC_BY.encode(),
+    b"credits_url": RIGHTS_URL.encode(),
+}
 
 
 def json_point(row):
@@ -67,8 +74,9 @@ def write_parquet(writer, schema, rows):
 @contextmanager
 def downloads(path, name, extension, schema):
     columns = [field for field in schema.names if field != "geometry"]
+    metadata = {**(schema.metadata or {}), **DOWNLOAD_METADATA}
     with (path / f"{name}.csv").open("w", encoding="utf-8", newline="") as file, \
-            pq.ParquetWriter(path / f"{name}.{extension}", schema, compression="zstd") as writer:
+            pq.ParquetWriter(path / f"{name}.{extension}", schema.with_metadata(metadata), compression="zstd") as writer:
         csv_writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
         csv_writer.writeheader()
 

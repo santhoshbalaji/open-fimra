@@ -23,7 +23,7 @@ class Screen {
 }
 
 describe('App shell', () => {
-  function open(hasWorkspace = true) {
+  function open(hasWorkspace = true, demo = false) {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
     const workspace = {
       current: signal(hasWorkspace ? {slug: 'demo', name: 'Demo'} : null),
@@ -33,13 +33,14 @@ describe('App shell', () => {
       bootstrapAvailable: signal(false)
     };
     const auth = {
-      user: signal({profile: {name: 'Demo Officer', email: 'officer@example.invalid'}}),
-      error: signal(''), open: async () => undefined, signOut: vi.fn()
+      user: signal<{profile: {name: string; email: string}} | null>({profile: {name: 'Demo Officer', email: 'officer@example.invalid'}}),
+      error: signal(''), open: async () => undefined, signOut: vi.fn(),
+      opening: signal(false), signedOut: signal(false)
     };
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: 'monitor/map', component: Screen }], withDisabledInitialNavigation()),
-        {provide: WEB_CONFIG, useValue: {apiBaseUrl: 'https://api.test'}},
+        {provide: WEB_CONFIG, useValue: {apiBaseUrl: 'https://api.test', demo}},
         {provide: AuthService, useValue: auth},
         {provide: ThemeService, useValue: {theme: signal('light')}},
         {provide: WorkspaceService, useValue: workspace}]
@@ -145,6 +146,24 @@ describe('App shell', () => {
     expect(page.querySelector('router-outlet')).toBeNull();
     Array.from(page.querySelectorAll('button')).find(button => button.textContent.trim() === 'Switch account')!.click();
     expect(auth.signOut).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the shared demo notice and links before sign-in and after sign-out', () => {
+    const {fixture, auth, page} = open(true, true);
+    auth.user.set(null);
+    fixture.detectChanges();
+    expect(page.querySelector('main h1')?.textContent).toBe('Sign in to Open FIMRA');
+    const notice = page.querySelector('.demo-notice')!;
+    expect(notice.textContent).toContain('anyone signed in with the same role can see and change what you enter');
+    expect(notice.textContent).toContain('Demo data resets every night.');
+    expect([...notice.querySelectorAll('a')].map(link => link.href)).toEqual([
+      'https://fimra.cloud/privacy/#demo', 'https://github.com/santhoshbalaji/open-fimra'
+    ]);
+
+    auth.signedOut.set(true);
+    fixture.detectChanges();
+    expect(page.querySelector('main h1')?.textContent).toBe('You signed out');
+    expect(page.querySelector('.demo-notice')).toBe(notice);
   });
 
   it('includes the whole visible name in the account label', async () => {

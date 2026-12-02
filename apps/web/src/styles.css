@@ -161,6 +161,8 @@ button .chevron { width: 14px; }
   background: var(--color-surface);
   text-align: center;
 }
+.demo-notice-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4) var(--space-16); }
+.demo-notice-links a { text-decoration: underline; }
 .demo-accounts { text-align: start; }
 .demo-accounts dl {
   display: grid;

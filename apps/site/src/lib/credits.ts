@@ -4,12 +4,21 @@ export const wc = "https://esa-worldcover.org/en/data-access";
 export const blackMarble = "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/";
 export const independence = "Open FIMRA is an independent open-source project. It is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India, the National Remote Sensing Centre, NASA, NOAA, ESA, the European Union or EUMETSAT.";
 export const officialGuidance = "For official guidance, consult the responsible authorities.";
-export const fireMapNotice = "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, other heat can appear, and data can be late. Do not use this map for emergencies. To report a fire, contact the local forest department or call 112.";
+export const fireMapNotice = "In an emergency in India, call 112. To report a fire, contact the local forest department. Do not use this map for emergencies. These are independent satellite observations. Hotspots show possible fires. Satellites can miss fires or pick up other heat. Data can arrive late.";
+export const blankMapNotice = "A blank area doesn't mean there's no fire. Check the observation time and source coverage.";
 export const firmsAcknowledgement = "We acknowledge the use of data and/or imagery from NASA's Fire Information for Resource Management System (FIRMS) (https://earthdata.nasa.gov/firms), part of NASA's Land, Atmosphere Near real-time Capability for Earth observations (LANCE) (https://earthdata.nasa.gov/lance) and NASA's Earth Science Data and Information System (ESDIS).";
-export const noaaProcessing = "Processed by Open FIMRA; not original NOAA data.";
+export const noaaProcessing = "Source: NOAA/NESDIS. Open FIMRA filters and processes these observations.";
 export const ccBy = "https://creativecommons.org/licenses/by/4.0/";
 export const noaa = "https://registry.opendata.aws/noaa-jpss/";
 export const sentinel = "https://dataspace.copernicus.eu/terms-and-conditions";
+export const sentinelCreditFallback = "Copernicus Sentinel data.";
+
+export function sentinelObservationCredit(credit?: string) {
+  const absent = "No Copernicus Sentinel-3 observations in this snapshot.";
+  if (credit === absent || credit?.match(/^Contains modified Copernicus Sentinel data \d{4}(?:–\d{4})?\.$/)) return credit;
+  return sentinelCreditFallback;
+}
+
 export const lsaSaf = "https://lsa-saf.eumetsat.int/en/data/products/fire-products/";
 export const terrainLicence = "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19";
 export const terrainCredit = "produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";

@@ -100,6 +100,10 @@ export async function buildPublication(dir, mode = "live") {
     await mkdir(join(maps, "daily", date), { recursive: true });
     await writeFile(join(maps, path), csvFormat(records));
     files[path] = { bytes: 0 };
+    const readme = `daily/${date}/README.txt`;
+    const notice = "Synthetic notices and credits\n";
+    await writeFile(join(maps, readme), notice);
+    files[readme] = { bytes: Buffer.byteLength(notice) };
   }
   const asOf = new Date(now - 3_720_000).toISOString();
   const feeds = ["firms", "noaa_nodd"].map((source, i) => ({
@@ -108,11 +112,12 @@ export async function buildPublication(dir, mode = "live") {
     last_success_at: asOf, newest_observation_at: asOf,
   }));
   const rights = {
-    notice: "Independent satellite observations, not an official service. Hotspots are possible fires: fires can be missed, other heat can appear, and data can be late. Do not use this map for emergencies. To report a fire, contact the local forest department or call 112.",
+    notice: "In an emergency in India, call 112. To report a fire, contact the local forest department.",
     derived_data: { credit: "Open FIMRA Fire Map", license: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
     upstream: [{ id: "firms", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
       terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" },
-    { id: "cdse", credit: "Contains modified Copernicus Sentinel data 2025–2026.",
+    { id: "cdse", credit: mode === "empty" ? "No Copernicus Sentinel-3 observations in this snapshot." :
+      "Contains modified Copernicus Sentinel data 2025–2026.",
       terms: "Free to use with attribution", url: "https://dataspace.copernicus.eu/terms-and-conditions" }],
   };
   await writeFile(join(maps, "freshness.json"), JSON.stringify({

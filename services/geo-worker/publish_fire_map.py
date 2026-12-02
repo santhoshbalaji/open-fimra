@@ -24,7 +24,7 @@ from publication_formats import (
     map_layers,
     monthly,
 )
-from publication_rights import MASK_SHA256, MASK_VERSION, rights
+from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
 from publication_rows import (
     SOURCES,
     as_datetime,
@@ -38,7 +38,7 @@ from shapely import prepare
 from shapely.geometry import shape
 
 # Bump when changing cached formats or publication selection.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DAY = timedelta(days=1)
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
 
@@ -141,6 +141,7 @@ def build_day(path, db, start, threshold, sites, mask):
     sentinel_years = set()
     daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years))
     write_json(path / "sentinel-years.json", sorted(sentinel_years))
+    (path / "README.txt").write_text(download_readme(sentinel_years), encoding="utf-8")
 
 
 def day_builds(db, root, start, end, policy, threshold, sites, mask):
@@ -165,6 +166,12 @@ def day_builds(db, root, start, end, policy, threshold, sites, mask):
     return builds
 
 
+def build_month(path, days):
+    monthly(path, days)
+    sentinel_years = {year for day in days for year in read_json(day / "sentinel-years.json")}
+    (path / "README.txt").write_text(download_readme(sentinel_years), encoding="utf-8")
+
+
 def month_builds(root, days, first_month):
     groups = {}
     for stamp, path in days.items():
@@ -175,7 +182,7 @@ def month_builds(root, days, first_month):
     for month, paths in groups.items():
         key = digest([str(day.relative_to(root)) for day in paths])
         path = root / ".publisher" / "months" / month / key
-        builds[month] = artifact(path, partial(monthly, days=paths))
+        builds[month] = artifact(path, partial(build_month, days=paths))
     return builds
 
 

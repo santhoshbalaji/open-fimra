@@ -138,7 +138,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
         rights: () => json<Rights>(url(snapshot.rights)),
         manifest: () => json<Manifest>(manifestUrl),
         download(path: string) {
-          if (!/^(daily\/\d{4}-\d{2}-\d{2}|monthly\/\d{4}-\d{2})\/(points\.(csv|geoparquet)|aggregates\.(csv|parquet))$/.test(path)) {
+          if (!/^(daily\/\d{4}-\d{2}-\d{2}|monthly\/\d{4}-\d{2})\/(points\.(csv|geoparquet)|aggregates\.(csv|parquet)|README\.txt)$/.test(path)) {
             throw new Error("Invalid download path");
           }
           return new URL(path, versionRoot).href;

@@ -1,6 +1,6 @@
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
 import { snapshotLabel } from "../live";
-import { terrainCredit, terrainLicence, terrainNotice } from "../credits";
+import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
 import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
   type Camera, type Cartography, type Cell, type Layer } from "./cartography";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
@@ -448,7 +448,7 @@ export function startFireMap(root: HTMLElement) {
     try {
       const publication = openPublication(root.dataset.endpoint!, location.href);
       const next = publication.version(await publication.latest(revalidate));
-      const [freshness, rights] = await Promise.all([next.freshness(), next.rights()]);
+      const [freshness, rights] = await Promise.all([next.freshness(), next.rights().catch(() => undefined)]);
       if (token !== attempt) return;
       version = next;
       const stale = Date.now() - Date.parse(next.snapshot.map_as_of) >= publicationStaleAfter;
@@ -457,17 +457,19 @@ export function startFireMap(root: HTMLElement) {
       find("[data-map-cutoff]").replaceChildren("Map cutoff ", time(next.snapshot.map_as_of), ` · ${elapsed(next.snapshot.map_as_of)}`);
       status("delayed", stale || delayed, stale ? `The published map is stale. ${original}` :
         `One or more feeds are delayed. ${original}`);
-      const rightsPanel = find("[data-map-rights]");
-      const credits = [external(rights.derived_data.url, `${rights.derived_data.credit} · ${rights.derived_data.license}`),
-        ...rights.upstream.map(item => external(item.url, `${item.credit} · ${item.terms}`)),
+      const upstream = rights?.upstream ?? [];
+      const derived = rights?.derived_data;
+      const credits = [
+        ...(derived ? [external(derived.url, `${derived.credit} · ${derived.license}`)] : []),
+        ...upstream.filter(item => item.id !== "cdse").map(item => external(item.url, `${item.credit} · ${item.terms}`)),
+        external(sentinel, sentinelObservationCredit(upstream.find(item => item.id === "cdse")?.credit)),
         external("https://doi.org/10.25921/fd45-gt74", "NOAA NCEI ETOPO 2022 · CC0 1.0"),
         external(terrainLicence, terrainCredit)];
-      rightsPanel.querySelector("ul")!.replaceChildren(...credits.map(link => {
+      find("[data-map-rights] ul").replaceChildren(...credits.map(link => {
         const item = element("li");
         item.append(link);
         return item;
       }), element("li", terrainNotice));
-      rightsPanel.hidden = false;
       detailId = "";
       form.hidden = false;
       if (!cartography) startCartography();
