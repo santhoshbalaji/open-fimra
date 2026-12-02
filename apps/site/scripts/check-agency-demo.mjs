@@ -18,7 +18,7 @@ try {
   assert.equal(await page.getByRole("link", { name: "Source code" }).getAttribute("href"), "https://github.com/santhoshbalaji/open-fimra");
   await page.getByText("state.admin", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByText(notice, { exact: true }).waitFor();
+  await page.locator("#kc-header").getByText(notice, { exact: true }).waitFor();
   await page.locator("#username").fill("state.admin");
   await page.locator("#password").fill("demo");
   const me = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/me");

@@ -31,6 +31,11 @@ test("keeps immutable requests in the pinned publication root", async () => {
   assert.throws(() => version.url("../other.json"));
   assert.throws(() => version.url("https://elsewhere.test/v/first/rights.json"));
   assert.throws(() => version.download("daily/2026-04-14/../../latest.json"));
+  assert.throws(() => version.download("daily/2026-04-14/other.txt"));
+  assert.equal(version.download("daily/2026-04-14/README.txt"),
+    "https://data.test/files/v/first/daily/2026-04-14/README.txt");
+  assert.equal(version.download("monthly/2026-04/README.txt"),
+    "https://data.test/files/v/first/monthly/2026-04/README.txt");
   assert.equal(version.download("monthly/2026-04/aggregates.parquet"),
     "https://data.test/files/v/first/monthly/2026-04/aggregates.parquet");
 });
