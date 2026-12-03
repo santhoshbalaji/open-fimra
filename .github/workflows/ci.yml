@@ -226,8 +226,10 @@ jobs:
         run: make mobile-lint
       - name: Run the unit and widget tests
         run: make mobile-test
+      # The hosted runner has 16 GB and 4 CPUs. The 4 GB local default left the
+      # Gradle and Kotlin daemons short of memory, and the kernel sometimes killed one.
       - name: Build the Android test build
-        run: make mobile-build
+        run: make mobile-build MOBILE_MEMORY=8g MOBILE_CPUS=4
       # The cache action runs as the runner user, and the container wrote the cache as root.
       - if: always()
         run: sudo chown -R "$(id -u):$(id -g)" .mobile-cache apps/mobile
