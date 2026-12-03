@@ -16,6 +16,8 @@ from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
+
+from admin_assignment import admin_archive_version
 from publication_formats import (
     FILES,
     changed_points,
@@ -38,7 +40,7 @@ from shapely import prepare
 from shapely.geometry import shape
 
 # Bump when changing cached formats or publication selection.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
 
@@ -137,19 +139,25 @@ def link_downloads(stage, path, relative, files):
         files[f"{relative}/{name}"] = info
 
 
-def build_day(path, db, start, threshold, sites, mask):
+def build_day(path, db, start, threshold, sites, mask, admin_version):
     sentinel_years = set()
-    daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years))
+    daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years, admin_version))
     write_json(path / "sentinel-years.json", sorted(sentinel_years))
-    (path / "README.txt").write_text(download_readme(sentinel_years), encoding="utf-8")
+    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version), encoding="utf-8")
 
 
-def day_builds(db, root, start, end, policy, threshold, sites, mask):
+def day_builds(db, root, start, end, policy, threshold, sites, mask, admin_version):
     revisions = db.execute("""
         SELECT day, array_agg(relation || ':' || revision::text ORDER BY relation) AS tokens
         FROM fire_map_publish_days WHERE day >= %s AND day < %s GROUP BY day
     """, (start, end)).fetchall()
     tokens = {row["day"]: row["tokens"] for row in revisions}
+    admin_revisions = {}
+    if admin_version:
+        admin_revisions = {row["day"]: row["revision"] for row in db.execute("""
+            SELECT day, assignment_revision::text AS revision
+            FROM fire_map_admin_days WHERE source_version = %s AND day >= %s AND day < %s
+        """, (admin_version, start, end))}
     first = db.execute("""
         SELECT observed_at::date AS day FROM detections
         WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND source = ANY(%s)
@@ -158,21 +166,22 @@ def day_builds(db, root, start, end, policy, threshold, sites, mask):
     first_day = first["day"] if first else end
     builds = {}
     for day in dates(first_day, end):
-        key = digest([policy, tokens.get(day)])
+        key = digest([policy, tokens.get(day), admin_revisions.get(day)])
         stamp = day.isoformat()
         path = root / ".publisher" / "days" / stamp / key
         builds[stamp] = artifact(path, partial(build_day, db=db, start=as_datetime(day),
-                                              threshold=threshold, sites=sites, mask=mask))
+                                              threshold=threshold, sites=sites, mask=mask,
+                                              admin_version=admin_version))
     return builds
 
 
-def build_month(path, days):
+def build_month(path, days, admin_version):
     monthly(path, days)
     sentinel_years = {year for day in days for year in read_json(day / "sentinel-years.json")}
-    (path / "README.txt").write_text(download_readme(sentinel_years), encoding="utf-8")
+    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version), encoding="utf-8")
 
 
-def month_builds(root, days, first_month):
+def month_builds(root, days, first_month, admin_version):
     groups = {}
     for stamp, path in days.items():
         month = stamp[:7]
@@ -182,7 +191,7 @@ def month_builds(root, days, first_month):
     for month, paths in groups.items():
         key = digest([str(day.relative_to(root)) for day in paths])
         path = root / ".publisher" / "months" / month / key
-        builds[month] = artifact(path, partial(build_month, days=paths))
+        builds[month] = artifact(path, partial(build_month, days=paths, admin_version=admin_version))
     return builds
 
 
@@ -249,7 +258,8 @@ def prune(root, latest, keep):
                 period.rmdir()
 
 
-def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36, enabled_sources=None):
+def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
+            enabled_sources=None, admin_source_version=None):
     with publisher_lock(root), db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
@@ -265,20 +275,21 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sync(work)
 
         threshold, sites = settings(db)
-        policy = digest([SCHEMA_VERSION, mask_version, threshold, sites])
         current_file = root / "latest.json"
         previous = read_json(current_file)["version"] if current_file.is_file() else None
         previous_path = root / "v" / previous if previous else None
         state = read_json(previous_path / ".state.json") if previous_path else {}
         old_days = {key: root / value for key, value in state.get("days", {}).items()}
+        admin_version = admin_archive_version(db, admin_source_version, state.get("admin_version"))
+        policy = digest([SCHEMA_VERSION, mask_version, threshold, sites, admin_version])
 
         day_start = cutoff.date() - (day_count - 1) * DAY
         map_start = (cutoff - timedelta(days=7)).date()
         month_floor = month_before(cutoff.date(), month_count - 1)
         first = min(day_start, map_start, month_floor)
         last = cutoff.date() + DAY
-        days = day_builds(db, root, first, last, policy, threshold, sites, mask)
-        months = month_builds(root, days, month_floor.isoformat()[:7])
+        days = day_builds(db, root, first, last, policy, threshold, sites, mask, admin_version)
+        months = month_builds(root, days, month_floor.isoformat()[:7], admin_version)
         feeds = freshness(db, cutoff)
         if enabled_sources:
             feeds["enabled_sources"] = enabled_sources
@@ -290,13 +301,15 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
         state_data = {
             "policy": policy,
+            "admin_version": admin_version,
             "days": {stamp: str(path.relative_to(root)) for stamp, path in days.items()},
             "months": {stamp: str(path.relative_to(root)) for stamp, path in months.items()},
             "daily_start": day_start.isoformat(),
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
         }
-        snapshot_rights = rights({year for path in days.values() for year in read_json(path / "sentinel-years.json")})
+        sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
+        snapshot_rights = rights(sentinel_years, admin_version)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             prune(root, previous, keep)
@@ -391,6 +404,7 @@ def main():
     days = env_number("FIMRA_PUBLISH_DAILY_DAYS", 1096, 1, 3660)
     months = env_number("FIMRA_PUBLISH_MONTHLY_MONTHS", 36, 1, 120)
     enabled_sources = configured_sources()
+    admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
 
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
@@ -398,7 +412,7 @@ def main():
         try:
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
-                                  enabled_sources=enabled_sources)
+                                  enabled_sources=enabled_sources, admin_source_version=admin_source_version)
             print(f"Fire Map {version} ready in {time.monotonic() - started:.1f}s", flush=True)
         except (psycopg.Error, OSError, ValueError, RuntimeError) as error:
             # Connection errors may include configuration details. Log only

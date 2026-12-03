@@ -515,6 +515,26 @@ rebuild those days and their months. A changed threshold, mask or confirmed
 site list invalidates the cached policy. The publisher refreshes rolling
 map windows and their age buckets on every tick.
 
+### State and district assignment
+
+Set `FIMRA_ADMIN_SOURCE_VERSION` in the public env file after loading the
+[private administrative reference](../../tools/reference-data/README.md#load-and-activate-on-the-public-stack).
+Enrichment assigns each hotspot at the first linked observation's point.
+A later preferred observation can move the displayed point while the
+administrative assignment remains tied to the first observation.
+The worker resolves each hotspot once per version in a set-based query and
+stores the result, including empty results, in `fire_map_admin_assignments`.
+It backfills in UTC-day batches and revisits days with new detections or
+changed links. It calls the private lookup only for missing results.
+
+The publisher reads the cached names and codes. An unset or unavailable
+version yields empty fields. An available version finishes its initial
+assignment pass before the publisher switches to it. The pinned version
+changes the archive policy fingerprint, so daily and monthly files rebuild
+once. Later assignments invalidate only their affected days and months.
+New detections can briefly have empty fields while their assignment batch
+is pending. The existing snapshot stays available during the rebuild.
+
 `freshness.json` includes `enabled_sources` booleans for `firms`,
 `noaa_nodd`, `cdse` and `lsasaf`, alongside the existing poll and
 archive records. Public Compose mirrors `FIMRA_NOAA_NODD_ENABLED`,
@@ -601,7 +621,7 @@ order (OGC:CRS84). Geometry refers to the preferred source's point.
 | `confidence`, `day_night` | Source confidence as text, and `D` or `N` when supplied. |
 | `tree_cover_share` | Tree cover (ESA WorldCover 2021), in percent of the footprint. |
 | `source_records` | JSON text containing record ID, source, product, satellite and original UTC observation timestamp for each member. |
-| `state`, `state_lgd_code`, `district`, `district_lgd_code` | Nullable names and Local Government Directory codes. Reserved for private administrative reference assignment. |
+| `state`, `state_lgd_code`, `district`, `district_lgd_code` | Nullable names and Local Government Directory codes for the first linked observation's point. |
 
 Aggregate tables have `resolution`, `h3_cell` (hexadecimal H3 ID),
 `tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`),

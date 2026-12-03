@@ -97,6 +97,8 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *public-database
+      FIMRA_DATABASE_URL: ${FIMRA_PUBLIC_ENRICHMENT_DATABASE_URL:-postgres://fimra_public:${FIMRA_PUBLIC_DB_PASSWORD}@public-db:5432/fimra_public?sslmode=disable}
+      FIMRA_ADMIN_SOURCE_VERSION: ${FIMRA_ADMIN_SOURCE_VERSION:-}
       FIMRA_REFERENCE_DIR: /reference
     volumes:
       - type: bind
@@ -118,6 +120,8 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *public-database
+      FIMRA_DATABASE_URL: ${FIMRA_PUBLIC_PUBLISHER_DATABASE_URL:-postgres://fimra_public:${FIMRA_PUBLIC_DB_PASSWORD}@public-db:5432/fimra_public?sslmode=disable}
+      FIMRA_ADMIN_SOURCE_VERSION: ${FIMRA_ADMIN_SOURCE_VERSION:-}
       FIMRA_PROFILE: public
       FIMRA_PUBLISH_DIR: /published
       FIMRA_PUBLISH_MASK: /country-mask.geojson

@@ -215,7 +215,7 @@ export function startFireMap(root: HTMLElement) {
       const text = element("span", sourceName(p.source));
       const [lng, lat] = point.geometry.coordinates;
       text.append(element("small", snapshotLabel(p.observed_at)),
-        element("small", p.district || `${lat.toFixed(2)}° N, ${lng.toFixed(2)}° E`));
+        element("small", p.district || p.state || `${lat.toFixed(2)}° N, ${lng.toFixed(2)}° E`));
       button.append(hotspotSymbol(point, cutoff), text);
       row.append(button);
       return row;

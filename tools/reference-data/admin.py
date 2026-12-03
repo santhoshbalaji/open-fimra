@@ -1,5 +1,6 @@
 """Load owner-supplied state and district polygons with LGD codes into private PostGIS."""
 import argparse
+from collections import Counter
 import csv
 from datetime import date
 import math
@@ -76,24 +77,36 @@ def shapefile_inputs(path):
     return [{"file": item.name, **fingerprint(item)} for item in paths]
 
 
-def units(path, level, id_field, directory, crosswalk):
-    source_ids = {source for entry_level, source in crosswalk if entry_level == level}
+def excluded_features(path, crosswalk):
+    excluded = {}
+    if path:
+        for row in csv_rows(path, ["level", "source_id", "reason"]):
+            key = (row["level"], row["source_id"])
+            if (key[0] not in ("state", "district") or not key[1] or not row["reason"]
+                    or key in excluded or key in crosswalk):
+                raise ValueError("Exclusions require a unique source ID, valid level and reason outside the crosswalk")
+            excluded[key] = row["reason"]
+    return excluded
+
+
+def units(path, level, id_field, directory, crosswalk, excluded):
+    source_ids = {source for entry_level, source in crosswalk.keys() | excluded.keys() if entry_level == level}
     with gdal.OpenEx(str(path), gdal.OF_VECTOR) as source:
         layer = source.GetLayer()
         reference = layer.GetSpatialRef()
-        if reference is None or layer.GetLayerDefn().GetFieldIndex(id_field) < 0:
+        if reference is None or (id_field != "@fid" and layer.GetLayerDefn().GetFieldIndex(id_field) < 0):
             raise ValueError(f"Missing CRS or source ID field for {level} boundaries")
         reference = reference.Clone()
         reference.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
         project = osr.CoordinateTransformation(reference, spatial_ref(4326))
         for feature in layer:
-            raw_id = feature.GetField(id_field)
+            raw_id = feature.GetFID() if id_field == "@fid" else feature.GetField(id_field)
             source_id = str(raw_id).strip() if raw_id is not None else ""
             if source_id not in source_ids:
                 raise ValueError(f"Duplicate or unmapped {level} source ID: {source_id}")
             source_ids.remove(source_id)
-            code = crosswalk[level, source_id]
-            name, parent = directory[level, code]
+            if (level, source_id) in excluded:
+                continue
             geometry = feature.GetGeometryRef()
             if geometry is None or geometry.GetGeometryName() not in ("POLYGON", "MULTIPOLYGON"):
                 raise ValueError(f"Expected a polygon for {level} source ID {source_id}")
@@ -105,14 +118,17 @@ def units(path, level, id_field, directory, crosswalk):
             if (not all(map(math.isfinite, (west, east, south, north)))
                     or not (-180 <= west < east <= 180 and -90 <= south < north <= 90)):
                 raise ValueError(f"Invalid WGS 84 extent for {level} source ID {source_id}")
+            code = crosswalk[level, source_id]
+            name, parent = directory[level, code]
             yield level, code, name, parent, bytes(geometry.ExportToWkb())
     if source_ids:
-        raise ValueError(f"Crosswalk references {len(source_ids)} missing {level} polygons")
+        raise ValueError(f"Crosswalk or exclusions reference {len(source_ids)} missing {level} polygons")
 
 
 def load(connection, version, states, districts, state_id, district_id, directory_path, crosswalk_path,
-         soi_retrieved, lgd_retrieved, *, synthetic=False):
+         soi_retrieved, lgd_retrieved, *, excluded_path=None, synthetic=False):
     directory, crosswalk = directory_and_crosswalk(directory_path, crosswalk_path)
+    excluded = excluded_features(excluded_path, crosswalk)
     mapped = {(level, code) for (level, _), code in crosswalk.items()}
     if mapped != directory.keys():
         raise ValueError("Boundary release and directory must cover exactly the same LGD units")
@@ -135,13 +151,24 @@ def load(connection, version, states, districts, state_id, district_id, director
         sources = {"synthetic": {"inputs": boundary_files, "csv": [
             {"file": path.name, **fingerprint(path)} for path in (directory_path, crosswalk_path)
         ]}}
+    if excluded_path:
+        counts = {level: Counter() for level in ("state", "district")}
+        for (level, _), reason in excluded.items():
+            counts[level][reason] += 1
+        sources["excluded"] = {
+            "file": excluded_path.name, **fingerprint(excluded_path),
+            "counts": {
+                level: {"total": sum(reasons.values()), "by_reason": dict(reasons)}
+                for level, reasons in counts.items()
+            },
+        }
     with connection.transaction():
         connection.execute(Path(__file__).with_name("admin.sql").read_text(encoding="utf-8"))
         server = connection.execute("SELECT version(), public.postgis_full_version()").fetchone()
         manifest = {
-            "schema_version": 1, "source_version": version, "sources": sources,
+            "schema_version": 2, "source_version": version, "sources": sources,
             "source_id_fields": {"state": state_id, "district": district_id},
-            "steps": ["Match source IDs using the reviewed LGD crosswalk",
+            "steps": ["Match source IDs using the reviewed LGD crosswalk and skip reviewed exclusions",
                       "Reproject polygons to WGS 84 and store as MultiPolygon with LGD names"],
             "tools": {"gdal": gdal.VersionInfo("RELEASE_NAME"), "psycopg": psycopg.__version__,
                       "postgres": server[0], "postgis": server[1]},
@@ -153,7 +180,17 @@ def load(connection, version, states, districts, state_id, district_id, director
         with connection.cursor() as cursor:
             for path, level, id_field in ((states, "state", state_id), (districts, "district", district_id)):
                 cursor.executemany(sql, ((version, *unit)
-                                         for unit in units(path, level, id_field, directory, crosswalk)))
+                                         for unit in units(path, level, id_field, directory, crosswalk, excluded)))
+        # Upgrade previously loaded versions too, using their unchanged polygons.
+        connection.execute("""
+            INSERT INTO ref_admin.unit_parts (source_version, level, lgd_code, geom)
+            SELECT u.source_version, u.level, u.lgd_code, part.geom
+            FROM ref_admin.units u CROSS JOIN LATERAL public.ST_Subdivide(u.geom, 256) AS part(geom)
+            WHERE NOT EXISTS (SELECT FROM ref_admin.unit_parts p
+                              WHERE (p.source_version, p.level, p.lgd_code) = (u.source_version, u.level, u.lgd_code))
+        """)
+        connection.execute("ANALYZE ref_admin.units")
+        connection.execute("ANALYZE ref_admin.unit_parts")
 
 
 def private_input(value):
@@ -168,6 +205,7 @@ def main():
     parser.add_argument("--source-version", type=version_name, required=True)
     for name in ("states", "districts", "lgd", "crosswalk"):
         parser.add_argument("--" + name, type=private_input, required=True)
+    parser.add_argument("--excluded", type=private_input)
     parser.add_argument("--state-id-field", required=True)
     parser.add_argument("--district-id-field", required=True)
     parser.add_argument("--soi-retrieved", type=date.fromisoformat, required=True)
@@ -180,7 +218,7 @@ def main():
     with psycopg.connect(os.environ["FIMRA_REFERENCE_DATABASE_URL"]) as connection:
         load(connection, args.source_version, args.states, args.districts,
              args.state_id_field, args.district_id_field, args.lgd, args.crosswalk,
-             args.soi_retrieved.isoformat(), args.lgd_retrieved.isoformat())
+             args.soi_retrieved.isoformat(), args.lgd_retrieved.isoformat(), excluded_path=args.excluded)
     print(f"Loaded private administrative version {args.source_version}")
 
 

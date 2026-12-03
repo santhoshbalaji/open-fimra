@@ -11,7 +11,7 @@ import SourceFreshness from "../../components/SourceFreshness.astro";
 import { asset } from "../../lib/paths";
 import { publication as snapshot, mapHost } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
-import { ccBy, firms, lsaSaf, noaa, noaaProcessing, sentinel, source, terrainCredit, terrainLicence, terrainNotice, wc } from "../../lib/credits";
+import { adminFieldLimits, ccBy, firms, lgd, lgdCredit, lsaSaf, noaa, noaaProcessing, sentinel, surveyOfIndia, terrainCredit, terrainLicence, terrainNotice, wc } from "../../lib/credits";
 
 const title = "Fire Map data";
 const description = "Versioned downloads, source freshness and the terms that apply to satellite observations, derived data and map layers.";
@@ -24,7 +24,8 @@ const rights = [
   { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
   { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used for the Fire Map overview." },
   { dataset: "Copernicus DEM GLO-90", url: terrainLicence, terms: "Full, Free & Open licence", use: `Detailed relief ${terrainCredit}. ${terrainNotice}.` },
-  { dataset: "Survey of India", url: source + "/blob/main/PLAN.md#62-publication-policy-and-rights-register", terms: "Restricted sharing", use: "We plan to use these data on our server only to name the state and district. The state and district names and codes are empty for now. No Survey of India geometry is published." },
+  { dataset: "Survey of India", url: surveyOfIndia, terms: "Restricted sharing", use: "Survey of India boundaries are used on the server to assign the state and district. No Survey of India geometry is published." },
+  { dataset: "Local Government Directory (LGD)", url: lgd, terms: "LGD Copyright Policy", use: `Names and codes from the ${lgdCredit}.` },
 ];
 const unused = [
   ["OpenStreetMap", "https://www.openstreetmap.org/copyright", "ODbL"],
@@ -64,7 +65,7 @@ const unused = [
       <tr><th scope="row"><code>scan_m</code>, <code>track_m</code>, <code>brightness_k</code>, <code>frp_mw</code></th><td>Pixel dimensions in metres, brightness temperature in kelvin and fire radiative power in megawatts.</td></tr>
       <tr><th scope="row"><code>confidence</code>, <code>day_night</code></th><td>Source confidence and day or night flag.</td></tr>
       <tr><th scope="row"><code>tree_cover_share</code></th><td>Tree cover (ESA WorldCover 2021), as a percentage of the observed footprint.</td></tr>
-      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>State and district names and Local Government Directory codes, when assigned.</td></tr>
+      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>State and district names and Local Government Directory codes, assigned from the first linked observation. {adminFieldLimits}</td></tr>
       <tr><th scope="row"><code>resolution</code>, <code>h3_cell</code>, <code>tree_cover_class</code>, <code>source</code>, <code>count</code></th><td>Summary count per hexagonal cell, tree-cover class and preferred source. Compare counts at one resolution at a time.</td></tr>
     </SpecTable>
   </AtlasSection>
