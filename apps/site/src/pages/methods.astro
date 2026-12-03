@@ -74,6 +74,7 @@ const archive = years.map((year, i) => [year, number.format(season.trend[i]), nu
         <GridCell tablet={3} desktop={4}>
           <Prose>
             <p>The Fire Map supports direct NOAA VIIRS data, NASA FIRMS, Sentinel-3 and Meteosat. The map shows which feeds are enabled and when each last reported. The same NOAA observation can arrive through both NOAA and FIRMS.</p>
+            <p>Suomi NPP and Terra are retired as live sources. Their historical observations remain in the archive.</p>
             <p>The <Link href={pageHref("home") + "#live"}>weekly snapshot</Link> uses only NOAA-20 and NOAA-21 near-real-time CSVs from <Link href={firms}>NASA FIRMS</Link>. It keeps nominal and high confidence observations and deduplicates within each sensor. The live files omit the archive’s fire-type field.</p>
             <p>The scheduled build attempts to refresh the snapshot every three hours. If a refresh fails, the site keeps the previous snapshot and its original timestamp. The latest detection time records a qualifying observation. Passes without detections do not appear in that timestamp.</p>
           </Prose>

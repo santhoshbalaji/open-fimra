@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertRow } from '../alert-queue';
 import { AuthService } from '../auth';
 import { stubLayoutApis } from '../overlay-testing';
-import { FormFill, withOffset } from './form-fill';
+import { FormFill } from './form-fill';
 import { explain } from './form-text';
 import { readForm } from '@open-fimra/form-schema/answers';
 
@@ -66,11 +66,15 @@ describe('Form renderer', () => {
     expect(el.textContent).toContain('86.3, 16.4');
     const reached = el.querySelector<HTMLInputElement>('input[type=datetime-local]')!;
     expect(el.querySelector('label[for=field-reached_at]')!.textContent).toContain('(required)');
-    reached.value = '2026-03-15T08:30';
+    const arrival = new Date('2026-03-15T08:30:00Z');
+    const wallTime = new Date(arrival.getTime() - arrival.getTimezoneOffset() * 60_000);
+    reached.value = wallTime.toISOString().slice(0, 16);
     reached.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(component.values()['reached_at']).toBe(withOffset('2026-03-15T08:30'));
-    expect(el.querySelector('#field-hours_to_reach')!.textContent).not.toBe('No answer');
+    const recorded = component.values()['reached_at'] as string;
+    expect(recorded).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/);
+    expect(new Date(recorded).toISOString()).toBe(arrival.toISOString());
+    expect(el.querySelector('#field-hours_to_reach')!.textContent?.trim()).toBe('2.5 h');
   });
 
   it('shows a question only when its condition holds, and narrows a cascading list', () => {

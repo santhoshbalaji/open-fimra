@@ -91,7 +91,7 @@ DETECTION_FIELDS = [
     _field("detection_id", "det_id", "int64", "Open FIMRA detection ID."),
     _field("observed_at", "obs_time", "datetime", "When the satellite saw the fire, in UTC (ISO 8601)."),
     _field("source", "source", "string", "Where the record came from, such as firms."),
-    _field("product", "product", "string", "The source's product, such as VIIRS_SNPP_NRT."),
+    _field("product", "product", "string", "The source's product, such as VIIRS_NOAA20_NRT."),
     _field("satellite", "satellite", "string", "The satellite, as the source names it."),
     _field("forest_class", "forest_cls", "string", "inside, near_edge, outside or fixed_heat_source."),
     _field("triage_reason", "triage", "string",

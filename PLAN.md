@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | The agency edition runs on synthetic demo data. Open FIMRA Fire Map is planned. |
+| Status | The public Fire Map is live at [fimra.cloud/map](https://fimra.cloud/map/). The agency edition has a public demo with synthetic data. |
 | Tech stack | Confirmed (see [section 4.2](#42-tech-stack)) |
 | Licence | AGPL-3.0 |
 
@@ -203,7 +203,7 @@ Meet WCAG 2.2 AA in light and dark themes. On a phone, the first load is at most
 
 | Source | How it connects |
 |---|---|
-| **NASA FIRMS** (default) | Area API polled with a configurable cadence and product list over a rolling window. NOAA-20 and NOAA-21 VIIRS are primary. The combined MODIS product continues with Aqua. Suomi NPP delivery has ended, and NASA is retiring Terra delivery. Both remain supported for historical imports and linking. Standard-processing data is used for backfill. Feed health reports the delay from observation to first sighting and workspace match by satellite. |
+| **NASA FIRMS** (default) | Area API polled with a configurable cadence and product list over a rolling window. NOAA-20 and NOAA-21 VIIRS are primary. The MODIS product continues with Aqua. Suomi NPP and Terra are retired as live sources, and their historical records remain available for import and linking. Backfill uses standard-processing data. Feed health reports the delay from observation to first sighting and workspace match by satellite. |
 | **NOAA VIIRS Enterprise Fire** | Optional anonymous NODD feed for the NOAA-20 and NOAA-21 375 m I-band products. Link matching FIRMS records to the first arrival and measure observation-to-first-seen latency by source. |
 | **Copernicus Sentinel-3 SLSTR** | Optional near-real-time Standard MWIR fire radiative power feed from Sentinel-3A/B via the Copernicus Data Space Ecosystem. Adds morning and night passes, with separate observations grouped into existing incidents and feed latency measured per satellite. |
 | **Meteosat-9 SEVIRI** | Optional EUMETSAT LSA SAF MSG-IODC FRP-PIXEL Demonstration feed. Poll for new scans. Show coarse forest fire candidates as search footprints, and link corroborating polar or field observations to the same case. |
@@ -511,7 +511,7 @@ A fresh install gives a login and a map with a synthetic forest, and fills that 
 
 | # | Slice | Delivers | Done when |
 |---|---|---|---|
-| 1 | Repository skeleton | Folder layout from section 9, `Makefile`, development Compose stack (PostGIS and Keycloak), continuous integration, contribution guide | `make dev` starts the stack and continuous integration passes |
+| 1 | Repository skeleton | Folder layout from section 9, `Makefile`, development Compose stack (PostGIS and Keycloak), continuous integration, contribution guide. Give the CI Android build 8 GB and 4 CPUs. Merged in #130. | `make dev` starts the stack and continuous integration passes |
 | 2 | Base data model | Migrations for workspaces, hierarchy units (`ltree`), layers and versions, partitioned detections, detection matches, jobs and audit log | Migrations apply and roll back cleanly |
 | 3 | Synthetic demo state | A generator in `seed/` for a fictional state with circles, divisions, ranges, beats and forest polygons, including holes, shared edges, overlaps and missing codes | Output is reproducible, and it doubles as the spatial reference test set |
 | 4 | Core API skeleton | Go service with health check, OpenID Connect token checks, roles at a hierarchy path, and the job queue | A signed-in request returns the caller's units; an anonymous one is refused |
@@ -620,6 +620,8 @@ Every screen slice checks its screen with synthetic data in both themes at 1440Ã
 
 Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. Wave 2 needs U1, U2 and U4, and U3 for the screens that use tables, filters or timelines. Wave 3 needs U5 for U6 and U10 for U11 and U12. The field app's offline freshness and outbox screens are part of slice 26 and its follow-up.
 
+The public agency demo runs on a separate stack with synthetic data. Merged in #125. Add a response header to prevent Cloudflare Web Analytics injection in the demo. Merged in #126. Clarify the demo privacy notice and show its automatic reset notice in the web app. Merged in #127.
+
 ### 15.2 Open FIMRA Fire Map
 
 #### Phase 0. Decisions and foundations
@@ -632,7 +634,7 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 | 0.4 | Share Meteosat pixels and footprints across workspaces. Remove the workspace prefix from source keys and fix duplicates in overlapping workspaces. Merged in #110. | 0.3 |
 | 0.5 | Run the public profile without a sign-in provider or workspace routes. Allow cross-origin reads of published files. Merged in #109. | 0.3 |
 | 0.6 | Build and version reference data outside the repository. Include server-only boundaries, Local Government Directory codes, WorldCover fractions, coastline and basemap data. Merged in #111. Publish India-wide Copernicus relief and WorldCover tile archives for the Fire Map. | 0.1 |
-| 0.7 | Stage the separate public stack behind access control to test the deployment. Staged on a local-only host; a private hostname follows before launch. | 0.5 |
+| 0.7 | Deploy the separate public stack and serve its published files from [data.fimra.cloud](https://data.fimra.cloud/published/latest.json). Merged in #120. The public data origin is live. | 0.5 |
 
 #### Design track
 
@@ -650,10 +652,10 @@ Wave 1 starts together, with a small set of quick fixes beside it. U3 needs U2. 
 |---|---|---|
 | 1.0 | Restructure `apps/site` around the two editions. Add the routes in section 4.5 and use the shared packages. Merged in #106. | 0.1, D1, D2 |
 | 1.1 | Backfill India from the FIRMS standard-processing archive in a background job. Merged in #113. | 0.3 |
-| 1.2 | Store footprints and tree-cover shares. Calibrate classification thresholds and identify fixed heat sources from the backfill. Merged in #114 (calibration run pending on the backfill). | 0.2, 0.6, 1.1 |
-| 1.3 | Publish versioned snapshots, source freshness, CSV and GeoParquet downloads and change files. Include rights and credits for each dataset. Merged in #116. | 0.5, 1.2 |
-| 1.4 | Build the map and accessible list from published files. Include detection and source details, state and district summaries, freshness and the non-official notice. Merged in #117. | 0.6, 1.0, 1.3, D3 |
-| 1.5 | Prepare launch with a data-only origin, a Pages configuration switch, CDN and rate-limit settings, backup and restore checks, health checks, a cold-cache load replay and automated accessibility checks. Add the privacy notice and terms of use. The maintainer applies the launch runbook and enables the live map. | 0.7, 1.4 |
+| 1.2 | Store footprints and tree-cover shares. Merged in #114. The enrichment job uses the backfill to calibrate tree cover and identify fixed-heat candidates. The public stack uses an active versioned threshold and has 1,884 fixed-heat candidates. | 0.2, 0.6, 1.1 |
+| 1.3 | Publish versioned snapshots, source freshness, CSV and GeoParquet downloads and change files. Include rights and credits for each dataset. Merged in #116. Package source credits with Fire Map downloads. Merged in #127. | 0.5, 1.2 |
+| 1.4 | Build the map and accessible list from published files. Include detection and source details, freshness and the non-official notice. Merged in #117. Assign state and district using private Survey of India boundaries and publish the names and Local Government Directory (LGD) codes without the boundary geometry. Merged in #129. | 0.6, 1.0, 1.3, D3 |
+| 1.5 | Prepare launch with a data-only origin, a Pages configuration switch, CDN and rate-limit settings, backup and restore checks, health checks, a cold-cache load replay and automated accessibility checks. Add the privacy notice and terms of use. Merged in #120. Restore backups into a clean database in the restore test. Merged in #122. Name the site operator and specify governing law and jurisdiction. Merged in #126. Document privacy request retention. Merged in #128. The public site's live map is on. | 0.7, 1.4 |
 
 #### Phase 2. Fire events
 

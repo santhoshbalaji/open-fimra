@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
+import { stubLayoutApis } from './overlay-testing';
 import { ThemeService } from './theme';
 import { WallDisplay } from './wall-display';
 import { WorkspaceService } from './workspace';
@@ -24,6 +25,7 @@ class Screen {
 
 describe('App shell', () => {
   function open(hasWorkspace = true, demo = false) {
+    stubLayoutApis();
     vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
     const workspace = {
       current: signal(hasWorkspace ? {slug: 'demo', name: 'Demo'} : null),

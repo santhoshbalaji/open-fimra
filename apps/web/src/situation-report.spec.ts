@@ -100,12 +100,13 @@ describe('Situation report', () => {
   });
 
   it('opens today’s report for the highest unit with its numbers and map', async () => {
+    vi.setSystemTime(new Date('2026-03-15T19:00:00Z'));
     const { fixture, http, page } = open();
     const request = reportRequest(http);
     expect(request.request.params.get('unitPath')).toBe('ds.c1.d1');
     expect(request.request.params.get('snapshot')).toBe('1');
     expect(request.request.params.get('hierarchy')).toBe('territorial');
-    expect(request.request.params.get('from')).toBe(indiaToday());
+    expect(request.request.params.get('from')).toBe('2026-03-16');
     expect(request.request.params.has('to')).toBe(false);
     request.flush(report);
     await fixture.whenStable();

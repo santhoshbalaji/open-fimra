@@ -24,9 +24,9 @@ func ingestResponseDemoAlerts(ctx context.Context, tx pgx.Tx, workspace, referen
 	run := ingestRun{Source: responseDemoSource, Product: demoProduct, Kind: runImport, WorkspaceID: &workspace}
 	_, err := runIngest(ctx, tx, run, func(context.Context) ([]firms.Observation, error) {
 		return []firms.Observation{
-			{Satellite: "N", Instrument: "VIIRS", Longitude: 86.297475, Latitude: 16.418669, ObservedAt: observed,
+			{Satellite: demoSatellite, Instrument: "VIIRS", Longitude: 86.297475, Latitude: 16.418669, ObservedAt: observed,
 				Raw: map[string]string{"externalAlertRef": referencePrefix + "1"}},
-			{Satellite: "N", Instrument: "VIIRS", Longitude: 86.298475, Latitude: 16.418869, ObservedAt: observed.Add(10 * time.Minute),
+			{Satellite: demoSatellite, Instrument: "VIIRS", Longitude: 86.298475, Latitude: 16.418869, ObservedAt: observed.Add(10 * time.Minute),
 				Raw: map[string]string{"externalAlertRef": referencePrefix + "2"}},
 		}, nil
 	})

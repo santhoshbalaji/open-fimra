@@ -57,7 +57,7 @@ function setIn(values: Obj, path: EntryPath, key: string, value: unknown): Obj {
 }
 
 /** A date and time from a datetime-local input, with the browser's offset from universal time. */
-export function withOffset(local: string): string | null {
+function withOffset(local: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return null;
   const date = new Date(local);
   if (Number.isNaN(date.getTime())) return null;

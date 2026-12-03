@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	demoSource  = "demo"
-	demoProduct = "VIIRS_SNPP_NRT"
+	demoSource    = "demo"
+	demoProduct   = "VIIRS_NOAA20_NRT"
+	demoSatellite = "N20"
 )
 
 func runCommand(ctx context.Context, cfg config, args []string) error {
