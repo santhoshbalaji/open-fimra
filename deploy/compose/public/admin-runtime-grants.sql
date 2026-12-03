@@ -15,5 +15,5 @@ GRANT SELECT, UPDATE ON detection_enrichment_bootstrap TO fimra_public_enrichmen
 GRANT SELECT, INSERT ON fire_map_admin_assignments TO fimra_public_enrichment;
 
 GRANT EXECUTE ON FUNCTION ref_admin.has_version(text) TO fimra_public_publisher, fimra_public_enrichment;
-GRANT EXECUTE ON FUNCTION ref_admin.assign_point(text, double precision, double precision)
+GRANT EXECUTE ON FUNCTION ref_admin.assign_point(text, double precision[], double precision[])
     TO fimra_public_enrichment;

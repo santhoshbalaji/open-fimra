@@ -522,8 +522,8 @@ Set `FIMRA_ADMIN_SOURCE_VERSION` in the public env file after loading the
 Enrichment assigns each hotspot at the first linked observation's point.
 A later preferred observation can move the displayed point while the
 administrative assignment remains tied to the first observation.
-The worker makes one set-based lookup per hotspot and version and stores
-the result, including empty results, in `fire_map_admin_assignments`.
+The worker resolves each hotspot once per version in a set-based query and
+stores the result, including empty results, in `fire_map_admin_assignments`.
 It backfills in UTC-day batches and revisits days with new detections or
 changed links. It calls the private lookup only for missing results.
 

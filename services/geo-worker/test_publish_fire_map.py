@@ -229,7 +229,7 @@ class PublicationIntegration(unittest.TestCase):
                     self.assertFalse(admin_available(db, "unloaded-version"))
                     self.assertEqual(db.execute("""
                         SELECT has_function_privilege(
-                            'ref_admin.assign_point(text,double precision,double precision)', 'EXECUTE'
+                            'ref_admin.assign_point(text,double precision[],double precision[])', 'EXECUTE'
                         ) AS allowed
                     """).fetchone()["allowed"], role == enrichment)
 

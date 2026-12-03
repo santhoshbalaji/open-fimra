@@ -60,7 +60,8 @@ NEXT_DAY = """
 
 ASSIGN_DAY = """
     WITH anchors AS MATERIALIZED (
-        SELECT d.id, d.observed_at, d.geom
+        SELECT d.id, d.observed_at, d.geom,
+               row_number() OVER (ORDER BY d.id, d.observed_at) AS ordinal
         FROM detections d
         WHERE d.observed_at >= %(start)s AND d.observed_at < %(end)s
           AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s)
@@ -70,13 +71,18 @@ ASSIGN_DAY = """
           AND NOT EXISTS (SELECT FROM fire_map_admin_assignments a
                           WHERE (a.detection_id, a.observed_at, a.source_version) = (d.id, d.observed_at, %(version)s)
                             AND a.observed_at >= %(start)s AND a.observed_at < %(end)s)
+    ), coordinates AS (
+        SELECT array_agg(ST_X(geom) ORDER BY ordinal) AS longitudes,
+               array_agg(ST_Y(geom) ORDER BY ordinal) AS latitudes
+        FROM anchors
     )
     INSERT INTO fire_map_admin_assignments (
         detection_id, observed_at, source_version, state_lgd_code, state_name, district_lgd_code, district_name
     )
     SELECT a.id, a.observed_at, %(version)s, p.state_lgd_code, p.state_name, p.district_lgd_code, p.district_name
-    FROM anchors a
-    LEFT JOIN LATERAL ref_admin.assign_point(%(version)s, ST_X(a.geom), ST_Y(a.geom)) p ON true
+    FROM coordinates c
+    CROSS JOIN LATERAL ref_admin.assign_point(%(version)s, c.longitudes, c.latitudes) p
+    JOIN anchors a USING (ordinal)
 """
 
 

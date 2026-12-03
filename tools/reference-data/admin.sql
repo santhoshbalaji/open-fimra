@@ -64,6 +64,32 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION ref_admin.covering_unit(text, text, integer, public.geometry) FROM PUBLIC;
 
+-- A single call per batch reuses the spatial join's executor across points.
+CREATE OR REPLACE FUNCTION ref_admin.assign_point(
+    version text, longitudes double precision[], latitudes double precision[]
+)
+RETURNS TABLE (ordinal bigint, state_lgd_code integer, state_name text, district_lgd_code integer, district_name text)
+LANGUAGE sql
+STABLE
+STRICT
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+    WITH input AS MATERIALIZED (
+        SELECT coordinates.ordinal,
+               CASE WHEN lon BETWEEN -180 AND 180 AND lat BETWEEN -90 AND 90
+                    THEN public.ST_SetSRID(public.ST_MakePoint(lon, lat), 4326)
+               END AS point
+        FROM unnest(longitudes, latitudes) WITH ORDINALITY coordinates(lon, lat, ordinal)
+    )
+    SELECT input.ordinal, s.lgd_code, s.name, d.lgd_code, d.name
+    FROM input
+    LEFT JOIN LATERAL ref_admin.covering_unit(version, 'state', NULL, input.point) s ON true
+    LEFT JOIN LATERAL ref_admin.covering_unit(version, 'district', s.lgd_code, input.point) d ON true
+$$;
+
+REVOKE ALL ON FUNCTION ref_admin.assign_point(text, double precision[], double precision[]) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION ref_admin.assign_point(
     version text, lon double precision, lat double precision
 )
@@ -74,15 +100,9 @@ STRICT
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-    WITH input AS (
-        SELECT CASE WHEN lon BETWEEN -180 AND 180 AND lat BETWEEN -90 AND 90
-                    THEN public.ST_SetSRID(public.ST_MakePoint(lon, lat), 4326)
-               END AS point
-    )
-    SELECT s.lgd_code, s.name, d.lgd_code, d.name
-    FROM input
-    CROSS JOIN LATERAL ref_admin.covering_unit(version, 'state', NULL, input.point) s
-    LEFT JOIN LATERAL ref_admin.covering_unit(version, 'district', s.lgd_code, input.point) d ON true
+    SELECT p.state_lgd_code, p.state_name, p.district_lgd_code, p.district_name
+    FROM ref_admin.assign_point(version, ARRAY[lon], ARRAY[lat]) p
+    WHERE p.state_lgd_code IS NOT NULL
 $$;
 
 REVOKE ALL ON FUNCTION ref_admin.assign_point(text, double precision, double precision) FROM PUBLIC;

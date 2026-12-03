@@ -42,72 +42,79 @@ class AdminTest(unittest.TestCase):
             ]
             shapefile(districts, district_rows, polygon_z=True)
             exclusions = FIXTURES / "admin-excluded.csv"
-            with psycopg.connect(os.environ["FIMRA_REFERENCE_DATABASE_URL"]) as connection:
-                try:
-                    def import_build(version, excluded_path=exclusions, district_id="@fid"):
-                        load(connection, version, states, districts, "@fid", district_id,
-                             FIXTURES / "admin-lgd.csv", FIXTURES / "admin-crosswalk.csv", None, None,
-                             excluded_path=excluded_path, synthetic=True)
+            with (
+                psycopg.connect(os.environ["FIMRA_REFERENCE_DATABASE_URL"]) as connection,
+                connection.transaction(force_rollback=True),
+            ):
+                def import_build(version, excluded_path=exclusions, district_id="@fid"):
+                    load(connection, version, states, districts, "@fid", district_id,
+                         FIXTURES / "admin-lgd.csv", FIXTURES / "admin-crosswalk.csv", None, None,
+                         excluded_path=excluded_path, synthetic=True)
 
-                    import_build("synthetic")
-                    manifest, = connection.execute("SELECT manifest FROM ref_admin.builds").fetchone()
-                    self.assertEqual(manifest["source_id_fields"], {"state": "@fid", "district": "@fid"})
-                    self.assertEqual(manifest["sources"]["excluded"], {
-                        "file": exclusions.name, **fingerprint(exclusions),
-                        "counts": {
-                            "state": {"total": 1, "by_reason": {"disputed": 1}},
-                            "district": {"total": 2, "by_reason": {"disputed": 1, "no_current_district": 1}},
-                        },
-                    })
-                    for lon, expected in (
-                        (70.5, (9001, "Demo State", 9101, "Demo West")),
-                        (71, (9001, "Demo State", 9101, "Demo West")),
-                        (71.5, (9001, "Demo State", 9102, "Demo East")),
-                        (72.5, (9002, "Other Demo State", 9201, "Other Demo District")),
-                        (73.5, (9002, "Other Demo State", None, None)),
-                        (74.5, None),
-                        (80, None),
-                    ):
-                        result = connection.execute(
-                            "SELECT * FROM ref_admin.assign_point('synthetic', %s, 10.5)", (lon,),
-                        ).fetchone()
-                        self.assertEqual(result, expected)
-                    self.assertIsNone(connection.execute(
-                        "SELECT * FROM ref_admin.assign_point('unknown', 70.5, 10.5)"
-                    ).fetchone())
-                    scope, table, func = connection.execute("""
-                        SELECT n.nspacl::text, c.relacl::text, p.proacl::text
-                        FROM pg_namespace n
-                        JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = 'units'
-                        JOIN pg_proc p ON p.pronamespace = n.oid AND p.proname = 'assign_point'
-                        WHERE n.nspname = 'ref_admin'
-                    """).fetchone()
-                    for acl in (scope, table, func):
-                        self.assertNotRegex(acl, r"(^|[,{])=")
-                    self.assertEqual(connection.execute("""
-                        SELECT count(*), max(ST_NDims(geom)) FROM ref_admin.units
-                    """).fetchone(), (5, 2))
-                    with self.assertRaisesRegex(ValueError, "Duplicate or unmapped district source ID"):
-                        import_build("duplicate-attribute", district_id="source_id")
-                    with self.assertRaisesRegex(ValueError, "Duplicate or unmapped state source ID"):
-                        import_build("no-exclusions", excluded_path=None)
-                    invalid = Path(directory) / "invalid.csv"
-                    for line in ("district,0,overlap", "district,3,duplicate", "district,4,"):
-                        invalid.write_text(exclusions.read_text() + line + "\n")
-                        with self.assertRaisesRegex(ValueError, "Exclusions require"):
-                            import_build("invalid-exclusions", excluded_path=invalid)
-                    invalid.write_text(exclusions.read_text() + "district,5,missing\n")
-                    with self.assertRaisesRegex(ValueError, "missing district polygons"):
-                        import_build("missing-exclusion", excluded_path=invalid)
-                    (Path(directory) / "districts.shp").unlink()
-                    shapefile(districts, district_rows[:-1], polygon_z=True)
-                    with self.assertRaisesRegex(ValueError, "missing district polygons"):
-                        import_build("incomplete")
-                    self.assertEqual(connection.execute(
-                        "SELECT source_version FROM ref_admin.builds"
-                    ).fetchall(), [("synthetic",)])
-                finally:
-                    connection.rollback()
+                import_build("synthetic")
+                manifest, = connection.execute("SELECT manifest FROM ref_admin.builds").fetchone()
+                self.assertEqual(manifest["source_id_fields"], {"state": "@fid", "district": "@fid"})
+                self.assertEqual(manifest["sources"]["excluded"], {
+                    "file": exclusions.name, **fingerprint(exclusions),
+                    "counts": {
+                        "state": {"total": 1, "by_reason": {"disputed": 1}},
+                        "district": {"total": 2, "by_reason": {"disputed": 1, "no_current_district": 1}},
+                    },
+                })
+                for lon, expected in (
+                    (70.5, (9001, "Demo State", 9101, "Demo West")),
+                    (71, (9001, "Demo State", 9101, "Demo West")),
+                    (71.5, (9001, "Demo State", 9102, "Demo East")),
+                    (72.5, (9002, "Other Demo State", 9201, "Other Demo District")),
+                    (73.5, (9002, "Other Demo State", None, None)),
+                    (74.5, None),
+                    (80, None),
+                ):
+                    result = connection.execute(
+                        "SELECT * FROM ref_admin.assign_point('synthetic', %s, 10.5)", (lon,),
+                    ).fetchone()
+                    self.assertEqual(result, expected)
+                self.assertIsNone(connection.execute(
+                    "SELECT * FROM ref_admin.assign_point('unknown', 70.5, 10.5)"
+                ).fetchone())
+                self.assertEqual(connection.execute("""
+                    SELECT ordinal, state_lgd_code, district_lgd_code FROM ref_admin.assign_point(
+                        'synthetic', ARRAY[70.5, 73.5, 74.5]::double precision[],
+                        ARRAY[10.5, 10.5, 10.5]::double precision[]
+                    ) ORDER BY ordinal
+                """).fetchall(), [(1, 9001, 9101), (2, 9002, None), (3, None, None)])
+                scope, table, func = connection.execute("""
+                    SELECT n.nspacl::text, c.relacl::text, p.proacl::text
+                    FROM pg_namespace n
+                    JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = 'units'
+                    JOIN pg_proc p ON p.pronamespace = n.oid AND p.proname = 'assign_point'
+                    WHERE n.nspname = 'ref_admin'
+                """).fetchone()
+                for acl in (scope, table, func):
+                    self.assertNotRegex(acl, r"(^|[,{])=")
+                self.assertEqual(connection.execute("""
+                    SELECT count(*), max(ST_NDims(geom)) FROM ref_admin.units
+                """).fetchone(), (5, 2))
+                with self.assertRaisesRegex(ValueError, "Duplicate or unmapped district source ID"):
+                    import_build("duplicate-attribute", district_id="source_id")
+                with self.assertRaisesRegex(ValueError, "Duplicate or unmapped state source ID"):
+                    import_build("no-exclusions", excluded_path=None)
+                invalid = Path(directory) / "invalid.csv"
+                for line in ("district,0,overlap", "district,3,duplicate", "district,4,"):
+                    invalid.write_text(exclusions.read_text() + line + "\n")
+                    with self.assertRaisesRegex(ValueError, "Exclusions require"):
+                        import_build("invalid-exclusions", excluded_path=invalid)
+                invalid.write_text(exclusions.read_text() + "district,5,missing\n")
+                with self.assertRaisesRegex(ValueError, "missing district polygons"):
+                    import_build("missing-exclusion", excluded_path=invalid)
+                (Path(directory) / "districts.shp").unlink()
+                shapefile(districts, district_rows[:-1], polygon_z=True)
+                with self.assertRaisesRegex(ValueError, "missing district polygons"):
+                    import_build("incomplete")
+                self.assertEqual(connection.execute(
+                    "SELECT source_version FROM ref_admin.builds"
+                ).fetchall(), [("synthetic",)])
+
 
 
 if __name__ == "__main__":
