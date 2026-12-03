@@ -40,11 +40,23 @@ SELECT m.hotspot_id, m.anchor_time, m.id, m.observed_at, m.source, m.product,
        CASE WHEN (e.threshold_version, e.reference_version, e.share_method_version)
               = (%(version)s, %(reference_version)s, %(share_method_version)s)
             THEN e.tree_cover_share END AS tree_cover_share,
-       CASE WHEN %(fixed_sites)s THEN fixed_heat_cell(m.geom) END AS heat_cell
+       CASE WHEN %(fixed_sites)s THEN fixed_heat_cell(m.geom) END AS heat_cell,
+       {admin_fields}
 FROM members m
 LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.id, m.observed_at)
     AND e.observed_at >= %(link_start)s AND e.observed_at < %(link_end)s
+{admin_join}
 ORDER BY m.hotspot_id, m.id
+"""
+
+ADMIN_FIELDS = ("state", "state_lgd_code", "district", "district_lgd_code")
+ADMIN_LOOKUP = """
+LEFT JOIN LATERAL (
+    SELECT state_name, state_lgd_code, district_name, district_lgd_code
+    FROM fire_map_admin_assignments a
+    WHERE (a.detection_id, a.observed_at, a.source_version) = (m.hotspot_id, m.anchor_time, %(admin_version)s)
+    LIMIT 1
+) admin ON true
 """
 
 POINT_FIELDS = (
@@ -86,13 +98,19 @@ def representative_rank(row):
     return row["in_tree_cover"] is None, preference, row["id"]
 
 
-def observations(db, start, end, threshold, sites, mask, sentinel_years):
+def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None):
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
-                  link_end=end + LINK_WINDOW, sources=list(SOURCES), fixed_sites=bool(sites))
+                  link_end=end + LINK_WINDOW, sources=list(SOURCES), fixed_sites=bool(sites), admin_version=admin_version)
     fixed = set(sites)
+    sql = OBSERVATIONS.format(
+        admin_fields=("admin.state_name AS state, admin.state_lgd_code::text, "
+                      "admin.district_name AS district, admin.district_lgd_code::text"
+                      if admin_version else ", ".join(f"NULL::text AS {field}" for field in ADMIN_FIELDS)),
+        admin_join=ADMIN_LOOKUP if admin_version else "",
+    )
     with db.cursor("fire_map_observations", row_factory=dict_row) as cursor:
         cursor.itersize = 8192
-        cursor.execute(OBSERVATIONS, params)
+        cursor.execute(sql, params)
         for hotspot_id, linked in groupby(cursor, key=lambda row: row["hotspot_id"]):
             records = list(linked)
             covered = [row for row in records if intersects_xy(mask, row["longitude"], row["latitude"])]
@@ -109,7 +127,7 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years):
                 sentinel_years.update(row["observed_at"].year for row in records if row["source"] == "cdse")
                 point = {
                     field: (None if isinstance(best[field], float) and not math.isfinite(best[field]) else best[field])
-                    for field in POINT_FIELDS
+                    for field in (*POINT_FIELDS, *ADMIN_FIELDS)
                 }
                 point.update(
                     hotspot_id=str(hotspot_id), observed_at=best["anchor_time"],
@@ -118,7 +136,6 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years):
                          "satellite": row["satellite"], "observed_at": utc_text(row["observed_at"])}
                         for row in records
                     ]),
-                    state=None, state_lgd_code=None, district=None, district_lgd_code=None,
                 )
             yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
 

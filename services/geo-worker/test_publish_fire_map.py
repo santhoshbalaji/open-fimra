@@ -7,14 +7,19 @@ import os
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import psycopg
 import pyarrow.parquet as pq
 from osgeo import gdal
 from psycopg.rows import dict_row
+from psycopg.sql import Identifier, SQL
+
+from admin_assignment import admin_available, assign_admin_day
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import product_satellites, satellite_name
@@ -81,6 +86,28 @@ def link(db, alias, stamp, primary, anchor):
 def changes(version):
     with gzip.open(version / "changes.ndjson.gz", "rt", encoding="utf-8") as file:
         return [json.loads(line) for line in file]
+
+
+def synthetic_admin_version(db, version, district_name):
+    db.execute("INSERT INTO ref_admin.builds (source_version, manifest) VALUES (%s, '{}')", (version,))
+    db.execute("""
+        INSERT INTO ref_admin.units (source_version, level, lgd_code, name, state_lgd_code, geom)
+        VALUES (%s, 'state', 9001, 'Demo State', NULL, ST_Multi(ST_MakeEnvelope(73, 13, 85, 27, 4326))),
+               (%s, 'district', 9101, %s, 9001, ST_Multi(ST_MakeEnvelope(74, 14, 80, 27, 4326)))
+    """, (version, version, district_name))
+    db.execute("""
+        INSERT INTO ref_admin.unit_parts SELECT source_version, level, lgd_code, geom
+        FROM ref_admin.units WHERE source_version = %s
+    """, (version,))
+
+
+@contextmanager
+def database_role(db, role):
+    db.execute(SQL("SET ROLE {}").format(Identifier(role)))
+    try:
+        yield
+    finally:
+        db.execute("RESET ROLE")
 
 
 class PublicationUnitTests(unittest.TestCase):
@@ -160,6 +187,122 @@ class PublicationUnitTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
 class PublicationIntegration(unittest.TestCase):
+    def test_versioned_admin_assignments_and_archive_reuse(self):
+        with tempfile.TemporaryDirectory() as tmp, database() as db:
+            root = Path(tmp)
+            cutoff = NOW.replace(month=2)
+            stamp = cutoff - timedelta(hours=1)
+            threshold(db, "admin-test")
+            db.execute("SELECT ensure_detection_partition('2026-02-01')")
+            # Include a detection with no revision from before migration 49.
+            inside = insert(db, "admin-inside", stamp, 79, 22, 90)
+            db.execute("DELETE FROM fire_map_publish_days WHERE relation = 'detections' AND day = %s", (stamp.date(),))
+
+            def run(moment, version=None):
+                return root / "v" / publish(db, root, moment, MASK, POLICY, admin_source_version=version,
+                                            day_count=8, month_count=1)
+
+            def map_properties(version):
+                return {p["properties"]["hotspot_id"]: p["properties"]
+                        for p in read_json(version / "hotspots-24h.geojson")["features"]}
+
+            baseline = run(cutoff, "synthetic-admin-1")
+            self.assertNotIn("state", map_properties(baseline)[str(inside)])
+            db.execute(Path("/admin.sql").read_text())
+            self.assertEqual(run(cutoff, "unloaded-version"), baseline)
+            synthetic_admin_version(db, "synthetic-admin-1", "Demo District")
+            synthetic_admin_version(db, "synthetic-admin-2", "Revised Demo District")
+
+            suffix = uuid4().hex
+            publisher, enrichment = f"test_publisher_{suffix}", f"test_enrichment_{suffix}"
+            for role in (publisher, enrichment):
+                db.execute(SQL("CREATE ROLE {}").format(Identifier(role)))
+                self.addCleanup(self.drop_admin_test_role, role)
+            grants = Path("/admin-runtime-grants.sql").read_text()
+            db.execute(grants.replace("fimra_public_publisher", publisher).replace("fimra_public_enrichment", enrichment))
+            for role in (publisher, enrichment):
+                with database_role(db, role):
+                    for table in ("builds", "units", "unit_parts"):
+                        self.assertFalse(db.execute("SELECT has_table_privilege(%s, 'SELECT') AS allowed",
+                                                    (f"ref_admin.{table}",)).fetchone()["allowed"])
+                    self.assertTrue(admin_available(db, "synthetic-admin-1"))
+                    self.assertFalse(admin_available(db, "unloaded-version"))
+                    self.assertEqual(db.execute("""
+                        SELECT has_function_privilege(
+                            'ref_admin.assign_point(text,double precision,double precision)', 'EXECUTE'
+                        ) AS allowed
+                    """).fetchone()["allowed"], role == enrichment)
+
+            def assign(version):
+                with database_role(db, enrichment):
+                    while assign_admin_day(db, version) is not None:
+                        pass
+
+            assign("synthetic-admin-1")
+            with database_role(db, publisher):
+                v1 = run(cutoff, "synthetic-admin-1")
+            self.assertEqual(map_properties(v1)[str(inside)]["district"], "Demo District")
+
+            # A newer preferred member lies on the other side of the district.
+            alias = insert(db, "admin-standard", stamp, 81, 22, 90, product="VIIRS_NOAA20_SP")
+            link(db, alias, stamp, inside, stamp)
+            state_only = insert(db, "admin-state-only", stamp, 82, 22, 90)
+            outside = insert(db, "admin-outside", stamp, 86, 22, 90)
+            with database_role(db, publisher), self.assertRaisesRegex(ValueError, "still preparing archive"):
+                run(cutoff, "synthetic-admin-2")
+            self.assertEqual(read_json(root / "latest.json")["version"], v1.name)
+            assign("synthetic-admin-2")
+            # A completed no-match is cached too, and the linked alias has no row.
+            saved = db.execute("""
+                SELECT detection_id, district_name, state_name, xmin::text
+                FROM fire_map_admin_assignments WHERE source_version = %s AND observed_at = %s ORDER BY detection_id
+            """, ("synthetic-admin-2", stamp)).fetchall()
+            self.assertEqual([(p["detection_id"], p["state_name"], p["district_name"]) for p in saved], [
+                (inside, "Demo State", "Revised Demo District"), (state_only, "Demo State", None), (outside, None, None),
+            ])
+            with database_role(db, publisher):
+                v2 = run(cutoff + timedelta(minutes=5), "synthetic-admin-2")
+            props = map_properties(v2)
+            self.assertEqual(tuple(props[str(inside)][key] for key in ("state", "state_lgd_code", "district", "district_lgd_code")),
+                             ("Demo State", "9001", "Revised Demo District", "9101"))
+            self.assertIsNone(props[str(state_only)].get("district"))
+            self.assertIsNone(props[str(outside)].get("state"))
+            metadata = read_json(v2 / "rights.json")
+            self.assertEqual(metadata["administrative_assignment"]["source_version"], "synthetic-admin-2")
+            self.assertIn("survey_of_india", metadata["datasets"]["hotspot_points"])
+            self.assertIn("lgd", metadata["datasets"]["point_changes"])
+            self.assertEqual({item["op"] for item in changes(v2)}, {"updated", "added"})
+
+            assign("synthetic-admin-2")
+            with database_role(db, publisher):
+                idle = run(cutoff + timedelta(minutes=10), "synthetic-admin-2")
+            self.assertEqual(changes(idle), [])
+            for period in ("daily/2026-02-16", "monthly/2026-02"):
+                for name in ("points.csv", "README.txt"):
+                    self.assertFalse((v1 / period / name).samefile(v2 / period / name))
+                    self.assertTrue((v2 / period / name).samefile(idle / period / name))
+                readme = (v2 / period / "README.txt").read_text()
+                self.assertIn("No Survey of India geometry is published", readme)
+                self.assertIn("reported under their former district", readme)
+
+            # A late insert on a previously assigned day only fills its new key.
+            late = insert(db, "admin-late", stamp, 79, 22, 90)
+            assign("synthetic-admin-2")
+            with database_role(db, publisher):
+                incremental = run(cutoff + timedelta(minutes=15), "synthetic-admin-2")
+            self.assertEqual([item["point"]["hotspot_id"] for item in changes(incremental)], [str(late)])
+            self.assertEqual(db.execute("""
+                SELECT detection_id, district_name, state_name, xmin::text FROM fire_map_admin_assignments
+                WHERE source_version = %s AND observed_at = %s AND detection_id <> %s ORDER BY detection_id
+            """, ("synthetic-admin-2", stamp, late)).fetchall(), saved)
+
+    @staticmethod
+    def drop_admin_test_role(role):
+        with database() as db:
+            name = Identifier(role)
+            db.execute(SQL("DROP OWNED BY {}").format(name))
+            db.execute(SQL("DROP ROLE {}").format(name))
+
     def test_policy_revisions_and_atomic_retention(self):
         with tempfile.TemporaryDirectory() as tmp, database() as db:
             root = Path(tmp)

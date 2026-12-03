@@ -79,6 +79,8 @@ arm64 Mac, set `FIMRA_PUBLIC_DB_IMAGE=imresamu/postgis:17-3.5`. The host
 loopback port is `18205` unless `FIMRA_PUBLIC_WEB_PORT` is set. Enable the
 approved feeds in the env file. The reference data and mask must be in place
 for enrichment and publishing to start. See the [geo worker guide](../services/geo-worker/README.md#publishing).
+To publish state and district names and codes, [load the private reference
+and configure the two worker roles](../tools/reference-data/README.md#load-and-activate-on-the-public-stack).
 
 From the repository root on the launch host, use Docker Compose 2.24.4 or
 newer. The second Compose file selects the data-only Caddy config and removes

@@ -552,7 +552,10 @@ publisher-test publisher-benchmark: | worktree-db-owned
 	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(call database-url,$(PUBLISHER_DB))" up
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
 	$(GEO_COMPOSE) build geo-worker
-	$(GEO_COMPOSE) run --rm --no-deps -e PGDATABASE=$(PUBLISHER_DB) -e FIMRA_PUBLISHER_TEST=$@ geo-worker python -m unittest -v test_publish_fire_map
+	$(GEO_COMPOSE) run --rm --no-deps -e PGDATABASE=$(PUBLISHER_DB) -e FIMRA_PUBLISHER_TEST=$@ \
+		-v "$(CURDIR)/tools/reference-data/admin.sql:/admin.sql:ro" \
+		-v "$(CURDIR)/deploy/compose/public/admin-runtime-grants.sql:/admin-runtime-grants.sql:ro" \
+		geo-worker python -m unittest -v test_publish_fire_map
 else
 publisher-test publisher-benchmark:
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2

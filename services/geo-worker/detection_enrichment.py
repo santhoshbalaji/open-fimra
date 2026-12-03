@@ -14,6 +14,7 @@ import shapely
 from osgeo import gdal, osr
 from psycopg.rows import dict_row
 
+from admin_assignment import admin_available, assign_admin_day
 from calibrate_tree_cover import calibrate
 from fixed_heat import find_sites
 from footprint_raster import NODATA, SHARE_METHOD, TREE, tree_cover_share
@@ -254,6 +255,16 @@ def run_batches(batch):
 
 
 def run_once(conn, args):
+    if args.command == "admin":
+        if not admin_available(conn, args.admin_version):
+            raise ValueError("Set FIMRA_ADMIN_SOURCE_VERSION to a loaded administrative version")
+        def batch():
+            while (count := assign_admin_day(conn, args.admin_version)) is not None:
+                if count:
+                    return count
+            return 0
+        run_batches(batch)
+        return
     if args.command == "footprints":
         while bootstrap_batch(conn, args.batch_size):
             pass
@@ -294,10 +305,14 @@ def watch(conn, args):
                         current_path = path
                     bootstrap = bootstrap_batch(conn, args.batch_size)
                     footprints = footprint_batch(conn, args.batch_size)
+                    admin = (assign_admin_day(conn, args.admin_version)
+                             if admin_available(conn, args.admin_version) else None)
                     threshold = active_threshold(conn, current)
                     shares = share_batch(conn, raster, current, threshold, args.batch_size)
-                    if bootstrap or footprints or shares:
-                        print(f"Enriched {footprints:,} footprints and {shares:,} shares ({current})", flush=True)
+                    if bootstrap or footprints or shares or admin is not None:
+                        if bootstrap or footprints or shares or admin:
+                            print(f"Enriched {footprints:,} footprints and {shares:,} shares ({current}), "
+                                  f"{admin or 0:,} administrative assignments", flush=True)
                         continue
             time.sleep(30)
     finally:
@@ -331,9 +346,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-size", type=bounded_int(1, 5000), default=1000)
     parser.add_argument("--reference-dir", default=os.environ.get("FIMRA_REFERENCE_DIR"))
+    parser.set_defaults(admin_version=os.environ.get("FIMRA_ADMIN_SOURCE_VERSION"))
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("footprints", help="store new and historical satellite footprints")
     commands.add_parser("shares", help="update tree-cover shares and classifications for the current versions")
+    commands.add_parser("admin", help="assign new and historical hotspots for the pinned administrative version")
     commands.add_parser("watch", help="process new detections and changes to reference or threshold versions")
     report = commands.add_parser("calibrate", help="report FIRMS standard-processing threshold candidates")
     fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
@@ -348,7 +365,7 @@ def main():
     setting.add_argument("--version", required=True)
     setting.add_argument("--threshold", required=True, type=percent)
     args = parser.parse_args()
-    if args.command != "footprints" and not args.reference_dir:
+    if args.command not in ("footprints", "admin") and not args.reference_dir:
         parser.error("set FIMRA_REFERENCE_DIR or pass --reference-dir")
     if args.command in ("calibrate", "fixed-heat") and args.start >= args.until:
         parser.error("--until must be after --from")

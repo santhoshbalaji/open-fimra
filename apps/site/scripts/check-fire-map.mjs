@@ -271,7 +271,9 @@ export async function checkFireMap({ browser, axe, sizes }) {
     assert.match(page.url(), /hotspot=2/);
     assert.equal(await second.getAttribute("aria-pressed"), "true");
     await page.getByText("State and district tree-cover counts in view").click();
+    await page.getByText(/^Demo State ·/).waitFor();
     await page.getByText(/^Demo District ·/).waitFor();
+    await page.locator("button[data-hotspot]").getByText("Demo District", { exact: true }).first().waitFor();
 
     await page.getByLabel("Source", { exact: true }).selectOption("lsasaf");
     await page.locator("[data-map-state=no-results]").waitFor();

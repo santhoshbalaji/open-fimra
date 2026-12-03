@@ -10,18 +10,22 @@ from shapely.geometry import box
 
 from admin import load
 from basemap import spatial_ref
+from sources import fingerprint
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-def shapefile(path, rows):
+def shapefile(path, rows, *, polygon_z=False):
     with gdal.GetDriverByName("ESRI Shapefile").Create(str(path), 0, 0, 0, gdal.GDT_Unknown) as source:
-        layer = source.CreateLayer(path.stem, spatial_ref(4326), ogr.wkbPolygon)
+        layer = source.CreateLayer(path.stem, spatial_ref(4326), ogr.wkbPolygon25D if polygon_z else ogr.wkbPolygon)
         layer.CreateField(ogr.FieldDefn("source_id", ogr.OFTString))
         for source_id, polygon in rows:
             feature = ogr.Feature(layer.GetLayerDefn())
             feature.SetField("source_id", source_id)
-            feature.SetGeometry(ogr.CreateGeometryFromWkb(polygon.wkb))
+            shape = ogr.CreateGeometryFromWkb(polygon.wkb)
+            if polygon_z:
+                shape.Set3D(True)
+            feature.SetGeometry(shape)
             layer.CreateFeature(feature)
 
 
@@ -30,23 +34,38 @@ class AdminTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             states = Path(directory) / "states.shp"
             districts = Path(directory) / "districts.shp"
-            shapefile(states, [("s1", box(70, 10, 72, 11)), ("s2", box(72, 10, 73, 11))])
-            shapefile(districts, [
-                ("d1", box(70, 10, 71, 11)), ("d2", box(71, 10, 72, 11)), ("d3", box(72, 10, 73, 11)),
-            ])
+            shapefile(states, [("0", box(70, 10, 72, 11)), ("1", box(72, 10, 74, 11)),
+                               ("2", box(74, 10, 75, 11))])
+            district_rows = [
+                ("0", box(70, 10, 71, 11)), ("0", box(71, 10, 72, 11)), ("2", box(72, 10, 73, 11)),
+                ("2", box(74, 10, 75, 11)), ("4", box(73, 10, 74, 11)),
+            ]
+            shapefile(districts, district_rows, polygon_z=True)
+            exclusions = FIXTURES / "admin-excluded.csv"
             with psycopg.connect(os.environ["FIMRA_REFERENCE_DATABASE_URL"]) as connection:
                 try:
-                    def import_build(version):
-                        load(connection, version, states, districts, "source_id", "source_id",
+                    def import_build(version, excluded_path=exclusions, district_id="@fid"):
+                        load(connection, version, states, districts, "@fid", district_id,
                              FIXTURES / "admin-lgd.csv", FIXTURES / "admin-crosswalk.csv", None, None,
-                             synthetic=True)
+                             excluded_path=excluded_path, synthetic=True)
 
                     import_build("synthetic")
+                    manifest, = connection.execute("SELECT manifest FROM ref_admin.builds").fetchone()
+                    self.assertEqual(manifest["source_id_fields"], {"state": "@fid", "district": "@fid"})
+                    self.assertEqual(manifest["sources"]["excluded"], {
+                        "file": exclusions.name, **fingerprint(exclusions),
+                        "counts": {
+                            "state": {"total": 1, "by_reason": {"disputed": 1}},
+                            "district": {"total": 2, "by_reason": {"disputed": 1, "no_current_district": 1}},
+                        },
+                    })
                     for lon, expected in (
                         (70.5, (9001, "Demo State", 9101, "Demo West")),
                         (71, (9001, "Demo State", 9101, "Demo West")),
                         (71.5, (9001, "Demo State", 9102, "Demo East")),
                         (72.5, (9002, "Other Demo State", 9201, "Other Demo District")),
+                        (73.5, (9002, "Other Demo State", None, None)),
+                        (74.5, None),
                         (80, None),
                     ):
                         result = connection.execute(
@@ -65,8 +84,23 @@ class AdminTest(unittest.TestCase):
                     """).fetchone()
                     for acl in (scope, table, func):
                         self.assertNotRegex(acl, r"(^|[,{])=")
+                    self.assertEqual(connection.execute("""
+                        SELECT count(*), max(ST_NDims(geom)) FROM ref_admin.units
+                    """).fetchone(), (5, 2))
+                    with self.assertRaisesRegex(ValueError, "Duplicate or unmapped district source ID"):
+                        import_build("duplicate-attribute", district_id="source_id")
+                    with self.assertRaisesRegex(ValueError, "Duplicate or unmapped state source ID"):
+                        import_build("no-exclusions", excluded_path=None)
+                    invalid = Path(directory) / "invalid.csv"
+                    for line in ("district,0,overlap", "district,3,duplicate", "district,4,"):
+                        invalid.write_text(exclusions.read_text() + line + "\n")
+                        with self.assertRaisesRegex(ValueError, "Exclusions require"):
+                            import_build("invalid-exclusions", excluded_path=invalid)
+                    invalid.write_text(exclusions.read_text() + "district,5,missing\n")
+                    with self.assertRaisesRegex(ValueError, "missing district polygons"):
+                        import_build("missing-exclusion", excluded_path=invalid)
                     (Path(directory) / "districts.shp").unlink()
-                    shapefile(districts, [("d1", box(70, 10, 71, 11))])
+                    shapefile(districts, district_rows[:-1], polygon_z=True)
                     with self.assertRaisesRegex(ValueError, "missing district polygons"):
                         import_build("incomplete")
                     self.assertEqual(connection.execute(

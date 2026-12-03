@@ -109,15 +109,18 @@ server database. Development uses synthetic inputs.
 
 1. From the [Survey of India Online Maps catalog](https://onlinemaps.surveyofindia.gov.in/Digital_Product_Show.aspx/Home.aspx),
    download **Administrative Boundary Database, Entire country Upto Distt. level
-   with HQ**, product **OVSF/1M/7**, a nationwide 1:1,000,000 shapefile product
-   listed at ₹0. The [portal guide](https://onlinemaps.surveyofindia.gov.in/User_Manual/User_Guide_online_maps_portal.pdf)
+   with HQ**, product **OVSF/1M/7**, when available. **Administrative Boundary
+   Database, Entire country Upto Taluk level with HQ**, product **OVSF/1M/6**,
+   is also accepted. Both are nationwide 1:1,000,000 shapefile products.
+   For the taluk-level product use only `STATE_BOUNDARY.shp` and
+   `DISTRICT_BOUNDARY.shp`. The [portal guide](https://onlinemaps.surveyofindia.gov.in/User_Manual/User_Guide_online_maps_portal.pdf)
    describes sign-in and download. Extract the state/UT and district polygon
    shapefiles with their `.shp`, `.shx`, `.dbf`, `.prj`, and `.cpg` files
    where provided. Record the release, retrieval date, and stable ID field
    in each shapefile. Keep the original archive and its terms privately.
    The [cart terms](https://onlinemaps.surveyofindia.gov.in/addtocart.aspx)
    require Survey of India attribution, compliance with the geospatial
-   guidelines and National Geospatial Policy, and restrict sharing with foreign
+   guidelines (2021) and National Geospatial Policy (2022), and restrict sharing with foreign
    individuals and entities except as permitted by law. Use the geometry
    solely for server-side point assignment. Keep it out of snapshots, browser
    assets, and development and shared databases.
@@ -132,24 +135,58 @@ server database. Development uses synthetic inputs.
    **Local Government Directory, Ministry of Panchayati Raj, Government of India**.
    The Copyright Policy in the [LGD home page footer](https://lgdirectory.gov.in/)
    allows accurate reproduction with prominent attribution and excludes
-   third-party content from that permission.
+   third-party content from that permission. Include exactly the LGD units
+   mapped by the reviewed crosswalk. Omit current districts with no polygon.
 3. Provide a reviewed UTF-8 crosswalk with header
    `level,source_id,lgd_code`. Reference the stable source ID from each
-   shapefile and the matching LGD code. Use a row per feature, including when
-   its source ID is already the LGD code. Use one feature per state/UT or
-   district, with multipart geometry when appropriate. Reconcile naming,
-   boundary vintages and reorganisations before loading. The loader rejects
-   duplicate, missing and unmatched IDs or codes instead of guessing by name.
+   shapefile and the matching LGD code. With `@fid`, use the OGR feature ID
+   from that exact shapefile, which can change if features are rewritten or
+   reordered. The taluk-level district layer can repeat `OBJECTID`, and
+   `DIST_LGD` contains Census 2011 codes for older districts. Use the reviewed
+   crosswalk as the only source of LGD codes. Use one feature per mapped
+   state/UT or district, with multipart geometry when appropriate. Reconcile
+   naming, boundary vintages and reorganisations before loading.
+4. List polygons to skip, including disputed areas and polygons without a
+   current LGD unit, in an optional UTF-8 CSV with header `level,source_id,reason`.
+   Use the same IDs as the crosswalk and give a reason for each exclusion.
+   Every feature must appear exactly once across the crosswalk and exclusions.
+   The loader rejects duplicate, missing and unmatched IDs or codes.
 
 The loader uses a transaction and keeps each imported version and its source
 manifest in `ref_admin`. The manifest records checksums for the exact
-shapefile components, normalised LGD CSV and reviewed crosswalk. Keep the
-original exports and archives alongside those inputs for audit. Preinstall
-PostGIS in `public` and run as the private schema owner. Supply
-`FIMRA_REFERENCE_DATABASE_URL` through the deployment's secret environment.
-For a Docker deployment, attach the geo-worker image to the private database
-network and mount the inputs read-only. For example, from this repository
-on the deployment host:
+shapefile components, LGD CSV, crosswalk and exclusions file. It also
+records the ID fields and exclusion counts by level and reason. Keep the
+original exports and archives alongside those inputs for audit.
+
+### Load and activate on the public stack
+
+Use the public production Compose project and its private env file.
+The loader runs as the private schema owner in the `fimra_public` database
+on `public-db`. On the stock public deployment use the `fimra_public`
+database owner. Export its connection URL as
+`FIMRA_REFERENCE_DATABASE_URL` from the deployment's secret environment.
+Set `PRIVATE_REFERENCE_INPUTS` to the directory with the shapefile
+components and the three prepared CSVs. Set `ADMIN_VERSION` to a unique
+release ID safe to include in public metadata. Set `SOI_RETRIEVED` and
+`LGD_RETRIEVED` to the respective retrieval dates in ISO `YYYY-MM-DD`.
+
+Run the following from the repository root on the public data host with
+`PUBLIC_ENV` pointing to the existing env file.
+
+```sh
+public() {
+  docker compose -p "${PUBLIC_PROJECT:-open-fimra-public}" --env-file "$PUBLIC_ENV" \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    --profile enrichment --profile publishing "$@"
+}
+public stop public-enrichment public-publisher
+public run --rm --build public-migrate
+make reference-image
+PRIVATE_DB_NETWORK="${PUBLIC_PROJECT:-open-fimra-public}-ingest"
+```
+
+The API keeps serving the last complete snapshot during setup. Run the
+loader with the exact input file names, adjusting them if needed.
 
 ```sh
 docker run --rm --network "$PRIVATE_DB_NETWORK" \
@@ -158,31 +195,53 @@ docker run --rm --network "$PRIVATE_DB_NETWORK" \
   --volume "$PRIVATE_REFERENCE_INPUTS:/inputs:ro" \
   --entrypoint python open-fimra-reference-tools /tool/admin.py \
   --source-version "$ADMIN_VERSION" \
-  --states /inputs/states.shp --districts /inputs/districts.shp \
-  --state-id-field "$SOI_STATE_ID_FIELD" --district-id-field "$SOI_DISTRICT_ID_FIELD" \
-  --lgd /inputs/lgd.csv --crosswalk /inputs/crosswalk.csv \
+  --states /inputs/STATE_BOUNDARY.shp --districts /inputs/DISTRICT_BOUNDARY.shp \
+  --state-id-field @fid --district-id-field @fid \
+  --lgd /inputs/lgd.csv --crosswalk /inputs/crosswalk.csv --excluded /inputs/excluded.csv \
   --soi-retrieved "$SOI_RETRIEVED" --lgd-retrieved "$LGD_RETRIEVED"
 ```
 
-Retrieval dates use ISO `YYYY-MM-DD`. Pin the administrative version separately
-from the public asset version. The publisher's lookup role needs schema usage
-and execution of the names-and-codes function. The shape tables have no public
-grants. Replace `fimra_reference_reader` below with the publisher's server role.
+On the first setup create two login roles. In an interactive owner session
+(`public exec public-db psql -U fimra_public -d fimra_public`), set a
+different password for each with `\password`.
 
 ```sql
-GRANT USAGE ON SCHEMA ref_admin TO fimra_reference_reader;
-GRANT EXECUTE ON FUNCTION ref_admin.assign_point(text, double precision, double precision)
-    TO fimra_reference_reader;
-
-SELECT * FROM ref_admin.assign_point($1, $2, $3);
+CREATE ROLE fimra_public_enrichment LOGIN;
+CREATE ROLE fimra_public_publisher LOGIN;
+\password fimra_public_enrichment
+\password fimra_public_publisher
 ```
 
-Bind the source version, longitude and latitude in that order. An outside
-point returns no row. A state without a covering district returns null
-district fields. A shared edge prefers an interior match, then the lowest LGD
-code. Districts are looked up only within the chosen state. Publish only the
-returned names and codes for the state and district summaries in slices 1.3
-and 1.4.
+Apply the grants as the database owner.
+
+```sh
+public exec -T public-db psql -v ON_ERROR_STOP=1 -U fimra_public -d fimra_public \
+  < deploy/compose/public/admin-runtime-grants.sql
+```
+
+Set these in `PUBLIC_ENV`. Use URL-encoded passwords in the database URLs.
+
+```dotenv
+FIMRA_ADMIN_SOURCE_VERSION=<the same value as ADMIN_VERSION>
+FIMRA_PUBLIC_ENRICHMENT_DATABASE_URL=postgres://fimra_public_enrichment:<password>@public-db:5432/fimra_public?sslmode=disable
+FIMRA_PUBLIC_PUBLISHER_DATABASE_URL=postgres://fimra_public_publisher:<password>@public-db:5432/fimra_public?sslmode=disable
+```
+
+Build the worker images, prefill assignments, then recreate both services.
+
+```sh
+public build public-enrichment public-publisher
+public run --rm --no-deps public-enrichment python detection_enrichment.py admin
+public up -d --no-deps public-enrichment public-publisher
+```
+
+Enrichment reads the assignment function and writes names and codes to the
+cache. The publisher reads the cache and can check that the version exists.
+Neither role has access to the private shape tables. An outside point returns
+no assignment. A state without a covering district has empty district fields.
+At shared edges an interior match takes precedence, then the lowest LGD code.
+Districts are looked up only within the chosen state. Clear the version pin
+to publish empty administrative fields again.
 
 To exercise the loader with synthetic inputs, set up an owned shared-stack
 worktree as described in [CONTRIBUTING.md](../../CONTRIBUTING.md), then run

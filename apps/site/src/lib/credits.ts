@@ -1,6 +1,10 @@
 export const source = "https://github.com/santhoshbalaji/open-fimra";
 export const firms = "https://www.earthdata.nasa.gov/data/tools/firms";
 export const wc = "https://esa-worldcover.org/en/data-access";
+export const surveyOfIndia = "https://onlinemaps.surveyofindia.gov.in/addtocart.aspx";
+export const lgd = "https://lgdirectory.gov.in/copyRightPolicy.do";
+export const lgdCredit = "Local Government Directory, Ministry of Panchayati Raj, Government of India";
+export const adminFieldLimits = "Fields can be empty in disputed inter-state areas, outside the mapped polygons, or where there is no current LGD district. Where the former district is mapped, hotspots in districts created after the boundary release are reported under their former district.";
 export const blackMarble = "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/";
 export const independence = "Open FIMRA is an independent open-source project. It is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India, the National Remote Sensing Centre, NASA, NOAA, ESA, the European Union or EUMETSAT.";
 export const officialGuidance = "For official guidance, consult the responsible authorities.";

@@ -18,6 +18,28 @@ FIRMS_ACKNOWLEDGEMENT = (
 TREE_COVER_LABEL = "Tree cover (ESA WorldCover 2021)"
 MASK_VERSION = "natural-earth-5.1.2-india-pov"
 MASK_SHA256 = "3e67a5a6ddeff3247ca8400cd2514fd4a5ac6e5432823b25d610a7028597d45f"
+ADMIN_ASSIGNMENT = (
+    "State and district labels use the point from the hotspot's first linked observation. "
+    "Fields can be empty in disputed inter-state areas, outside the mapped polygons, or where "
+    "there is no current Local Government Directory district. Where the former district is mapped, "
+    "hotspots in districts created after the boundary release are reported under their former district."
+)
+ADMIN_SOURCES = [
+    {
+        "id": "survey_of_india", "dataset": "Survey of India", "terms": "Restricted sharing",
+        "url": "https://www.surveyofindia.gov.in/",
+        "terms_url": "https://onlinemaps.surveyofindia.gov.in/addtocart.aspx",
+        "credit": "Boundary data by the Survey of India.",
+        "use": "Used on the server to assign state and district. No Survey of India geometry is published.",
+    },
+    {
+        "id": "lgd", "dataset": "Local Government Directory", "terms": "LGD Copyright Policy",
+        "url": "https://lgdirectory.gov.in/",
+        "terms_url": "https://lgdirectory.gov.in/copyRightPolicy.do",
+        "credit": "Local Government Directory, Ministry of Panchayati Raj, Government of India.",
+        "use": "State and district names and LGD codes in point records.",
+    },
+]
 
 UPSTREAM = [
     {
@@ -69,7 +91,7 @@ def sentinel_credit(years):
     return f"Contains modified Copernicus Sentinel data {period}."
 
 
-def download_readme(sentinel_years):
+def download_readme(sentinel_years, admin_version=None):
     lines = [
         CREDIT, "", NOTICE, "",
         f"Open FIMRA's own derived data are licensed under {LICENSE} ({CC_BY}).",
@@ -86,22 +108,30 @@ def download_readme(sentinel_years):
         else:
             credit = item["credit"]
         lines.append(f"- {credit} {item.get('citation_url', item['url'])}")
-    lines.extend(("", f"Full credits and source terms: {RIGHTS_URL}"))
+    if admin_version:
+        lines.extend(f"- {item['credit']} {item['use']} {item['url']}" for item in ADMIN_SOURCES)
+        lines.extend(("", f"Administrative reference version {admin_version}.", ADMIN_ASSIGNMENT))
+    lines.extend(("", f"Full credits and source terms at {RIGHTS_URL}"))
     return "\n".join(lines) + "\n"
 
 
-def rights(sentinel_years):
+def rights(sentinel_years, admin_version=None):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = observations + ["worldcover", "natural_earth"]
+    point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
+    upstream = [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
+                for item in UPSTREAM]
+    if admin_version:
+        upstream.extend(ADMIN_SOURCES)
     return {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
-        "upstream": [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
-                     for item in UPSTREAM],
+        "upstream": upstream,
+        "administrative_assignment": {"source_version": admin_version, "note": ADMIN_ASSIGNMENT} if admin_version else None,
         "datasets": {
-            "hotspot_points": classified,
+            "hotspot_points": point_sources,
             "h3_counts": classified,
-            "point_changes": classified,
+            "point_changes": point_sources,
             "source_freshness": observations,
         },
     }
