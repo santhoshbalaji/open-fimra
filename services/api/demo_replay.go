@@ -339,7 +339,7 @@ func (r *operationsReplay) observation(source, ref, instrument string, at time.T
 		Source: source, Product: demoProduct, Kind: runImport, WorkspaceID: &r.workspace, WorkspaceOnly: true,
 	},
 		func(context.Context) ([]firms.Observation, error) {
-			return []firms.Observation{{Satellite: "N", Instrument: instrument, Longitude: lon, Latitude: lat,
+			return []firms.Observation{{Satellite: demoSatellite, Instrument: instrument, Longitude: lon, Latitude: lat,
 				ObservedAt: at, Raw: map[string]string{"externalAlertRef": ref}}}, nil
 		})
 	var id string

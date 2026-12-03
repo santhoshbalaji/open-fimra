@@ -126,7 +126,7 @@ api-test-integration: export FIMRA_TEST_PUSH_URL := http://127.0.0.1:$(FIMRA_NTF
 GDAL_IMAGE ?= $(shell sed -n 's/^FROM \(ghcr.io\/osgeo\/gdal:[^ ]*\).*/\1/p' services/geo-worker/Dockerfile)
 api-test-integration: export FIMRA_GIS_OGR_IMAGE := $(GDAL_IMAGE)
 ingest-fixture: export FIMRA_FIXTURE_FILE := $(if $(FILE),$(if $(filter /%,$(FILE)),$(FILE),$(CURDIR)/$(FILE)))
-ingest-fixture: export FIMRA_FIXTURE_PRODUCT := $(or $(PRODUCT),VIIRS_SNPP_NRT)
+ingest-fixture: export FIMRA_FIXTURE_PRODUCT := $(or $(PRODUCT),VIIRS_NOAA20_NRT)
 
 # Backfill settings. FROM and TO are UTC days in YYYY-MM-DD form, both included.
 WORKSPACE ?= demo
@@ -318,7 +318,7 @@ backfill-queue: ## Queue a FIRMS backfill job for the running API given FROM, TO
 
 backfill-demo: ## Backfill the demo workspace from the synthetic standard-processing fixtures; safe to repeat
 	cd services/api && go run . backfill-firms -demo -workspace demo -from 2000-01-01 -to 2000-02-15 \
-		-products VIIRS_SNPP_SP,MODIS_SP -fixtures ../../packages/connectors/firms/fixtures
+		-products VIIRS_NOAA20_SP,MODIS_SP -fixtures ../../packages/connectors/firms/fixtures
 
 feed-health: ## Check every workspace's live feeds once, record feed-health alerts and print each feed's status
 	cd services/api && go run . feed-health

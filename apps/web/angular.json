@@ -42,7 +42,10 @@
           "builder": "@angular/build:dev-server",
           "options": { "buildTarget": "web:build:development", "host": "127.0.0.1", "port": 4200 }
         },
-        "test": { "builder": "@angular/build:unit-test", "options": { "tsConfig": "tsconfig.spec.json" } }
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": { "tsConfig": "tsconfig.spec.json", "runnerConfig": "vitest.config.mjs" }
+        }
       }
     }
   }

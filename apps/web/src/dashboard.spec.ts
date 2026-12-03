@@ -10,6 +10,7 @@ import { WEB_CONFIG } from './config';
 import { Dashboard } from './dashboard';
 import { DashboardFilters } from './dashboard-filters';
 import { detectionSeries, detectionSeriesColors } from './dashboard.series';
+import { stubLayoutApis } from './overlay-testing';
 import { WorkspaceService } from './workspace';
 
 describe('Control-room dashboard', () => {
@@ -23,6 +24,7 @@ describe('Control-room dashboard', () => {
   };
 
   beforeEach(() => {
+    stubLayoutApis();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
     TestBed.configureTestingModule({

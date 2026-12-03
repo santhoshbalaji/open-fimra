@@ -62,8 +62,8 @@ func incidentResponseDemo(ctx context.Context, cfg config) error {
 		run := ingestRun{Source: "demo_response", Product: demoProduct, Kind: runImport, WorkspaceID: &access.workspaceID}
 		_, err = runIngest(ctx, tx, run, func(context.Context) ([]firms.Observation, error) {
 			return []firms.Observation{
-				{Satellite: "N", Instrument: "VIIRS", ObservedAt: now.Add(-88 * time.Hour), Longitude: 86.2988, Latitude: 16.420},
-				{Satellite: "N", Instrument: "VIIRS", ObservedAt: now.Add(-86 * time.Hour), Longitude: 86.295, Latitude: 16.4056},
+				{Satellite: demoSatellite, Instrument: "VIIRS", ObservedAt: now.Add(-88 * time.Hour), Longitude: 86.2988, Latitude: 16.420},
+				{Satellite: demoSatellite, Instrument: "VIIRS", ObservedAt: now.Add(-86 * time.Hour), Longitude: 86.295, Latitude: 16.4056},
 			}, nil
 		})
 		if err != nil {

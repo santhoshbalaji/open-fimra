@@ -2,7 +2,7 @@
 BEGIN;
 
 INSERT INTO feed_health_alerts(workspace_id,source,product,opened_status,status,opened_at,last_checked_at)
-SELECT id,'inbox_demo','VIIRS_SNPP_NRT','quiet','quiet',now(),now()
+SELECT id,'inbox_demo','VIIRS_NOAA20_NRT','quiet','quiet',now(),now()
 FROM workspaces WHERE slug='demo'
 ON CONFLICT (workspace_id,source,product) WHERE resolved_at IS NULL DO NOTHING;
 
