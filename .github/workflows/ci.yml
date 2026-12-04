@@ -174,8 +174,8 @@ jobs:
           cache-dependency-path: services/api/go.sum
       - run: make geo-test
       - run: make dev db-migrate geo-worker-up
-      - name: Test polar pass inventory, event ledger and pass products
-        run: docker compose -f deploy/compose/compose.dev.yml --profile geo exec -T -e FIMRA_PASS_INVENTORY_TEST=1 -e FIMRA_EVENT_LEDGER_TEST=1 geo-worker python -m unittest -v test_fire_passes test_fire_events test_fire_event_products
+      - name: Test polar pass inventory, event ledger, pass products and weather context
+        run: docker compose -f deploy/compose/compose.dev.yml --profile geo exec -T -e FIMRA_PASS_INVENTORY_TEST=1 -e FIMRA_EVENT_LEDGER_TEST=1 -e FIMRA_EVENT_WEATHER_TEST=1 geo-worker python -m unittest -v test_fire_passes test_fire_events test_fire_event_products test_fire_event_weather
       - name: Test draft review, publishing, grant confirmation and replay history
         run: make geo-test-integration
       - if: failure()

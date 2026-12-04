@@ -1152,6 +1152,99 @@ arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
 after that boundary can add revisions to the live ledger.
 
+## GFS weather context for fire events
+
+The `public-fire-weather` worker samples NOAA/NCEP GFS 0.25° data from
+[NOAA Open Data Dissemination](https://registry.opendata.aws/noaa-gfs-bdp-pds/).
+Use the wording “Modelled weather near the detection. Each grid cell is
+about 25 km wide. Wind can vary within the cell.” Weather describes the
+conditions around the detection. The worker stores context for later use
+in the fire dossier.
+
+- Pass locations use the bounding-box centre of each VIIRS pass footprint.
+  The worker samples the lower and upper hourly model grids. It checks up
+  to 24 hours of lead and picks the shortest usable lead for each hour,
+  using the later of the GRIB2 and sidecar S3 Last-Modified times as the
+  availability cutoff. Both objects must have been available by the pass
+  time. This applies to live processing and backfill. The upper hour can
+  be a forecast available before the pass. At an exact hour one grid is
+  sufficient. A missing endpoint leaves the sample unavailable.
+- Bilinear interpolation samples the east and north wind components. The
+  worker interpolates the same components between valid hours before
+  calculating speed and the clockwise arc of true bearings the wind
+  comes from. Speeds below 0.1 m/s contribute to speed ranges only.
+- Rain totals use the latest pass location and the last whole UTC hour
+  at or before the pass. The worker uses the shortest GFS precipitation
+  accumulation that covers each part of the window. It subtracts totals
+  only within one cycle and one accumulation period. A missing interval
+  leaves the window total null.
+- `fire_event_weather` joins to the ledger at `(event_id, revision)`.
+  `summary` includes both pass and sample counts. `provenance.sources`
+  includes cycle, valid time, lead, analysis or forecast, S3 availability
+  and ETag. The pass and rain records reference that zero-based array.
+  Each rain period records the start lead of the accumulation and the
+  source at its end, with the source subtracted when needed.
+- The worker uses anonymous HTTPS, reads the `.idx` sidecar and fetches
+  only the required GRIB2 byte ranges. It decodes with the geo-worker
+  image's GDAL GRIB driver. A 512 MiB LRU cache in the `public-gfs-cache`
+  volume holds cropped India grids (67–98°E, 6–38°N) and object metadata.
+  PostGIS holds only the event summaries and provenance.
+
+### Upgrade the public data host
+
+Use the `public_compose` function above. Finish the upstream pass products
+backfill for the dates to be sampled. Apply the migrations including 00062
+in order and create the dedicated login once.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec public-db psql -X -U fimra_public -d fimra_public
+```
+
+```sql
+CREATE ROLE fimra_public_weather LOGIN;
+\password fimra_public_weather
+\q
+```
+
+```sh
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-weather-grants.sql
+```
+
+Set `FIMRA_PUBLIC_WEATHER_DATABASE_URL=postgres://fimra_public_weather:PASSWORD@public-db:5432/fimra_public?sslmode=disable`
+in the host's private env file. Use a URL-safe password. The live worker
+checks today and the four preceding UTC dates. To fill the rest of the
+NODD window, run the backfill with the weather service stopped. The dates
+below request all retained UTC dates including today. Adjust them to the
+available pass products as needed. A missing early cycle or incomplete rain
+window can leave some fields null near the retention boundary.
+
+```sh
+public_compose stop public-fire-weather
+weather_from="$(python3 -c 'from datetime import UTC, datetime, timedelta; print(datetime.now(UTC).date() - timedelta(days=29))')"
+weather_to="$(python3 -c 'from datetime import UTC, datetime, timedelta; print(datetime.now(UTC).date() + timedelta(days=1))')"
+public_compose run --rm --build --no-deps -T public-fire-weather \
+  python fire_event_weather.py backfill --from "$weather_from" --to "$weather_to"
+public_compose up -d --build --wait public-fire-weather
+```
+
+Repeat the backfill after an interruption. Stored revisions are skipped
+and the command rejects date ranges outside the trailing 30 UTC dates.
+
+Use `make event-weather-test` after `make worktree-db` for the synthetic
+GRIB2 and ledger integration checks. For a direct NODD smoke test use an
+empty cache and a recent cycle whose first eight forecast files are online.
+
+```sh
+public_compose run --rm --no-deps -T public-fire-weather \
+  python fire_event_weather.py --cache /tmp/gfs-smoke smoke --cycle "$gfs_cycle_utc"
+```
+
+Set `gfs_cycle_utc` to the ISO 8601 time of a recent 00, 06, 12 or 18 UTC
+cycle. The command reports the total sidecar and GRIB response-body bytes
+for f000–f007.
+
 ## Fire event pass products
 
 The `public-fire-events` worker under the `events` profile commits the

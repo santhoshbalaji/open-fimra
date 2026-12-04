@@ -355,6 +355,7 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 |---|---|---|
 | NASA FIRMS | Open, with citation | Detections and derived products with the required citation |
 | NOAA VIIRS via NOAA Open Data Dissemination (NODD) | Public domain | Detections and derived products with source credit |
+| NOAA GFS 0.25° via [NODD](https://registry.opendata.aws/noaa-gfs-bdp-pds/) | Public domain | Modelled weather summaries with credit to NOAA/NCEP and NOAA Open Data Dissemination. Identify the summaries as processed by Open FIMRA. |
 | Copernicus Sentinel | Free to use with attribution | Modified output with the credit “Contains modified Copernicus Sentinel data” |
 | CelesTrak General Perturbations (GP) | [CelesTrak Usage Policy](https://celestrak.org/usage-policy.php). Request compressed CSV for current GP, cache it locally and allow at least two hours between requests for the same data. Use the [historical request form](https://celestrak.org/NORAD/archives/request.php) for archive imports. | Store elements with provenance and derive private pass predictions. Keep raw elements and predictions out of public outputs in this slice. |
 | Copernicus DEM GLO-90 | [Copernicus DEM GLO-30/GLO-90 licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19) | Relief and derived terrain metrics with the WorldDEM-90 attribution and liability notice recorded in the reference manifest |

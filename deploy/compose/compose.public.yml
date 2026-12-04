@@ -176,6 +176,24 @@ services:
     read_only: true
     restart: unless-stopped
 
+  public-fire-weather:
+    profiles: [events]
+    build: *public-geo-build
+    depends_on:
+      public-migrate:
+        condition: service_completed_successfully
+    environment:
+      FIMRA_DATABASE_URL: ${FIMRA_PUBLIC_WEATHER_DATABASE_URL:-}
+    volumes:
+      - public-gfs-cache:/gfs-cache
+    command: ["python", "fire_event_weather.py", "watch"]
+    cpus: 0.50
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    restart: unless-stopped
+
   public-publisher:
     profiles: [publishing]
     build: *public-geo-build
@@ -238,6 +256,7 @@ services:
 
 volumes:
   public-postgis:
+  public-gfs-cache:
   public-caddy-data:
   public-caddy-config:
 
