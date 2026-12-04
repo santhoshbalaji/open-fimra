@@ -306,6 +306,22 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertEqual(self.current(east[0])["revision"], 1)
         self.assertEqual(refresh(), 0)
 
+        # Model a corrected link and a batch with only its destination ready.
+        # The old owner must relinquish the pixel in the same revision batch.
+        self.db.execute("""
+            UPDATE fire_provisional_coarse_links SET group_key = %s, candidate_group_keys = ARRAY[%s]
+            WHERE detection_id = %s
+        """, (east[0], east[0], west_a))
+        self.db.execute("INSERT INTO fire_event_dirty_groups (parameter_version, group_key) VALUES (%s, %s)",
+                        (VERSION, east[0]))
+        self.assertEqual(self.drain(), 2)
+        self.assertEqual(products(west[0], 3)["meteosat"]["rows"][0]["sum_mw"], 8)
+        self.assertEqual(products(east[0], 2)["meteosat"]["rows"][0]["sum_mw"], 96)
+        owners = self.db.execute("""
+            SELECT event_id FROM fire_event_meteosat_members WHERE detection_id = %s
+        """, (west_a,)).fetchall()
+        self.assertEqual(owners, [{"event_id": self.current(east[0])["event_id"]}])
+
     def test_products_backfill_current_revision_and_repeat_is_idempotent(self):
         key = self.cluster(1, 0, shares=(True, True))
         self.link({key: [key]})

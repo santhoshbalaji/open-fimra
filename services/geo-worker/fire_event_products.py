@@ -255,7 +255,7 @@ def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosa
     pilot = meteosat_series(meteosat) if tier == "large" else None
     inputs = [rows, movement, frp, coverage]
     if pilot:
-        inputs.append(pilot)
+        inputs.extend((pilot, sorted({(row["observed_at"], row["source_key"]) for row in meteosat})))
     return digest(inputs), movement, frp, coverage, rows, pilot
 
 

@@ -31,7 +31,8 @@ VIIRS_SATELLITES = ("NOAA-20", "NOAA-21", "Suomi NPP")
 LOGGER = logging.getLogger(__name__)
 
 CURRENT_EVENTS = """
-    SELECT e.*, r.summary, r.footprint_key, r.sequence, p.input_digest AS products_digest
+    SELECT e.*, r.summary, r.footprint_key, r.sequence, p.input_digest AS products_digest,
+           p.meteosat IS NOT NULL AS has_meteosat
     FROM fire_events e JOIN fire_event_revisions r
     ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
     LEFT JOIN fire_event_products p ON (p.event_id, p.revision) = (e.event_id, e.current_revision)
@@ -80,10 +81,20 @@ CONTINUATIONS = """
     WHERE e.event_id = ANY(%s)
 """
 
+METEOSAT_TRANSFERS = """
+    SELECT DISTINCT l.group_key AS destination, e.group_key AS origin
+    FROM fire_provisional_coarse_links l
+    JOIN fire_event_meteosat_members m USING (parameter_version, detection_id, observed_at)
+    JOIN fire_events e USING (parameter_version, event_id)
+    WHERE l.parameter_version = %s AND l.group_key = ANY(%s)
+      AND l.instrument = 'SEVIRI' AND l.outcome = 'attached' AND e.group_key <> l.group_key
+"""
+
 
 def neighborhood(db, version, seeds):
     """Close over both directions before making any merge or split decisions."""
     keys, pending, prior, overlaps = set(), set(seeds), {}, defaultdict(Counter)
+    transfers = set()
     while pending:
         batch = sorted(pending)
         keys.update(batch)
@@ -98,10 +109,14 @@ def neighborhood(db, version, seeds):
         if added:
             pending.update(row["group_key"] for row in db.execute(CONTINUATIONS, (sorted(added),))
                            if row["group_key"] not in keys)
+        for row in db.execute(METEOSAT_TRANSFERS, (version, batch)):
+            transfers.add((row["origin"], row["destination"]))
+            if row["origin"] not in keys:
+                pending.add(row["origin"])
     groups = {row["group_key"]: row for row in db.execute("""
         SELECT * FROM fire_provisional_groups WHERE parameter_version = %s AND group_key = ANY(%s)
     """, (version, sorted(keys)))}
-    return keys, prior, groups, overlaps
+    return keys, prior, groups, overlaps, transfers
 
 
 def scope_days(prior, groups, parameters):
@@ -126,7 +141,7 @@ def link_checkpoints(db, version, days):
     return {row["day"]: row for row in rows}
 
 
-def affected_components(keys, prior, overlaps):
+def affected_components(keys, prior, overlaps, transfers):
     """Keep unrelated groups moving when one correction still has upstream work."""
     by_group, by_event = defaultdict(set), defaultdict(set)
     for event_id, old in prior.items():
@@ -135,12 +150,17 @@ def affected_components(keys, prior, overlaps):
             by_event[event_id].add(old["group_key"])
         for key in by_event[event_id]:
             by_group[key].add(event_id)
+    by_transfer = defaultdict(set)
+    for origin, destination in transfers:
+        by_transfer[origin].add(destination)
+        by_transfer[destination].add(origin)
     remaining = set(keys)
     while remaining:
         pending, groups, events = {remaining.pop()}, set(), set()
         while pending:
             key = pending.pop()
             groups.add(key)
+            pending.update(by_transfer[key] - groups)
             neighbors = by_group[key] - events
             events.update(neighbors)
             for event_id in neighbors:
@@ -180,7 +200,8 @@ def load_evidence(db, version, groups):
     """, params):
         members[row["group_key"]].append(row)
     attached = db.execute("""
-        SELECT l.group_key, l.instrument, l.observed_at, d.satellite, d.source, d.product, d.source_key, d.frp_mw,
+        SELECT l.group_key, l.detection_id, l.instrument, l.observed_at,
+               d.satellite, d.source, d.product, d.source_key, d.frp_mw,
                coalesce(d.raw->>'granule_id', d.raw->>'granule') AS granule,
                ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude
         FROM fire_provisional_coarse_links l JOIN LATERAL (
@@ -302,6 +323,14 @@ def save_membership(db, version, changes, clusters, members):
                     stream.write_row((version, m["root_id"], m["root_at"], m["detection_id"], m["observed_at"], event_id))
 
 
+def save_meteosat_membership(db, version, changes):
+    db.execute("DELETE FROM fire_event_meteosat_members WHERE event_id = ANY(%s)", (sorted(changes),))
+    with db.cursor().copy("COPY fire_event_meteosat_members FROM STDIN") as stream:
+        for event_id, pixels in sorted(changes.items()):
+            for detection_id, observed_at in sorted({(row["detection_id"], row["observed_at"]) for row in pixels}):
+                stream.write_row((version, detection_id, observed_at, event_id))
+
+
 def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence, as_of):
     clusters, members, coarse = evidence
     survivors, parts = identity_claims(prior, groups, overlaps)
@@ -331,6 +360,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         """, [(event_id, version, key) for event_id, key in sorted(allocations.items())])
 
     revisions, membership_changes = {}, {}
+    meteosat_changes = {}
     for event_id in sorted(prior.keys() | group_for.keys()):
         key, old = group_for.get(event_id), prior.get(event_id)
         merge_target = redirects.get(event_id)
@@ -340,13 +370,15 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         next_status = None
         membership_key = None
         products = None
+        meteosat = []
         if key is None:
             summary = {"lineage_state": "merged", "merged_into": merge_target} if merge_target else {
                 "lineage_state": "withdrawn"}
         else:
             status, next_status, watermark["delivery_passes"], counts = coverage(db, clusters[key], members[key], as_of)
             polar = [row for row in coarse[key] if row["instrument"] != "SEVIRI"]
-            meteosat = [row for row in coarse[key] if row["instrument"] == "SEVIRI"]
+            if groups[key]["tier"] == "large":
+                meteosat = [row for row in coarse[key] if row["instrument"] == "SEVIRI"]
             summary, footprint = event_attributes(groups[key], clusters[key], members[key], polar, status)
             known_passes = {row["pass_key"] for row in clusters[key]}
             products = derive_products(
@@ -391,12 +423,16 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
             revision = revisions[event_id][0]
         if products is not None and (fields or old_products is None):
             save_products(db, event_id, revision, products)
+        if meteosat or (old and old["has_meteosat"]):
+            meteosat_changes[event_id] = meteosat
         db.execute("""
             UPDATE fire_events SET group_key = %s, current_revision = %s, merged_into = %s,
                                    next_status_at = %s, membership_key = %s WHERE event_id = %s
         """, (key, revision, merge_target, next_status, membership_key, event_id))
     if membership_changes:
         save_membership(db, version, membership_changes, clusters, members)
+    if meteosat_changes:
+        save_meteosat_membership(db, version, meteosat_changes)
     if edges:
         write_lineage(db, prior, revisions, edges)
     db.execute("DELETE FROM fire_event_dirty_groups WHERE parameter_version = %s AND group_key = ANY(%s)",
@@ -423,13 +459,13 @@ def drain_batch(db, version, parameters, as_of, *, reverse=False):
     """, (version, as_of, BATCH_SIZE))}
     if not seeds:
         return False
-    keys, prior, groups, overlaps = neighborhood(db, version, seeds)
+    keys, prior, groups, overlaps, transfers = neighborhood(db, version, seeds)
     checkpoints = link_checkpoints(db, version, scope_days(prior, groups, parameters))
     evidence = load_evidence(db, version, groups)
     clusters, members, _ = evidence
     claimed = {key for matches in overlaps.values() for key in matches}
     ready, ready_ids, link_inputs, deferred = set(), set(), {}, defaultdict(set)
-    for component, ids in affected_components(keys, prior, overlaps):
+    for component, ids in affected_components(keys, prior, overlaps, transfers):
         current = {key: groups[key] for key in component & groups.keys()}
         day_rows = [checkpoints[day] for day in sorted(scope_days({i: prior[i] for i in ids}, current, parameters))]
         pending = any(row["input_revision"] != row["linked_revision"] or row["needs_link"]

@@ -748,8 +748,10 @@ the match ambiguous. A unique group receives the pixel only at the large tier.
 Tier changes replay the windows around the group's earlier VIIRS anchors.
 The event ledger counts each attached pixel once per nominal scan. It stores
 the full series, the pixel count and the first and last Meteosat detection
-times on the event revision. The power total for each scan adds available
-Meteosat readings in MW. Scans with no available readings have a null total.
+times on the event revision. When a correction moves a pixel between events,
+the ledger revises both events in one transaction. The power total for each
+scan adds available Meteosat readings in MW. Scans with no available readings
+have a null total.
 The pilot has no effect on event identity, VIIRS outlines or pass status.
 
 With `FIMRA_PUBLISH_EVENTS=1`, eligible large-fire dossiers include the
@@ -782,8 +784,9 @@ FIMRA_PUBLISH_EVENTS=1
 ```
 
 Run from the deployment checkout. Keep the overlay in the Compose invocation
-for future API recreations. Migration 00066 adds a nullable product column.
-The existing table grants cover it.
+for future API recreations. Migration 00066 adds the revision product and its
+current pixel ownership table. Apply the event worker grant after migrating
+and before starting the updated worker, even if pilot ingestion remains off.
 
 ```sh
 public_compose() {
@@ -792,6 +795,8 @@ public_compose() {
     -f deploy/compose/compose.public-lsasaf.yml --profile events --profile publishing "$@"
 }
 public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-meteosat-grants.sql
 public_compose run --rm --no-deps -T --entrypoint /bin/sh public-api \
   -ec 'test -r "$FIMRA_LSASAF_PASSWORD_FILE"'
 public_compose up -d --build --no-deps --force-recreate \
