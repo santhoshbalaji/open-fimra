@@ -97,7 +97,15 @@
 .dossier-checklist li + li { margin-block-start: var(--space-8); }
 .dossier-checklist li p { font-size: var(--type-meta-size); color: var(--site-secondary); }
 .dossier-map-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8); }
-.dossier-map-controls label { display: grid; max-width: 100%; font-size: var(--type-meta-size); gap: var(--space-4); }
+.dossier-map-controls label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--type-meta-size);
+  gap: var(--space-4);
+}
+.dossier-map-controls select { min-width: 0; }
 .dossier-map-controls :is(button, select) {
   min-block-size: var(--site-touch);
   max-width: 100%;

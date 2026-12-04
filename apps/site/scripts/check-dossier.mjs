@@ -108,6 +108,12 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     const search = page.getByRole("dialog");
     await search.getByRole("status").filter({ hasText: /No places found|Place search is unavailable/ }).waitFor();
     assert.equal(await search.getByRole("option").count(), 0, "Search gives no link for a known event ID");
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(dossier + "?id=" + dossierIds.large);
+    await page.getByLabel("Choose a pass").waitFor();
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), "Dossier reflows at 320px and 200% text");
   } finally {
     await page.close();
   }
