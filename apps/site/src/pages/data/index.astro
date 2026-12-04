@@ -120,7 +120,7 @@ const fields: [string[], string][] = [
   .download-controls { display: flex; gap: var(--space-8); flex-wrap: wrap; }
   :is(.download-controls, .download-card) label { display: grid; gap: var(--space-4); font-size: var(--type-control-size); }
   select { min-block-size: var(--site-touch); max-inline-size: 100%; padding-inline: var(--space-8); border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control); background: var(--site-canvas); }
-  .rights-table :global(th) { width: 30%; }
+  .rights-table :global(th:first-child) { width: 30%; }
   #schema :global(th[scope=row]) { max-inline-size: 20rem; }
   @media (width < 800px) {
     .download-grid { grid-template-columns: minmax(0, 1fr); }
