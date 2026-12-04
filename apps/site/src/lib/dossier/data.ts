@@ -12,7 +12,7 @@ const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export type Outline = Polygon | MultiPolygon;
 export type Range = [number, number];
 export type Tier = "sighting" | "tracked" | "large" | "persistent_stationary_heat";
-export type Sensor = "VIIRS" | "MODIS" | "SLSTR" | "SEVIRI";
+export type Sensor = "VIIRS" | "MODIS" | "SLSTR";
 export type Revision = "initial" | "late_data" | "merge" | "split" | "correction" | "coverage";
 export type Band = "under_500_m" | "500_m_to_2_km" | "2_to_5_km" | "5_km_or_more";
 export interface Pass {
@@ -44,12 +44,32 @@ export interface Weather {
   rain_72h_mm?: number | null;
   rain_end_at?: string | null;
 }
+export interface Meteosat {
+  slot_minutes: 15;
+  pixel_count: number;
+  first_detected_at: string;
+  last_detected_at: string;
+  rows: { observed_at: string; pixel_count: number; sum_mw: number | null; missing_frp_count: number }[];
+  partial: boolean;
+}
+interface Credit {
+  id?: string;
+  dataset: string;
+  credit: string;
+  acknowledgement?: string;
+  changes?: string;
+  url?: string;
+  license_url?: string;
+  disclaimer_url?: string;
+  consortium_url?: string;
+}
 export interface Detail {
   version: number;
   passes?: { rows: Pass[]; partial: boolean };
   overview?: Outline;
   overview_partial?: boolean;
   frp?: { rows: Frp[]; partial: boolean };
+  meteosat?: Meteosat;
   coverage?: { cloud: "unknown"; delivered_no_detection?: number; missed_or_not_delivered?: number };
   progression?: { reason?: string; partial?: boolean; steps?: {
     from_at: string; to_at: string; sector: string; bearing_deg: Range; distance_km: Range; rate_km_per_day: Range;
@@ -64,7 +84,7 @@ export interface Detail {
   weather?: Weather;
   weather_file?: string;
   history: { revision: number; reason: Revision; recorded_at: string }[];
-  credits: { dataset: string; credit: string }[];
+  credits: Credit[];
 }
 export interface EventSummary {
   schema_version: 1;

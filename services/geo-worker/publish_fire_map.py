@@ -31,7 +31,7 @@ from publication_formats import (
 )
 from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
 from publication_rows import (
-    SOURCES,
+    POINT_SOURCES, SOURCES,
     as_datetime,
     compact,
     freshness,
@@ -118,7 +118,7 @@ def first_observation_day(db, start, end):
         SELECT observed_at::date AS day FROM detections
         WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND source = ANY(%s)
         ORDER BY observed_at LIMIT 1
-    """, (as_datetime(start), as_datetime(end), list(SOURCES))).fetchone()
+    """, (as_datetime(start), as_datetime(end), list(POINT_SOURCES))).fetchone()
     return first["day"] if first else end
 
 
@@ -276,7 +276,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         state = read_json(previous_path / ".state.json") if previous_path else {}
         old_days = {key: root / value for key, value in state.get("days", {}).items()}
         admin_version = admin_archive_version(db, admin_source_version, state.get("admin_version"))
-        policy = digest([SCHEMA_VERSION, mask_version, threshold, sites, admin_version])
+        policy = digest([SCHEMA_VERSION, mask_version, threshold, sites, admin_version, POINT_SOURCES])
 
         day_start = cutoff.date() - (day_count - 1) * DAY
         map_start = (cutoff - timedelta(days=7)).date()
@@ -322,11 +322,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             catalogue, event_pointer, event_sources, event_years = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
                 context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
+                publication_year=cutoff.year,
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
             feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites)
-        snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources)
+        snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources,
+                                 publication_year=cutoff.year)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)

@@ -198,7 +198,7 @@ def frp_metrics(observations):
         can_sum = (
             (instrument == "VIIRS" and source == "firms" and product.startswith("VIIRS_"))
             or (instrument == "VIIRS" and source == "noaa_nodd" and product.endswith("_EFIRE"))
-            or (instrument, source) in {("MODIS", "firms"), ("SLSTR", "cdse"), ("SEVIRI", "lsasaf")}
+            or (instrument, source) in {("MODIS", "firms"), ("SLSTR", "cdse")}
         )
         passes = []
         for key, rows in by_pass.items():
@@ -223,21 +223,49 @@ def coverage_metrics(passes, as_of):
             "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
 
 
-def derive_products(tier, clusters, viirs, coarse, coverage, has_gap):
+def meteosat_series(pixels):
+    slots = defaultdict(dict)
+    for row in pixels:
+        # The connector stores the nominal scan time and one source key per
+        # native pixel per scan. Do not assign a polar pass identity to it.
+        slots[row["observed_at"].astimezone(UTC)][row["source_key"]] = valid_frp(row)
+    readings = []
+    for slot, values in sorted(slots.items()):
+        numeric = [value for _, value in sorted(values.items()) if value is not None]
+        readings.append({
+            "observed_at": slot.isoformat(), "pixel_count": len(values),
+            "sum_mw": round(math.fsum(numeric), 3) if numeric else None,
+            "missing_frp_count": len(values) - len(numeric),
+        })
+    if not readings:
+        return None
+    return {
+        "slot_minutes": 15, "pixel_count": sum(row["pixel_count"] for row in readings),
+        "first_detected_at": readings[0]["observed_at"], "last_detected_at": readings[-1]["observed_at"],
+        "rows": readings,
+    }
+
+
+def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosat=()):
     passes = sorted(outlines(clusters, viirs), key=lambda row: (row.observed_at, row.pass_key))
     rows = [(p.pass_key, p.observed_at, p.satellite, p.viirs_count, list(p.footprint_methods), geometry_hex(p.shape))
             for p in passes]
     movement = progression(tier, passes, has_gap)
     frp = frp_metrics([*viirs, *coarse])
-    return digest([rows, movement, frp, coverage]), movement, frp, coverage, rows
+    pilot = meteosat_series(meteosat) if tier == "large" else None
+    inputs = [rows, movement, frp, coverage]
+    if pilot:
+        inputs.append(pilot)
+    return digest(inputs), movement, frp, coverage, rows, pilot
 
 
 def save_products(db, event_id, revision, products):
-    token, movement, frp, coverage, rows = products
+    token, movement, frp, coverage, rows, meteosat = products
     db.execute("""
-        INSERT INTO fire_event_products (event_id, revision, input_digest, progression, frp_by_sensor, coverage)
-        VALUES (%s, %s, %s, %s, %s, %s)
-    """, (event_id, revision, token, Jsonb(movement), Jsonb(frp), Jsonb(coverage)))
+        INSERT INTO fire_event_products (event_id, revision, input_digest, progression, frp_by_sensor, coverage, meteosat)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+    """, (event_id, revision, token, Jsonb(movement), Jsonb(frp), Jsonb(coverage),
+          Jsonb(meteosat) if meteosat else None))
     with db.cursor() as cursor:
         cursor.executemany("""
             INSERT INTO fire_event_pass_metrics (event_id, revision, pass_key, observed_at, satellite, viirs_count,

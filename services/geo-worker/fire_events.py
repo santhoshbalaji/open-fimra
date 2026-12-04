@@ -188,17 +188,20 @@ def load_evidence(db, version, groups):
             WHERE (id, observed_at) = (l.detection_id, l.observed_at) AND workspace_id IS NULL LIMIT 1
         ) d ON true
         WHERE l.parameter_version = %s AND l.group_key = ANY(%s) AND l.outcome = 'attached'
+          AND (l.instrument <> 'SEVIRI' OR
+               (d.source, d.product, d.satellite) = ('lsasaf', 'SEVIRI_IODC_FRP', 'Meteosat-9'))
         ORDER BY l.observed_at, l.observation_key
     """, params).fetchall()
     if attached:
-        days = sorted({row["observed_at"].date() for row in attached})
+        days = sorted({row["observed_at"].date() for row in attached if row["instrument"] != "SEVIRI"})
         passes = {item["id"]: item for day in days
                   for item in db.execute(INVENTORY, (as_datetime(day), as_datetime(day + DAY)))}
         inventory = Inventory(passes.values())
         for row in attached:
-            row["satellite"] = satellite_name((row["satellite"] or "Unknown").strip())
-            row["pass_key"], _, _ = pass_identity(row["satellite"], row["instrument"], row["observed_at"],
-                                                  row["granule"], row["longitude"], row["latitude"], inventory)
+            if row["instrument"] != "SEVIRI":
+                row["satellite"] = satellite_name((row["satellite"] or "Unknown").strip())
+                row["pass_key"], _, _ = pass_identity(row["satellite"], row["instrument"], row["observed_at"],
+                                                      row["granule"], row["longitude"], row["latitude"], inventory)
             coarse[row["group_key"]].append(row)
     return clusters, members, coarse
 
@@ -342,11 +345,14 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 "lineage_state": "withdrawn"}
         else:
             status, next_status, watermark["delivery_passes"], counts = coverage(db, clusters[key], members[key], as_of)
-            summary, footprint = event_attributes(groups[key], clusters[key], members[key], coarse[key], status)
+            polar = [row for row in coarse[key] if row["instrument"] != "SEVIRI"]
+            meteosat = [row for row in coarse[key] if row["instrument"] == "SEVIRI"]
+            summary, footprint = event_attributes(groups[key], clusters[key], members[key], polar, status)
             known_passes = {row["pass_key"] for row in clusters[key]}
             products = derive_products(
-                summary["tier"], clusters[key], members[key], coarse[key], counts,
+                summary["tier"], clusters[key], members[key], polar, counts,
                 lambda earlier, later: progression_gap(db, known_passes, earlier, later, as_of),
+                meteosat=meteosat,
             )
             footprint_key = digest(footprint)
             membership_key = digest([[c["cluster_key"] for c in clusters[key]], [
