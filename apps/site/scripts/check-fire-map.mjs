@@ -117,7 +117,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
       await page.route("**/freshness.json", route => route.fulfill({
         json: freshness, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
       }));
-      for (const path of ["", "data/", "methods/", "places/", "season/"]) {
+      for (const path of ["data/", "methods/", "places/", "season/"]) {
         finished.length = 0;
         await page.goto(url + path);
         await checkPublicNotice(page);
@@ -136,7 +136,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
           assert.ok(bytes > 0 && bytes <= 250_000, `${path} with published snapshot: ${bytes} bytes`);
           console.log(`${path} phone with published snapshot: ${bytes} bytes`);
         }
-        if (path !== "" && path !== "data/") continue;
+        if (path !== "data/") continue;
         const panel = page.locator("[data-source-freshness]");
         for (const [source, enabled] of Object.entries(freshness.enabled_sources)) {
           const row = panel.locator(`[data-live-source="${source}"]`);

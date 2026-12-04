@@ -3,13 +3,16 @@ import Freshness from "./ui/Freshness.astro";
 import { sourceLabels } from "../lib/map-symbols";
 import { publicSources, type Source } from "../lib/fire-map/publication";
 import { publication } from "../lib/fire-map/config";
+const { liveOnly = false } = Astro.props;
 ---
 <div data-source-freshness={publication}>
   {(Object.keys(publicSources) as Source[]).map(source =>
     <Freshness source={sourceLabels[publicSources[source]]} state="unavailable" liveSource={source} />
   )}
-  <Freshness source="Suomi NPP" state="retired" detail="2 Nov 2026 · Past observations remain in the archive." />
-  <Freshness source="Terra" state="retired" detail="1 Dec 2026 · Past observations remain in the archive." />
+  {!liveOnly && <>
+    <Freshness source="Suomi NPP" state="retired" detail="2 Nov 2026 · Past observations remain in the archive." />
+    <Freshness source="Terra" state="retired" detail="1 Dec 2026 · Past observations remain in the archive." />
+  </>}
 </div>
 
 <script>

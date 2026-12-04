@@ -17,6 +17,7 @@ export interface Snapshot {
   manifest: string;
   rights: string;
   freshness: string;
+  areas?: string;
   points_24h: string;
   points_7d: string;
   h3: Record<number, string>;
@@ -91,7 +92,7 @@ export function pointerUrl(setting: string, page: string): URL {
 
 export function openPublication(setting: string, page: string, request = fetch) {
   const pointer = pointerUrl(setting, page);
-  const root = new URL(".", pointer);
+  const root = new URL(pointer.pathname.endsWith("/areas/latest.json") ? "../" : ".", pointer);
   function url(path: string) {
     const target = new URL(path, root);
     if (target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) {
@@ -124,6 +125,19 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }, 8);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
+        async areas<T>() {
+          if (!snapshot.areas) throw new Error("Areas are unavailable in this publication");
+          const index = new URL(url(snapshot.areas));
+          if (index.href !== new URL("areas/index.json", versionRoot).href) {
+            throw new Error("Area index is outside the current version");
+          }
+          const href = (path: string) => {
+            const target = new URL(path, versionRoot);
+            if (!target.href.startsWith(versionRoot.href)) throw new Error("Area file is outside the current version");
+            return target.href;
+          };
+          return { index: await json<T>(index.href), href, read: <R>(path: string) => json<R>(href(path)) };
+        },
         async terrain(): Promise<TerrainUrls> {
           const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });
           const urls: TerrainUrls = {};

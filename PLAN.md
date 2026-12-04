@@ -182,7 +182,7 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 
 | Route | Purpose |
 |---|---|
-| `/` | Home with two ways in. Explore Open FIMRA Fire Map or learn about the agency edition. |
+| `/` | India situation board with a hotspot overview, recent counts, place rankings, season comparisons and feed freshness |
 | `/map` | Open FIMRA Fire Map, with an accessible list of detections |
 | `/agency` | Agency edition overview |
 | `/agency/deploy` | Self-hosting guide |

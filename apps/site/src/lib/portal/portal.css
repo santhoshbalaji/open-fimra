@@ -1,0 +1,58 @@
+@import "../../components/data/charts.css";
+
+.portal { padding-block: var(--space-24) var(--space-48); }
+.portal h1 { margin-block: var(--space-8); }
+.portal .lede { color: var(--site-secondary); max-inline-size: 65ch; }
+.portal .chart-title { font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
+.portal .section-title { margin-block: 0 var(--space-8); }
+.portal-heading { margin-block-end: var(--space-20); }
+.portal-stack { display: grid; gap: var(--space-16); align-content: start; min-inline-size: 0; }
+.portal-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-16); align-items: start; }
+.portal-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
+.portal-section { margin-block-start: var(--space-24); }
+.portal-status { font-size: var(--type-control-size); color: var(--site-secondary); }
+.portal-status:empty { display: none; }
+.portal-cutoff { display: flex; gap: var(--space-8); flex-wrap: wrap; color: var(--site-secondary); font-size: var(--type-meta-size); margin-block-start: var(--space-8); }
+
+.kpi-grid { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.kpi-grid:empty { display: none; }
+.kpi { position: relative; }
+.kpi-number {
+  margin-block: var(--space-4);
+  font: var(--type-heading-size)/var(--type-heading-line-height) var(--type-mono);
+  font-variant-numeric: var(--type-numeric);
+}
+.spark { display: block; width: 100%; max-height: 2.5rem; color: var(--site-accent); margin-block: var(--space-8); }
+.season-chart { width: 100%; display: block; margin-block-start: var(--space-12); }
+
+.portal-table { overflow-x: auto; min-inline-size: 0; margin-block-start: var(--space-8); }
+.portal-table table { width: 100%; border-collapse: collapse; font-size: var(--type-control-size); }
+.portal-table caption { color: var(--site-secondary); text-align: start; padding-block: var(--space-4); font-size: var(--type-meta-size); }
+.portal-table td, .portal-table th { text-align: start; vertical-align: middle; padding: var(--space-8) var(--space-8); border-block-end: var(--site-rule) solid var(--site-divider); }
+.portal-table thead th { color: var(--site-secondary); font-weight: 600; }
+.portal-table tbody th { font-weight: 500; }
+.portal-table td { font-variant-numeric: var(--type-numeric); }
+.portal-table td a, .portal-table th a { display: inline-flex; align-items: center; min-height: var(--site-touch); }
+.portal-table tbody tr:last-child :is(td, th) { border-block-end: 0; }
+.portal-table tr:hover { background: var(--site-selected); }
+.portal-table td:first-child, .portal-table th:first-child { padding-inline-start: var(--space-4); }
+.portal-table td:last-child, .portal-table th:last-child { padding-inline-end: var(--space-4); }
+.rank-place { display: grid; }
+.rank-place small { color: var(--site-secondary); }
+.rank-value { display: grid; grid-template-columns: minmax(1.5rem, 1fr) auto; gap: var(--space-12); align-items: center; }
+.mini-bar { display: block; width: 100%; height: .25rem; background: var(--site-divider); border-radius: .25rem; overflow: hidden; }
+.mini-bar::before { content: ""; background: var(--site-accent); display: block; width: var(--bar-fill); height: 100%; border-radius: inherit; }
+.portal-controls { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-block: var(--space-8); }
+.portal-controls label { display: grid; gap: var(--space-4); color: var(--site-secondary); font-size: var(--type-meta-size); }
+.portal-controls select {
+  min-height: var(--site-touch); max-inline-size: 100%; padding-inline: var(--space-8);
+  background: var(--site-canvas); border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control);
+}
+.portal-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); }
+.portal-links a { display: inline-flex; align-items: center; min-height: var(--site-touch); }
+.portal .subsection { margin-block-start: var(--space-12); }
+
+@media (width < 760px) {
+  .portal-grid, .portal-columns { grid-template-columns: minmax(0, 1fr); }
+  .portal { padding-block-start: var(--space-16); }
+}
