@@ -173,7 +173,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             <Stat label="Detections over tree cover" value={24} scope="Satpura Range · 24 hours ending 14 Apr 2026" />
             <Freshness source="NOAA VIIRS direct" state="current" {datetime} />
             <Freshness source="NASA FIRMS" state="delayed" datetime="2026-04-14T06:00:00Z" />
-            <Freshness source="Copernicus Sentinel-3 SLSTR" state="planned" />
+            <Freshness source="Terra" state="retired" />
             <div class="notice-samples">
               <Notice title="Observation limits"><p>Cloud can hide a possible fire.</p></Notice>
               <Notice kind="callout" title="Reading coordinates"><p>Coordinates mark the centre of the observed pixel.</p></Notice>
@@ -191,7 +191,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             ["Grid, prose and spec table", "12, 8 or 4 columns with asymmetric spans. Prose is capped at 62 characters. Definition rows use a 1 px rule and 8 px cell padding."],
             ["Figure and code", "Set the caption and source beneath the figure. Code uses 12 px padding and wraps in narrow layouts."],
             ["Stat and timestamp", "Use a tabular number, a label and a scope line. Time uses fixed-width text with explicit IST and UTC labels and a machine-readable date."],
-            ["Freshness", "Source, icon and Current, Delayed or Planned label on a hairline row. Include the last observation time when available."],
+            ["Freshness", "Source, icon and status label on a hairline row. Include the last observation time when available."],
             ["Notice and example label", "Use a 3 px leading rule for a notice or callout. Label synthetic examples with the underlined Illustrative data component."],
             ["Footer", "Use the lockup on canvas with links, data and imagery credits and the independence notice."],
           ]} />

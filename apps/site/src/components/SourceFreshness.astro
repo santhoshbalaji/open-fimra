@@ -1,31 +1,49 @@
 ---
 import Freshness from "./ui/Freshness.astro";
 import { sourceLabels } from "../lib/map-symbols";
-import { live, snapshotIsStale, snapshotMaxAgeMs } from "../lib/live";
-
-const datetime = live.updatedAt ?? undefined;
-const stale = snapshotIsStale();
-const refreshFailed = import.meta.env.SITE_LIVE_FALLBACK === "1";
-const source = `${sourceLabels.firms} (NOAA-20 and NOAA-21)`;
+import { publicSources, type Source } from "../lib/fire-map/publication";
+import { publication } from "../lib/fire-map/config";
 ---
-{datetime ? <div data-snapshot-rows data-updated-at={datetime} data-max-age={snapshotMaxAgeMs} data-refresh-failed={refreshFailed || undefined}>
-  <div data-current hidden={stale}><Freshness {source} {datetime} state="current" /></div>
-  <div data-delayed hidden={!stale}><Freshness {source} {datetime} state="delayed" /></div>
-</div> : <Freshness {source} state="unavailable" />}
-<Freshness source={sourceLabels.noaa} state="planned" />
-<Freshness source={sourceLabels.sentinel3} state="planned" />
-<Freshness source="Meteosat (after beta)" state="planned" />
+<div data-source-freshness={publication}>
+  {(Object.keys(publicSources) as Source[]).map(source =>
+    <Freshness source={sourceLabels[publicSources[source]]} state="unavailable" liveSource={source} />
+  )}
+  <Freshness source="Suomi NPP" state="retired" detail="2 Nov 2026 · Past observations remain in the archive." />
+  <Freshness source="Terra" state="retired" detail="1 Dec 2026 · Past observations remain in the archive." />
+</div>
 
 <script>
-  const rows = document.querySelector<HTMLElement>("[data-snapshot-rows]");
-  if (rows && !rows.hasAttribute("data-refresh-failed")) {
-    const expires = Date.parse(rows.dataset.updatedAt!) + Number(rows.dataset.maxAge);
-    const update = () => {
-      const stale = Date.now() >= expires;
-      rows.querySelector<HTMLElement>("[data-current]")!.hidden = stale;
-      rows.querySelector<HTMLElement>("[data-delayed]")!.hidden = !stale;
-    };
-    update();
-    if (Date.now() < expires) window.setTimeout(update, expires - Date.now());
+  import { feedIcons, feedLabels, feedState, newestObservation } from "../lib/fire-map/feed-status";
+  import { pagePublication, type Source } from "../lib/fire-map/publication";
+  import { snapshotLabel } from "../lib/timestamps";
+
+  async function showFreshness(panel: HTMLElement, endpoint: string) {
+    try {
+      const version = await pagePublication(endpoint);
+      const { feeds, enabled_sources: enabled } = await version.freshness();
+      for (const row of panel.querySelectorAll<HTMLElement>("[data-live-source]")) {
+        const source = row.dataset.liveSource as Source;
+        const reports = feeds.filter(feed => feed.source === source);
+        const state = feedState(reports, enabled?.[source]);
+        row.dataset.feedState = state;
+        row.querySelector("[data-feed-label]")!.textContent = feedLabels[state];
+        row.querySelector("[data-feed-icon]")!.textContent = feedIcons[state];
+        const latest = newestObservation(reports);
+        if (latest && state !== "disabled") {
+          const observation = row.querySelector<HTMLElement>("[data-feed-observation]")!;
+          const time = observation.querySelector("time")!;
+          time.dateTime = latest;
+          time.textContent = snapshotLabel(latest);
+          observation.hidden = false;
+        }
+      }
+    } catch {
+      // The static rows already show that live status is unavailable.
+    }
+  }
+
+  for (const panel of document.querySelectorAll<HTMLElement>("[data-source-freshness]")) {
+    const endpoint = panel.dataset.sourceFreshness;
+    if (endpoint) void showFreshness(panel, endpoint);
   }
 </script>

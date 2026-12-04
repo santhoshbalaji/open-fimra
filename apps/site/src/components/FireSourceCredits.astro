@@ -12,13 +12,12 @@ import { pageHref } from "../lib/pages";
 
 <script>
   import { sentinelObservationCredit } from "../lib/credits";
-  import { openPublication } from "../lib/fire-map/publication";
+  import { pagePublication } from "../lib/fire-map/publication";
   const credits = document.querySelector<HTMLElement>("[data-feed-credits]");
   const endpoint = credits?.dataset.feedCredits;
   if (credits && endpoint) void (async () => {
     try {
-      const publisher = openPublication(endpoint, location.href);
-      const rights = await publisher.version(await publisher.latest()).rights();
+      const rights = await (await pagePublication(endpoint)).rights();
       const sentinel = rights.upstream?.find(item => item.id === "cdse");
       credits.querySelector("[data-sentinel-credit]")!.textContent = sentinelObservationCredit(sentinel?.credit);
     } catch {

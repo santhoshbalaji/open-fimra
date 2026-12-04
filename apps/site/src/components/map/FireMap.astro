@@ -208,7 +208,7 @@ const layers = [
     border-width: var(--site-rule) 0 0; border-color: var(--site-divider); border-radius: 0;
   }
   .fire-map [data-map-results] button[aria-pressed="true"] { background: var(--site-selected); }
-  .fire-map [data-map-results] small { display: block; color: var(--site-secondary); }
+  .fire-map [data-map-results] :is(time, small) { display: block; color: var(--site-secondary); font-size: var(--type-meta-size); }
   .fire-map .region-summary summary, .fire-map .map-notices summary { cursor: pointer; }
   .fire-map .map-filters {
     grid-row: 4; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8) var(--space-16);

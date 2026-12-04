@@ -1,0 +1,70 @@
+---
+import { publication } from "../lib/fire-map/config";
+---
+<div data-snapshot-counts={publication}>
+  <p>Tree-cover hotspots in India, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>
+  <p role="status" data-count-status>Snapshot counts unavailable.</p>
+  <button type="button" data-load-counts hidden>Load snapshot counts</button>
+  <dl hidden>
+    <div><dt>Last 24 hours</dt><dd data-count-day></dd></div>
+    <div><dt>Last 7 days</dt><dd data-count-week></dd></div>
+  </dl>
+  <p class="cutoff" hidden>Snapshot ending <time></time></p>
+</div>
+
+<style>
+  dl {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12);
+    margin: var(--space-12) 0 0; padding-block: var(--space-12);
+    border-block: var(--site-rule) solid var(--site-divider);
+  }
+  dt, [data-count-status], button { font-size: var(--type-control-size); }
+  [data-count-status]:empty { margin: 0; }
+  dd { margin: 0; font: var(--type-heading-size)/var(--type-heading-line-height) var(--type-mono); font-variant-numeric: var(--type-numeric); }
+  button { min-height: var(--site-touch); }
+  .cutoff { color: var(--site-muted); font-size: var(--type-meta-size); }
+</style>
+
+<script>
+  import { initialDataBytes, pagePublication } from "../lib/fire-map/publication";
+  import { snapshotLabel } from "../lib/timestamps";
+
+  async function showCounts(panel: HTMLElement, endpoint: string, loadLargeFile = false) {
+    const status = panel.querySelector("[data-count-status]")!;
+    const button = panel.querySelector("button")!;
+    button.hidden = true;
+    status.textContent = "Reading the published snapshot…";
+    try {
+      const version = await pagePublication(endpoint);
+      if (!loadLargeFile && version.snapshot.map_budget.points_24h_gzip_bytes > initialDataBytes) {
+        status.textContent = "";
+        button.hidden = false;
+        return;
+      }
+      // H3 aggregates also include observations at fixed heat sites.
+      const [day, week] = await Promise.all([version.dayPoints("points"), version.weekCount()]);
+      panel.querySelector("[data-count-day]")!.textContent = day.length.toLocaleString("en-IN");
+      panel.querySelector("[data-count-week]")!.textContent = week.toLocaleString("en-IN");
+      const time = panel.querySelector("time")!;
+      time.dateTime = version.snapshot.map_as_of;
+      time.textContent = snapshotLabel(time.dateTime);
+      panel.querySelector("dl")!.hidden = false;
+      time.parentElement!.hidden = false;
+      status.textContent = "";
+    } catch {
+      status.textContent = "Snapshot counts unavailable.";
+    }
+  }
+
+  for (const panel of document.querySelectorAll<HTMLElement>("[data-snapshot-counts]")) {
+    const endpoint = panel.dataset.snapshotCounts;
+    if (!endpoint) continue;
+    panel.querySelector("button")!.addEventListener("click", () => void showCounts(panel, endpoint, true));
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      void showCounts(panel, endpoint);
+    });
+    observer.observe(panel);
+  }
+</script>

@@ -12,8 +12,9 @@ import TerrainStepper from "../components/illustration/TerrainStepper.astro";
 import FeedTiming from "../components/illustration/FeedTiming.astro";
 import FireSeasonCalendar from "../components/illustration/FireSeasonCalendar.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
+import PublishedCounts from "../components/PublishedCounts.astro";
 import season from "../../data/season.json";
-import { adminFieldLimits, blankMapNotice, firms, lgdCredit, source, wc } from "../lib/credits";
+import { adminFieldLimits, blankMapNotice, lgdCredit, source, wc } from "../lib/credits";
 import { treeLayerLabel } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
@@ -61,7 +62,7 @@ const archive = years.map((year, i) => [year, number.format(season.trend[i]), nu
         <Prose>
           <p>The Fire Map estimates how much of each observed pixel is covered by trees. Observations that meet the tree-cover threshold can appear as points. Other detections are grouped into map cells.</p>
           <p>The “{treeLayerLabel}” layer uses the tree-cover class in <Link href={wc}>ESA WorldCover</Link> at 10 m resolution. The class includes some managed trees and cannot establish legal forest extent.</p>
-          <p>The existing weekly snapshot and season archive use a simpler check. They count a detection when its centre falls on a tree-cover cell. The historical maps group those detections into H3 resolution 4 cells. The logarithmic colour scale levels off at 500 observations per cell for the season and 30 for the week.</p>
+          <p>The season archive counts a detection when its centre falls on a tree-cover cell. The historical map groups those detections into H3 resolution 4 cells.</p>
         </Prose>
       </GridCell>
       <GridCell tablet={5} desktop={8}><TerrainStepper id="methods-terrain" /></GridCell>
@@ -73,10 +74,9 @@ const archive = years.map((year, i) => [year, number.format(season.trend[i]), nu
       <Grid contained={false}>
         <GridCell tablet={3} desktop={4}>
           <Prose>
-            <p>The Fire Map supports direct NOAA VIIRS data, NASA FIRMS, Sentinel-3 and Meteosat. The map shows which feeds are enabled and when each last reported. The same NOAA observation can arrive through both NOAA and FIRMS.</p>
-            <p>Suomi NPP and Terra are retired as live sources. Their historical observations remain in the archive.</p>
-            <p>The <Link href={pageHref("home") + "#live"}>weekly snapshot</Link> uses only NOAA-20 and NOAA-21 near-real-time CSVs from <Link href={firms}>NASA FIRMS</Link>. It keeps nominal and high confidence observations and deduplicates within each sensor. The live files omit the archive’s fire-type field.</p>
-            <p>The scheduled build attempts to refresh the snapshot every three hours. If a refresh fails, the site keeps the previous snapshot and its original timestamp. The latest detection time records a qualifying observation. Passes without detections do not appear in that timestamp.</p>
+            <p>The <Link href={pageHref("data")}>data page</Link> shows which feeds are enabled and the time of their latest observation. A successful poll can find zero observations. The publisher links duplicate reports of the same observation, such as when it arrives through both NOAA and FIRMS.</p>
+            <p>The snapshot counts the published Fire Map points in the 24 hours and seven days ending at the map cutoff. The heatmap also includes observations outside tree cover and observations with unknown tree cover.</p>
+            <PublishedCounts />
           </Prose>
         </GridCell>
         <GridCell tablet={5} desktop={8}><FeedTiming /></GridCell>

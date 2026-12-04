@@ -433,6 +433,10 @@ try {
         assert.deepEqual(await sceneTransfers(page), [], `${label} defers Three.js and live textures`);
         console.log(`${label}: ${initial} bytes first view`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} reflows`);
+        if (size === "phone") {
+          assert.ok(await page.locator("th, td").evaluateAll(cells => cells.every(cell =>
+            getComputedStyle(cell).overflowWrap === "normal")), `${label} keeps words intact in tables`);
+        }
         await axe(page, label);
         await checkHeader(page, size, colorScheme);
         if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);

@@ -134,9 +134,20 @@ export function openPublication(setting: string, page: string, request = fetch) 
           }
           return urls;
         },
-        freshness: () => json<Freshness>(url(snapshot.freshness)),
+        async freshness() {
+          const freshness = await json<Freshness>(url(snapshot.freshness));
+          if (!Array.isArray(freshness?.feeds)) throw new Error("Invalid source freshness");
+          return freshness;
+        },
         rights: () => json<Rights>(url(snapshot.rights)),
         manifest: () => json<Manifest>(manifestUrl),
+        async weekCount() {
+          const { readMetadata } = await import("flatgeobuf/generic");
+          return (await readMetadata(url(snapshot.points_7d))).featuresCount;
+        },
+        async weekFile() {
+          return new Uint8Array(await (await read(url(snapshot.points_7d))).arrayBuffer());
+        },
         download(path: string) {
           if (!/^(daily\/\d{4}-\d{2}-\d{2}|monthly\/\d{4}-\d{2})\/(points\.(csv|geoparquet)|aggregates\.(csv|parquet)|README\.txt)$/.test(path)) {
             throw new Error("Invalid download path");
@@ -187,6 +198,12 @@ export function openPublication(setting: string, page: string, request = fetch) 
 }
 
 export type PublishedVersion = ReturnType<ReturnType<typeof openPublication>["version"]>;
+
+// The summary, download links and credits on a page use the same version.
+export const pagePublication = memoize(async (setting: string) => {
+  const publisher = openPublication(setting, location.href);
+  return publisher.version(await publisher.latest());
+});
 
 function isHotspot(feature: unknown): feature is HotspotFeature {
   const point = feature as HotspotFeature;

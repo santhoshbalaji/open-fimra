@@ -10,7 +10,7 @@ export type RampStep = 0 | 1 | 2 | 3;
 export const sourceLabels: Record<HotspotSource, string> = {
   noaa: "NOAA VIIRS direct",
   firms: "NASA FIRMS",
-  meteosat: "EUMETSAT LSA SAF SEVIRI",
+  meteosat: "Meteosat-9 SEVIRI",
   sentinel3: "Copernicus Sentinel-3 SLSTR",
 };
 export const treeLayerLabel = "Tree cover (ESA WorldCover 2021)";
