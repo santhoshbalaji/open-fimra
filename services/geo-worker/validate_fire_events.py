@@ -7,6 +7,7 @@ from fire_events import drain_batch, neighborhood
 LEDGER = (
     "fire_event_dirty_groups", "fire_events", "fire_event_footprints", "fire_event_revisions",
     "fire_event_clusters", "fire_event_members", "fire_event_lineage",
+    "fire_event_products", "fire_event_pass_metrics",
 )
 INPUTS = ("fire_provisional_groups", "fire_provisional_cluster_links")
 
@@ -24,11 +25,14 @@ def snapshot(db):
         SELECT predecessor_id, predecessor_revision, successor_id, successor_revision, relation
         FROM fire_event_lineage ORDER BY 1, 2, 3, 4, 5
     """).fetchall()
-    return {"events": events, "revisions": revisions, "lineage": lineage}
+    products = db.execute("""
+        SELECT event_id, revision, input_digest FROM fire_event_products ORDER BY 1, 2
+    """).fetchall()
+    return {"events": events, "revisions": revisions, "lineage": lineage, "products": products}
 
 
 def stage_history(db, ids):
-    for table in ("fire_events", "fire_event_clusters", "fire_event_members"):
+    for table in ("fire_events", "fire_event_clusters", "fire_event_members", "fire_event_products"):
         db.execute(f"INSERT INTO {table} SELECT * FROM public.{table} WHERE event_id = ANY(%s)", (ids,))
     db.execute("""
         INSERT INTO fire_event_footprints SELECT f.* FROM public.fire_event_footprints f

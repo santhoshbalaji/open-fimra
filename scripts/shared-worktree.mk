@@ -64,7 +64,7 @@ worktree-db-owned:
 # tests claim/check their own namespace through recreate-db.
 db-shell db-migrate db-rollback db-status db-test seed-test api-run api-test-integration public-profile-test-integration ingest-fixture demo-detections demo-dispatch demo-incident-response demo-operations-records demo-response-forms \
 	demo-replay demo-replay-test noaa-nodd-test-integration cdse-test-integration lsasaf-test-integration \
-	backfill-firms backfill-demo backfill-queue feed-health rotate-settings-key geo-worker-up geo-test-integration event-calibration-export event-calibration-test pass-inventory-test \
+	backfill-firms backfill-demo backfill-queue feed-health rotate-settings-key geo-worker-up geo-test-integration event-calibration-export event-calibration-test pass-inventory-test event-products-test \
 	export-test-integration situation-report-test-integration xlsform-test-integration shell-walkthrough \
 	incident-walkthrough layers-walkthrough notifications-walkthrough demo-daily-returns situation-report-walkthrough state-extract-test-integration demo-state-extracts demo-national-portal national-test-integration: | worktree-db-owned
 

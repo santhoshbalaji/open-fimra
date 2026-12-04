@@ -49,19 +49,23 @@ def identity_claims(prior, groups, overlaps):
     return chosen, parts
 
 
-def event_status(passes, known_passes, last_seen, as_of):
+def subsequent_passes(passes, known_passes, last_seen, as_of):
     cutoff = min(as_of, last_seen + STATUS_HORIZON)
     subsequent = [p for p in passes if p.instrument == "VIIRS" and p.pass_id not in known_passes
                   and p.confidence == "fresh" and last_seen < p.starts_at <= p.ends_at <= cutoff
                   and p.due_at <= cutoff]
     # A receipt proves data arrived. Only VIIRS membership is evidence that
     # this particular event was seen, even if a receipt includes other heat.
-    delivered = [replace(p, status="observed_with_no_fire_detected")
-                 if p.status == "observed_with_fire" else p for p in subsequent]
-    if not delivered:
+    return [replace(p, status="observed_with_no_fire_detected")
+            if p.status == "observed_with_fire" else p for p in subsequent]
+
+
+def event_status(passes, known_passes, last_seen, as_of):
+    opportunities = subsequent_passes(passes, known_passes, last_seen, as_of)
+    if not opportunities:
         return {"key": "fireEvent.seenLastPass", "count": 0, "text": "Seen in the last pass"}
-    latest = max(delivered, key=lambda p: (p.ends_at, p.pass_id))
-    wordings = coverage_wording(delivered, cutoff)
+    latest = max(opportunities, key=lambda p: (p.ends_at, p.pass_id))
+    wordings = coverage_wording(opportunities, as_of)
     prefix = "firePass.noData." if latest.status == "data_not_received" else "firePass.notSeen."
     wording = next(item for item in wordings if item.key.startswith(prefix))
     return {"key": wording.key, "count": wording.count, "text": wording.text}
