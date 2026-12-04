@@ -13,7 +13,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from shapely import from_wkb
 
-from fire_clusters import BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings, utc_days
+from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
+                           use_backfill_timeout, utc_days)
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
                               identity_claims, revision_fields)
 from fire_links import parameters_for
@@ -22,7 +23,7 @@ from orbit_prediction import INDIA
 from publication_rows import as_datetime, satellite_name
 from tracking_observations import INVENTORY, Inventory, pass_identity
 
-LOCK = 21058
+LOCK = 21059
 BATCH_SIZE = 128
 RETRY = timedelta(minutes=2)
 VIIRS_SATELLITES = ("NOAA-20", "NOAA-21", "Suomi NPP")
@@ -537,6 +538,7 @@ def main():
         else:
             if args.start >= args.end or args.end > datetime.now(UTC).date() + DAY:
                 parser.error("Choose a nonempty UTC range through at most the current day")
+            use_backfill_timeout()
             with connect() as db:
                 parameters = parameters_for(db, version)
                 if args.mode == "backfill":

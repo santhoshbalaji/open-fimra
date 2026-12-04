@@ -79,6 +79,95 @@ classification near the selected threshold. The coarse product averages edges wi
 grid would reduce that error, at four times the raster cell count, with exact counts still representable in whole percentage points. The 10 m
 grid remains the reference if calibration needs more detail.
 
+## Private footprint context
+
+The context build uses the relief inventory in
+`<root>/terrain/india-v1/manifest.json`. The original manifest records the bucket,
+bounds and count. The builder reconstructs that inventory from the bucket's
+`tileList.txt` and verifies the count of 915 tiles. Copy the original relief
+manifest into that path if building on a different host.
+
+```sh
+make reference-image
+REFERENCE_IMAGE=open-fimra-reference-tools FIMRA_REFERENCE_ROOT="$FIMRA_REFERENCE_DIR" \
+  CONTEXT_VERSION=india-context-v1 TERRAIN_VERSION=india-v1 \
+  bash tools/reference-data/run.sh context
+```
+
+Set `FIMRA_REFERENCE_DIR` in the command shell to the same absolute reference
+root mounted by the public enrichment service. On the Mac, it can be
+`$HOME/fimra-data/reference`. The build creates
+`context/india-context-v1/{terrain.tif,worldcover.tif,manifest.json}` under
+that root. The source DEM cache is under `context-inputs/copernicus-glo90`.
+Use a new version to rebuild, and keep the manifest with the rasters. For a
+small build, pass `--bounds west,south,east,north` and use a separate version.
+
+Allow 24 GiB of free disk for the first full build including the source
+cache, final rasters and temporary files. The container is capped at 2 GiB
+RAM and GDAL uses one thread. Allow 2–3 hours for the first full build on
+the Mac, including downloads from the public buckets. The WorldCover input accounts
+for roughly 8.4 GB of downloads, and the DEM adds about 4 GB. The build
+records elapsed time and output sizes.
+
+Both GeoTIFFs use tiled compression in EPSG:6933. The 90 m DEM is a surface
+model, referenced to the EGM2008 geoid. The builder mosaics the source
+tiles before resampling, then uses a one-cell halo and the Horn 3 × 3
+operator with local ground distances. Voids stay unknown, including
+derivatives whose neighborhoods touch a void. Slopes under 0.5° count
+as flat and contribute no direction to the circular mean. The 100 m land-cover
+reference counts every ESA WorldCover 2021 class in native 10 × 10 blocks
+and resamples the fractions by area. Unclassified native pixels and
+unlisted source tiles contribute to the unmapped fraction.
+
+Copernicus GLO-90 derivatives carry the WorldDEM-90 credit and liability
+notice in the manifest. WorldCover derivatives credit the ESA WorldCover
+project under CC BY 4.0, with the Copernicus Sentinel modification notice.
+When using this data in a dossier, describe the terrain beneath the
+observations and the 2021 classified surface. The tree-cover class may
+include plantations and orchards. The reference cannot establish a fire
+path or legal forest status. [Copernicus DEM terms](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19) · [ESA WorldCover terms](https://esa-worldcover.org/en/data-access)
+
+### Activate on the public data host
+
+Set `FIMRA_CONTEXT_REFERENCE_VERSION=india-context-v1` and optionally
+`FIMRA_CONTEXT_RATE=250` in the existing `PUBLIC_ENV` file. Use the
+existing reference root with the tree-cover build and its pointer.
+
+```sh
+public() {
+  docker compose -p "${PUBLIC_PROJECT:-open-fimra-public}" --env-file "$PUBLIC_ENV" \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    --profile enrichment "$@"
+}
+public run --rm --build public-migrate
+public exec -T public-db psql -v ON_ERROR_STOP=1 -U fimra_public -d fimra_public \
+  < deploy/compose/public/admin-runtime-grants.sql
+public up -d --no-deps --build public-enrichment
+public run --rm --no-deps public-enrichment \
+  python detection_enrichment.py --batch-size 500 context
+```
+
+Migration `00058` adds `detection_footprint_context`, keyed by detection
+ID, observation time and reference version. The watch service processes
+newly ready VIIRS, MODIS and SLSTR footprints. The archive command can
+run alongside it and with the publisher. At 250 writes per second,
+7 million footprints take at least 7 hours 47 minutes. Allow 8–20 hours
+depending on raster locality and host I/O, plus 4–6 GiB for database
+growth and headroom for WAL under the host's retention policy. An
+interrupted run can be restarted with the same command. It skips stored
+results and avoids resampling them. Pass `--max-rows 10000` after
+`context` to measure a shorter first run.
+
+Terrain means are area-weighted over valid cells. Coverage fields and
+WorldCover class shares are fractions from zero to one. The class shares
+include `unmapped`, which also covers the footprint outside the raster.
+The worker stores the minimum planar distance in metres from the footprint
+to an active, confirmed 500 m fixed-heat review cell, and records the
+detector version and catalogue digest used for that calculation. After further reviews, rerun
+the archive command with `context --refresh-fixed-heat` to refresh those
+distances using the current catalogue. Proximity describes the reference
+setting around a hotspot.
+
 ## Public basemap for the site
 
 Serve only the assets from `public/` for a pinned build. The five GeoJSON
