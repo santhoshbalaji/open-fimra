@@ -630,7 +630,7 @@ acquisition. A standard-processing delivery can still correct a sealed pass.
 ### Public data host
 
 From the deployment checkout, define a shortcut using the host's existing
-private env file. Apply migration 00056 before provisioning the worker.
+private env file. Apply the migrations before provisioning the worker.
 
 ```sh
 public_compose() {
@@ -691,6 +691,93 @@ public_compose run --rm --no-deps -T \
 public_compose run --rm --no-deps -T \
   -v "$PWD/tools/fire-event-calibration:/work/tools/fire-event-calibration:ro" public-pass-clusters \
   python /work/tools/fire-event-calibration/validate_pass_clusters.py --from 2026-03-01 --to 2026-03-03
+```
+
+## Provisional fire links
+
+`public-fire-links` runs under the `events` profile and the existing
+`fimra_public_clusters` role. It writes shadow tables in PostGIS. The group
+key comes from the first cluster in acquisition order and can change when
+earlier inputs are corrected.
+
+The calibrated VIIRS gate is 400 m plus 300 m per elapsed hour, capped at
+3 km and 24 hours, including both limits. A group can take one cluster from
+each pass. A cluster that qualifies for multiple groups starts a new group
+and records all candidates, including when a dense pass cluster spans two
+existing groups. The pass worker already excludes low-confidence pixels
+that would connect distinct strong components.
+
+MODIS and SLSTR compare their footprints with assigned VIIRS footprints
+within 200 m and two hours in either direction. The worker records a unique
+attachment, ambiguity, or unmatched observation, including missing footprint
+diagnostics. Coarse pixels contribute only associations. The SEVIRI pilot
+uses a 90-minute window and defaults to disabled.
+
+The provisional tier is sighting from one pass, tracked from two, and large
+from three passes with at least eight VIIRS detections. Confirmed fixed heat
+or at least ten passes with a footprint bounding-box diagonal of at most
+2.5 km take the persistent stationary heat class. D2 eligibility requires
+at least half of all VIIRS detections to meet the tree-cover threshold.
+Detections with unknown tree cover count in the total.
+
+The worker checks four UTC dates every minute and revisits one pending
+archive day per stage per cycle. Each UTC day's writes and checkpoint
+commit together. Changes to sealed clusters replay the following day as
+needed, carrying assignment changes forward through longer chains.
+Coarse checkpoints are revisited on both sides of a changed UTC boundary.
+Run the same backfill command after interruption or when input corrections
+reach dates outside the live window.
+
+### Upgrade the public data host
+
+Use the `public_compose` shortcut above. Stop any running one-off
+`public-pass-clusters` archive container built from the previous revision
+before resuming it with the new image. Migration 00057 adds the metric
+footprint and acquisition clock. The pass worker regenerates those inputs
+for earlier checkpoints on its next pass.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/events-runtime-grants.sql
+public_compose up -d --build --wait public-pass-clusters public-fire-links
+```
+
+Both workers use the existing `FIMRA_PUBLIC_CLUSTERS_DATABASE_URL` and
+`FIMRA_FIRE_TRACKING_VERSION=calibration-v1`. Keep
+`FIMRA_LINK_METEOSAT_ENABLED=false` for this rollout. Use the UTC bounds
+of the existing pass-cluster archive run, with an exclusive end date.
+For an archive starting in 2024, run these in order.
+
+```sh
+archive_from=2024-01-01
+archive_to="$(date -u +%F)"
+public_compose run --rm --no-deps -T public-pass-clusters \
+  python fire_clusters.py backfill --from "$archive_from" --to "$archive_to"
+public_compose run --rm --no-deps -T public-fire-links \
+  python fire_links.py backfill --from "$archive_from" --to "$archive_to"
+public_compose run --rm --no-deps -T \
+  -v "$PWD/tools/fire-event-calibration:/work/tools/fire-event-calibration:ro" public-fire-links \
+  python /work/tools/fire-event-calibration/validate_fire_links.py --from 2026-03-28 --to 2026-03-29
+```
+
+### Compare with calibration
+
+The database command checks persisted temporal and coarse decisions and
+provisional group attributes in a read-only snapshot for each date. It
+seeds the reference with the prior committed VIIRS assignments and uses
+the adjoining committed VIIRS assignments for coarse windows.
+
+To replay the synthetic fixture and sample a busy day from a pinned
+calibration feature export, run the following in the calibration Python
+environment. The sample reports linker rows per second and process peak
+RSS. It measures the linking algorithms and group calculation without
+PostgreSQL reads or writes.
+
+```sh
+python tools/fire-event-calibration/validate_fire_links.py --fixture
+python tools/fire-event-calibration/validate_fire_links.py \
+  --features "$HOME/fimra-event-calibration/features-2026-03" --from 2026-03-28 --to 2026-03-29
 ```
 
 ## Publishing
