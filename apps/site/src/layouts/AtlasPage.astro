@@ -10,14 +10,16 @@ interface Props {
   title: string;
   description: string;
   mainClass?: string;
+  noindex?: boolean;
 }
-const { page, title, description, mainClass = "wrap" } = Astro.props;
+const { page, title, description, mainClass = "wrap", noindex } = Astro.props;
 const agencyGuide = page === "deploy" || page === "integrate";
 ---
 <!doctype html>
 <html lang="en-IN">
   <head>
     <SiteHead title={page === "home" ? title : `${title} | Open FIMRA`} {description} />
+    {noindex && <meta name="robots" content="noindex" />}
   </head>
   <body>
     <SkipLink />

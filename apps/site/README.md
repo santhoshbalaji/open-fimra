@@ -23,6 +23,12 @@ notice. The optional `FIRE_MAP_HOST_URL` repository variable provides a link
 in that notice through `PUBLIC_FIRE_MAP_HOST_URL`. Follow the
 [public launch runbook](../../deploy/README.md#public-launch) to enable live data.
 
+The event dossier route is omitted from the build by default. After D5 wording
+approval, set the GitHub repository variable `FIRE_DOSSIER=1` and run the Public
+site workflow on `main`. For a local build use `PUBLIC_FIRE_DOSSIER=1`.
+The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
+It uses the configured publication root or `https://data.fimra.cloud/published/`.
+
 ## Files and map display
 
 | File | Browser use |

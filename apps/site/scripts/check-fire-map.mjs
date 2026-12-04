@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
+import { buildDossiers } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -16,9 +17,10 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-    env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl },
+    env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
+      PUBLIC_FIRE_DOSSIER: dossier },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -46,7 +48,7 @@ export async function checkPagesNotice(browser) {
   let site;
   let page;
   try {
-    await buildRootSite(dist, "", host);
+    await buildRootSite(dist, "", host, "");
     site = await serveDist({ base: "/", directory: dist });
     page = await browser.newPage();
     const published = [];
@@ -57,6 +59,7 @@ export async function checkPagesNotice(browser) {
     assert.equal(await page.getByRole("link", { name: "Open the live Fire Map" }).getAttribute("href"), host);
     assert.equal(await page.locator("canvas").count(), 0);
     assert.deepEqual(published, []);
+    assert.equal((await page.request.get(site.url + "fires/")).status(), 404, "Dossier defaults off");
     console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
   } finally {
     await page?.close();
@@ -65,7 +68,7 @@ export async function checkPagesNotice(browser) {
   }
 }
 
-export async function checkFireMap({ browser, axe, sizes, checkPortal }) {
+export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDossier }) {
   const root = await mkdtemp(join(tmpdir(), "fire-map-browser-"));
   const captures = process.env.SITE_FIRE_MAP_CAPTURES;
   const dist = join(root, "dist");
@@ -77,11 +80,13 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal }) {
     for (const variant of ["live", "empty", "stale", "missing", "oversize"]) {
       await buildPublication(join(root, variant), variant);
     }
+    await buildDossiers(join(root, "live"));
     site = await serveDist({ base: "/", directory: dist });
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl);
+    await buildRootSite(dist, dataUrl, "", "1");
+    await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
     const mapUrl = url + "map/";
     async function newPage(viewport = sizes.desktop, colorScheme = "light") {

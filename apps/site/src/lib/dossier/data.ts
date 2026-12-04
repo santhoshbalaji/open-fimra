@@ -1,0 +1,182 @@
+import type { MultiPolygon, Polygon } from "geojson";
+import { pointerUrl } from "../fire-map/publication";
+
+const source = import.meta.env.PUBLIC_FIRE_MAP_DATA_URL?.trim()
+  || import.meta.env.PUBLIC_FIMRA_PUBLISH_URL?.trim() || "https://data.fimra.cloud/published/";
+const pointer = pointerUrl(source, location.href);
+const base = new URL(/\/(areas|events)\/latest\.json$/.test(pointer.pathname) ? "../" : ".", pointer);
+const eventId = /^IN-[0-9]{4}-[A-Z2-7]{26}$/;
+const hash = /^[0-9a-f]{64}$/;
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+export type Outline = Polygon | MultiPolygon;
+export type Range = [number, number];
+export type Tier = "sighting" | "tracked" | "large" | "persistent_stationary_heat";
+export type Sensor = "VIIRS" | "MODIS" | "SLSTR" | "SEVIRI";
+export type Revision = "initial" | "late_data" | "merge" | "split" | "correction" | "coverage";
+export type Band = "under_500_m" | "500_m_to_2_km" | "2_to_5_km" | "5_km_or_more";
+export interface Pass {
+  observed_at: string;
+  satellite: string | null;
+  viirs_count: number;
+  outline?: Outline;
+}
+interface Frp {
+  instrument: Sensor;
+  satellite: string;
+  source: string;
+  product: string;
+  observed_at: string;
+  median_mw: number | null;
+  max_mw: number | null;
+  sum_mw?: number | null;
+  valid_count: number;
+  missing_count: number;
+}
+export interface Weather {
+  sample_count: number;
+  wind_speed_min_m_s?: number | null;
+  wind_speed_max_m_s?: number | null;
+  wind_from?: { start_deg: number; clockwise_span_deg: number } | null;
+  rh_min_pct?: number | null;
+  temperature_max_c?: number | null;
+  rain_24h_mm?: number | null;
+  rain_72h_mm?: number | null;
+  rain_end_at?: string | null;
+}
+export interface Detail {
+  version: number;
+  passes?: { rows: Pass[]; partial: boolean };
+  overview?: Outline;
+  overview_partial?: boolean;
+  frp?: { rows: Frp[]; partial: boolean };
+  coverage?: { cloud: "unknown"; delivered_no_detection?: number; missed_or_not_delivered?: number };
+  progression?: { reason?: string; partial?: boolean; steps?: {
+    from_at: string; to_at: string; sector: string; bearing_deg: Range; distance_km: Range; rate_km_per_day: Range;
+  }[] };
+  context?: {
+    sampling_version: string | null;
+    sampled_footprints: number;
+    terrain?: { elevation_m?: Range; slope_deg?: Range; aspect_deg?: Range };
+    land_cover_shares?: Record<string, number>;
+  };
+  fixed_heat?: { band: Band; version: string | null };
+  weather?: Weather;
+  weather_file?: string;
+  history: { revision: number; reason: Revision; recorded_at: string }[];
+  credits: { dataset: string; credit: string }[];
+}
+export interface EventSummary {
+  schema_version: 1;
+  kind: "event";
+  id: string;
+  tier: Tier;
+  revision: number;
+  revision_reason: Revision;
+  tracking_version: string;
+  first_seen: string;
+  last_seen: string;
+  district_name: string | null;
+  state_name: string | null;
+  district_lgd_code: number | null;
+  state_lgd_code: number | null;
+  viirs_count: number;
+  tree_cover_share: number;
+  pass_count_by_sensor: Partial<Record<Sensor, number>>;
+  frp_by_sensor: Partial<Record<Sensor, {
+    satellite: string | null; source: string; product: string | null; max: number | null; count: number;
+  }[]>>;
+  footprint?: { file: string; partial: boolean } | null;
+  status: { key: string; count: number };
+  dossier?: Detail;
+}
+
+interface Tombstone { schema_version: 1; id: string; kind: "merged"; survivor: string }
+
+export function validId(value: string | null): value is string {
+  return value !== null && eventId.test(value);
+}
+
+function token(id: string) {
+  // The publisher indexes the 16 decoded Base32 bytes, two hex digits at a time.
+  let bytes = "", value = 0, bits = 0;
+  for (const digit of id.slice(8)) {
+    value = (value << 5) | alphabet.indexOf(digit);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes += ((value >> bits) & 255).toString(16).padStart(2, "0");
+    }
+  }
+  return bytes;
+}
+
+class ImmutableObjectUnavailable extends Error {}
+
+async function read<T>(path: string, optional = false, reload = false): Promise<T | null> {
+  const response = await fetch(new URL(path, base), {
+    credentials: "omit", cache: reload ? "reload" : "default", signal: AbortSignal.timeout(12_000),
+  }).catch(error => {
+    // A pruned object can return a 404 without CORS headers, which Fetch
+    // reports as a network error to a cross-origin reader.
+    if (!optional && error instanceof TypeError) throw new ImmutableObjectUnavailable();
+    throw error;
+  });
+  if (response.status === 404 || response.status === 410) {
+    if (optional) return null;
+    throw new ImmutableObjectUnavailable();
+  }
+  if (!response.ok) throw new Error("Publication unavailable");
+  return response.json();
+}
+
+async function resolve(id: string, reload = false) {
+  const pointer = await read<{ events?: { schema_version: number; id_index: string } }>("events/latest.json", true, reload);
+  if (!pointer?.events) throw new Error("Catalogue unavailable");
+  const { schema_version, id_index: index } = pointer.events;
+  if (schema_version !== 1 || !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index)) throw new Error("Invalid catalogue");
+  const visited = new Set<string>();
+  while (visited.size < 8 && !visited.has(id)) {
+    visited.add(id);
+    const prefix = token(id);
+    let key: string | undefined;
+    for (let size = 2; size <= prefix.length; size += 2) {
+      const shard = await read<{ ids?: Record<string, string>; split?: boolean }>(index + prefix.slice(0, size) + ".json");
+      if (shard?.split === true) continue;
+      if (!shard?.ids) throw new Error("Invalid ID shard");
+      key = shard.ids[id];
+      break;
+    }
+    if (key === undefined) return null;
+    if (!hash.test(key)) throw new Error("Invalid event object");
+    const path = `v/${key}/events/${id}/`;
+    const event = await read<EventSummary | Tombstone>(path + "summary.json");
+    if (!event || event.id !== id || event.schema_version !== 1) throw new Error("Invalid event summary");
+    if (event.kind === "event") {
+      if (event.dossier?.version !== 1) delete event.dossier;
+      return { event, path, objectUrl: new URL(path, base).href };
+    }
+    if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
+    id = event.survivor;
+  }
+  throw new Error("Invalid event lineage");
+}
+
+export async function findEvent(id: string) {
+  try {
+    return await resolve(id);
+  } catch (error) {
+    if (!(error instanceof ImmutableObjectUnavailable)) throw error;
+    // A cached pointer may outlive its origin objects. Restart with a fresh
+    // pointer and keep the new generation pinned throughout the lookup.
+    return resolve(id, true);
+  }
+}
+
+export function readWeather(path: string, detail?: Detail) {
+  return detail?.weather_file === "weather.json" ? read<Weather>(path + "weather.json", true) : null;
+}
+
+export function readLegacyOutline(path: string, event: EventSummary) {
+  return event.footprint?.file === "outline.geojson" ? read<Outline>(path + "outline.geojson", true) : null;
+}

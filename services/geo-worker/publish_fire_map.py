@@ -321,6 +321,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         if publish_events:
             catalogue, event_pointer, event_sources, event_years = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
+                context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
