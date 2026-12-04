@@ -541,6 +541,49 @@ detection-enrichment-test:
 endif
 
 .PHONY: publisher-test publisher-benchmark geo-lint
+
+EVENT_PYTHON ?= python3
+EVENT_TOOL := tools/fire-event-calibration
+EVENT_MEMORY_MIB ?= 2048
+EVENT_PAGE_SIZE ?= 4096
+EVENT_MAX_PASS_ROWS ?= 25000
+EVENT_DELAY_EVERY ?= 0
+EVENT_REPLACE_EVERY ?= 0
+
+.PHONY: event-calibration-export event-calibration-replay event-calibration-test
+event-calibration-export: export FIMRA_FIRE_TRACKING_VERSION := $(FIMRA_FIRE_TRACKING_VERSION)
+event-calibration-export: export FIMRA_ADMIN_SOURCE_VERSION := $(FIMRA_ADMIN_SOURCE_VERSION)
+ifeq ($(FIMRA_SHARED),1)
+event-calibration-export: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
+else
+event-calibration-export: export EVENT_DATABASE_URL := $(EVENT_DATABASE_URL)
+endif
+event-calibration-export: ## Export bounded Fire Map calibration features to an external directory
+ifneq ($(FIMRA_SHARED),1)
+	@test -n "$$EVENT_DATABASE_URL" || { echo 'Set EVENT_DATABASE_URL to a read-only database URL.' >&2; exit 2; }
+endif
+	@$(if $(filter 1,$(FIMRA_SHARED)),,FIMRA_DATABASE_URL="$$EVENT_DATABASE_URL") "$(EVENT_PYTHON)" "$(EVENT_TOOL)/cli.py" \
+		--memory-mib "$(EVENT_MEMORY_MIB)" export --output "$(EVENT_FEATURES)" \
+		--from "$(EVENT_FROM)" --to "$(EVENT_TO)" --page-size "$(EVENT_PAGE_SIZE)" \
+		$(if $(EVENT_WATERMARK),--watermark "$(EVENT_WATERMARK)")
+
+event-calibration-replay: ## Replay Fire Map calibration features offline
+	@"$(EVENT_PYTHON)" "$(EVENT_TOOL)/cli.py" --memory-mib "$(EVENT_MEMORY_MIB)" replay \
+		--features "$(EVENT_FEATURES)" --output "$(EVENT_RESULTS)" --max-pass-rows "$(EVENT_MAX_PASS_ROWS)" \
+		$(if $(filter 1,$(EVENT_ARRIVAL)),--arrival) --delay-every "$(EVENT_DELAY_EVERY)" --replace-every "$(EVENT_REPLACE_EVERY)" \
+		$(if $(EVENT_CONFIG_DIR),--config-dir "$(EVENT_CONFIG_DIR)")
+
+ifeq ($(FIMRA_SHARED),1)
+event-calibration-test: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
+endif
+event-calibration-test: ## Test the calibration harness with synthetic features on the owned worktree database
+ifeq ($(FIMRA_SHARED),1)
+	@"$(EVENT_PYTHON)" -m unittest discover -s "$(EVENT_TOOL)" -v
+else
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
 geo-lint: ## Check Python source syntax
 	python3 -c 'import ast, pathlib; [ast.parse(p.read_text(), filename=str(p)) for p in pathlib.Path("services/geo-worker").glob("*.py")]'
 

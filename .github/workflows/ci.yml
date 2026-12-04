@@ -46,6 +46,16 @@ jobs:
         run: make db-test
       - name: Load the synthetic demo state and run the reference check
         run: make seed-test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test the Fire Map calibration harness
+        run: |
+          python -m pip install -r tools/fire-event-calibration/requirements.txt
+          make FIMRA_SHARED=1 shared-up
+          trap 'make FIMRA_SHARED=1 worktree-db-drop' EXIT
+          make FIMRA_SHARED=1 worktree-db
+          make FIMRA_SHARED=1 event-calibration-test EVENT_PYTHON=python
 
   web:
     name: Web shell
