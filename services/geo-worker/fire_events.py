@@ -15,8 +15,9 @@ from shapely import from_wkb
 
 from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
                            use_backfill_timeout, utc_days)
+from fire_event_products import afternoon, coverage_metrics, derive_products, save_products
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
-                              identity_claims, revision_fields)
+                              identity_claims, revision_fields, subsequent_passes)
 from fire_links import parameters_for
 from fire_pass_evidence import expected_passes
 from orbit_prediction import INDIA
@@ -30,9 +31,10 @@ VIIRS_SATELLITES = ("NOAA-20", "NOAA-21", "Suomi NPP")
 LOGGER = logging.getLogger(__name__)
 
 CURRENT_EVENTS = """
-    SELECT e.*, r.summary, r.footprint_key, r.sequence
+    SELECT e.*, r.summary, r.footprint_key, r.sequence, p.input_digest AS products_digest
     FROM fire_events e JOIN fire_event_revisions r
     ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+    LEFT JOIN fire_event_products p ON (p.event_id, p.revision) = (e.event_id, e.current_revision)
 """
 
 # Compare canonical roots and representatives, including a previous root that
@@ -151,7 +153,7 @@ def load_evidence(db, version, groups):
     clusters, members, coarse = defaultdict(list), defaultdict(list), defaultdict(list)
     params = (version, sorted(groups))
     for row in db.execute("""
-        SELECT l.group_key, l.cluster_key, l.observed_at AS link_at, l.pass_key,
+        SELECT l.group_key, l.cluster_key, l.observed_at AS link_at, l.pass_key, c.satellite, c.footprint_methods,
                ST_AsBinary(c.footprint, 'NDR') AS footprint,
                ST_AsBinary(ST_PointOnSurface(c.footprint), 'NDR') AS location,
                c.state_lgd_code, c.state_name, c.district_lgd_code, c.district_name
@@ -164,12 +166,13 @@ def load_evidence(db, version, groups):
         clusters[row["group_key"]].append(row)
     for row in db.execute("""
         SELECT l.group_key, m.root_id, m.root_observed_at AS root_at, m.detection_id, m.observed_at,
-               l.pass_key, 'VIIRS' AS instrument, c.satellite, d.source, d.product, d.frp_mw
+               l.pass_key, 'VIIRS' AS instrument, c.satellite, d.source, d.product, d.source_key,
+               d.frp_mw, d.scan_m, d.track_m, d.day_night
         FROM fire_provisional_cluster_links l
         JOIN fire_pass_clusters c USING (parameter_version, cluster_key)
         JOIN fire_cluster_members m USING (parameter_version, cluster_key)
         JOIN LATERAL (
-            SELECT source, product, frp_mw FROM detections
+            SELECT source, product, source_key, frp_mw, scan_m, track_m, day_night FROM detections
             WHERE (id, observed_at) = (m.detection_id, m.observed_at) AND workspace_id IS NULL LIMIT 1
         ) d ON true
         WHERE l.parameter_version = %s AND l.group_key = ANY(%s)
@@ -177,11 +180,11 @@ def load_evidence(db, version, groups):
     """, params):
         members[row["group_key"]].append(row)
     attached = db.execute("""
-        SELECT l.group_key, l.instrument, l.observed_at, d.satellite, d.source, d.product, d.frp_mw,
+        SELECT l.group_key, l.instrument, l.observed_at, d.satellite, d.source, d.product, d.source_key, d.frp_mw,
                coalesce(d.raw->>'granule_id', d.raw->>'granule') AS granule,
                ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude
         FROM fire_provisional_coarse_links l JOIN LATERAL (
-            SELECT satellite, source, product, frp_mw, raw, geom FROM detections
+            SELECT satellite, source, product, source_key, frp_mw, raw, geom FROM detections
             WHERE (id, observed_at) = (l.detection_id, l.observed_at) AND workspace_id IS NULL LIMIT 1
         ) d ON true
         WHERE l.parameter_version = %s AND l.group_key = ANY(%s) AND l.outcome = 'attached'
@@ -210,13 +213,25 @@ def coverage(db, clusters, members, as_of):
               if cutoff > last_seen and INDIA.covers(location) else [])
     known_passes = {row["pass_key"] for row in clusters}
     status = event_status(passes, known_passes, last_seen, as_of)
+    counts = coverage_metrics(subsequent_passes(passes, known_passes, last_seen, as_of), cutoff)
     watermark = [{"pass_id": p.pass_id, "due_at": p.due_at.isoformat(), "confidence": p.confidence,
                   "state": p.status, "receipts": [[d.product.name, d.evidence.kind, d.evidence.key,
                                                   d.first_received_at.isoformat()]
                                                  for d in p.deliveries if d.evidence is not None]}
                  for p in passes if p.due_at <= cutoff]
     next_status = min(as_of + STATUS_INTERVAL, horizon) if as_of < horizon else None
-    return status, next_status, watermark
+    return status, next_status, watermark, counts
+
+
+def progression_gap(db, known_passes, earlier, later, as_of):
+    location = earlier.shape.representative_point()
+    if not INDIA.covers(location):
+        return True
+    passes = expected_passes(db, location, earlier.observed_at, later.observed_at, as_of,
+                             satellites=sorted({earlier.satellite, later.satellite}))
+    return any(p.pass_id not in known_passes and p.confidence == "fresh" and p.status == "data_not_received"
+               and p.due_at <= as_of and earlier.observed_at < p.starts_at <= p.ends_at < later.observed_at
+               and afternoon(p.starts_at, location.x) for p in passes)
 
 
 def allocate_groups(db, version, groups, members, choices, prior):
@@ -321,12 +336,18 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         footprint_key = None
         next_status = None
         membership_key = None
+        products = None
         if key is None:
             summary = {"lineage_state": "merged", "merged_into": merge_target} if merge_target else {
                 "lineage_state": "withdrawn"}
         else:
-            status, next_status, watermark["delivery_passes"] = coverage(db, clusters[key], members[key], as_of)
+            status, next_status, watermark["delivery_passes"], counts = coverage(db, clusters[key], members[key], as_of)
             summary, footprint = event_attributes(groups[key], clusters[key], members[key], coarse[key], status)
+            known_passes = {row["pass_key"] for row in clusters[key]}
+            products = derive_products(
+                summary["tier"], clusters[key], members[key], coarse[key], counts,
+                lambda earlier, later: progression_gap(db, known_passes, earlier, later, as_of),
+            )
             footprint_key = digest(footprint)
             membership_key = digest([[c["cluster_key"] for c in clusters[key]], [
                 [m["root_id"], m["root_at"], m["detection_id"], m["observed_at"]] for m in members[key]]])
@@ -342,6 +363,9 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
 
         lineage_changed = event_id in split_ids or event_id in merge_ids
         fields = revision_fields(old, summary, footprint_key, lineage_changed)
+        old_products = old["products_digest"] if old else None
+        if products is not None and old_products is not None and products[0] != old_products:
+            fields = sorted([*fields, "pass_products"])
         revision = old["current_revision"] if old else 1
         if fields:
             if event_id in merge_ids:
@@ -350,7 +374,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 reason = "split"
             elif old is None:
                 reason = "initial"
-            elif fields == ["status"]:
+            elif "status" in fields and set(fields) <= {"status", "pass_products"}:
                 reason = "coverage"
             elif (key is not None and old["group_key"] is not None and
                   overlaps[event_id][key] == old["summary"]["viirs_count"] < summary["viirs_count"]):
@@ -359,6 +383,8 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 reason = "correction"
             revisions[event_id] = append_revision(db, event_id, old, summary, footprint_key, fields, reason, watermark)
             revision = revisions[event_id][0]
+        if products is not None and (fields or old_products is None):
+            save_products(db, event_id, revision, products)
         db.execute("""
             UPDATE fire_events SET group_key = %s, current_revision = %s, merged_into = %s,
                                    next_status_at = %s, membership_key = %s WHERE event_id = %s
@@ -455,6 +481,24 @@ def enqueue_day(db, version, day, *, refresh=False):
         return queued if refresh else checkpointed
 
 
+MISSING_PRODUCTS = """
+    SELECT g.parameter_version, g.group_key
+    FROM fire_provisional_groups g JOIN fire_events e USING (parameter_version, group_key)
+    WHERE g.parameter_version = %s AND g.first_observed_at >= %s AND g.first_observed_at < %s
+      AND NOT EXISTS (
+          SELECT FROM fire_event_products p WHERE (p.event_id, p.revision) = (e.event_id, e.current_revision)
+      )
+"""
+
+
+def enqueue_products_day(db, version, day):
+    return db.execute("""
+        INSERT INTO fire_event_dirty_groups (parameter_version, group_key)
+    """ + MISSING_PRODUCTS + """
+        ORDER BY g.group_key ON CONFLICT (parameter_version, group_key) DO NOTHING
+    """, (version, as_datetime(day), as_datetime(day + DAY))).rowcount
+
+
 def connect():
     url = os.getenv("FIMRA_DATABASE_URL")
     if not url:
@@ -470,9 +514,10 @@ def run_batch(db, version, parameters):
         return None
 
 
-def backfill(db, version, parameters, start, end, pause, *, refresh=False):
+def backfill(db, version, parameters, start, end, pause, *, refresh=False, products_only=False):
     for day in utc_days(start, end):
-        seeded = enqueue_day(db, version, day, refresh=refresh)
+        seeded = (enqueue_products_day(db, version, day) if products_only
+                  else enqueue_day(db, version, day, refresh=refresh))
         changed = 0
         while True:
             result = run_batch(db, version, parameters)
@@ -485,6 +530,12 @@ def backfill(db, version, parameters, start, end, pause, *, refresh=False):
         if seeded or changed:
             LOGGER.info("Checkpointed UTC day %s (%s revisions)", day, changed)
             time.sleep(pause)
+    if products_only:
+        missing = db.execute("SELECT EXISTS (" + MISSING_PRODUCTS + ") AS missing",
+                             (version, as_datetime(start), as_datetime(end))).fetchone()["missing"]
+        if missing:
+            raise ValueError("Current event products are pending. Finish the upstream replay and repeat backfill")
+        return
     pending = db.execute("""
         SELECT EXISTS (
             SELECT FROM fire_event_dirty_groups q JOIN fire_provisional_groups g USING (parameter_version, group_key)
@@ -529,6 +580,8 @@ def main():
             command.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
             command.add_argument("--refresh", action="store_true",
                                  help="recheck already checkpointed UTC days for late pass evidence")
+            command.add_argument("--products-only", action="store_true",
+                                 help="revisit current ledger events whose revision has no pass products")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     version = os.getenv("FIMRA_FIRE_TRACKING_VERSION") or VERSION
@@ -544,7 +597,10 @@ def main():
                 if args.mode == "backfill":
                     if not math.isfinite(args.pause_seconds) or args.pause_seconds < BACKFILL_PAUSE:
                         parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
-                    backfill(db, version, parameters, args.start, args.end, args.pause_seconds, refresh=args.refresh)
+                    if args.refresh and args.products_only:
+                        parser.error("Choose at most one of --refresh and --products-only")
+                    backfill(db, version, parameters, args.start, args.end, args.pause_seconds,
+                             refresh=args.refresh, products_only=args.products_only)
                 else:
                     from validate_fire_events import validate
                     print(validate(db, version, parameters, args.start, args.end))
