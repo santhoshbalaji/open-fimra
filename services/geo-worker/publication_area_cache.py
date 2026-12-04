@@ -5,6 +5,7 @@ import sqlite3
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime, timedelta
+from itertools import chain
 from zoneinfo import ZoneInfo
 
 from publication_rows import as_datetime, observations
@@ -150,7 +151,20 @@ def refreshed_cache(path, db, revisions, cutoff, **selection):
 
 
 def rolling(cache, cutoff, duration):
-    return cache.execute(RECENT_METRICS, (epoch_us(cutoff - duration), epoch_us(cutoff)))
+    lower = cutoff - duration
+    first_full_day, end_day = lower.date() + DAY, cutoff.date()
+    if first_full_day >= end_day or lower < ARCHIVE_START:
+        return cache.execute(RECENT_METRICS, (epoch_us(lower), epoch_us(cutoff)))
+    # Whole UTC days already have counts split by IST date. Read individual
+    # timestamps only from the two UTC partitions the rolling window cuts.
+    return chain(
+        cache.execute(RECENT_METRICS, (epoch_us(lower), epoch_us(as_datetime(first_full_day)) - 1)),
+        cache.execute("""
+            SELECT local_day, area, family, comparable, all_land, eligible, frp_count, frp_min, frp_max
+            FROM daily WHERE utc_day >= ? AND utc_day < ?
+        """, (first_full_day.isoformat(), end_day.isoformat())),
+        cache.execute(RECENT_METRICS, (epoch_us(as_datetime(end_day)) - 1, epoch_us(cutoff))),
+    )
 
 
 def partial_day(cache, cutoff):

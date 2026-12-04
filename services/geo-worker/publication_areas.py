@@ -355,13 +355,13 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
             children[INDIA].append(area)
         elif area.startswith("district/"):
             children[f'state/{place["state_lgd_code"]}'].append(area)
-    parents = {parent for parent, members in children.items()
-               if directory_changed or any(area in summaries for area in members)}
+    parents = {area for area in places if not area.startswith("district/")
+               and (directory_changed or any(child in summaries for child in children[area]))}
     for area in places:
         value = summaries.get(area)
         if area in parents and value is None:
             value = json.loads((previous_path / summary_path(area)).read_text(encoding="utf-8"))
-        if value is not None and area in children:
+        if value is not None and not area.startswith("district/"):
             def top(index, name):
                 counts = [(season_counts[child] if name == "season_to_date"
                            else rollups[child][index]["map_detections"], child) for child in children[area]]
@@ -369,8 +369,6 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
                 return [[places[child]["lgd_code"], -count] for count, child in ranked[:10]]
 
             value["top_areas"] = {name: top(index, name) for index, name in enumerate(PERIODS)}
-        elif value is not None:
-            value.pop("top_areas", None)
         output.put(summary_path(area), 15_000, value)
 
     states = [place for area, place in places.items() if area.startswith("state/")]

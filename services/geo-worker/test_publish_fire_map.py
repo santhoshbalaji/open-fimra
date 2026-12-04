@@ -207,6 +207,10 @@ class PublicationIntegration(unittest.TestCase):
             if not path.is_file() or any(part.startswith(".") for part in path.relative_to(version).parts):
                 continue
             check(path.read_bytes(), path.name)
+            relative = path.relative_to(version)
+            if relative.parts[0] in {"areas", "seasons"} and path.suffix == ".json":
+                for key in ("geometry", "coordinates", "bbox", "centroid", "bounds"):
+                    self.assertNotIn(f'"{key}":'.encode(), path.read_bytes(), path.name)
             if path.suffix == ".gz":
                 check(gzip.decompress(path.read_bytes()), path.name)
             if path.suffix in {".geoparquet", ".parquet"}:
@@ -281,6 +285,7 @@ class PublicationIntegration(unittest.TestCase):
                 v1 = run(cutoff, "synthetic-admin-1")
             self.assertEqual(map_properties(v1)[str(inside)]["district"], "Demo District")
             self.assertEqual(read_json(root / "areas/latest.json"), read_json(root / "latest.json"))
+            self.assertLessEqual(len(gzip.compress((root / "areas/latest.json").read_bytes())), 5_000)
             self.assertEqual(read_json(root / read_json(root / "areas/latest.json")["areas"])["timezone"],
                              "Asia/Kolkata")
             empty = read_json(v1 / "areas/district/9102/summary.json")

@@ -680,7 +680,8 @@ day. The national season file lists the matched date ranges, with exclusive
 ends. The counts are null when there are no comparable dates. Suomi NPP
 historical coverage is pending.
 
-The area index and each summary have a 15 KB gzip ceiling. District
+The latest pointer has a 5 KB gzip ceiling. The area index and each summary
+have a 15 KB ceiling. District
 directories use 12 KB, search shards and per-area season files use 20 KB,
 and national season files use 24 KB. The publisher stores derived daily
 counts under `.publisher/` and rebuilds changed UTC input partitions, whose
