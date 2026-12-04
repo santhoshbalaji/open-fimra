@@ -51,7 +51,8 @@ func TestPublishedFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "hotspots.geojson"), []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"v/version/hotspots-7d.fgb", "v/version/.state.json", ".publisher/temporary", "latest.json"} {
+	for _, name := range []string{"v/version/hotspots-7d.fgb", "v/version/.state.json", ".publisher/temporary", "latest.json",
+		"v/hash/events/.refs.json", "v/hash/events/fixture/outline.geojson"} {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
@@ -67,11 +68,13 @@ func TestPublishedFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "private.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(dir, "areas"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("../latest.json", filepath.Join(dir, "areas", "latest.json")); err != nil {
-		t.Fatal(err)
+	for _, product := range []string{"areas", "events"} {
+		if err := os.Mkdir(filepath.Join(dir, product), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../latest.json", filepath.Join(dir, product, "latest.json")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -129,6 +132,7 @@ func TestPublishedFiles(t *testing.T) {
 	request(http.MethodGet, "/published/private.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/v/version/.state.json", client, nil, http.StatusNotFound)
+	request(http.MethodGet, "/published/v/hash/events/.refs.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/.publisher/temporary", client, nil, http.StatusNotFound)
 	stamp := time.Now().Truncate(time.Second)
 	pointer := filepath.Join(dir, "latest.json")
@@ -158,12 +162,19 @@ func TestPublishedFiles(t *testing.T) {
 	if changed.Header().Get("ETag") == pointerTag || changed.Body.String() != "[]\n" {
 		t.Fatalf("replacement pointer did not invalidate the old ETag: %v %q", changed.Header(), changed.Body)
 	}
-	areas := request(http.MethodGet, "/published/areas/latest.json", client,
-		map[string]string{"If-None-Match": pointerTag}, http.StatusOK)
-	if areas.Header().Get("ETag") != changed.Header().Get("ETag") ||
-		areas.Header().Get("Cache-Control") != changed.Header().Get("Cache-Control") ||
-		areas.Body.String() != changed.Body.String() {
-		t.Fatalf("area pointer did not resolve to the same snapshot: %v %q", areas.Header(), areas.Body)
+	for _, product := range []string{"areas", "events"} {
+		alias := request(http.MethodGet, "/published/"+product+"/latest.json", client,
+			map[string]string{"If-None-Match": pointerTag}, http.StatusOK)
+		if alias.Header().Get("ETag") != changed.Header().Get("ETag") ||
+			alias.Header().Get("Cache-Control") != changed.Header().Get("Cache-Control") ||
+			alias.Body.String() != changed.Body.String() {
+			t.Fatalf("%s pointer did not resolve to the same snapshot: %v %q", product, alias.Header(), alias.Body)
+		}
+	}
+	outline := request(http.MethodGet, "/published/v/hash/events/fixture/outline.geojson", client, nil, http.StatusOK)
+	if outline.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
+		outline.Header().Get("Content-Type") != "application/geo+json" {
+		t.Fatalf("unexpected event outline response: %v", outline.Header())
 	}
 	fileHead := request(http.MethodHead, "/published/v/version/hotspots-7d.fgb", client, nil, http.StatusOK)
 	fileTag := fileHead.Header().Get("ETag")
