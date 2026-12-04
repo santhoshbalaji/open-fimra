@@ -142,11 +142,16 @@ async function checkIllustrations(page, size, colorScheme) {
 async function checkSatellitePlayback() {
   for (const colorScheme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: sizes.phone, deviceScaleFactor: 2, colorScheme });
+    const requested = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (sceneRequest.test(path)) requested.push(path);
+    });
     const errors = collectProblems(page);
     await load(page, url + "methods/");
     await page.waitForLoadState("networkidle");
     const initial = await transfers(page);
-    assert.ok(initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
+    assert.ok(initial > 0 && initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
     console.log(`methods phone 2x ${colorScheme}: ${initial} bytes first view`);
     await page.locator("#pass > summary").press("Enter");
     const pass = page.locator("[data-satellite-pass]");
@@ -155,17 +160,20 @@ async function checkSatellitePlayback() {
     await play.focus();
     await play.scrollIntoViewIfNeeded();
     await page.waitForLoadState("networkidle");
-    assert.deepEqual(await sceneTransfers(page), []);
+    assert.deepEqual(requested, []);
+    // Software rendering may take longer than the entire pass on a busy machine.
+    const start = new Date("2026-04-14T10:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
     if (illustrationCaptures) await captureIllustration(pass, `pass-before-play-${colorScheme}.png`);
     await page.keyboard.press("Enter");
     await canvas.waitFor();
-    const requested = await sceneTransfers(page);
     assert.ok(requested.some(pathname => pathname.includes("satellite-scene")));
     assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
     await pass.getByRole("button", { name: "Pause pass" }).waitFor();
     if (illustrationCaptures) {
       // A frame midway through playback shows the scan lines and the newly visible hotspots.
-      await page.waitForTimeout(5100);
+      await page.clock.fastForward(5100);
       await captureIllustration(pass, `pass-after-play-${colorScheme}.png`);
     }
     await page.keyboard.press("Space");
