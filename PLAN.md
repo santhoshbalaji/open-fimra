@@ -184,6 +184,9 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 |---|---|
 | `/` | India situation board with a hotspot overview, recent counts, place rankings, season comparisons and feed freshness |
 | `/map` | Open FIMRA Fire Map, with an accessible list of detections |
+| `/places` | Sort states and union territories by recent and seasonal activity |
+| `/places/<state>/<district>` | State and district activity, observations by day and season comparisons |
+| `/season` | National VIIRS season curves, monthly counts and archive coverage |
 | `/agency` | Agency edition overview |
 | `/agency/deploy` | Self-hosting guide |
 | `/agency/integrate` | Feed and integration guide |

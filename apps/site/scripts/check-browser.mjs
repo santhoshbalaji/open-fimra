@@ -409,7 +409,108 @@ async function checkSearch(page) {
   assert.deepEqual(requests, [], "Search never calls a network endpoint");
   await page.keyboard.press("Enter");
   await page.waitForURL(url + "places/?state=Kerala");
-  await page.getByText("Kerala’s place page is coming soon.", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Kerala", level: 1 }).waitFor();
+  await page.getByText("Published place data is unavailable.", { exact: true }).waitFor();
+}
+
+async function checkPortal({ url: portalUrl, dataUrl }) {
+  const paths = {
+    home: "", places: "places/", state: "places/demo-state-999/",
+    district: "places/demo-state-999/demo-district-9999/", season: "season/",
+  };
+  const pointer = await fetch(dataUrl + "latest.json").then(response => response.json());
+  const points = await fetch(dataUrl + pointer.points_24h).then(response => response.json());
+  const expected = {
+    home: "Where activity is highest", places: "Tree-cover hotspot counts by state or union territory",
+    state: "Leading districts", district: "Daily activity calendar", season: "Monthly VIIRS hotspot counts",
+  };
+  for (const [name, path] of Object.entries(paths)) {
+    for (const colorScheme of ["light", "dark"]) {
+      const context = await browser.newContext({ viewport: sizes.phone, colorScheme, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(new Date(pointer.generated_at));
+      const requests = [];
+      const errors = [];
+      page.on("requestfinished", request => requests.push(request.sizes()));
+      page.on("pageerror", error => errors.push(error.message));
+      await load(page, portalUrl + path);
+      await page.getByText(expected[name], { exact: true }).waitFor();
+      await page.waitForLoadState("networkidle");
+      await checkPublicNotice(page);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} reflows`);
+      const bytes = (await Promise.all(requests)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
+      assert.ok(bytes > 0 && bytes <= 250_000, `${name} phone uses ${bytes} bytes`);
+      console.log(`${name} phone with published areas, ${colorScheme}: ${bytes} bytes`);
+      await axe(page, `${name} with published areas, ${colorScheme}`);
+      const fallbacks = page.locator("details.chart-table");
+      for (const fallback of await fallbacks.all()) {
+        await fallback.locator("summary").press("Enter");
+        assert.ok(await fallback.getByRole("table").isVisible());
+        await fallback.locator("summary").press("Enter");
+      }
+      if (name === "home") {
+        assert.ok(await page.locator("[data-overview-symbols] circle").count());
+        assert.equal(await page.locator(".kpi-number").first().textContent(), points.features.length.toLocaleString("en-IN"));
+        assert.equal(await page.locator(".kpi-number").nth(1).textContent(), "300");
+        assert.equal(await page.locator("canvas").count(), 0);
+        assert.equal(await page.getByRole("link", { name: "Open interactive map" }).getAttribute("href"), "/map/");
+        assert.ok(await page.evaluate(() => !performance.getEntriesByType("resource").some(entry => /maplibre|cartography/.test(entry.name))));
+        await page.locator("[data-rank-kind]").selectOption("districts");
+        await page.locator("[data-rank-period]").selectOption("season_to_date");
+        const ranked = page.getByRole("table", { name: "Leading districts · Season to date" });
+        const leader = ranked.locator("tbody tr").first().getByRole("link", { name: "Second District" });
+        assert.equal(await leader.getAttribute("href"),
+          "/places/demo-state-999/second-district-10000/");
+        assert.equal(await page.locator("[data-source-freshness] [data-feed-state=current]").count(), 2);
+        await page.getByText("Latest observation", { exact: false }).first().waitFor();
+      }
+      if (name === "places") {
+        await page.getByRole("button", { name: /^Last 7 d/ }).press("Enter");
+        assert.equal(await page.locator("[aria-sort]").getAttribute("aria-sort"), "ascending");
+        assert.match(await page.locator("tbody tr").first().innerText(), /Quiet Territory/);
+      }
+      if (name === "state") {
+        await page.locator(".portal-controls select").selectOption("season_to_date");
+        assert.match(await page.getByRole("table", { name: "District rankings" }).locator("tbody tr").first().innerText(), /Second District/);
+      }
+      if (name === "district") {
+        await page.getByText("No FRP measurements.", { exact: true }).waitFor();
+        await page.getByText("32 of 35 measured", { exact: true }).waitFor();
+        assert.ok(await page.locator(".calendar-day[data-gap]").count() > 1);
+        await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Demo State" }).waitFor();
+      }
+      if (name === "season") {
+        await page.getByText("Archive began during the season", { exact: false }).waitFor();
+        await page.getByRole("heading", { name: "Same elapsed IST days" }).waitFor();
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+
+  const search = await browser.newPage({ viewport: sizes.phone });
+  await search.route("**/places/paths.json", route => route.fulfill({ json: [] }));
+  await load(search, portalUrl);
+  await search.getByRole("searchbox", { name: "Open site search" }).click();
+  const input = search.getByRole("combobox", { name: "Place name or fire ID" });
+  await input.fill("9999");
+  const result = search.getByRole("option", { name: /^Demo District/ });
+  await result.waitFor();
+  assert.match(await result.innerText(), /Demo State · LGD 9999/);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await search.waitForURL(portalUrl + "places/?place=demo-state-999%2Fdemo-district-9999");
+  await search.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+  // GitHub Pages serves the site's 404 document on missing paths.
+  await search.route(portalUrl + "places/demo-state-999/demo-district-9999/", async route => {
+    const fallback = await search.request.get(portalUrl + "404.html");
+    await route.fulfill({ response: fallback, status: 404 });
+  });
+  await search.goto(portalUrl + "places/demo-state-999/demo-district-9999/", { waitUntil: "commit" });
+  await search.waitForURL(portalUrl + "places/?place=demo-state-999%2Fdemo-district-9999");
+  await search.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+  await search.close();
+  console.log("Published routes, deep-link fallback, search shards, sorting and chart tables passed");
 }
 
 async function capturePage(page, filename) {
@@ -518,7 +619,7 @@ try {
 
   await checkSatellitePlayback();
   await checkPagesNotice(browser);
-  await checkFireMap({ browser, axe, sizes });
+  await checkFireMap({ browser, axe, sizes, checkPortal });
 
   const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
   const issues = collectProblems(tour);

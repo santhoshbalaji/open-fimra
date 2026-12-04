@@ -83,8 +83,18 @@ export function areaPath(place: Place) {
     ? [path[1], path[2]].filter(Boolean).join("/") : null;
 }
 
+let staticPaths: Set<string> | undefined;
+let routeManifest: Promise<void> | undefined;
+export function preparePlaceLinks() {
+  return routeManifest ??= fetch(pageHref("places") + "paths.json", { signal: AbortSignal.timeout(5_000) })
+    .then(async response => {
+      if (response.ok) staticPaths = new Set(await response.json() as string[]);
+    }).catch(() => { /* Place links use the query route while the manifest is unavailable. */ });
+}
+
 export function placeHref(place: Place) {
   const path = areaPath(place);
+  if (path && staticPaths?.has(path)) return pageHref("places") + path + "/";
   return path ? pageHref("places") + "?" + new URLSearchParams({ place: path }) : pageHref("places");
 }
 

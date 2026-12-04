@@ -1,0 +1,15 @@
+---
+import PlacePage from "../../components/portal/PlacePage.astro";
+import { placeRoutes, type PlaceRoute } from "../../lib/portal/build-places";
+
+export async function getStaticPaths({ site }: { site?: URL } = {}) {
+  // Astro exposes the configured site via its build environment.
+  const canonical = import.meta.env.SITE;
+  return (await placeRoutes(site ?? (canonical ? new URL(canonical) : undefined))).map(route => ({
+    params: { place: route.path }, props: route,
+  }));
+}
+
+const { state, district, path } = Astro.props as PlaceRoute;
+---
+<PlacePage {state} {district} {path} />

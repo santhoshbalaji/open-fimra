@@ -2,7 +2,7 @@ import placement from "../../assets/fire-map/etopo-placement.json";
 import { hour, initialDataBytes, type HotspotFeature } from "../fire-map/publication";
 import { formatCount } from "../numbers";
 import { snapshotLabel } from "../timestamps";
-import { type Areas, type Period, type Place, type RankedCount, collect, pageAreas, periods, placeHref } from "./areas";
+import { type Areas, type Period, type Place, type RankedCount, collect, pageAreas, periods, placeHref, preparePlaceLinks } from "./areas";
 import { dailySeries, dailyTrend, kpi, matchedDays, orderedSeasons, seasonCurve } from "./charts";
 import { element, graphic, link, table, tableFallback } from "./dom";
 
@@ -88,6 +88,7 @@ function rankTable(ranks: RankedPlace[], caption: string) {
 }
 
 async function showRankings(board: HTMLElement, areas: Areas, india: Awaited<ReturnType<Areas["india"]>>) {
+  await preparePlaceLinks();
   const region = board.querySelector<HTMLElement>("[data-rank-results]")!;
   const period = board.querySelector<HTMLSelectElement>("[data-rank-period]")!;
   const kind = board.querySelector<HTMLSelectElement>("[data-rank-kind]")!;
@@ -153,7 +154,7 @@ export async function situationBoard(board: HTMLElement, endpoint: string) {
       areas.seasons().then(seasons => {
         const sorted = orderedSeasons(seasons);
         board.querySelector("[data-india-season]")!.append(
-          seasonCurve(sorted.map(national => ({ national, bins: national })), areas), matchedDays(sorted[0], sorted[0]));
+          seasonCurve(sorted.map(national => ({ national, bins: national })), areas), matchedDays(sorted[0], sorted[0], "h3"));
         seasonStatus.textContent = "";
       }).catch(() => { seasonStatus.textContent = "Season comparisons are unavailable."; }),
     ]);

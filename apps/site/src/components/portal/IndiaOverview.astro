@@ -17,8 +17,7 @@ const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) 
   <div class="overview-stage">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset={asset("fire-map/etopo-dark.webp")} />
-      <img src={asset("fire-map/etopo-light.webp")} data-overview-image
-        data-light={asset("fire-map/etopo-light.webp")} data-dark={asset("fire-map/etopo-dark.webp")} alt="" width="680" height="680" />
+      <img src={asset("fire-map/etopo-light.webp")} data-overview-image alt="" width="680" height="680" />
     </picture>
     <svg viewBox="0 0 680 680" aria-hidden="true">
       <g class="physical-labels">

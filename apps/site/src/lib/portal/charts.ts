@@ -2,9 +2,10 @@ import { formatCount } from "../numbers";
 import { type Areas, type NationalSeason, type SeasonBins } from "./areas";
 import { element, graphic, table, tableFallback } from "./dom";
 
-export const dateLabel = (value: string) => new Intl.DateTimeFormat("en-IN", {
+const calendarDate = new Intl.DateTimeFormat("en-IN", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
-}).format(new Date(value + "T00:00:00Z"));
+});
+export const dateLabel = (value: string) => calendarDate.format(new Date(value + "T00:00:00Z"));
 
 export const seasonLabel = (year: number) => `${year}–${String(year + 1).slice(-2)}`;
 export const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
@@ -66,8 +67,8 @@ export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = 
   const figure = element("figure", "", "data-card season-figure");
   figure.append(element("figcaption", "Season curve", "chart-title"));
   figure.append(element("p", sameElapsed
-    ? "Cumulative VIIRS tree-cover hotspots through the same elapsed, complete IST months."
-    : "Cumulative VIIRS tree-cover hotspots since the archive began in February 2024.", "chart-note"));
+    ? "Cumulative tree-cover hotspots from the VIIRS family through the same elapsed, complete IST months."
+    : "Cumulative tree-cover hotspots from the VIIRS family since the archive began in February 2024.", "chart-note"));
   const column = areas.column("viirs_map_detections");
   const cutoff = istDate(Date.parse(areas.index.as_of));
   const current = series[0].national;
@@ -75,11 +76,12 @@ export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = 
   const elapsedMonths = current.coverage.complete_days_end_exclusive.slice(0, 7);
   const latestMonth = current.coverage.in_progress_day && cutoff.slice(0, 7);
   const lastCompletedMonth = current.monthly.filter(([month]) => month < elapsedMonths).length - 1;
+  if (sameElapsed) series = series.filter(({ national }) => national.coverage.start >
+    istDate(Date.parse(national.coverage.archive_start_utc)));
   const counts = series.map(({ bins, national }) => {
     let sum = 0;
-    const archivedFromStart = national.coverage.start > istDate(Date.parse(national.coverage.archive_start_utc));
     return bins.monthly.map(([month, values], i) => {
-      if (!values || (sameElapsed && (!archivedFromStart || i > lastCompletedMonth))) return null;
+      if (!values || (sameElapsed && i > lastCompletedMonth)) return null;
       return { value: sum += values[column], partial: national.start_year === current.start_year && month === latestMonth };
     });
   });
@@ -132,10 +134,10 @@ export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = 
   return figure;
 }
 
-export function matchedDays(national: NationalSeason, bins: SeasonBins) {
+export function matchedDays(national: NationalSeason, bins: SeasonBins, heading: "h2" | "h3" = "h2") {
   const { comparison } = national.coverage;
-  const section = element("div", "", "data-card");
-  section.append(element("h3", "Same elapsed IST days", "chart-title"));
+  const section = element("div", "", "data-card matched-days");
+  section.append(element(heading, "Same elapsed IST days", "chart-title"));
   if (!bins.comparison || comparison.previous_start_year == null) {
     section.append(element("p", "No matched archive dates are available yet.", "chart-note"));
     return section;
