@@ -9,7 +9,9 @@ from urllib.error import HTTPError
 
 import h3
 import psycopg
+from shapely.geometry import Point, Polygon, box
 
+from fire_pass_evidence import GRACE, coverage_wording, delivery_report, expected_passes, refresh_deliveries
 from fire_pass_inventory import inventory_lock, poll_elements, refresh_inventory, save_elements
 from fire_pass_validation import validate
 from fire_passes import predict
@@ -202,3 +204,142 @@ class InventoryTest(unittest.TestCase):
         offsets = rows[2]["offset_from_observed_start_seconds"]
         self.assertGreater(offsets["median"], 0)
         self.assertEqual(offsets["median_absolute_interval_residual"], 0)
+
+
+@unittest.skipUnless(os.environ.get("FIMRA_PASS_INVENTORY_TEST") == "1", "requires a migrated test database")
+class DeliveryTest(unittest.TestCase):
+    def setUp(self):
+        self.db = psycopg.connect(os.environ.get("FIMRA_DATABASE_URL", ""), autocommit=True)
+        self.addCleanup(self.db.close)
+        transaction = self.db.transaction(force_rollback=True)
+        transaction.__enter__()
+        self.addCleanup(transaction.__exit__, None, None, None)
+        self.element = parse_element(GP)
+        self.sat = self.element.satellite
+        self.orbit = next(o for o in orbits([self.element], DAY, DAY + timedelta(days=1)) if o.number == 46747)
+        self.start, self.end = utc("2026-11-26T07:55"), utc("2026-11-26T08:05")
+        self.as_of = self.end + timedelta(hours=8)
+        save_elements(self.db, [self.element], "celestrak-archive")
+        refresh_inventory(self.db, self.start, self.end, [self.sat])
+        self.db.execute("SELECT ensure_detection_partition(%s)", (DAY.date(),))
+
+    def location(self, area=Point(*SITE), as_of=None):
+        return expected_passes(self.db, area, self.start, self.end, as_of or self.as_of)
+
+    def granule(self, key, area, has_fire=False, received=None, source="noaa_nodd", product="VIIRS_NOAA20_EFIRE"):
+        self.db.execute("""
+            INSERT INTO fire_granule_receipts
+                (source, product, object_key, sensing_start, sensing_end, footprint, has_fire, received_at)
+            VALUES (%s, %s, %s, %s, %s, ST_GeomFromWKB(%s, 4326), %s, %s)
+        """, (source, product, key, *SYNTHETIC_GRANULE, area.wkb, has_fire, received or self.end))
+
+    def pixel(self, source, product, sat, when, key, site=SITE, raw=None):
+        self.db.execute("""
+            INSERT INTO detections (source, product, satellite, observed_at, geom, source_key, raw, ingested_at)
+            VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s, %s::jsonb, %s)
+        """, (source, product, sat, when, *site, key, json.dumps(raw or {}), self.end))
+
+    def firms_run(self, product, at, *, status="succeeded", coverage=INDIA_BOUNDS):
+        kind = "backfill" if product.endswith("_SP") else "poll"
+        result = self.db.execute("""
+            INSERT INTO ingest_runs (source, product, kind, installation_poll, window_start, window_end,
+                status, started_at, finished_at, fetched_at, coverage_key, error_message)
+            VALUES ('firms', %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                sha256(ST_AsEWKB(ST_Normalize(ST_MakeEnvelope(%s, %s, %s, %s, 4326)))), %s)
+            RETURNING id
+        """, (product, kind, kind == "poll", self.start - timedelta(hours=1), self.end + timedelta(hours=1),
+              status, at, at, at, *coverage, "synthetic failure" if status == "failed" else None))
+        return result.fetchone()[0]
+
+    def test_cloud_unknown_for_empty_granules_and_scope_of_receipt(self):
+        # The assumed sky differs in these fixtures. Neither sparse result includes a cloud mask.
+        for label, point in (("clear", SITE), ("cloudy", (81.45, 20.46))):
+            x, y = point
+            self.granule(label, box(x - 0.01, y - 0.01, x + 0.01, y + 0.01))
+            result, = self.location(Point(*point))
+            self.assertEqual((result.status, result.cloud), ("observed_with_no_fire_detected", "unknown"))
+        self.assertEqual(coverage_wording(self.location(), self.as_of)[0].text,
+                         "Not seen in 1 expected pass · cloud unknown")
+        outside_both, = self.location(Point(81.6, 20.46))
+        self.assertEqual((outside_both.status, outside_both.cloud), ("data_not_received", "unknown"))
+        self.assertEqual(coverage_wording([outside_both], self.as_of)[0].text, "No data received for 1 pass")
+
+    def test_shared_pass_counts_once_and_late_arrival_corrects_missing(self):
+        self.assertEqual(self.location()[0].status, "data_not_received")
+        late = self.as_of + timedelta(hours=1)
+        self.granule("late-empty", Polygon(SYNTHETIC_FOOTPRINT), received=late)
+        self.assertEqual(self.location()[0].status, "data_not_received")
+        self.assertEqual(self.location(as_of=late)[0].status, "observed_with_no_fire_detected")
+        self.pixel("firms", "VIIRS_NOAA20_NRT", "1", utc("2026-11-26T08:00"), "firms-fire")
+        result, = self.location(as_of=late)
+        self.assertEqual(result.pass_id, self.orbit.id)
+        self.assertEqual((result.status, result.cloud), ("observed_with_fire", "unknown"))
+        delivered = [(d.product.feed, d.state) for d in result.deliveries]
+        self.assertEqual(delivered, [("firms_nrt", "received_with_fire"), ("firms_sp", "pending"),
+                                     ("noaa_nodd", "received_no_fire")])
+        self.assertEqual(coverage_wording([result], late), [])
+
+    def test_due_boundary_and_idempotent_reconciliation(self):
+        result, = self.location()
+        due = result.ends_at + GRACE["firms_nrt"]
+        early, = self.location(as_of=due - timedelta(microseconds=1))
+        on_time, = self.location(as_of=due)
+        self.assertEqual((early.status, on_time.status), ("not_yet_due", "data_not_received"))
+        self.assertEqual(coverage_wording([early], due - timedelta(microseconds=1)), [])
+        first = refresh_deliveries(self.db, self.start, self.end, self.as_of)
+        second = refresh_deliveries(self.db, self.start, self.end, self.as_of)
+        self.assertEqual(first, {"delivery_rows": 3, "deliveries_changed": 3})
+        self.assertEqual(second, {"delivery_rows": 3, "deliveries_changed": 0})
+        self.assertEqual(self.db.execute("""
+            SELECT product, state FROM fire_pass_deliveries ORDER BY product
+        """).fetchall(), [("VIIRS_NOAA20_EFIRE", "missed"), ("VIIRS_NOAA20_NRT", "missed"),
+                         ("VIIRS_NOAA20_SP", "pending")])
+
+    def test_firms_uses_successful_installation_window_after_grace_and_archive_window(self):
+        self.firms_run("VIIRS_NOAA20_NRT", self.end)
+        self.firms_run("VIIRS_NOAA20_NRT", self.as_of, status="failed")
+        self.firms_run("VIIRS_NOAA20_NRT", self.as_of, coverage=(80, 20, 83, 22))
+        self.assertEqual(self.location()[0].status, "data_not_received")
+        run_id = self.firms_run("VIIRS_NOAA20_NRT", self.as_of)
+        self.firms_run("VIIRS_NOAA20_SP", self.as_of)
+        result, = self.location()
+        self.assertEqual(result.status, "observed_with_no_fire_detected")
+        nrt, sp, nodd = result.deliveries
+        self.assertEqual((nrt.evidence.kind, nrt.evidence.key), ("ingest_run", str(run_id)))
+        self.assertEqual((sp.state, nodd.state), ("received_no_fire", "missed"))
+
+    def test_historic_nodd_object_key_and_report(self):
+        key = "EFIRE-VIIRSI_v1r3_n20_s202611260800050_e202611260801250_c202611260839210.nc"
+        self.pixel("noaa_nodd", "VIIRS_NOAA20_EFIRE", "N20", SYNTHETIC_GRANULE[0], "old-pixel",
+                   raw={"object_key": key})
+        self.assertEqual(self.location()[0].status, "observed_with_fire")
+        report = {row["feed"]: row for row in delivery_report(self.db, self.start, self.end, self.as_of)}
+        self.assertEqual(report["noaa_nodd"]["received_share"], 1)
+        self.assertEqual(report["noaa_nodd"]["within_grace"], 1)
+        self.assertEqual(report["noaa_nodd"]["arrival_delay_seconds"]["p95"], 0)
+        self.assertEqual(report["firms_nrt"]["missed"], 1)
+
+    def test_cdse_uses_sensing_window_and_late_receipt(self):
+        element = parse_element({**GP, "NORAD_CAT_ID": 41335})
+        save_elements(self.db, [element], "celestrak-archive")
+        refresh_inventory(self.db, self.start, self.end, [element.satellite])
+        ground = ground_point(element, utc("2026-11-26T08:00:45"))
+        point = Point(math.degrees(ground.lon), math.degrees(ground.lat))
+        start = self.location(point)
+        slstr, = (p for p in start if p.instrument == "SLSTR")
+        self.assertEqual(slstr.status, "data_not_received")
+        self.granule("cdse-empty", point.buffer(0.02), received=self.as_of, source="cdse", product="SLSTR_S3A_FRP")
+        slstr, = (p for p in self.location(point) if p.instrument == "SLSTR")
+        self.assertEqual((slstr.status, slstr.cloud), ("observed_with_no_fire_detected", "unknown"))
+        report = {row["feed"]: row for row in delivery_report(self.db, self.start, self.end, self.as_of)}
+        self.assertEqual(report["cdse"]["after_grace"], 1)
+        self.assertGreater(report["cdse"]["arrival_delay_seconds"]["p95"], GRACE["cdse"].total_seconds())
+
+    def test_swath_edge_point_and_small_polygon(self):
+        ground = ground_point(self.element, utc("2026-11-26T08:00:45"))
+        inside = Point(*offset_point(ground, 1519))
+        outside = Point(*offset_point(ground, 1521))
+        self.assertEqual(self.location(inside)[0].pass_id, self.orbit.id)
+        self.assertFalse(self.location(outside))
+        # The polygon's centre is outside the swath, but a small part cuts its edge.
+        self.assertEqual(self.location(outside.buffer(0.04))[0].pass_id, self.orbit.id)

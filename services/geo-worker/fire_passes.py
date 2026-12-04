@@ -12,6 +12,7 @@ import time
 import h3
 import psycopg
 
+from fire_pass_evidence import delivery_report, refresh_deliveries
 from fire_pass_inventory import inventory_lock, load_elements, poll_elements, refresh_inventory, save_elements
 from fire_pass_validation import validate
 from orbit_elements import BY_NAME, CATALOG_START, SATELLITES, availability, parse_gp, utc
@@ -26,8 +27,9 @@ def rolling_refresh(db, now):
         if not locked:
             return {"skipped": "another refresh is running"}
         inserted = poll_elements(db, now)
-        result = refresh_inventory(db, now - timedelta(days=10), now + timedelta(days=2))
-        return {"elements_added": inserted, **result}
+        start, end = now - timedelta(days=10), now + timedelta(days=2)
+        result = refresh_inventory(db, start, end)
+        return {"elements_added": inserted, **result, **refresh_deliveries(db, start, end, now)}
 
 
 def watch():
@@ -74,7 +76,9 @@ def arguments():
     site.add_argument("--h3")
     validation = sub.add_parser("validate", help="report FIRMS and NOAA NODD time agreement")
     validation.add_argument("--limit-per-source", type=int, default=5000)
-    for command in (refresh, point, validation):
+    delivery = sub.add_parser("validate-delivery", help="report delivery and arrival delays per feed and product")
+    reconcile = sub.add_parser("refresh-delivery", help="reconcile delivery for an existing inventory interval")
+    for command in (refresh, point, validation, delivery, reconcile):
         command.add_argument("--from", dest="start", type=utc, required=command is not refresh)
         command.add_argument("--to", dest="end", type=utc, required=command is not refresh)
     for command in (refresh, point):
@@ -107,6 +111,17 @@ def main():
             elif args.command == "validate":
                 result = {"from": args.start, "to": args.end, "limit_per_source": args.limit_per_source,
                           "groups": validate(db, args.start, args.end, args.limit_per_source)}
+            elif args.command == "validate-delivery":
+                now = datetime.now(UTC)
+                if args.end > now:
+                    raise ValueError("Use a past window for delivery validation")
+                result = {"from": args.start, "to": args.end, "as_of": now,
+                          "feeds": delivery_report(db, args.start, args.end, now)}
+            elif args.command == "refresh-delivery":
+                with inventory_lock(db) as locked:
+                    if not locked:
+                        raise ValueError("Another inventory refresh is running")
+                    result = refresh_deliveries(db, args.start, args.end, datetime.now(UTC))
             else:
                 satellites = [BY_NAME[name] for name in dict.fromkeys(args.satellite)] if args.satellite else SATELLITES.values()
                 if args.command == "predict":
@@ -126,6 +141,8 @@ def main():
                         if not locked:
                             raise ValueError("Another inventory refresh is running")
                         result = refresh_inventory(db, args.start, args.end, satellites)
+                        result.update(refresh_deliveries(db, args.start, args.end, datetime.now(UTC),
+                                                         [sat.name for sat in satellites]))
     except (OSError, KeyError, TypeError, ValueError, psycopg.Error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, default=str, indent=2))

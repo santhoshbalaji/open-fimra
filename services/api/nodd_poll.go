@@ -85,11 +85,15 @@ func pollNODD(ctx context.Context, db ingestDB, client *nodd.Client, satellites 
 	start := now.Add(-noddWindow)
 	var failures []error
 	for _, sat := range satellites {
+		var granules []fireGranule
 		_, err := runIngest(ctx, db, ingestRun{
 			Kind: runPoll, Coverage: coverage.shape, Source: nodd.Source, Product: sat.Product,
-			WindowStart: start, WindowEnd: now, AllowPartial: true,
+			WindowStart: start, WindowEnd: now, AllowPartial: true, granules: &granules,
 		}, func(ctx context.Context) ([]firms.Observation, error) {
-			batches, err := client.Fetch(ctx, sat, start, now, []firms.Bounds{coverage.box})
+			batches, receipts, err := client.Fetch(ctx, sat, start, now, []firms.Bounds{coverage.box})
+			for _, r := range receipts {
+				granules = append(granules, fireGranule{Key: r.ObjectKey, Start: r.Start, End: r.End, WKT: r.Footprint, HasFire: r.HasFire})
+			}
 			if len(batches) == 0 {
 				return nil, err
 			}

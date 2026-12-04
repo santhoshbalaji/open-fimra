@@ -132,4 +132,16 @@ func TestNODDIntegration(t *testing.T) {
 	if products != len(sats) {
 		t.Fatalf("got %d NOAA product feeds, want %d", products, len(sats))
 	}
+	publicCtx := context.WithValue(ctx, publicIngestKey{}, true)
+	for range 2 {
+		if err := pollNODD(publicCtx, tx, client, sats[:], now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var receipts int
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM fire_granule_receipts
+		WHERE source = 'noaa_nodd' AND sensing_start = $1 AND has_fire`, observed).Scan(&receipts)
+	if err != nil || receipts != len(sats) {
+		t.Fatalf("got %d NOAA granule receipts with fire: %v", receipts, err)
+	}
 }

@@ -199,12 +199,10 @@ def samples(start, end):
     yield end
 
 
-def regional_pass(orbit):
-    """Envelope of the swept swath intersected with the configured India box."""
+def regional_swath_slices(orbit, start, end):
+    """Sample strips of the nominal swath near the India envelope."""
     swath = SWATHS[orbit.satellite.instrument]
-    start, end = orbit.limits
     west, south, east, north = INDIA_BOUNDS
-    bounds, first, last = None, None, None
     previous = None
     for instant in samples(start, end):
         point = ground_point(orbit.element, instant)
@@ -219,15 +217,22 @@ def regional_pass(orbit):
                               for i in range(segments + 1))
         if previous and scan_line:
             previous_time, previous_line = previous
-            clipped = INDIA.intersection(Polygon(previous_line + scan_line[::-1]))
-            if not clipped.is_empty:
-                first, last = first or previous_time, instant
-                x0, y0, x1, y1 = clipped.bounds
-                if bounds:
-                    x0, y0 = min(x0, bounds[0]), min(y0, bounds[1])
-                    x1, y1 = max(x1, bounds[2]), max(y1, bounds[3])
-                bounds = x0, y0, x1, y1
+            yield previous_time, instant, Polygon(previous_line + scan_line[::-1])
         previous = (instant, scan_line) if scan_line else None
+
+
+def regional_pass(orbit):
+    """Envelope of the swept swath intersected with the configured India box."""
+    bounds, first, last = None, None, None
+    for previous_time, instant, strip in regional_swath_slices(orbit, *orbit.limits):
+        clipped = INDIA.intersection(strip)
+        if not clipped.is_empty:
+            first, last = first or previous_time, instant
+            x0, y0, x1, y1 = clipped.bounds
+            if bounds:
+                x0, y0 = min(x0, bounds[0]), min(y0, bounds[1])
+                x1, y1 = max(x1, bounds[2]), max(y1, bounds[3])
+            bounds = x0, y0, x1, y1
     if bounds and bounds[0] < bounds[2] and bounds[1] < bounds[3]:
         return RegionPass(orbit, first, last, bounds)
     return None

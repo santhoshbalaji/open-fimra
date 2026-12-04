@@ -139,16 +139,17 @@ func pollCDSEProduct(ctx context.Context, db ingestDB, client *cdse.Client, sate
 	if err != nil {
 		return fmt.Errorf("read the CDSE checkpoint: %w", err)
 	}
+	var granules []fireGranule
 	_, err = runIngest(ctx, db, ingestRun{
 		Kind: runPoll, Coverage: coverage.shape, Source: cdse.Source, Product: product,
-		WindowStart: start, WindowEnd: now, AllowPartial: true,
+		WindowStart: start, WindowEnd: now, AllowPartial: true, granules: &granules,
 	}, func(ctx context.Context) ([]firms.Observation, error) {
-		return fetchCDSE(ctx, db, client, satellite, start, now, coverage)
+		return fetchCDSE(ctx, db, client, satellite, start, now, coverage, &granules)
 	})
 	return err
 }
 
-func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellite string, start, end time.Time, coverage ingestCoverage) ([]firms.Observation, error) {
+func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellite string, start, end time.Time, coverage ingestCoverage, receipts *[]fireGranule) ([]firms.Observation, error) {
 	var observations []firms.Observation
 	granules, err := client.Search(ctx, satellite, start, end, []firms.Bounds{coverage.box})
 	for _, g := range granules {
@@ -169,6 +170,9 @@ func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellit
 		records, downloadErr := client.Download(ctx, g)
 		if downloadErr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", g.Name, downloadErr))
+		} else if g.ContentDate.End.After(g.ContentDate.Start) {
+			*receipts = append(*receipts, fireGranule{Key: g.S3Path, Start: g.ContentDate.Start,
+				End: g.ContentDate.End, GeoJSON: g.GeoFootprint, HasFire: len(records) > 0})
 		}
 		observations = append(observations, records...)
 		if ctx.Err() != nil {
