@@ -1141,8 +1141,9 @@ public_compose run --rm --no-deps -T public-fire-events \
 public_compose up -d --build --wait public-fire-events
 ```
 
-Repeat the backfill command after interruption. The queue retains pending
-groups if upstream corrections are still in flight. Validation uses
+Repeat the backfill command after interruption. Add `--refresh` to recheck the
+UTC start dates of groups affected by a late delivery receipt. The queue retains
+pending groups if upstream corrections are still in flight. Validation uses
 temporary tables and a single snapshot. It stages linked inputs in both
 arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive

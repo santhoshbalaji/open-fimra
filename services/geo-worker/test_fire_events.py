@@ -4,6 +4,7 @@ import os
 import unittest
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import psycopg
 from psycopg.rows import dict_row
@@ -201,6 +202,29 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertEqual(after["footprint"], before["footprint"])
         self.assertEqual(after["summary"]["pass_count_by_sensor"], {"VIIRS": 1, "MODIS": 1})
         self.assertEqual(after["summary"]["frp_by_sensor"]["MODIS"][0]["peak_pass_mw"], 42)
+
+    def test_archive_delivery_refresh_keeps_id_and_revises_status(self):
+        key = self.cluster(1, 0)
+        self.link({key: [key]})
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 1)
+        begins = ZERO + timedelta(days=1)
+        ends = begins + timedelta(minutes=2)
+        due = ends + timedelta(hours=4)
+        missed = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh", "data_not_received", due, ())
+        received = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh",
+                                "observed_with_no_fire_detected", due, ())
+        with patch("fire_events.expected_passes", return_value=[missed]):
+            self.assertEqual(self.drain(), 1)
+        before = self.current(key)
+        self.assertEqual(before["summary"]["status"]["text"], "No data received for 1 pass")
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 0)
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
+        with patch("fire_events.expected_passes", return_value=[received]):
+            self.assertEqual(self.drain(), 1)
+        after = self.current(key)
+        self.assertEqual(after["event_id"], before["event_id"])
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertEqual(after["summary"]["status"]["text"], "Not seen in 1 expected pass · cloud unknown")
 
     def test_merge_split_remerge_and_tombstone_chain(self):
         a, extra, b, older = (self.cluster(i, hour, longitude=78.0 + i * .002)

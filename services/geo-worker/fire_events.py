@@ -437,18 +437,21 @@ def process_batch(db, version, parameters, *, as_of=None):
         return drain_batch(db, version, parameters, as_of)
 
 
-def enqueue_day(db, version, day):
+def enqueue_day(db, version, day, *, refresh=False):
     with db.transaction():
-        db.execute("""
+        queued = db.execute("""
             INSERT INTO fire_event_dirty_groups (parameter_version, group_key)
             SELECT g.parameter_version, g.group_key FROM fire_provisional_groups g
             WHERE g.parameter_version = %s AND g.first_observed_at >= %s AND g.first_observed_at < %s
-              AND NOT EXISTS (SELECT FROM fire_event_backfill_days b WHERE (b.parameter_version, b.day) = (%s, %s))
-            ORDER BY g.group_key ON CONFLICT DO NOTHING
-        """, (version, as_datetime(day), as_datetime(day + DAY), version, day))
-        return db.execute("""
+              AND (%s OR NOT EXISTS (SELECT FROM fire_event_backfill_days b
+                                     WHERE (b.parameter_version, b.day) = (%s, %s)))
+            ORDER BY g.group_key ON CONFLICT (parameter_version, group_key) DO UPDATE
+            SET ready_at = excluded.ready_at, generation = excluded.generation WHERE %s
+        """, (version, as_datetime(day), as_datetime(day + DAY), refresh, version, day, refresh)).rowcount
+        checkpointed = db.execute("""
             INSERT INTO fire_event_backfill_days VALUES (%s, %s) ON CONFLICT DO NOTHING
         """, (version, day)).rowcount
+        return queued if refresh else checkpointed
 
 
 def connect():
@@ -466,9 +469,9 @@ def run_batch(db, version, parameters):
         return None
 
 
-def backfill(db, version, parameters, start, end, pause):
+def backfill(db, version, parameters, start, end, pause, *, refresh=False):
     for day in utc_days(start, end):
-        seeded = enqueue_day(db, version, day)
+        seeded = enqueue_day(db, version, day, refresh=refresh)
         changed = 0
         while True:
             result = run_batch(db, version, parameters)
@@ -523,6 +526,8 @@ def main():
         command.add_argument("--to", dest="end", required=True, type=date.fromisoformat)
         if mode == "backfill":
             command.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
+            command.add_argument("--refresh", action="store_true",
+                                 help="recheck already checkpointed UTC days for late pass evidence")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     version = os.getenv("FIMRA_FIRE_TRACKING_VERSION") or VERSION
@@ -537,7 +542,7 @@ def main():
                 if args.mode == "backfill":
                     if not math.isfinite(args.pause_seconds) or args.pause_seconds < BACKFILL_PAUSE:
                         parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
-                    backfill(db, version, parameters, args.start, args.end, args.pause_seconds)
+                    backfill(db, version, parameters, args.start, args.end, args.pause_seconds, refresh=args.refresh)
                 else:
                     from validate_fire_events import validate
                     print(validate(db, version, parameters, args.start, args.end))
