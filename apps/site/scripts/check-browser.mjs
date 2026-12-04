@@ -192,7 +192,7 @@ async function checkSatellitePlayback() {
 async function checkDesign(page, size, colorScheme) {
   const charts = page.locator(".data-specimen");
   assert.ok(await charts.getByText("1,90,010", { exact: true }).isVisible());
-  assert.ok(await charts.getByText("Season comparison since 2024", { exact: true }).isVisible());
+  assert.ok(await charts.getByRole("figure", { name: "Season comparison since 2024", exact: true }).isVisible());
   const tables = charts.getByText("View data table", { exact: true });
   assert.equal(await tables.count(), 5);
   for (const summary of await tables.all()) await summary.press("Enter");
