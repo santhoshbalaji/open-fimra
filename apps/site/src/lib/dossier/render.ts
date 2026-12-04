@@ -274,11 +274,9 @@ export async function showDossier(root: HTMLElement) {
     settingPanel.append(weather);
     contextColumn.append(settingPanel, context(event));
     panels.append(evidence, contextColumn);
-    root.replaceChildren(headerBlock, panels);
-    if (event.tier === "tracked" || event.tier === "large") {
-      root.append(section(c.imagery, imageryContent(event.dossier?.imagery)));
-    }
-    root.append(history(event, objectUrl), credits(event));
+    const imagery = event.tier === "tracked" || event.tier === "large"
+      ? [section(c.imagery, imageryContent(event.dossier?.imagery))] : [];
+    root.replaceChildren(headerBlock, panels, ...imagery, history(event, objectUrl), credits(event));
     document.title = `${title} | Open FIMRA`;
     if (requested !== event.id) {
       const location = new URL(window.location.href);

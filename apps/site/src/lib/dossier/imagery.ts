@@ -104,7 +104,7 @@ function dayPanel(period: "before" | "after", day?: ImageryDay) {
 
   const list = element("ul", "", "dossier-imagery-list");
   for (const [index, snapshot] of day.snapshots.entries()) {
-    if (!Object.hasOwn(c.imageryLayers, snapshot.layer)) continue;
+    if (!snapshot || !Object.hasOwn(c.imageryLayers, snapshot.layer)) continue;
     const label = c.imageryLayers[snapshot.layer as keyof typeof c.imageryLayers];
     const url = snapshotUrl(snapshot.url);
     if (url) list.append(snapshotControl(label, date, url, `${heading.id}-${index}`));

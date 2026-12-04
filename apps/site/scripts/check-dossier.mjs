@@ -28,7 +28,9 @@ async function checkImagery(page, axe, label) {
   await image.waitFor();
   assert.equal(await image.getAttribute("referrerpolicy"), "no-referrer");
   assert.deepEqual(requests, [{ layer: "VIIRS_NOAA20_CorrectedReflectance_TrueColor", day: "2026-11-06", referer: undefined }]);
-  await before.getByText("This image shows the area. It cannot prove what burned. Clouds or smoke may hide the ground.").waitFor();
+  await before.locator("figcaption:visible")
+    .filter({ hasText: "This image shows the area. It cannot prove what burned. Clouds or smoke may hide the ground." })
+    .waitFor();
   await page.getByText(/^We acknowledge the use of imagery provided by services from NASA/).waitFor();
 
   await before.getByRole("button", { name: "Hide VIIRS true colour (NOAA-20)" }).press("Enter");
