@@ -1,0 +1,44 @@
+"""Deterministic serialization and durable publication writes."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from publication_rows import compact
+
+
+def digest(value):
+    return hashlib.sha256(compact(value).encode("utf-8")).hexdigest()
+
+
+def sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def read_json(path):
+    with path.open(encoding="utf-8") as file:
+        return json.load(file)
+
+
+def write_json(path, value):
+    path.write_text(compact(value) + "\n", encoding="utf-8")
+
+
+def sync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_tree(path):
+    for directory, _, files in os.walk(path, topdown=False):
+        folder = Path(directory)
+        for file in files:
+            entry = folder / file
+            if entry.stat().st_nlink == 1:
+                sync(entry)
+        sync(folder)

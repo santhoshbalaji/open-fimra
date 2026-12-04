@@ -1,0 +1,342 @@
+"""Build the static Fire Map event catalogue from committed ledger revisions."""
+
+import base64
+import gzip
+import hashlib
+import math
+import re
+import tempfile
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+from pyproj import Transformer
+from shapely import MultiPolygon, STRtree, box, from_wkb, get_parts, normalize, orient_polygons, set_precision, transform
+from shapely.geometry import mapping
+
+from fire_pass_evidence import no_data_wording, not_seen_wording
+from publication_files import digest, read_json, sync, sync_tree
+from publication_rows import SOURCES, compact, utc_text
+from tracking_geometry import PROJECTION, inverse
+
+SCHEMA = 1
+PRECISION = 5
+OUTLINE_BYTES = 35_000
+SHARD_GZIP_BYTES = 7_000
+HOME_BYTES = 6_000
+LISTING_BYTES = 24_000
+INSTRUMENTS = ("VIIRS", "MODIS", "SLSTR", "SEVIRI")
+TIERS = ("sighting", "tracked", "large")
+ID = re.compile(r"IN-[0-9]{4}-[A-Z2-7]{26}")
+HASH = re.compile(r"[0-9a-f]{64}")
+GRID_TO_WGS84 = Transformer.from_crs(6933, 4326, always_xy=True)
+
+# Read only the ledger's own footprint. Administrative geometry is never
+# joined. For an alias, consult its last D2-eligible fire revision.
+EVENT_ROWS = """
+SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_version,
+       r.sequence, r.reason, r.summary, r.footprint_key,
+       CASE WHEN e.merged_into IS NOT NULL THEN (
+           SELECT prior.footprint_key FROM fire_event_revisions prior
+           WHERE prior.event_id = e.event_id AND prior.revision < e.current_revision
+             AND prior.footprint_key IS NOT NULL AND prior.summary->>'lineage_state' = 'current'
+             AND prior.summary->>'tier' IN ('sighting', 'tracked', 'large')
+             AND prior.summary->'stationary_heat' = 'false'::jsonb
+             AND (prior.summary->>'viirs_count')::integer > 0
+             AND (prior.summary->>'tree_cover_count')::bigint * 2 >= (prior.summary->>'viirs_count')::integer
+           ORDER BY prior.revision DESC LIMIT 1
+       ) END AS alias_footprint
+FROM fire_events e
+JOIN fire_event_revisions r ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+ORDER BY e.event_id
+"""
+
+
+def json_bytes(value):
+    return (compact(value) + "\n").encode()
+
+
+def event_prefix(event_id):
+    if not ID.fullmatch(event_id):
+        raise ValueError("Invalid event ID in the ledger")
+    return base64.b32decode(event_id[8:] + "======").hex()
+
+
+def eligible(summary):
+    count, trees = summary.get("viirs_count"), summary.get("tree_cover_count")
+    return (summary.get("lineage_state") == "current" and summary.get("tier") in TIERS
+            and summary.get("stationary_heat") is False and type(count) is int and type(trees) is int
+            and 0 < count and 0 <= trees <= count and trees * 2 >= count)
+
+
+def text(value):
+    return value if isinstance(value, str) else None
+
+
+def integer(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def number(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def public_status(status):
+    key, count = status["key"], integer(status["count"])
+    if key == "fireEvent.seenLastPass" and count == 0:
+        return {"key": key, "count": 0, "text": "Seen in the last pass"}
+    if count:
+        for wording in (not_seen_wording(count), no_data_wording(count)):
+            if key == wording.key:
+                return {"key": key, "count": count, "text": wording.text}
+    raise ValueError("Invalid event status in the ledger")
+
+
+def event_core(row):
+    summary = row["summary"]
+    counts = summary["pass_count_by_sensor"]
+    frp = summary["frp_by_sensor"]
+    return {
+        "schema_version": SCHEMA, "id": row["event_id"], "kind": "event",
+        "revision": row["revision"], "revision_reason": row["reason"],
+        "tracking_version": row["parameter_version"], "tier": summary["tier"],
+        "status": public_status(summary["status"]),
+        **{key: utc_text(datetime.fromisoformat(summary[key])) for key in ("first_seen", "last_seen")},
+        "viirs_count": summary["viirs_count"], "tree_cover_count": summary["tree_cover_count"],
+        "tree_cover_share": round(summary["tree_cover_count"] / summary["viirs_count"], 6),
+        "pass_count_by_sensor": {key: integer(counts[key]) for key in INSTRUMENTS if key in counts},
+        "frp_by_sensor": {
+            key: [{
+                "satellite": text(series["satellite"]), "source": series["source"], "product": text(series["product"]),
+                "count": integer(series["count"]),
+                **{field: number(series[field]) for field in ("min", "max", "mean", "peak_pass_mw")},
+            } for series in frp[key] if series["source"] in SOURCES]
+            for key in INSTRUMENTS if key in frp
+        },
+        **{key: text(summary.get(key)) for key in ("state_name", "district_name")},
+        **{key: integer(summary.get(key)) for key in ("state_lgd_code", "district_lgd_code")},
+    }
+
+
+def polygon_parts(shape):
+    if shape.geom_type == "Polygon" and not shape.is_empty:
+        yield shape
+    elif shape.geom_type in {"MultiPolygon", "GeometryCollection"}:
+        for part in get_parts(shape):
+            yield from polygon_parts(part)
+
+
+def scoped_footprint(wkb, mask, fixed):
+    shape = from_wkb(wkb)
+    if len(fixed.query(shape, predicate="intersects")):
+        return None
+    if not mask.covers(shape):
+        shape = MultiPolygon(list(polygon_parts(shape.intersection(mask))))
+    return None if shape.is_empty else shape
+
+
+def outline(shape):
+    metric = transform(shape, PROJECTION.transform, interleaved=False)
+    for metres in (25, 75, 200, 500):
+        simplified = transform(metric.simplify(metres, preserve_topology=True), inverse, interleaved=False)
+        geometry = set_precision(simplified, 10 ** -PRECISION)
+        if geometry.is_empty:
+            geometry = set_precision(shape, 10 ** -PRECISION)
+        if geometry.is_empty:
+            return None, False
+
+        def encode(area):
+            rounded = transform(orient_polygons(normalize(area)), lambda xy: np.round(xy, PRECISION))
+            return json_bytes(mapping(rounded))
+
+        data = encode(geometry)
+        if len(data) <= OUTLINE_BYTES:
+            return data, False
+
+    # Simplification preserves disjoint polygons. If their number alone
+    # exceeds the limit, keep the largest observed pieces with a partial flag.
+    parts = sorted(polygon_parts(geometry), key=lambda part: (-part.area, part.bounds))
+    while len(parts) > 1:
+        parts = parts[: len(parts) // 2]
+        data = encode(MultiPolygon(parts))
+        if len(data) <= OUTLINE_BYTES:
+            return data, True
+    return None, False
+
+
+def listing(rows, cap, limit):
+    items = []
+    used = len(json_bytes({"schema_version": SCHEMA, "items": items, "truncated": False}))
+    for row in rows:
+        size = len(compact(row).encode()) + 1
+        if used + size > limit or len(items) == cap:
+            return json_bytes({"schema_version": SCHEMA, "items": items, "truncated": True})
+        items.append(row)
+        used += size
+    return json_bytes({"schema_version": SCHEMA, "items": items, "truncated": False})
+
+
+def id_shards(entries):
+    def write(prefix, rows):
+        data = json_bytes({"ids": {event_id: key for _, event_id, key in rows}})
+        if len(gzip.compress(data, compresslevel=5, mtime=0)) <= SHARD_GZIP_BYTES:
+            yield f"id/{prefix}.json", data
+        else:
+            yield f"id/{prefix}.json", json_bytes({"split": True})
+            branches = defaultdict(list)
+            for token, event_id, key in rows:
+                branches[token[:len(prefix) + 2]].append((token, event_id, key))
+            for child, group in sorted(branches.items()):
+                yield from write(child, group)
+
+    prefixes = defaultdict(list)
+    for event_id, key in sorted(entries.items()):
+        token = event_prefix(event_id)
+        prefixes[token[:2]].append((token, event_id, key))
+    for byte in range(256):
+        prefix = f"{byte:02x}"
+        yield from write(prefix, prefixes[prefix])
+
+
+class EventObjects:
+    def __init__(self, versions, stage):
+        self.versions, self.stage = versions, stage
+
+    def add(self, files):
+        key = digest([[name, hashlib.sha256(data).hexdigest()] for name, data in sorted(files.items())])
+        target = self.versions / key
+        if not target.exists():
+            source = self.stage / key
+            for name, data in files.items():
+                path = source / "events" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            sync_tree(source)
+            source.rename(target)
+        return key
+
+
+def read_footprints(db, keys):
+    return {row["footprint_key"]: row["wkb"] for row in db.execute("""
+        SELECT footprint_key, ST_AsBinary(footprint, 'NDR') AS wkb
+        FROM fire_event_footprints WHERE footprint_key = ANY(%s)
+    """, (sorted(keys),))}
+
+
+def survivor(event_id, merged, resolved):
+    chain = []
+    visited = set()
+    while event_id in merged and event_id not in resolved:
+        if event_id in visited:
+            raise ValueError("Cycle in Fire Map event lineage")
+        visited.add(event_id)
+        chain.append(event_id)
+        event_id = merged[event_id]
+    target = resolved.get(event_id, event_id)
+    resolved.update(dict.fromkeys(chain, target))
+    return target
+
+
+def event_rows(db, prior, mask, fixed, objects, cutoff):
+    public, cached, merged, aliases = {}, {}, {}, {}
+    recent, sources, sentinel_years = [], set(), set()
+    with db.cursor("fire_map_events") as cursor:
+        cursor.execute(EVENT_ROWS)
+        while batch := cursor.fetchmany(256):
+            reusable = {row["event_id"]: saved[1:] for row in batch if (saved := prior.get(row["event_id"]))
+                        and saved[0] == row["sequence"]}
+            keys = {row["footprint_key"] for row in batch if eligible(row["summary"])
+                    and row["event_id"] not in reusable}
+            keys.update(row["alias_footprint"] for row in batch if row["alias_footprint"])
+            keys.discard(None)
+            footprints = read_footprints(db, keys) if keys else {}
+            for row in batch:
+                event_id, sequence, redirect = row["event_id"], row["sequence"], row["merged_into"]
+                if redirect:
+                    merged[event_id] = redirect
+                    if row["alias_footprint"] and scoped_footprint(footprints[row["alias_footprint"]], mask, fixed):
+                        aliases[event_id] = row["revision"]
+                    continue
+                if not eligible(row["summary"]) or not row["footprint_key"]:
+                    continue
+                core = event_core(row)
+                seen = datetime.fromisoformat(core["last_seen"])
+                if event_id in reusable:
+                    key, location = reusable[event_id]
+                else:
+                    shape = scoped_footprint(footprints[row["footprint_key"]], mask, fixed)
+                    if shape is None:
+                        continue
+                    data, partial = outline(shape)
+                    location = [round(value, PRECISION) for value in shape.representative_point().coords[0]]
+                    files = {}
+                    core["footprint"] = {"file": "outline.geojson", "partial": partial} if data else None
+                    if data:
+                        files[f"{event_id}/outline.geojson"] = data
+                    files[f"{event_id}/summary.json"] = json_bytes(core)
+                    key = objects.add(files)
+
+                public[event_id] = key
+                cached[event_id] = [sequence, key, location]
+                used = {series["source"] for groups in core["frp_by_sensor"].values() for series in groups}
+                sources.update(used | {"worldcover", "natural_earth"})
+                if any(core[key] for key in ("state_name", "district_name", "state_lgd_code", "district_lgd_code")):
+                    sources.update({"lgd", "survey_of_india"})
+                if "cdse" in used:
+                    # The old ledger records providers and VIIRS times. Cover
+                    # the possible acquisition years of nearby coarse passes.
+                    first = datetime.fromisoformat(core["first_seen"]) - timedelta(days=1)
+                    last = seen + timedelta(days=1)
+                    sentinel_years.update(range(first.year, last.year + 1))
+                if cutoff - timedelta(days=7) <= seen <= cutoff:
+                    fields = ("id", "tier", "last_seen", "state_name", "district_name", "state_lgd_code", "district_lgd_code")
+                    recent.append((seen, {**{field: core[field] for field in fields}, "location": location,
+                                          "activity": "recently_observed" if seen >= cutoff - timedelta(days=1) else "recent",
+                                          "status_key": core["status"]["key"], "status_count": core["status"]["count"]}))
+
+    resolved = {}
+    for event_id, revision in aliases.items():
+        target = survivor(event_id, merged, resolved)
+        if target in public:
+            public[event_id] = objects.add({f"{event_id}/summary.json": json_bytes({
+                "schema_version": SCHEMA, "id": event_id, "kind": "merged", "revision": revision, "survivor": target,
+            })})
+    recent.sort(key=lambda item: (-item[0].timestamp(), item[1]["id"]))
+    return public, cached, [row for _, row in recent], sources, sentinel_years
+
+
+def build_events(db, root, cutoff, mask, sites, policy, previous):
+    versions = root / "v"
+    versions.mkdir(exist_ok=True)
+    policy = digest([SCHEMA, policy])
+    cache = {}
+    if previous:
+        state = read_json(versions / previous / "events/.refs.json")
+        if state["policy"] == policy:
+            cache = state["current"]
+    fixed = STRtree([transform(box(x * 500, y * 500, (x + 1) * 500, (y + 1) * 500),
+                               GRID_TO_WGS84.transform, interleaved=False) for x, y in sites])
+    with tempfile.TemporaryDirectory(prefix="stage-events-", dir=root / ".publisher") as directory:
+        objects = EventObjects(versions, Path(directory))
+        public, current, recent, sources, sentinel_years = event_rows(db, cache, mask, fixed, objects, cutoff)
+        files = dict(id_shards(public))
+        files["listing.json"] = listing(recent, 128, LISTING_BYTES)
+        files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)
+        files[".refs.json"] = json_bytes({"policy": policy, "ids": sorted(set(public.values())), "current": current})
+        catalogue = objects.add(files)
+        sync(versions)
+        sync(root)
+    base = f"v/{catalogue}/events"
+    return catalogue, {
+        "schema_version": SCHEMA, "id_index": f"{base}/id/", "listing": f"{base}/listing.json",
+        "home": f"{base}/home.json",
+    }, sources, sentinel_years
+
+
+def expired_event_objects(versions, catalogues):
+    retained = set(catalogues)
+    for catalogue in catalogues:
+        retained.update(read_json(versions / catalogue / "events/.refs.json")["ids"])
+    return [path for path in versions.iterdir() if HASH.fullmatch(path.name)
+            and path.name not in retained and (path / "events").is_dir()]

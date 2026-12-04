@@ -115,15 +115,14 @@ def download_readme(sentinel_years, admin_version=None):
     return "\n".join(lines) + "\n"
 
 
-def rights(sentinel_years, admin_version=None):
+def rights(sentinel_years, admin_version=None, *, event_sources=None):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = observations + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
     upstream = [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
                 for item in UPSTREAM]
-    if admin_version:
-        upstream.extend(ADMIN_SOURCES)
-    return {
+    upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
+    register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
         "upstream": upstream,
@@ -138,3 +137,6 @@ def rights(sentinel_years, admin_version=None):
             "place_search": ["lgd"] if admin_version else [],
         },
     }
+    if event_sources is not None:
+        register["datasets"]["fire_events"] = [item["id"] for item in upstream if item["id"] in event_sources]
+    return register

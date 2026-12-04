@@ -1151,3 +1151,109 @@ temporary tables and a single snapshot. It stages linked inputs in both
 arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
 after that boundary can add revisions to the live ledger.
+
+## Static fire event catalogue
+
+The publisher reads the committed ledger in the same read-only transaction as
+the hotspot snapshot. With `FIMRA_PUBLISH_EVENTS=1`, both
+`/published/events/latest.json` and `/published/latest.json` resolve to the same
+checkpoint. The checkpoint's `events` object has a schema version and
+publication-root-relative paths for the ID index, map listing and home listing.
+The top-level `rights` path pins the credits for that checkpoint.
+`rights.json` lists the source IDs for this product under `datasets.fire_events`.
+For Sentinel-3 metrics, the credit uses the possible acquisition years within
+the VIIRS observation window extended by one day at either end.
+
+Keep one checkpoint throughout a lookup.
+
+1. Decode the base32 token after `IN-YYYY-` in the ledger ID as 16 bytes and
+   express it as lowercase hex. Read `<id_index>/<first two hex digits>.json`.
+   If the shard has `"split":true`, append two more hex digits and read again.
+2. In the leaf shard, look up the full ID in `ids`. Read
+   `v/<returned hash>/events/<id>/summary.json`. A missing entry has no public
+   dossier in this checkpoint. A merged record has `kind: "merged"` and a
+   `survivor` ID. Look up that ID using the same checkpoint. The index resolves
+   each eligible alias directly to the final eligible survivor.
+3. A record with `kind: "event"` has the current ledger revision and reason,
+   tracking version, tier, pass status, first and last VIIRS times, VIIRS
+   counts, tree-cover share, and nullable state and district names and LGD
+   codes. FRP values are in MW, grouped by instrument, satellite, provider and
+   product. The published tree-cover share is the fraction of canonical VIIRS
+   detections at or above the calibrated threshold. Unknowns count in the
+   denominator. The optional `footprint.file` resolves beside the summary.
+
+The public event catalogue requires at least half of an event's VIIRS
+detections to meet the threshold. Persistent stationary heat and footprints
+touching confirmed fixed-heat cells are excluded. The existing hotspot
+aggregates retain their own counting rules. Event outlines use the ledger's
+VIIRS footprints, clipped to the same Natural Earth country mask as the
+hotspot publisher. They are simplified in metres, rounded to five decimal
+places and capped at 35 KB before compression. Very fragmented outlines can
+contain only the largest observed pieces, marked `partial`. Geometry that
+cannot fit within the cap is omitted. The geometry is an observed hotspot
+footprint.
+
+The map listing covers sightings, tracked fires and large fires last seen
+within seven days. The home listing covers tracked and large fires over the same
+window. Each is ordered by last sighting, then ID. The `activity` field marks
+an event as `recently_observed` for 24 hours, while `status_key` and
+`status_count` carry pass evidence. The map listing caps at 128 entries or
+24 KB and the home listing at 24 entries or 6 KB before compression. Use the
+list for the requested view on first load and fetch the dossier and footprint
+on demand. ID lookup covers older eligible events as well.
+
+The publisher promotes the content-addressed objects before replacing the
+checkpoint. Retained snapshots pin the catalogues and every immutable object
+they reference, using the same `FIMRA_PUBLISH_KEEP_VERSIONS` window as hotspot
+snapshots. Current eligible revisions and merge aliases stay reachable while
+the catalogue is live. If a client has an expired checkpoint and a referenced
+file returns 404, fetch the latest checkpoint and retry the lookup. Use origin
+and CDN removal for an exposure correction where old immutable URLs must be
+withdrawn sooner.
+
+### Enable on the public data host
+
+Complete and validate the authoritative event ledger using the runbook above.
+Use the existing dedicated `fimra_public_publisher` login and
+`FIMRA_PUBLIC_PUBLISHER_DATABASE_URL` from the administrative publication
+setup. The new grants give it read access to the ledger fields used by this
+publisher. This slice has no database migration.
+
+Run these commands from the deployment checkout after deploying the merged code.
+
+```sh
+public_compose() {
+  docker compose -p open-fimra-public --env-file .env.public \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    --profile publishing "$@"
+}
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-publisher-grants.sql
+public_compose build public-publisher
+```
+
+Set `FIMRA_PUBLISH_EVENTS=1` in the host's private `.env.public`. Stop the
+continuous publisher before running a one-shot publication.
+
+```sh
+public_compose stop public-publisher
+public_compose run --rm --no-deps -T public-publisher python publish_fire_map.py once
+public_compose up -d --no-deps --force-recreate public-publisher
+data=https://data.fimra.cloud/published
+event_checkpoint=$(curl -fsS "$data/events/latest.json")
+printf '%s\n' "$event_checkpoint" | jq -e '.events'
+rights_path=$(printf '%s\n' "$event_checkpoint" | jq -er '.rights')
+curl -fsS "$data/$rights_path" | jq -e '.datasets.fire_events'
+map_listing=$(printf '%s\n' "$event_checkpoint" | jq -er '.events.listing')
+curl -fsS "$data/$map_listing" | jq -e '.items | length'
+```
+
+Get the owner's D5 legal approval for the dossier wording before adding any
+links on the public site. To turn off catalogue publication, set
+`FIMRA_PUBLISH_EVENTS=0` and recreate `public-publisher`. The next successful
+cycle removes the event checkpoint path. Retained versions age out on the
+normal schedule.
+
+Run `make publisher-test` with an owned shared worktree database to check the
+static lookup, policy and checkpoint recovery, and to print raw and gzip sizes
+for the synthetic event fixture.

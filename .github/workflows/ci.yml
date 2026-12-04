@@ -57,6 +57,22 @@ jobs:
           make FIMRA_SHARED=1 worktree-db
           make FIMRA_SHARED=1 event-calibration-test EVENT_PYTHON=python
 
+  fire-map-publication:
+    name: Fire Map publication
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: |
+          make FIMRA_SHARED=1 shared-up
+          trap 'make FIMRA_SHARED=1 worktree-db-drop' EXIT
+          make FIMRA_SHARED=1 worktree-db
+          make FIMRA_SHARED=1 publisher-test
+
   web:
     name: Web shell
     runs-on: ubuntu-24.04

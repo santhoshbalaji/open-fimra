@@ -3,8 +3,6 @@
 import argparse
 import fcntl
 import gzip
-import hashlib
-import json
 import os
 import shutil
 import tempfile
@@ -20,6 +18,8 @@ from psycopg.rows import dict_row
 from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
 from publication_areas import AREA_SCHEMA, place_registry, write_areas
+from publication_events import build_events, expired_event_objects
+from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
 from publication_formats import (
     FILES,
     changed_points,
@@ -45,42 +45,6 @@ from shapely.geometry import shape
 SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
-
-
-def digest(value):
-    return hashlib.sha256(compact(value).encode("utf-8")).hexdigest()
-
-
-def sha256(path):
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
-def read_json(path):
-    with path.open(encoding="utf-8") as file:
-        return json.load(file)
-
-
-def write_json(path, value):
-    path.write_text(compact(value) + "\n", encoding="utf-8")
-
-
-def sync(path):
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def sync_tree(path):
-    for directory, _, files in os.walk(path, topdown=False):
-        folder = Path(directory)
-        for file in files:
-            entry = folder / file
-            if entry.stat().st_nlink == 1:
-                sync(entry)
-        sync(folder)
 
 
 @contextmanager
@@ -247,12 +211,16 @@ def prune(root, latest, keep):
     versions = root / "v"
     retained = retained_versions(root, latest, keep)
     paths = set()
+    event_catalogues = set()
     for version in retained:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
         paths.update(state["months"].values())
+        if "event_catalogue" in state:
+            event_catalogues.add(state["event_catalogue"])
     expired = [directory for directory in versions.iterdir()
                if directory not in retained and (directory / ".state.json").is_file()]
+    expired.extend(expired_event_objects(versions, event_catalogues))
     if expired:
         with tempfile.TemporaryDirectory(prefix="stage-prune-", dir=root / ".publisher") as trash:
             for directory in expired:
@@ -267,8 +235,24 @@ def prune(root, latest, keep):
                 period.rmdir()
 
 
+def event_pointer_alias(root, enabled):
+    pointer = root / "events" / "latest.json"
+    linked = pointer.is_symlink() and os.readlink(pointer) == "../latest.json"
+    if enabled and not linked:
+        pointer.parent.mkdir(exist_ok=True)
+        temporary = pointer.with_name(".latest.link")
+        temporary.unlink(missing_ok=True)
+        temporary.symlink_to("../latest.json")
+        temporary.replace(pointer)
+        sync(pointer.parent)
+        sync(root)
+    elif not enabled and linked:
+        pointer.unlink()
+        sync(pointer.parent)
+
+
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
-            enabled_sources=None, admin_source_version=None):
+            enabled_sources=None, admin_source_version=None, publish_events=False):
     with publisher_lock(root), db.transaction(), ExitStack() as stack:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
@@ -331,9 +315,17 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
         sentinel_years.update(int(year) for (year,) in area_cache.execute(
             "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
-        snapshot_rights = rights(sentinel_years, admin_version)
+        event_pointer, event_sources = None, None
+        if publish_events:
+            catalogue, event_pointer, event_sources, event_years = build_events(
+                db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
+            )
+            state_data["event_catalogue"] = catalogue
+            sentinel_years.update(event_years)
+        snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
+            event_pointer_alias(root, publish_events)
             prune(root, previous, keep)
             return previous
         version = cutoff.strftime("%Y%m%dT%H%M%SZ") + "-" + digest([cycle, previous])[:20]
@@ -398,6 +390,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
             "map_budget": read_json(published / "manifest.json")["map_budget"],
         }
+        if event_pointer is not None:
+            pointer["events"] = event_pointer
+        else:
+            event_pointer_alias(root, False)
         temporary_pointer = root / ".latest.json"
         write_json(temporary_pointer, pointer)
         sync(temporary_pointer)
@@ -413,6 +409,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             sync(area_pointer.parent)
         temporary_pointer.replace(current_file)
         sync(root)
+        if publish_events:
+            event_pointer_alias(root, True)
         prune(root, version, keep)
         return version
 
@@ -447,6 +445,7 @@ def main():
     months = env_number("FIMRA_PUBLISH_MONTHLY_MONTHS", 36, 1, 120)
     enabled_sources = configured_sources()
     admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
+    publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
 
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
@@ -454,7 +453,8 @@ def main():
         try:
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
-                                  enabled_sources=enabled_sources, admin_source_version=admin_source_version)
+                                  enabled_sources=enabled_sources, admin_source_version=admin_source_version,
+                                  publish_events=publish_events)
             print(f"Fire Map {version} ready in {time.monotonic() - started:.1f}s", flush=True)
         except (psycopg.Error, OSError, ValueError, RuntimeError) as error:
             # Connection errors may include configuration details. Log only
