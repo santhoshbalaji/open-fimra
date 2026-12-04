@@ -1,121 +1,236 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
-import Grid from "../components/ui/Grid.astro";
-import GridCell from "../components/ui/GridCell.astro";
 import Link from "../components/ui/Link.astro";
 import PageHeading from "../components/ui/PageHeading.astro";
-import Prose from "../components/ui/Prose.astro";
-import SpecTable from "../components/ui/SpecTable.astro";
+import StatusBadge from "../components/ui/StatusBadge.astro";
+import ChartTable from "../components/data/ChartTable.astro";
+import SensorMark from "../components/data/SensorMark.astro";
+import UncertaintyBadge from "../components/data/UncertaintyBadge.astro";
 import SatellitePass from "../components/illustration/SatellitePass.astro";
-import TerrainStepper from "../components/illustration/TerrainStepper.astro";
-import FeedTiming from "../components/illustration/FeedTiming.astro";
-import FireSeasonCalendar from "../components/illustration/FireSeasonCalendar.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 import PublishedCounts from "../components/PublishedCounts.astro";
-import season from "../../data/season.json";
-import { adminFieldLimits, blankMapNotice, lgdCredit, source, wc } from "../lib/credits";
-import { treeLayerLabel } from "../lib/map-symbols";
+import { blankMapNotice, wc } from "../lib/credits";
+import { publication } from "../lib/fire-map/config";
+import { publicSources, type Source } from "../lib/fire-map/publication";
+import { sourceLabels } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
-import { asset } from "../lib/paths";
+import { sensorColour, type Sensor } from "../lib/sensors";
+import "../lib/portal/publication-pages.css";
 
-const title = "Satellite methods and limitations";
-const description = "How satellites detect possible fires, how Open FIMRA checks tree cover and what the observations can tell you.";
-const number = new Intl.NumberFormat("en-IN");
-const years = ["2021–22", "2022–23", "2023–24", "2024–25", "2025–26"];
-const monthly = Array.from({ length: 12 }, (_, month) => season.monthTotals[(month + 2) % 12]);
-const archive = years.map((year, i) => [year, number.format(season.trend[i]), number.format(season.trendVegetation[i])]);
+const title = "How the Fire Map works";
+const description = "Follow a satellite hotspot from observation to publication, and learn what the map can tell you.";
+const stages = [
+  ["satellite", "Satellite", "Newest observation", "Sensors detect unusual heat in a ground pixel."],
+  ["feed", "Feed", "Feed report as of", "Data providers make detections available in files or catalogues."],
+  ["poll", "Our poller", "Last successful poll", "The poller checks feeds for new records."],
+  ["enrichment", "Enrichment", "Classified snapshot cutoff", "We link duplicate records and check tree cover and fixed heat."],
+  ["publish", "Publish", "Snapshot generated", "The map and downloads use the same version."],
+];
+const footprints: { sensor: Sensor; label: string; size: string; x: number; width: number; height: number }[] = [
+  { sensor: "viirs", label: "VIIRS", size: "375 × 375 m", x: 45, width: 9.75, height: 9.75 },
+  { sensor: "modis", label: "MODIS", size: "1 × 1 km", x: 134, width: 26, height: 26 },
+  { sensor: "sentinel3", label: "SLSTR", size: "1 × 1 km", x: 223, width: 26, height: 26 },
+  { sensor: "meteosat", label: "Meteosat", size: "About 4 × 3 km", x: 344, width: 104, height: 78 },
+];
 ---
 <AtlasPage page="methods" {title} {description}>
-  <Grid contained={false}>
-    <GridCell tablet={5} desktop={8}><PageHeading {title} {description} /></GridCell>
-    <GridCell tablet={3} desktop={4}>
-      <nav aria-label="On this page" class="reading-note">
-        <p>On this page</p>
-        <ul>
-          <li><Link href="#pass">Satellite pass</Link></li>
-          <li><Link href="#tree-cover">Tree-cover check</Link></li>
-          <li><Link href="#fire-feed-methods">Sources and feed timing</Link></li>
-          <li><Link href="#season">Fire season</Link></li>
-          <li><Link href="#limits">Limits of satellite observations</Link></li>
-        </ul>
-      </nav>
-    </GridCell>
-  </Grid>
+  <PageHeading {title} {description}>
+    <nav class="page-actions" aria-label="Data and methods">
+      <Link href={pageHref("data")}>Download the data</Link>
+      <Link href="#limits">What satellites can miss</Link>
+    </nav>
+  </PageHeading>
 
-  <AtlasSection id="pass" title="How a satellite detects heat">
-    <Grid contained={false}>
-      <GridCell tablet={3} desktop={4}>
-        <Prose>
-          <p>Polar-orbiting satellites pass over India at different times of day. VIIRS on NOAA-20 and NOAA-21 senses infrared radiation across a wide strip of the ground. Sentinel-3 carries a different infrared instrument called SLSTR.</p>
-          <p>Fire algorithms compare a pixel’s thermal signal with nearby pixels. Unusual heat may indicate a fire smaller than the pixel. A VIIRS I-band pixel is about 375 m across directly below the satellite and larger towards the edge of the scan.</p>
-          <p>This illustration follows an archived NOAA-20 pass. The spacecraft is enlarged and the hotspot markers are illustrative.</p>
-        </Prose>
-      </GridCell>
-      <GridCell tablet={5} desktop={8}><SatellitePass id="methods-pass" /></GridCell>
-    </Grid>
-  </AtlasSection>
+  <div data-methods={publication}>
+    <AtlasSection id="pipeline" title="From satellite to snapshot">
+      <ol class="pipeline" role="list">
+        {stages.map(([id, name, metric, explanation]) => <li class="reference-card" data-stage={id}>
+          <h3>{name}</h3>
+          <dl><dt>{metric}</dt><dd><time hidden></time><span>○ Time unavailable</span></dd></dl>
+          <p>{explanation}</p>
+        </li>)}
+      </ol>
+    </AtlasSection>
 
-  <AtlasSection id="tree-cover" title="Checking a satellite pixel for tree cover">
-    <Grid contained={false}>
-      <GridCell tablet={3} desktop={4}>
-        <Prose>
-          <p>The Fire Map estimates how much of each observed pixel is covered by trees. Observations that meet the tree-cover threshold can appear as points. Other detections are grouped into map cells.</p>
-          <p>The “{treeLayerLabel}” layer uses the tree-cover class in <Link href={wc}>ESA WorldCover</Link> at 10 m resolution. The class includes some managed trees and cannot establish legal forest extent.</p>
-          <p>The season archive counts a detection when its centre falls on a tree-cover cell. The historical map groups those detections into H3 resolution 4 cells.</p>
-        </Prose>
-      </GridCell>
-      <GridCell tablet={5} desktop={8}><TerrainStepper id="methods-terrain" /></GridCell>
-    </Grid>
-  </AtlasSection>
+    <div class="reference-columns" id="weekly">
+      <AtlasSection id="fire-feed-methods" title="How recent are the feeds?">
+        <div class="reference-card">
+          <p class="reference-note">Poll age is time since we last fetched a feed successfully. Observation age is time since its newest detection. A successful poll may bring no new detections.</p>
+          <p class="reference-meta" data-timing-note>○ Live feed timing unavailable.</p>
+          <ul class="feed-timing" role="list">
+            {(Object.keys(publicSources) as Source[]).map(source =>
+              <li data-timing-source={source} data-feed-state="unavailable">
+                <div class="feed-name">
+                  <strong>{sourceLabels[publicSources[source]]}</strong>
+                  <StatusBadge icon="○" label="Status unavailable" />
+                </div>
+                <dl hidden>
+                  <div data-age="poll"><dt>Last successful poll</dt><dd><span data-age-value></span><span class="age-track" aria-hidden="true"><span></span></span></dd></div>
+                  <div data-age="observation"><dt>Newest observation</dt><dd><span data-age-value></span><span class="age-track" aria-hidden="true"><span></span></span></dd></div>
+                </dl>
+              </li>
+            )}
+          </ul>
+          <div data-timing-table></div>
+          <details class="reading-note">
+            <summary>Feed source credits</summary>
+            <FireSourceCredits />
+          </details>
+        </div>
+      </AtlasSection>
 
-  <div id="weekly">
-    <AtlasSection id="fire-feed-methods" title="Satellite feeds and arrival times">
-      <Grid contained={false}>
-        <GridCell tablet={3} desktop={4}>
-          <Prose>
-            <p>The <Link href={pageHref("data")}>data page</Link> shows which feeds are enabled and the time of their latest observation. A successful poll can find zero observations. The publisher links duplicate reports of the same observation, such as when it arrives through both NOAA and FIRMS.</p>
-            <p>The snapshot counts the published Fire Map points in the 24 hours and seven days ending at the map cutoff. The heatmap also includes observations outside tree cover and observations with unknown tree cover.</p>
-            <PublishedCounts />
-          </Prose>
-        </GridCell>
-        <GridCell tablet={5} desktop={8}><FeedTiming /></GridCell>
-      </Grid>
-      <div class="reading-note">
-        <Prose>
-          <h3>Timing sample</h3>
-          <p>Samples from November 2026 used different clocks. NOAA timings use the public bucket timestamp. FIRMS timings end at the first successful local poll to store the record and omit catch-up after outages. The Sentinel-3 sample uses catalogue publication times for 200 granules over India. The Meteosat sample covered a short window. These were small samples and delays vary.</p>
-          <FireSourceCredits />
-        </Prose>
+      <AtlasSection id="footprints" title="How much ground does a pixel cover?">
+        <div class="reference-card">
+          <p class="reference-note">Nominal ground footprints, drawn at one scale. Polar pixels grow towards the edge of the scan. Meteosat’s footprint here is approximate over India.</p>
+          <svg class="footprints" viewBox="0 0 420 136" aria-hidden="true">
+            <path d="M22 18v-4h26v4" fill="none" stroke="currentColor" />
+            <text x="52" y="18" fill="currentColor">1 km</text>
+            {footprints.map(({ sensor, x, width, height }) =>
+              <rect data-footprint={sensor} x={x - width / 2} y={72 - height / 2} {width} {height}
+                fill={sensorColour(sensor)} fill-opacity=".15" stroke={sensorColour(sensor)} stroke-width="1.5"
+                stroke-dasharray={sensor === "meteosat" ? "4 3" : undefined} />
+            )}
+          </svg>
+          <div class="footprint-key">
+            {footprints.map(({ sensor, label, size }) => <div>
+              <strong><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><SensorMark {sensor} /></svg>{label}</strong>
+              <span class="mono">{size}</span>
+            </div>)}
+          </div>
+          <ChartTable caption="Nominal ground pixel footprints" columns={["Sensor", "Footprint"]}
+            rows={footprints.map(({ label, size }) => [label, size])} />
+        </div>
+      </AtlasSection>
+    </div>
+
+    <AtlasSection id="tree-cover" title="Which hotspots appear as points?">
+      <div class="reference-columns">
+        <div class="reference-card rule-card">
+          <h3>At least 50% tree cover</h3>
+          <figure class="tree-rule">
+            <div class="tree-cells" aria-hidden="true">{[true, true, false, false, true, true, true, false, true, true, false, false, true, false, false, false].map(tree =>
+              <span class:list={{ trees: tree }}></span>)}</div>
+            <figcaption><strong class="mono">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
+          </figure>
+          <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
+        </div>
+        <div class="reference-card rule-card">
+          <h3>Confirmed fixed heat sites are masked</h3>
+          <p>Heat that repeats at the same location across months can flag a candidate, such as a kiln. A confirmed, active site masks the point when any linked observation falls in its grid cell.</p>
+          <p>These observations stay in the general H3 counts. Place and season summaries exclude them.</p>
+          <PublishedCounts />
+        </div>
+      </div>
+    </AtlasSection>
+
+    <AtlasSection id="limits" title="Limits of satellite observations">
+      <p class="reference-note">{blankMapNotice}</p>
+      <dl class="limits">
+        <div class="reference-card"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></div>
+        <div class="reference-card"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></div>
+        <div class="reference-card"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></div>
+        <div class="reference-card"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></div>
+        <div class="reference-card"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></div>
+      </dl>
+      <details class="reading-note" id="pass">
+        <summary>See how a satellite pass works</summary>
+        <SatellitePass id="methods-pass" />
+      </details>
+    </AtlasSection>
+
+    <AtlasSection id="fire-events" title="What’s coming">
+      <div class="reference-card rule-card">
+        <h3>Fire events <StatusBadge icon="◷" label="Planned" /></h3>
+        <p>Phase 2 will group nearby VIIRS hotspots across passes into fire events. Planned event pages will show the observations behind each event, gaps in coverage, and an outline based on VIIRS footprints where the evidence supports one.</p>
       </div>
     </AtlasSection>
   </div>
-
-  <AtlasSection id="season" title="Fire season in the archive">
-    <Grid contained={false}>
-      <GridCell tablet={3} desktop={4}>
-        <Prose>
-          <p>The NOAA-20 series covers November 2025 to June 2026. March and April had the most detections over tree cover in that sample. The five-season comparison uses the same Suomi NPP sensor each year.</p>
-          <p>Both series use standard-processing FIRMS data. Within each sensor the process deduplicates by coordinates and acquisition time and keeps presumed vegetation fires (type 0). It uses Natural Earth geometry to restrict the input to India. A blank month below falls outside the archive window.</p>
-          <Link href={source + "/blob/main/apps/site/data/README.md"} external>Data processing and reproduction guide</Link>
-        </Prose>
-      </GridCell>
-      <GridCell tablet={5} desktop={8}>
-        <FireSeasonCalendar counts={monthly} illustrative={false} />
-        <div class="reading-note"><SpecTable caption="Suomi NPP observations, November to June" columns={["Season", "Over tree cover", "All vegetation"]} rows={archive} /></div>
-      </GridCell>
-    </Grid>
-  </AtlasSection>
-
-  <AtlasSection id="limits" title="Limits of satellite observations">
-    <Prose>
-      <p>{blankMapNotice}</p>
-      <p>A hotspot marks a possible fire. Several observations can come from the same fire. Cloud, the satellite’s viewing angle and time between passes affect which fires the sensor can see.</p>
-      <p>Agricultural burning and other persistent heat sources can look like fires. The tree-cover check helps describe the land below the pixel. It cannot measure the size or cause of a fire, verify a fire on the ground or estimate the area burned.</p>
-      <h3>State and district labels</h3>
-      <p>The server looks up the point from the first linked observation in Survey of India boundaries. Names and codes come from the {lgdCredit}. No Survey of India geometry is published.</p>
-      <p>{adminFieldLimits}</p>
-      <p><Link href={pageHref("data")}>Data licences and credits</Link> · <Link href={asset("licenses/illustration.txt")}>Illustration credits</Link></p>
-    </Prose>
-  </AtlasSection>
 </AtlasPage>
+
+<script>
+  import { loadMethods } from "../lib/portal/methods";
+  const panel = document.querySelector<HTMLElement>("[data-methods]");
+  if (panel?.dataset.methods) void loadMethods(panel, panel.dataset.methods);
+</script>
+
+<style>
+  .pipeline, .feed-timing { margin: 0; padding: 0; list-style: none; }
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-24);
+  }
+  .pipeline li { position: relative; border-block-start: 3px solid var(--site-accent); }
+  .pipeline li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inline-size: var(--space-8);
+    block-size: var(--space-8);
+    border-block-start: 2px solid var(--site-accent);
+    border-inline-end: 2px solid var(--site-accent);
+    rotate: 45deg;
+    inset: var(--space-24) calc(-1 * var(--space-16)) auto auto;
+  }
+  .pipeline dl { margin: var(--space-8) 0; }
+  .pipeline dt, .pipeline p, .rule-card p, .limits dd { font-size: var(--type-control-size); color: var(--site-secondary); }
+  .pipeline dd { margin: 0; color: var(--site-accent); font-size: var(--type-control-size); font-weight: 650; }
+  .pipeline time { display: block; }
+  .feed-timing li { padding-block: var(--space-8); border-block-end: var(--site-rule) solid var(--site-divider); }
+  .feed-name { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-8); }
+  .feed-timing dl { margin: var(--space-4) 0 0; }
+  [data-age] {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-8);
+    color: var(--site-secondary);
+    font-size: var(--type-control-size);
+    padding-block-end: .8rem;
+  }
+  [data-age] dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .age-track {
+    position: absolute;
+    inset: auto 0 .25rem;
+    background: var(--site-divider);
+    border-radius: var(--site-radius-control);
+    block-size: .3rem;
+    overflow: hidden;
+  }
+  .age-track span { display: block; block-size: 100%; background: var(--site-accent); }
+  [data-age=observation] .age-track span { background: var(--chart-series-3); }
+  .footprints {
+    display: block;
+    inline-size: 100%;
+    background: var(--site-subtle);
+    border-radius: var(--site-radius-control);
+    color: var(--site-secondary);
+    font: .75rem var(--type-mono);
+  }
+  .footprint-key { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.7fr); margin-block: var(--space-8); text-align: center; }
+  .footprint-key strong { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-4); overflow-wrap: anywhere; font-size: var(--type-control-size); }
+  .footprint-key span { display: block; }
+  .tree-rule { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+  .tree-rule figcaption { display: grid; flex: 1 1 12rem; font-size: var(--type-control-size); }
+  .tree-rule strong { color: var(--site-accent); font-size: var(--type-heading-size); }
+  .tree-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+  .tree-cells span { inline-size: 1rem; block-size: 1rem; border: 1px solid var(--site-boundary); background: var(--site-subtle); }
+  .tree-cells .trees { background: var(--site-accent); }
+  .tree-rule span, .rule-card p { color: var(--site-secondary); }
+  .rule-card { display: grid; align-content: start; gap: var(--space-8); }
+  .limits { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); }
+  .limits dt { font-weight: 650; margin-block-end: var(--space-4); }
+  .limits dd { margin: 0; }
+  #pass > :global([data-satellite-pass]) { max-inline-size: 52rem; }
+  @media (width < 900px) {
+    .pipeline { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+    .pipeline li:not(:last-child)::after {
+      inset: auto auto calc(-1 * var(--space-12)) var(--space-24);
+      rotate: 135deg;
+    }
+  }
+  @media (width < 370px) {
+    .footprint-key { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
+  }
+</style>

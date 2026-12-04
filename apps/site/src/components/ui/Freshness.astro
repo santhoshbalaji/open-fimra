@@ -3,13 +3,14 @@ import Timestamp from "./Timestamp.astro";
 import StatusBadge from "./StatusBadge.astro";
 import { feedIcons, feedLabels, type FeedState } from "../../lib/fire-map/feed-status";
 import type { Source } from "../../lib/fire-map/publication";
-interface Props { source: string; state: FeedState; datetime?: string; liveSource?: Source; detail?: string }
-const { source, state, datetime, liveSource, detail } = Astro.props;
+interface Props { source: string; state: FeedState; datetime?: string; liveSource?: Source; detail?: string; showPoll?: boolean }
+const { source, state, datetime, liveSource, detail, showPoll } = Astro.props;
 ---
 <div class="freshness" data-feed-state={state} data-live-source={liveSource}>
   <span>{source}</span>
   <StatusBadge icon={feedIcons[state]} label={feedLabels[state]} />
   {datetime && <Timestamp {datetime} />}
+  {liveSource && showPoll && <span class="mono live-detail" data-feed-poll hidden>Last successful poll <time></time></span>}
   {liveSource && <span class="mono" data-feed-observation hidden>Latest observation <time></time></span>}
   {detail && <span class="detail">{detail}</span>}
 </div>
@@ -19,5 +20,6 @@ const { source, state, datetime, liveSource, detail } = Astro.props;
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12);
     border-block-end: var(--site-rule) solid var(--site-divider); padding-block: var(--space-8); font-size: var(--type-control-size);
   }
-  .detail, [data-feed-observation] { color: var(--site-secondary); }
+  .detail, [data-feed-observation], .live-detail { color: var(--site-secondary); }
+  .live-detail, .live-detail + [data-feed-observation] { flex-basis: 100%; }
 </style>

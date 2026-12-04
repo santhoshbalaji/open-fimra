@@ -10,6 +10,7 @@ import { serveDist } from "./serve-dist.mjs";
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const captures = process.env.SITE_CAPTURES;
+const referenceCaptures = process.env.SITE_REFERENCE_CAPTURES;
 const illustrationCaptures = process.env.SITE_ILLUSTRATION_CAPTURES;
 const routes = {
   home: "", map: "map/", agency: "agency/", "agency-deploy": "agency/deploy/",
@@ -21,6 +22,7 @@ const legacyAnchors = ["opening", "scale", "space", "live", "journey", "fire-sou
   "product", "deploy", "open-source", "involved", "footer"];
 const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 if (captures) await mkdir(captures, { recursive: true });
+if (referenceCaptures) await mkdir(referenceCaptures, { recursive: true });
 if (illustrationCaptures) await mkdir(illustrationCaptures, { recursive: true });
 
 async function axe(page, label, scope) {
@@ -140,29 +142,38 @@ async function checkIllustrations(page, size, colorScheme) {
 async function checkSatellitePlayback() {
   for (const colorScheme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: sizes.phone, deviceScaleFactor: 2, colorScheme });
+    const requested = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (sceneRequest.test(path)) requested.push(path);
+    });
     const errors = collectProblems(page);
     await load(page, url + "methods/");
     await page.waitForLoadState("networkidle");
     const initial = await transfers(page);
-    assert.ok(initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
+    assert.ok(initial > 0 && initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
     console.log(`methods phone 2x ${colorScheme}: ${initial} bytes first view`);
+    await page.locator("#pass > summary").press("Enter");
     const pass = page.locator("[data-satellite-pass]");
     const play = pass.getByRole("button", { name: "Play pass", exact: true });
     const canvas = pass.locator("canvas");
     await play.focus();
     await play.scrollIntoViewIfNeeded();
     await page.waitForLoadState("networkidle");
-    assert.deepEqual(await sceneTransfers(page), []);
+    assert.deepEqual(requested, []);
+    // Software rendering may take longer than the entire pass on a busy machine.
+    const start = new Date("2026-04-14T10:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
     if (illustrationCaptures) await captureIllustration(pass, `pass-before-play-${colorScheme}.png`);
     await page.keyboard.press("Enter");
     await canvas.waitFor();
-    const requested = await sceneTransfers(page);
     assert.ok(requested.some(pathname => pathname.includes("satellite-scene")));
     assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
     await pass.getByRole("button", { name: "Pause pass" }).waitFor();
     if (illustrationCaptures) {
       // A frame midway through playback shows the scan lines and the newly visible hotspots.
-      await page.waitForTimeout(5100);
+      await page.clock.fastForward(5100);
       await captureIllustration(pass, `pass-after-play-${colorScheme}.png`);
     }
     await page.keyboard.press("Space");
@@ -413,12 +424,93 @@ async function checkSearch(page) {
   await page.getByText("Published place data is unavailable.", { exact: true }).waitFor();
 }
 
+async function checkReferencePages(portalUrl, pointer) {
+  for (const [route, ready] of [
+    ["data", "Publication rights (JSON)"],
+    ["methods", "Feed source credits"],
+  ]) {
+    for (const [size, viewport] of Object.entries(sizes)) {
+      if (size === "desktop" && !referenceCaptures) continue;
+      for (const colorScheme of ["light", "dark"]) {
+        const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
+        const page = await context.newPage();
+        const errors = [];
+        const requests = [];
+        const transferSizes = [];
+        page.on("pageerror", error => errors.push(error.message));
+        page.on("request", request => requests.push(request));
+        page.on("requestfinished", request => transferSizes.push(request.sizes()));
+        await page.clock.setFixedTime(new Date(pointer.generated_at));
+        await load(page, portalUrl + route + "/");
+        await page.getByText(ready, { exact: true }).waitFor();
+        await page.waitForLoadState("networkidle");
+        await checkPublicNotice(page);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${route} reflows`);
+        assert.ok(!requests.some(request => request.url().endsWith("/manifest.json")), `${route} defers the full manifest`);
+        const bytes = (await Promise.all(transferSizes)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
+        if (size === "phone") assert.ok(bytes > 0 && bytes <= 250_000, `${route} phone with live files uses ${bytes} bytes`);
+        console.log(`${route} ${viewport.width} with published files, ${colorScheme}: ${bytes} bytes`);
+        await axe(page, `${route} with published files, ${colorScheme}`);
+        if (referenceCaptures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`, referenceCaptures);
+
+        if (route === "data") {
+          const snapshot = page.getByRole("link", { name: "Last 24 hours (GeoJSON)" });
+          assert.ok((await snapshot.getAttribute("href")).endsWith(pointer.points_24h));
+          assert.match(await snapshot.locator("..").innerText(), /KB gzip/);
+          assert.match(await page.getByRole("link", { name: "Last 7 days (FlatGeobuf)" }).locator("..").innerText(), /68 KB/);
+          const downloaded = page.waitForEvent("download");
+          await snapshot.press("Enter");
+          assert.equal((await downloaded).suggestedFilename(), "hotspots-24h.geojson");
+          const rights = page.getByRole("table", { name: "Published source terms and credits" });
+          await rights.getByText("Contains modified Copernicus Sentinel data 2025–2026.").waitFor();
+          const picker = page.getByRole("button", { name: "Browse daily and monthly downloads" });
+          await picker.press("Enter");
+          const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
+          await csv.waitFor();
+          assert.equal(requests.filter(request => request.url().endsWith("/manifest.json")).length, 1);
+          assert.match(await csv.getAttribute("href"), /\/daily\/\d{4}-\d{2}-\d{2}\/points\.csv$/);
+          await page.getByRole("combobox", { name: "Period", exact: true }).selectOption("monthly");
+          assert.match(await csv.getAttribute("href"), /\/monthly\/\d{4}-\d{2}\/points\.csv$/);
+          await picker.press("Enter");
+          await picker.press("Enter");
+          assert.equal(requests.filter(request => request.url().endsWith("/manifest.json")).length, 1);
+          await page.getByRole("combobox", { name: "Area", exact: true }).selectOption("999");
+          await page.getByRole("combobox", { name: "District", exact: true }).selectOption("9999");
+          const district = page.getByRole("link", { name: "Demo District summary (JSON)" });
+          assert.match(await district.getAttribute("href"), /\/areas\/district\/9999\/summary\.json$/);
+          await page.getByRole("link", { name: /Demo District .* season \(JSON\)/ }).waitFor();
+          await axe(page, "Archive and district picker");
+        } else {
+          assert.equal(await page.locator("[data-stage] time:visible").count(), 5);
+          assert.equal(await page.locator("[data-stage=publish] time").getAttribute("datetime"), pointer.generated_at);
+          assert.equal(await page.locator("[data-stage=enrichment] time").getAttribute("datetime"), pointer.map_as_of);
+          const firms = page.locator("[data-timing-source=firms]");
+          await firms.getByText("Current", { exact: true }).waitFor();
+          await firms.getByText("1 min ago", { exact: true }).waitFor();
+          await firms.getByText("1 h 2 min ago", { exact: true }).waitFor();
+          await page.locator("[data-timing-source=lsasaf]").getByText("Not enabled", { exact: true }).waitFor();
+          assert.equal(await page.locator("[data-footprint=viirs]").getAttribute("width"), "9.75");
+          assert.equal(await page.locator("[data-footprint=modis]").getAttribute("width"), "26");
+          for (const fallback of await page.locator("details.chart-table").all()) {
+            await fallback.locator("summary").press("Enter");
+            assert.ok(await fallback.getByRole("table").isVisible());
+          }
+          await axe(page, "Feed and footprint tables");
+        }
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+    }
+  }
+}
+
 async function checkPortal({ url: portalUrl, dataUrl }) {
   const paths = {
     home: "", places: "places/", state: "places/demo-state-999/",
     district: "places/demo-state-999/demo-district-9999/", season: "season/",
   };
   const pointer = await fetch(dataUrl + "latest.json").then(response => response.json());
+  await checkReferencePages(portalUrl, pointer);
   const points = await fetch(dataUrl + pointer.points_24h).then(response => response.json());
   const expected = {
     home: "Where activity is highest", places: "Tree-cover hotspot counts by state or union territory",
@@ -513,7 +605,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   console.log("Published routes, deep-link fallback, search shards, sorting and chart tables passed");
 }
 
-async function capturePage(page, filename) {
+async function capturePage(page, filename, directory = captures) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all([...document.images].filter(image => image.getClientRects().length).map(async image => {
@@ -522,7 +614,7 @@ async function capturePage(page, filename) {
     }));
     window.scrollTo(0, 0);
   });
-  await page.screenshot({ path: join(captures, filename), fullPage: true, scale: "css" });
+  await page.screenshot({ path: join(directory, filename), fullPage: true, scale: "css" });
 }
 
 async function checkLinks() {
@@ -654,6 +746,7 @@ try {
   await staticPage.locator(".mobile-menu summary").press("Enter");
   await staticPage.locator(".mobile-menu").getByRole("link", { name: "Methods" }).press("Enter");
   assert.equal(staticPage.url(), url + routes.methods);
+  await staticPage.locator("#pass > summary").press("Enter");
   const stillPass = staticPage.locator("[data-satellite-pass]");
   assert.equal(await stillPass.getByRole("button", { name: "Play pass" }).count(), 0);
   assert.ok(await stillPass.locator("[data-pass-poster] img").isVisible());
@@ -671,6 +764,7 @@ try {
     };
   });
   await load(noGl, url + routes.methods);
+  await noGl.locator("#pass > summary").press("Enter");
   const pass = noGl.locator("[data-satellite-pass]");
   await pass.getByRole("button", { name: "Play pass" }).press("Enter");
   await pass.getByText("The 3D pass is unavailable.", { exact: false }).waitFor();
