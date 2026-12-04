@@ -101,6 +101,20 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.getByText("No public record was found for this event ID.").waitFor();
     await page.goto(dossier + "?id=" + dossierIds.retired);
     await page.getByText("The dossier could not load. Try again in a moment.").waitFor();
+
+    let checkpoints = 0;
+    await page.route("**/events/latest.json", route => {
+      if (++checkpoints > 1) return route.continue();
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": new URL(url).origin },
+        json: { events: { schema_version: 1, id_index: `v/${"e".repeat(64)}/events/id/` } },
+      });
+    });
+    await page.goto(dossier + "?id=" + dossierIds.large);
+    await page.getByRole("heading", { name: /Fire in Example district/, level: 1 }).waitFor();
+    assert.equal(checkpoints, 2, "A pruned shard without CORS refreshes the pinned checkpoint once");
+    await page.unroute("**/events/latest.json");
+
     await page.goto(dossier + "?id=../../map/");
     await page.getByText("This event ID is invalid.").waitFor();
     await page.keyboard.press("Control+k");

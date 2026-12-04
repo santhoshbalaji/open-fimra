@@ -111,15 +111,20 @@ function token(id: string) {
   return bytes;
 }
 
-class RetiredObject extends Error {}
+class ImmutableObjectUnavailable extends Error {}
 
 async function read<T>(path: string, optional = false, reload = false): Promise<T | null> {
   const response = await fetch(new URL(path, base), {
     credentials: "omit", cache: reload ? "reload" : "default", signal: AbortSignal.timeout(12_000),
+  }).catch(error => {
+    // A pruned object can return a 404 without CORS headers, which Fetch
+    // reports as a network error to a cross-origin reader.
+    if (!optional && error instanceof TypeError) throw new ImmutableObjectUnavailable();
+    throw error;
   });
   if (response.status === 404 || response.status === 410) {
     if (optional) return null;
-    throw new RetiredObject();
+    throw new ImmutableObjectUnavailable();
   }
   if (!response.ok) throw new Error("Publication unavailable");
   return response.json();
@@ -161,7 +166,7 @@ export async function findEvent(id: string) {
   try {
     return await resolve(id);
   } catch (error) {
-    if (!(error instanceof RetiredObject)) throw error;
+    if (!(error instanceof ImmutableObjectUnavailable)) throw error;
     // A cached pointer may outlive its origin objects. Restart with a fresh
     // pointer and keep the new generation pinned throughout the lookup.
     return resolve(id, true);
