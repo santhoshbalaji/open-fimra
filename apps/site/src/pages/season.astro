@@ -1,0 +1,12 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import NationalSnapshot from "../components/data/NationalSnapshot.astro";
+import PageHeading from "../components/ui/PageHeading.astro";
+
+const description = "National and state season comparisons are coming soon.";
+---
+<AtlasPage page="season" title="Season" {description} mainClass="wrap preview-page">
+  <PageHeading title="Season" />
+  <NationalSnapshot />
+  <p>{description}</p>
+</AtlasPage>

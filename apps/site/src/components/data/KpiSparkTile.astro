@@ -1,0 +1,32 @@
+---
+import Stat from "../ui/Stat.astro";
+import ChartTable from "./ChartTable.astro";
+import { formatCount } from "../../lib/numbers";
+
+interface Props {
+  label: string;
+  value: number;
+  scope: string;
+  trend: readonly { period: string; count: number }[];
+}
+const { label, value, scope, trend } = Astro.props;
+const maximum = Math.max(1, ...trend.map(point => point.count));
+const points = trend.map(({ count }, index) => [4 + 64 * index / Math.max(1, trend.length - 1), 22 - 18 * count / maximum]);
+const last = points.at(-1);
+---
+<figure class="data-card">
+  <div class="tile">
+    <Stat {label} value={formatCount(value)} {scope} />
+    {last && <svg width="72" height="26" viewBox="0 0 72 26" aria-hidden="true">
+      <polyline points={points.map(point => point.join(",")).join(" ")} fill="none" stroke="currentColor" stroke-width="2" />
+      <circle cx={last[0]} cy={last[1]} r="2.5" fill="currentColor" />
+    </svg>}
+  </div>
+  <ChartTable caption={`${label} trend`} columns={["Period", label]} rows={trend.map(({ period, count }) => [period, formatCount(count)])} />
+</figure>
+
+<style>
+  .tile { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); }
+  .tile :global(dl) { border: 0; padding: 0; }
+  svg { color: var(--site-accent); flex: none; }
+</style>

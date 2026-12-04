@@ -158,7 +158,7 @@ const lightPalette = FimraPalette._roles(
   mapForest: Color(0xFF246548),
   mapAgeOutline: Color(0xFF211B18),
   mapSelection: Color(0xFF1F5A70),
-  fireAge: [Color(0xFFA61C14), Color(0xFFBF3510), Color(0xFFB57816), Color(0xFF7A6859)],
+  fireAge: [Color(0xFFA21D15), Color(0xFFBD3211), Color(0xFFB17816), Color(0xFF99947D)],
   chart: [
     Color(0xFF2765A1),
     Color(0xFFA6421E),
@@ -200,7 +200,7 @@ const darkPalette = FimraPalette._roles(
   mapForest: Color(0xFF52B788),
   mapAgeOutline: Color(0xFFEDF2F4),
   mapSelection: Color(0xFF7AC4DC),
-  fireAge: [Color(0xFFFF785A), Color(0xFFF5A44D), Color(0xFFE4CA6A), Color(0xFFA99888)],
+  fireAge: [Color(0xFFFFB29E), Color(0xFFEEA64C), Color(0xFFC29F56), Color(0xFFA89088)],
   chart: [
     Color(0xFF79B3F0),
     Color(0xFFF5A16F),

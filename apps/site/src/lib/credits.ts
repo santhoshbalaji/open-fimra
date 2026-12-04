@@ -8,6 +8,7 @@ export const adminFieldLimits = "Fields can be empty in disputed inter-state are
 export const blackMarble = "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/";
 export const independence = "Open FIMRA is an independent open-source project. It is not an official system of the Government of India or of any state government, and it is not affiliated with or endorsed by any government department, the Forest Survey of India, the National Remote Sensing Centre, NASA, NOAA, ESA, the European Union or EUMETSAT.";
 export const officialGuidance = "For official guidance, consult the responsible authorities.";
+export const shortIndependence = "Independent satellite monitor. Not an official government service.";
 export const fireMapNotice = "In an emergency in India, call 112. To report a fire, contact the local forest department. Do not use this map for emergencies. These are independent satellite observations. Hotspots show possible fires. Satellites can miss fires or pick up other heat. Data can arrive late.";
 export const blankMapNotice = "A blank area doesn't mean there's no fire. Check the observation time and source coverage.";
 export const firmsAcknowledgement = "We acknowledge the use of data and/or imagery from NASA's Fire Information for Resource Management System (FIRMS) (https://earthdata.nasa.gov/firms), part of NASA's Land, Atmosphere Near real-time Capability for Earth observations (LANCE) (https://earthdata.nasa.gov/lance) and NASA's Earth Science Data and Information System (ESDIS).";

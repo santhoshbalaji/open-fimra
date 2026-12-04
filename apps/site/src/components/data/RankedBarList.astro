@@ -1,0 +1,31 @@
+---
+import ChartTable from "./ChartTable.astro";
+import { formatCount } from "../../lib/numbers";
+
+interface Props { title: string; rows: readonly { label: string; count: number }[] }
+const { title, rows } = Astro.props;
+const ranked = [...rows].sort((a, b) => b.count - a.count);
+const maximum = Math.max(1, ranked[0]?.count ?? 0);
+---
+<figure class="data-card">
+  <figcaption class="chart-title">{title}</figcaption>
+  <ol aria-hidden="true">
+    {ranked.map(({ label, count }) => <li>
+      <span>{label}</span>
+      <svg viewBox="0 0 100 8" width="100" height="8" preserveAspectRatio="none">
+        <rect class="track" width="100" height="8" />
+        <rect class="bar" width={100 * count / maximum} height="8" />
+      </svg>
+      <span class="mono">{formatCount(count)}</span>
+    </li>)}
+  </ol>
+  <ChartTable caption={title} columns={["Place", "Hotspots"]} rows={ranked.map(({ label, count }) => [label, formatCount(count)])} />
+</figure>
+
+<style>
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(24px, 1fr) auto; gap: var(--space-8); align-items: center; padding-block: var(--space-4); font-size: var(--type-control-size); overflow-wrap: break-word; }
+  svg { inline-size: 100%; }
+  .track { fill: var(--site-subtle); }
+  .bar { fill: var(--site-accent); }
+</style>

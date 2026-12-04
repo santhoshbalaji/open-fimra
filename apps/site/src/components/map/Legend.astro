@@ -9,7 +9,7 @@ const hotspot = (source: HotspotSource, confidence: "high" | "nominal" | "low", 
 const groups = [
   { key: "age", label: "Observation age", symbols: ageSteps.map((label, index) => ({ label, spec: hotspot("noaa", "high", index as RampStep) })) },
   { key: "source", label: "Source", symbols: (Object.entries(sourceLabels) as [HotspotSource, string][]).map(([source, label]) =>
-    ({ label, spec: hotspot(source, "high", 0) })) },
+    ({ label: source === "firms" ? `${label} (VIIRS or MODIS)` : label, spec: hotspot(source, "high", 0) })) },
   { key: "confidence", label: "Confidence and selection", symbols: [
     { label: "High", spec: hotspot("noaa", "high", 0) },
     { label: "Nominal", spec: hotspot("noaa", "nominal", 0) },

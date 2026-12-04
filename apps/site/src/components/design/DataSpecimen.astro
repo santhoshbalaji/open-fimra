@@ -1,0 +1,52 @@
+---
+import CalendarHeatmap from "../data/CalendarHeatmap.astro";
+import FrpSmallMultiples from "../data/FrpSmallMultiples.astro";
+import KpiSparkTile from "../data/KpiSparkTile.astro";
+import RankedBarList from "../data/RankedBarList.astro";
+import SeasonCurve from "../data/SeasonCurve.astro";
+import SensorLegend from "../data/SensorLegend.astro";
+import UncertaintyBadge from "../data/UncertaintyBadge.astro";
+import IllustrativeLabel from "../ui/IllustrativeLabel.astro";
+
+const week = [10502, 18604, 23435, 15844, 26601, 35194, 59830];
+const trend = week.map((count, index) => ({ period: `${index + 1} Apr`, count }));
+const calendar = Array.from({ length: 242 }, (_, index) => {
+  if (index % 19 === 0) return null;
+  const peak = Math.max(0, 1 - Math.abs(index - 157) / 102);
+  return Math.floor((index * 11 % 38) * peak);
+});
+---
+<div class="data-specimen">
+  <h3>Portal charts and status</h3>
+  <IllustrativeLabel />
+  <div class="specimen-grid">
+    <KpiSparkTile label="Tree-cover hotspots" value={190010} scope="Illustrative region · past seven days" {trend} />
+    <RankedBarList title="Tree-cover hotspots by district" rows={[
+      { label: "Sample district C", count: 316 },
+      { label: "Sample district A", count: 1906 },
+      { label: "Sample district B", count: 1308 },
+    ]} />
+  </div>
+  <SeasonCurve title="Season comparison" current={{ label: "2026–27", counts: [450, 1260, 2170, null, null, null, null, null] }} past={[
+    { label: "2025–26", counts: [390, 1040, 2020, 3080, 7220, 9180, 10080, 10320] },
+    { label: "2024–25", counts: [190, 970, 1230, 2600, 5570, 8980, 9120, 9390] },
+  ]} />
+  <CalendarHeatmap id="sample-calendar" title="Daily hotspot calendar" start="2025-11-01" counts={calendar} />
+  <div class="data-card">
+    <p class="chart-title">Sensor and uncertainty key</p>
+    <SensorLegend />
+    <UncertaintyBadge expectedPasses={2} />
+  </div>
+  <FrpSmallMultiples samples={{
+    viirs: [{ timestamp: "2026-04-14T00:18:00Z", mw: 12.4 }, { timestamp: "2026-04-14T10:55:00Z", mw: 32.8 }],
+    modis: [{ timestamp: "2026-04-14T05:42:00Z", mw: 14.5 }],
+    sentinel3: [{ timestamp: "2026-04-14T04:33:00Z", mw: 8.1 }],
+    meteosat: [{ timestamp: "2026-04-14T06:00:00Z", mw: 16.9 }, { timestamp: "2026-04-14T06:15:00Z", mw: 17.2 }],
+  }} />
+</div>
+
+<style>
+  .data-specimen, .specimen-grid { display: grid; gap: var(--space-12); }
+  .data-specimen { margin-block-start: var(--space-32); }
+  .specimen-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
+</style>

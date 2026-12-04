@@ -1,4 +1,4 @@
-import { markPath, type MarkShape } from "../../../../packages/map-symbols/geometry";
+import { markPath, sensorMarks, type MarkShape } from "../../../../packages/map-symbols/geometry";
 import tokens from "../../../../docs/design-system/tokens.json";
 
 const { map } = tokens;
@@ -16,6 +16,7 @@ export const sourceLabels: Record<HotspotSource, string> = {
 export const treeLayerLabel = "Tree cover (ESA WorldCover 2021)";
 export const ageSteps = map.age.steps;
 export const densitySteps = map.density.steps;
+export const densityThresholds = map.density.thresholds;
 
 export type SymbolSpec =
   | { kind: "hotspot"; source: HotspotSource; confidence: Confidence; age: RampStep; selected?: boolean }
@@ -25,10 +26,14 @@ export type SymbolSpec =
 const size = 24;
 export const symbolSize = size;
 const mark = (shape: MarkShape, radius: number) => markPath(shape, size / 2, radius);
-const radii = { circle: 6, square: 6, diamond: 8, triangle: 7 };
-const insetRadii = { circle: 4.25, square: 4, diamond: 5.5, triangle: 4 };
-interface Path { d: string; fill?: string; stroke?: string; width?: number; opacity?: number }
+const radii = { circle: 6, square: 6, diamond: 8, triangle: 7, cross: 7 };
+const insetRadii = { circle: 4.25, square: 4, diamond: 5.5, triangle: 4, cross: 4.25 };
+interface Path { d: string; fill?: string; stroke?: string; width?: number; opacity?: number; dash?: number[] }
 const mapColor = (css: string, value: string, theme?: MapTheme) => theme ? value : `var(--map-${css})`;
+// The compact FIRMS point files identify the feed, which carries both VIIRS and MODIS.
+const sourceMarks: Record<HotspotSource, { shape: MarkShape; dash?: number[] }> = {
+  noaa: sensorMarks.viirs, firms: { shape: "cross" }, sentinel3: sensorMarks.sentinel3, meteosat: sensorMarks.meteosat,
+};
 
 /** The same vector paths can use CSS variables in SVG or resolved colours for MapLibre. */
 export function symbolPaths(spec: SymbolSpec, theme?: MapTheme): Path[] {
@@ -49,11 +54,18 @@ export function symbolPaths(spec: SymbolSpec, theme?: MapTheme): Path[] {
   const outline = mapColor("age-outline", palette.ageOutline, theme);
   const cutout = mapColor("symbol-cutout", palette.symbolCutout, theme);
   const core = map.confidence[spec.confidence];
-  const shape = spec.source === "meteosat" ? "triangle" : map.sources[spec.source] as MarkShape;
+  const { shape, dash } = sourceMarks[spec.source];
   const paths: Path[] = spec.selected ? [
     { d: mark("circle", 10), stroke: mapColor("selection-halo", palette.selectionHalo, theme), width: 3 },
     { d: mark("circle", 10), stroke: mapColor("selection", palette.selection, theme), width: 1.5 },
   ] : [];
+  if (dash) {
+    paths.push({ d: mark(shape, radii[shape]), stroke: outline, width: 3, dash });
+    paths.push({ d: mark(shape, radii[shape]), stroke: fill, width: 1.5, dash });
+    if (core === "solid") paths.push({ d: mark(shape, 2.5), fill });
+    if (core === "ringed") paths.push({ d: mark("circle", 2), stroke: fill, width: 1 });
+    return paths;
+  }
   paths.push({ d: mark(shape, radii[shape]), fill: core === "hollow" ? cutout : fill, stroke: outline, width: 1.5 });
   if (core === "ringed") paths.push({ d: mark("circle", 2.5), stroke: cutout, width: 1.5 });
   if (core === "hollow") paths.push({ d: mark(shape, insetRadii[shape]), stroke: fill, width: 2 });
@@ -66,7 +78,7 @@ export function mapSymbolImage(spec: SymbolSpec, theme: MapTheme, pixelRatio = 2
   canvas.width = canvas.height = size * pixelRatio;
   const context = canvas.getContext("2d")!;
   context.scale(pixelRatio, pixelRatio);
-  for (const { d, fill, stroke, width, opacity } of symbolPaths(spec, theme)) {
+  for (const { d, fill, stroke, width, opacity, dash } of symbolPaths(spec, theme)) {
     const path = new Path2D(d);
     context.globalAlpha = opacity ?? 1;
     if (fill) {
@@ -76,6 +88,7 @@ export function mapSymbolImage(spec: SymbolSpec, theme: MapTheme, pixelRatio = 2
     if (stroke && width) {
       context.strokeStyle = stroke;
       context.lineWidth = width;
+      context.setLineDash(dash ?? []);
       context.stroke(path);
     }
   }

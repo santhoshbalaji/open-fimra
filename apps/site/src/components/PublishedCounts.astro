@@ -27,6 +27,7 @@ import { publication } from "../lib/fire-map/config";
 
 <script>
   import { initialDataBytes, pagePublication } from "../lib/fire-map/publication";
+  import { formatCount } from "../lib/numbers";
   import { snapshotLabel } from "../lib/timestamps";
 
   async function showCounts(panel: HTMLElement, endpoint: string, loadLargeFile = false) {
@@ -43,8 +44,8 @@ import { publication } from "../lib/fire-map/config";
       }
       // H3 aggregates also include observations at fixed heat sites.
       const [day, week] = await Promise.all([version.dayPoints("points"), version.weekCount()]);
-      panel.querySelector("[data-count-day]")!.textContent = day.length.toLocaleString("en-IN");
-      panel.querySelector("[data-count-week]")!.textContent = week.toLocaleString("en-IN");
+      panel.querySelector("[data-count-day]")!.textContent = formatCount(day.length);
+      panel.querySelector("[data-count-week]")!.textContent = formatCount(week);
       const time = panel.querySelector("time")!;
       time.dateTime = version.snapshot.map_as_of;
       time.textContent = snapshotLabel(time.dateTime);

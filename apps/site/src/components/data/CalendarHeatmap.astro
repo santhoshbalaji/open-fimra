@@ -1,0 +1,70 @@
+---
+import ChartTable from "./ChartTable.astro";
+import { densitySteps, densityThresholds } from "../../lib/map-symbols";
+import { formatCount } from "../../lib/numbers";
+
+interface Props {
+  id: string;
+  title: string;
+  start: string;
+  // A null cell represents an expected observation with unknown cloud coverage.
+  counts: readonly (number | null)[];
+}
+const { id, title, start, counts } = Astro.props;
+const dateLabel = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
+const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
+const first = new Date(start);
+const daysToMonday = (first.getUTCDay() + 6) % 7;
+const cell = 17;
+const left = 37;
+const top = 24;
+const days = counts.map((count, index) => {
+  const date = new Date(first);
+  date.setUTCDate(date.getUTCDate() + index);
+  const day = index + daysToMonday;
+  const week = Math.floor(day / 7);
+  return {
+    date, count, week,
+    x: left + week * cell, y: top + day % 7 * cell,
+    fill: count === null ? `url(#${id}-hatch)` : count === 0 ? "var(--site-subtle)" :
+      `var(--map-density-${densityThresholds.filter(threshold => count >= threshold).length})`,
+  };
+});
+const months = days.filter(({ date, week }, index) => index === 0 || date.getUTCDate() === 1 && week >= 2);
+const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
+---
+<figure class="data-card">
+  <figcaption class="chart-title">{title}</figcaption>
+  <p class="chart-note">Hotspots per day · India Standard Time</p>
+  <div class="calendar-scroll" role="region" aria-label={`${title} chart`} tabindex="0">
+    <svg viewBox={`0 0 ${width} 146`} {width} height="146" aria-hidden="true">
+      <defs>
+        <pattern id={`${id}-hatch`} patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">
+          <rect width="5" height="5" fill="var(--site-canvas)" />
+          <path d="M0 0V5" stroke="var(--site-boundary)" stroke-width="2" />
+        </pattern>
+      </defs>
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, index) =>
+        <text x="0" y={top + index * cell + 11} class="chart-axis">{day}</text>)}
+      {months.map(({ date, x }) => <text {x} y="15" class="chart-axis">{monthLabel.format(date)}</text>)}
+      {days.map(({ x, y, fill }) =>
+        <rect {x} {y} width="13" height="13" rx="1" {fill} stroke="var(--site-boundary)" stroke-width=".6" />)}
+    </svg>
+  </div>
+  <div class="chart-key">
+    <span><i class="swatch" style="--swatch:var(--site-subtle)" aria-hidden="true"></i>0</span>
+    {densitySteps.map((label, index) => <span>
+      <i class="swatch" style={`--swatch:var(--map-density-${index + 1})`} aria-hidden="true"></i>{label}
+    </span>)}
+    <span><i class="swatch" style="--swatch:var(--cloud-unknown-texture)" aria-hidden="true"></i>Cloud unknown</span>
+  </div>
+  <ChartTable caption={title} columns={["Day (IST)", "Hotspots"]} rows={days.map(({ date, count }) => [
+    dateLabel.format(date), count === null ? "Cloud unknown" : formatCount(count),
+  ])} />
+</figure>
+
+<style>
+  .calendar-scroll { overflow-x: auto; }
+  .calendar-scroll svg { display: block; max-inline-size: none; }
+  .swatch { inline-size: 13px; block-size: 13px; border: var(--site-rule) solid var(--site-boundary); background: var(--swatch); }
+</style>

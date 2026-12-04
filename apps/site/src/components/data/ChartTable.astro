@@ -1,0 +1,14 @@
+---
+import SpecTable from "../ui/SpecTable.astro";
+import "./charts.css";
+
+interface Props {
+  caption: string;
+  columns: string[];
+  rows: readonly (readonly (string | number)[])[];
+}
+---
+<details class="chart-table">
+  <summary>View data table</summary>
+  <SpecTable {...Astro.props} />
+</details>

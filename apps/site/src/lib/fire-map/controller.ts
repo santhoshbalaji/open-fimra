@@ -20,8 +20,8 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   return node;
 }
 
-function time(iso: string, both = false) {
-  const timestamp = element("time", snapshotLabel(iso) + (both ? ` · ${iso.replace("T", " ").replace("Z", " UTC")}` : ""));
+function time(iso: string) {
+  const timestamp = element("time", snapshotLabel(iso));
   timestamp.dateTime = iso;
   return timestamp;
 }
@@ -77,7 +77,7 @@ function hotspotSymbol(point: HotspotFeature, cutoff: number) {
   svg.setAttribute("height", "24");
   svg.setAttribute("aria-hidden", "true");
   const p = point.properties;
-  for (const { d, fill, stroke, width } of symbolPaths({
+  for (const { d, fill, stroke, width, dash } of symbolPaths({
     kind: "hotspot", source: publicSources[p.source], confidence: confidenceClass(p.confidence),
     age: ageIndex(p.observed_at, cutoff),
   })) {
@@ -86,6 +86,7 @@ function hotspotSymbol(point: HotspotFeature, cutoff: number) {
     path.setAttribute("fill", fill ?? "none");
     if (stroke) path.setAttribute("stroke", stroke);
     if (width) path.setAttribute("stroke-width", String(width));
+    if (dash) path.setAttribute("stroke-dasharray", dash.join(" "));
     svg.append(path);
   }
   return svg;
@@ -258,7 +259,7 @@ export function startFireMap(root: HTMLElement) {
       definition.append(value);
       fields.append(element("dt", label), definition);
     }
-    field("Observation time", time(p.observed_at, true));
+    field("Observation time", time(p.observed_at));
     field(treeLayerLabel, `${number.format(p.tree_cover_share)}%`);
     if (p.state) field("Location", [p.district, p.state].filter(Boolean).join(", "));
     const sourceRecords = element("div", "Loading source records…");
@@ -275,7 +276,7 @@ export function startFireMap(root: HTMLElement) {
       const links = element("ul");
       for (const s of linked) {
         const item = element("li", `Record ${s.id} · ${sourceName(s.source)}`);
-        item.append(element("br"), `${[s.satellite, s.product].filter(Boolean).join(" · ")} `, time(s.observed_at, true));
+        item.append(element("br"), `${[s.satellite, s.product].filter(Boolean).join(" · ")} `, time(s.observed_at));
         links.append(item);
       }
       sourceRecords.replaceChildren(element("strong", "Linked source records"), links, external(download, "Download the daily records (CSV)"));
