@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { latLngToCell } from "h3-js";
 import { csvFormat } from "d3-dsv";
+import { buildAreas } from "./area-fixture.mjs";
 
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
 const hour = 3_600_000;
@@ -141,11 +142,16 @@ export async function buildPublication(dir, mode = "live") {
     }
     await writeFile(join(basemap, "latest.json"), JSON.stringify({ version, ...terrain }));
   }
-  await writeFile(join(dir, "latest.json"), JSON.stringify({
+  if (mode === "live") await buildAreas(maps, time, day.features.length, 300);
+  const pointer = JSON.stringify({
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
+    ...(mode === "live" && { areas: prefix + "areas/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
-  }));
+  });
+  await writeFile(join(dir, "latest.json"), pointer);
+  await mkdir(join(dir, "areas"), { recursive: true });
+  await writeFile(join(dir, "areas/latest.json"), pointer);
 }

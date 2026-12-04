@@ -104,7 +104,7 @@ small build, pass `--bounds west,south,east,north` and use a separate version.
 
 Allow 24 GiB of free disk for the first full build including the source
 cache, final rasters and temporary files. The container is capped at 2 GiB
-RAM and GDAL uses one thread. Plan for 60–100 minutes on the Mac with a
+RAM and GDAL uses one thread. Plan for 90–120 minutes on the Mac with a
 typical connection to the public buckets. The WorldCover input accounts
 for roughly 8.4 GB of downloads, and the DEM adds about 4 GB. The build
 records elapsed time and output sizes.
@@ -147,7 +147,7 @@ public run --rm --no-deps public-enrichment \
   python detection_enrichment.py --batch-size 500 context
 ```
 
-Migration `00054` adds `detection_footprint_context`, keyed by detection
+Migration `00057` adds `detection_footprint_context`, keyed by detection
 ID, observation time and reference version. The watch service processes
 newly ready VIIRS, MODIS and SLSTR footprints. The archive command can
 run alongside it and with the publisher. At 250 writes per second,

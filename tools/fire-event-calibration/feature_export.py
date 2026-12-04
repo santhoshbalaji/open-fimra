@@ -13,6 +13,7 @@ import psycopg
 import pyarrow as pa
 import pyarrow.parquet as pq
 from psycopg.rows import dict_row
+from shapely import Point, from_wkb
 
 from parameters import FORMAT_VERSION, REPO, canonical, config_for, digest, read_json, source_hash, write_json
 
@@ -95,7 +96,7 @@ SCHEMA = pa.schema([
     ("initial_delivery_at", TIMESTAMP), ("ingested_at", TIMESTAMP),
     ("source", pa.string()), ("product", pa.string()),
     ("satellite", pa.string()), ("instrument", pa.string()),
-    ("pass_key", pa.string()), ("pass_method", pa.string()),
+    ("pass_key", pa.string()), ("pass_method", pa.string()), ("pass_end_at", TIMESTAMP),
     ("longitude", pa.float64()), ("latitude", pa.float64()), ("footprint", pa.binary()),
     ("footprint_method", pa.string()), ("footprint_version", pa.string()),
     ("frp_mw", pa.float64()), ("confidence", pa.string()), ("scan_m", pa.float64()), ("track_m", pa.float64()),
@@ -160,7 +161,56 @@ def delivery(row):
     return max(row["ingested_at"], row["observed_at"])
 
 
-def feature(root, members, fixed):
+class Inventory:
+    """Use a unique, fresh pass window containing the canonical observation."""
+
+    def __init__(self, records):
+        self.by_day = defaultdict(list)
+        for record in records:
+            start = datetime.fromisoformat(record["pass_start"])
+            end = datetime.fromisoformat(record["pass_end"])
+            bounds = from_wkb(bytes.fromhex(record["bounds"]))
+            day = start.date()
+            while day <= end.date():
+                self.by_day[(day, record["satellite"], record["instrument"])].append((record["id"], start, end, bounds))
+                day += timedelta(days=1)
+
+    def match(self, satellite, instrument, instant, longitude, latitude):
+        hits = []
+        for key, start, end, bounds in self.by_day.get((instant.date(), satellite, instrument), ()):
+            if start <= instant < end and bounds.covers(Point(longitude, latitude)):
+                hits.append((key, end))
+                if len(hits) == 2:
+                    return None
+        return hits[0] if hits else None
+
+
+def pass_inventory(db, root, start, end):
+    path = root / "pass-inventory.json"
+    limits = {"start": start.isoformat(), "end": end.isoformat()}
+    if path.exists():
+        snapshot = read_json(path)
+        if any(snapshot[key] != value for key, value in limits.items()):
+            raise ValueError("The pinned pass inventory uses a different UTC export range")
+    else:
+        if (root / "export.json").exists():
+            raise ValueError("Start a new export directory to include pass inventory")
+        rows = db.execute("""
+            SELECT id, satellite, instrument, pass_start, pass_end, ST_AsBinary(bounds, 'NDR') AS bounds,
+                   element_digest, model
+            FROM fire_passes
+            WHERE in_region AND confidence = 'fresh'
+              AND tstzrange(pass_start, pass_end, '[)') && tstzrange(%s, %s, '[)')
+            ORDER BY id
+        """, (day_start(start), day_start(end)))
+        records = [dict(row, pass_start=row["pass_start"].isoformat(), pass_end=row["pass_end"].isoformat(),
+                        bounds=row["bounds"].hex()) for row in rows]
+        snapshot = dict(limits, records=records)
+        write_json(path, snapshot)
+    return Inventory(snapshot["records"]), digest(snapshot)
+
+
+def feature(root, members, fixed, inventory=None):
     best = min(members, key=lambda row: (row["footprint"] is None, *representative_rank(row)))
     pass_record = min(members, key=lambda row: (not bool(row["granule"]), row["id"]))
     satellite = satellite_name((best["satellite"] or "Unknown").strip())
@@ -169,6 +219,12 @@ def feature(root, members, fixed):
     instant = root["observed_at"].astimezone(UTC)
     pass_time = instant.replace(minute=instant.minute // 15 * 15, second=0, microsecond=0)
     pass_method = "granule" if granule else "time"
+    pass_key = f"{satellite}|{instrument}|{pass_method}|{granule or pass_time.isoformat()}"
+    matched = inventory.match(satellite, instrument, instant, root["longitude"], root["latitude"]) if inventory else None
+    pass_end = None
+    if matched:
+        pass_key, pass_end = matched
+        pass_method = "inventory"
     row = {name: best[name] for name in SCHEMA.names if name in best}
     for name in ("scan_m", "track_m", "frp_mw"):
         if row[name] is not None and not math.isfinite(row[name]):
@@ -177,13 +233,13 @@ def feature(root, members, fixed):
         key=observation_key(root), representative_key=observation_key(best),
         anchor_at=instant, delivered_at=delivery(best), initial_delivery_at=min(map(delivery, members)),
         satellite=satellite, instrument=instrument, pass_method=pass_method,
-        pass_key=f"{satellite}|{instrument}|{pass_method}|{granule or pass_time.isoformat()}",
+        pass_key=pass_key, pass_end_at=pass_end,
         fixed_heat=any(tuple(member["heat_cell"] or ()) in fixed for member in members),
     )
     return row
 
 
-def pages(db, day, cutoff, mark, sources, threshold, fixed, admin, size):
+def pages(db, day, cutoff, mark, sources, threshold, fixed, admin, size, inventory):
     start = day_start(day)
     end = start + timedelta(days=1)
     params = dict(threshold, start=start, end=end, cutoff=cutoff, admin=admin, sources=sources,
@@ -198,7 +254,7 @@ def pages(db, day, cutoff, mark, sources, threshold, fixed, admin, size):
             for after, rows in groupby(cursor, key=lambda item: (item["root_time"], item["root_id"])):
                 members = list(rows)
                 root = next(row for row in members if (row["observed_at"], row["id"]) == after)
-                page.append(feature(root, members, fixed))
+                page.append(feature(root, members, fixed, inventory))
         if not page:
             break
         yield page
@@ -211,7 +267,7 @@ def file_hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size):
+def export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size, inventory=None):
     config = metadata["configuration"]
     if settings_now != config:
         raise ValueError("Pinned export settings changed. Start a new export directory.")
@@ -220,7 +276,7 @@ def export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size)
     count = 0
     for number, page in enumerate(
         pages(db, day, cutoff, metadata["visibility"], config["sources"], config["threshold"], fixed,
-              config["admin_version"], page_size)
+              config["admin_version"], page_size, inventory)
     ):
         tiles = defaultdict(list)
         for row in page:
@@ -239,7 +295,7 @@ def export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size)
     }
 
 
-def export_features(url, root, start, end, version, admin, page_size, before=None):
+def export_features(url, root, start, end, version, admin, page_size, before=None, *, inventory=False):
     manifest = root / "manifest.json"
     with psycopg.connect(url, row_factory=dict_row, autocommit=True, application_name="fimra-calibration",
                          connect_timeout=10) as db:
@@ -248,6 +304,7 @@ def export_features(url, root, start, end, version, admin, page_size, before=Non
             transaction(db)
             now = db.execute("SELECT transaction_timestamp() AS cutoff").fetchone()["cutoff"]
             config, _ = snapshot_settings(db, version, admin)
+            matcher, inventory_hash = pass_inventory(db, root, start, end) if inventory else (None, None)
             if not header.exists():
                 # A writer can start before the timestamp cutoff and commit
                 # after export starts. Exclude already-assigned, in-flight XIDs
@@ -263,10 +320,11 @@ def export_features(url, root, start, end, version, admin, page_size, before=Non
                     "code_sha256": source_hash(Path(__file__), Path(__file__).with_name("parameters.py"),
                                                REPO / "services/geo-worker/publication_rows.py"),
                     "database_sha256": digest([db.info.host, db.info.port, db.info.dbname]),
-                    "requested_watermark": before.isoformat() if before else None}
+                    "requested_watermark": before.isoformat() if before else None,
+                    "pass_inventory_sha256": inventory_hash}
         if header.exists():
             metadata = read_json(header)
-            if {key: metadata[key] for key in identity} != identity:
+            if {key: metadata.get(key) for key in identity} != identity:
                 raise ValueError("Resume with the same dates, export settings, page size and watermark")
             cutoff = datetime.fromisoformat(metadata["input_watermark"])
         else:
@@ -290,7 +348,7 @@ def export_features(url, root, start, end, version, admin, page_size, before=Non
                 with db.transaction():
                     transaction(db)
                     settings_now, fixed = snapshot_settings(db, version, admin)
-                    checkpoint = export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size)
+                    checkpoint = export_day(db, stage, day, metadata, cutoff, settings_now, fixed, page_size, matcher)
                 write_json(stage / "day.json", checkpoint)
                 stage.rename(path)
             days.append(read_json(path / "day.json"))

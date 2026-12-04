@@ -69,6 +69,10 @@ func TestCDSEIntegration(t *testing.T) {
 	}
 	granule.S3Path = "/eodata/Sentinel-3/SLSTR/SL_2_FRP___/" + observed.Format("2006/01/02") + "/" + granule.Name
 	granule.ContentDate.Start, granule.ContentDate.End = observed.Add(-time.Minute), observed.Add(2*time.Minute)
+	empty := granule
+	empty.ID = "catalogue-fixture-empty"
+	empty.Name = strings.Replace(granule.Name, "_NR_003", "_NR_004", 1)
+	empty.S3Path = strings.Replace(granule.S3Path, granule.Name, empty.Name, 1)
 	nt := granule
 	nt.Name, nt.S3Path = strings.Replace(nt.Name, "_NR_", "_NT_", 1), strings.Replace(nt.S3Path, "_NR_", "_NT_", 1)
 	data, err := os.ReadFile("internal/cdse/testdata/fires.csv")
@@ -76,12 +80,14 @@ func TestCDSEIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	csv := strings.NewReplacer("2000-01-02", observed.Format("2006-01-02"), "14:01:11", observed.Format("15:04:05")).Replace(string(data))
+	emptyCSV := strings.Join(strings.Split(csv, "\n")[:5], "\n") + "\n"
+	emptyCSV = strings.Replace(emptyCSV, "number_of_detected_fires = 1", "number_of_detected_fires = 0", 1)
 	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/Products":
 			if strings.Contains(r.URL.Query().Get("$filter"), "S3A_SL_2_FRP") {
-				json.NewEncoder(w).Encode(map[string]any{"value": []cdse.Granule{granule, nt}})
+				json.NewEncoder(w).Encode(map[string]any{"value": []cdse.Granule{granule, empty, nt}})
 				return
 			}
 			fmt.Fprint(w, `{"value":[]}`)
@@ -94,6 +100,8 @@ func TestCDSEIntegration(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, csv)
+		case empty.S3Path + "/" + cdse.File:
+			fmt.Fprint(w, emptyCSV)
 		default:
 			t.Errorf("unexpected CDSE request %q", r.URL.Path)
 			http.NotFound(w, r)
@@ -148,5 +156,17 @@ func TestCDSEIntegration(t *testing.T) {
 	if len(facts) != 2 || facts[0].LastRunStatus != "succeeded" || facts[0].FailuresLast24h != 1 ||
 		facts[0].FirstSeenRecords != 1 || facts[0].ProcessedRecords != 1 || *facts[0].WithinGate != 0 || facts[1].LatestObservedAt != nil || facts[1].LastRunStatus != "succeeded" {
 		t.Fatalf("unexpected CDSE feed health: %+v", facts)
+	}
+	publicCtx := context.WithValue(ctx, publicIngestKey{}, true)
+	for range 2 {
+		if err := pollCDSE(publicCtx, tx, client, granule.PublicationDate.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var withFire, withoutFire int
+	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE has_fire), count(*) FILTER (WHERE NOT has_fire)
+		FROM fire_granule_receipts WHERE source = 'cdse' AND sensing_start = $1`, granule.ContentDate.Start).Scan(&withFire, &withoutFire)
+	if err != nil || withFire != 1 || withoutFire != 1 {
+		t.Fatalf("got %d CDSE receipts with fire and %d empty receipts: %v", withFire, withoutFire, err)
 	}
 }

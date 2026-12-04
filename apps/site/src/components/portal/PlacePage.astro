@@ -1,0 +1,38 @@
+---
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import { publication } from "../../lib/fire-map/config";
+import { pageHref } from "../../lib/pages";
+import type { Place } from "../../lib/portal/areas";
+import "../../lib/portal/portal.css";
+
+interface Props { state?: Place; district?: Place; path?: string }
+const { state, district, path } = Astro.props;
+const place = district ?? state;
+const title = place?.name ?? "Places";
+const description = place
+  ? `Satellite hotspot activity and fire season observations in ${place.name}.`
+  : "Compare tree-cover hotspots by state and union territory, or look up a district.";
+---
+<AtlasPage page="places" {title} {description} mainClass="wrap portal">
+  <div data-place-board={publication} data-place-path={path}>
+    <header class="portal-heading">
+      <nav class="place-crumbs" data-place-crumbs aria-label="Breadcrumb" hidden={!place}>
+        <a href={pageHref("places")}>Places</a>
+        {district && <a href={pageHref("places") + state!.slug + "/"}>{state!.name}</a>}
+        {place && <span aria-current="page">{place.name}</span>}
+      </nav>
+      <p class="place-code mono" data-place-code hidden={!place}>{place && `LGD ${district ? "district" : "state / union territory"} ${place.lgd_code}`}</p>
+      <h1 data-place-heading>{title}</h1>
+      <p class="lede" data-place-lede>{place ? "Satellite observations of possible fires in tree cover." : "Tree-cover hotspots by state and union territory."}</p>
+      <p class="portal-cutoff" hidden>Data as of <time data-place-time></time></p>
+    </header>
+    <p class="portal-status" role="status" data-place-status>Published place data is unavailable.</p>
+    <div class="portal-stack" data-place-content></div>
+  </div>
+</AtlasPage>
+
+<script>
+  import { placeBoard } from "../../lib/portal/places";
+  const board = document.querySelector<HTMLElement>("[data-place-board]");
+  if (board) void placeBoard(board, board.dataset.placeBoard ?? "");
+</script>

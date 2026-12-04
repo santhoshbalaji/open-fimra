@@ -71,12 +71,16 @@ func TestFetchGranules(t *testing.T) {
 	end := time.Date(2026, 11, 27, 1, 0, 0, 0, time.UTC)
 	boxes := []bounds{{West: 86, East: 87, South: 16, North: 17}, {West: 70, East: 71, South: 16, North: 17}}
 	client := NewClient(server.Client())
-	observationSets, err := client.Fetch(t.Context(), sat, end.Add(-2*time.Hour), end, boxes)
+	observationSets, receipts, err := client.Fetch(t.Context(), sat, end.Add(-2*time.Hour), end, boxes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(observationSets) != 2 || len(observationSets[0]) != 2 || len(observationSets[1]) != 0 {
 		t.Fatalf("got observations %v", observationSets)
+	}
+	if len(receipts) != 2 || receipts[0].ObjectKey != fireKey || !receipts[0].HasFire ||
+		receipts[1].ObjectKey != emptyKey || receipts[1].HasFire || receipts[1].Footprint == "" {
+		t.Fatalf("got receipts %+v", receipts)
 	}
 	pixel, fill := observationSets[0][0], observationSets[0][1]
 	if pixel.NativeID != "n20_s202611270001100:5:118" || pixel.Satellite != "N20" ||
@@ -93,7 +97,7 @@ func TestFetchGranules(t *testing.T) {
 		t.Fatalf("incorrect pixel metadata: %+v, %+v", pixel, fill)
 	}
 	before := downloads.Load()
-	if _, err := client.Fetch(t.Context(), sat, end.Add(-2*time.Hour), end, boxes); err != nil {
+	if _, _, err := client.Fetch(t.Context(), sat, end.Add(-2*time.Hour), end, boxes); err != nil {
 		t.Fatal(err)
 	}
 	if downloads.Load() != before {

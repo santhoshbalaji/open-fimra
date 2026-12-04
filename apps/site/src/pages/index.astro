@@ -1,73 +1,91 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
-import LiveChapter from "../components/LiveChapter.astro";
-import HotspotJourney from "../components/illustration/HotspotJourney.astro";
-import OrbitalHero from "../components/illustration/OrbitalHero.astro";
-import AtlasSection from "../components/ui/AtlasSection.astro";
-import Grid from "../components/ui/Grid.astro";
-import GridCell from "../components/ui/GridCell.astro";
+import IndiaOverview from "../components/portal/IndiaOverview.astro";
+import SourceFreshness from "../components/SourceFreshness.astro";
 import Link from "../components/ui/Link.astro";
-import Prose from "../components/ui/Prose.astro";
+import { publication, mapHost } from "../lib/fire-map/config";
+import { periods } from "../lib/portal/areas";
 import { pageHref } from "../lib/pages";
+import "../lib/portal/portal.css";
 
 const title = "Satellite hotspots over India";
-const description = "Open FIMRA publishes satellite observations of possible fires. A separate, self-hosted edition supports forest agencies. Both share one open-source codebase.";
+const description = "Recent tree-cover hotspots across India, activity by state and district, and the fire season so far.";
 ---
-<AtlasPage page="home" title={`${title} | Open FIMRA`} {description} mainClass="home">
-  <OrbitalHero {title} {description}>
-    <Link href={pageHref("map")} variant="primary">Explore the Fire Map</Link>
-    <Link href={pageHref("agency")} variant="secondary">Agency edition</Link>
-  </OrbitalHero>
+<AtlasPage page="home" title={`${title} | Open FIMRA`} {description} mainClass="wrap portal">
+  <div data-situation-board={publication}>
+    <header id="opening" class="portal-heading home-heading">
+      <div>
+        <h1>{title}</h1>
+        <p class="lede">Satellite observations in tree cover. One fire can produce several hotspots.</p>
+        <p class="portal-cutoff" hidden>Data as of <time data-board-time></time></p>
+      </div>
+      <Link href={(!publication && mapHost) || pageHref("map")} variant="primary">Open interactive map</Link>
+    </header>
 
-  <div class="wrap page-content">
-    <LiveChapter />
-
-    <div id="space">
-      <AtlasSection id="journey" title="How a hotspot reaches the map">
-        <Prose><p>The Fire Map combines observations from several feeds. It shows individual hotspots in tree cover and groups observations elsewhere into map cells.</p></Prose>
-        <HotspotJourney headingLevel={3} />
-        <div class="page-actions" id="fire-sources"><Link href={pageHref("methods") + "#fire-feed-methods"}>Satellite sources and feed timing</Link></div>
-      </AtlasSection>
+    <div id="live" class="portal-grid">
+      <div id="space">
+      <IndiaOverview />
+      </div>
+      <div class="portal-stack">
+        <p class="portal-status" role="status" data-india-status>India counts are unavailable.</p>
+        <div class="kpi-grid" data-india-kpis></div>
+        <section class="data-card" aria-labelledby="activity-heading">
+          <h2 class="chart-title" id="activity-heading">Where activity is highest</h2>
+          <div class="portal-controls">
+            <label>Time period<select data-rank-period disabled>{periods.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
+            <label>Places<select data-rank-kind disabled><option value="states">States</option><option value="districts">Districts</option></select></label>
+          </div>
+          <div data-rank-results><p class="chart-note">Rankings are unavailable.</p></div>
+          <div class="portal-links subsection"><a href={pageHref("places")}>Browse places</a></div>
+        </section>
+      </div>
     </div>
 
-    <AtlasSection id="product" title="Two editions from one codebase">
-      <Grid contained={false}>
-        <GridCell tablet={4} desktop={7}>
-          <Prose>
-            <h3>Open FIMRA Fire Map</h3>
-            <p>A public map of satellite hotspots, with source timestamps and versioned downloads. Anyone can use it without a login.</p>
-            <Link href={pageHref("map")}>Open the Fire Map</Link>
-          </Prose>
-        </GridCell>
-        <GridCell tablet={4} desktop={5}>
-          <Prose>
-            <h3>Agency edition</h3>
-            <p id="roles">Forest agencies run their own installations for monitoring and field reporting. The software is in early development and runs end to end on synthetic data.</p>
-            <div class="page-actions">
-              <Link href={pageHref("agency") + "#product"}>Take the product tour</Link>
-              <Link id="handoffs" href={pageHref("agency") + "#workflow"}>See the field workflow</Link>
-              <Link id="deploy" href={pageHref("deploy")}>Self-hosting guide</Link>
-            </div>
-          </Prose>
-        </GridCell>
-      </Grid>
-    </AtlasSection>
+    <section id="scale" class="portal-section portal-grid" aria-label="Season and sources">
+      <div class="portal-stack">
+        <div class="portal-links">
+          <h2 class="section-title">India fire season</h2>
+          <a href={pageHref("season")}>Full season view</a>
+        </div>
+        <p class="portal-status" role="status" data-season-status>Season comparisons are unavailable.</p>
+        <div class="portal-stack" data-india-season></div>
+      </div>
+      <section id="fire-sources" class="data-card">
+        <h2 class="chart-title">Satellite feed freshness</h2>
+        <p class="chart-note">Poll status and the latest satellite observation are shown separately.</p>
+        <SourceFreshness liveOnly />
+        <div class="portal-links subsection" id="journey"><a href={pageHref("methods")}>Methods and limits</a></div>
+      </section>
+    </section>
 
-    <AtlasSection id="scale" title="Fire seasons and open data">
-      <Grid contained={false}>
-        <GridCell tablet={4} desktop={5}>
-          <Prose>
-            <p>Compare monthly hotspot counts and five seasons of Suomi NPP observations in the archive.</p>
-            <Link href={pageHref("methods") + "#season"}>Read the fire-season analysis</Link>
-          </Prose>
-        </GridCell>
-        <GridCell tablet={4} desktop={7}>
-          <Prose>
-            <p>Fire Map snapshots are published as versioned files. Open FIMRA licenses its own derived data under CC BY 4.0 and credits each upstream dataset.</p>
-            <Link href={pageHref("data")}>Read the data and licence notes</Link>
-          </Prose>
-        </GridCell>
-      </Grid>
-    </AtlasSection>
+    <slot name="fire-events" />
+
+    <div id="product" class="portal-section portal-columns">
+      <section class="data-card">
+        <h2 class="chart-title">Open data</h2>
+        <p class="chart-note">Download snapshots and archive files.</p>
+        <div class="portal-links"><a href={pageHref("data")}>Data and licences</a></div>
+      </section>
+      <section class="data-card">
+        <h2 class="chart-title">For forest agencies</h2>
+        <p class="chart-note">Self-host monitoring and field reporting.</p>
+        <div class="portal-links" id="roles">
+          <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
+          <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
+        </div>
+      </section>
+    </div>
   </div>
 </AtlasPage>
+
+<script>
+  import { situationBoard } from "../lib/portal/home";
+  const board = document.querySelector<HTMLElement>("[data-situation-board]");
+  if (board?.dataset.situationBoard) void situationBoard(board, board.dataset.situationBoard);
+</script>
+
+<style>
+  .home-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: var(--space-12); }
+  .home-heading a { flex: 0 0 auto; }
+  .portal-section .section-title { margin: 0; }
+</style>
