@@ -124,21 +124,24 @@ class Inventory:
         return hits[0] if hits else None
 
 
+def pass_identity(satellite, instrument, instant, granule, longitude, latitude, inventory):
+    instant = instant.astimezone(UTC)
+    matched = inventory.match(satellite, instrument, instant, longitude, latitude) if inventory else None
+    if matched:
+        return matched[0], "inventory", matched[1]
+    pass_time = instant.replace(minute=instant.minute // 15 * 15, second=0, microsecond=0)
+    pass_method = "granule" if granule else "time"
+    return f"{satellite}|{instrument}|{pass_method}|{granule or pass_time.isoformat()}", pass_method, None
+
+
 def observation(root, members, fixed, inventory=None):
     best = min(members, key=lambda row: (row["footprint"] is None, *representative_rank(row)))
     pass_record = min(members, key=lambda row: (not bool(row["granule"]), row["id"]))
     satellite = satellite_name((best["satellite"] or "Unknown").strip())
     instrument = (best["instrument"] or best["product"].split("_", 1)[0]).upper()
-    granule = pass_record["granule"]
     instant = root["observed_at"].astimezone(UTC)
-    pass_time = instant.replace(minute=instant.minute // 15 * 15, second=0, microsecond=0)
-    pass_method = "granule" if granule else "time"
-    pass_key = f"{satellite}|{instrument}|{pass_method}|{granule or pass_time.isoformat()}"
-    matched = inventory.match(satellite, instrument, instant, root["longitude"], root["latitude"]) if inventory else None
-    pass_end = None
-    if matched:
-        pass_key, pass_end = matched
-        pass_method = "inventory"
+    pass_key, pass_method, pass_end = pass_identity(satellite, instrument, instant, pass_record["granule"],
+                                                    root["longitude"], root["latitude"], inventory)
     row = dict(best)
     for name in ("scan_m", "track_m", "frp_mw"):
         if row[name] is not None and not math.isfinite(row[name]):

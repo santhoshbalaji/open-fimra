@@ -256,7 +256,8 @@ def local_window(row, area):
     return None
 
 
-def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, as_of: datetime) -> list[PassEvidence]:
+def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, as_of: datetime, *,
+                    satellites=BY_NAME) -> list[PassEvidence]:
     """Return private evidence for a WGS 84 point or small polygon in the India envelope.
 
     The interval is half-open and bounded to 31 days. Polygon scan windows are
@@ -267,7 +268,7 @@ def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, a
     if not isinstance(area, (Point, Polygon)) or area.is_empty or not area.is_valid or not INDIA.covers(area):
         raise ValueError("Use a valid WGS 84 point or polygon inside the India ingest envelope")
     passes = []
-    for row in inventory_rows(db, start, end, BY_NAME, area):
+    for row in inventory_rows(db, start, end, satellites, area):
         window = local_window(row, area)
         if window is None:
             continue

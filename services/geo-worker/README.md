@@ -1064,3 +1064,86 @@ idle cycle took 10.2 seconds.
 Staging sizes depend on season, geography, source mix and the classified
 share. Read `map_budget` from staging's `latest.json` after its initial
 publish to see the actual first-load layer sizes.
+
+## Authoritative fire event ledger
+
+`public-fire-events` reads the committed link checkpoints under the
+`events` profile. A group seals when its VIIRS clusters are sealed,
+link and coarse checkpoints are current across the group's replay
+window, and four hours have passed since its latest linked observation.
+Durable IDs use the UTC year of first allocation and an opaque token.
+Later observations can change the first-seen date and primary LGD names
+and codes. Primary location comes from the earliest VIIRS cluster with
+an admin assignment.
+
+The worker reconciles whole affected sets using shared canonical VIIRS
+observations, including provider aliases. The largest part of a split
+keeps the old ID, with ties broken by current VIIRS count and group key.
+The oldest first-seen ID survives a merge, with ties broken by prior
+VIIRS count and ID. Ambiguous link candidates stay provisional. Merged
+IDs remain as tombstones and resolve through later merges. Lineage
+connects specific revisions in increasing sequence order.
+
+Each revision records changed fields, a reason and the input watermark.
+A database transaction commits membership, revisions, lineage and the
+queue checkpoint together. It also provides the ordered revision
+sequence for consumers. FRP series stay separate by instrument,
+satellite, source and product. The VIIRS union and the clock use VIIRS
+membership. Attached coarse observations contribute independent
+pass counts and FRP. D2 counts detections with unknown tree cover in the
+denominator. Persistent stationary heat is ineligible for fire rankings.
+
+Status uses fresh local VIIRS pass evidence at a point inside the latest
+VIIRS cluster. The wordings count opportunities after the delivery grace.
+A received pass counts as a sighting only if the event has VIIRS
+membership in that pass. Status is refreshed every three hours for seven
+days from the last detection and is recomputed when linked evidence is
+corrected. Older records without an inventoried pass keep their last
+sighting as the latest evidence.
+
+### Upgrade the public data host
+
+Use the `public_compose` function above. Let the running pass-cluster
+archive finish and then finish the link archive over the same UTC range.
+Deploy this revision and apply the migration. Create the dedicated login
+once and set a password interactively.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec public-db psql -X -U fimra_public -d fimra_public
+```
+
+```sql
+CREATE ROLE fimra_public_events LOGIN;
+\password fimra_public_events
+\q
+```
+
+```sh
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-ledger-grants.sql
+```
+
+In the host's private env file, set
+`FIMRA_PUBLIC_EVENTS_DATABASE_URL=postgres://fimra_public_events:PASSWORD@public-db:5432/fimra_public?sslmode=disable`.
+Use a URL-safe password and the same `FIMRA_FIRE_TRACKING_VERSION` as the
+link worker. Use the upstream archive's actual UTC bounds, including its
+exclusive end date. The example below assumes the upstream archive spans
+2024-01-01 through yesterday UTC.
+
+```sh
+archive_from=2024-01-01
+archive_to="$(date -u +%F)"
+public_compose run --rm --build --no-deps -T public-fire-events \
+  python fire_events.py backfill --from "$archive_from" --to "$archive_to"
+public_compose run --rm --no-deps -T public-fire-events \
+  python fire_events.py validate --from 2026-03-28 --to 2026-03-29
+public_compose up -d --build --wait public-fire-events
+```
+
+Repeat the backfill command after interruption. The queue retains pending
+groups if upstream corrections are still in flight. Validation uses
+temporary tables and a single snapshot. It stages linked inputs in both
+arrival orders at the same seal boundary, compares IDs, revisions and
+lineage, and checks existing IDs against each replay. Inputs that arrive
+after that boundary can add revisions to the live ledger.

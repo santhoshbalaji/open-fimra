@@ -158,6 +158,21 @@ services:
     read_only: true
     restart: unless-stopped
 
+  public-fire-events:
+    profiles: [events]
+    build: *public-geo-build
+    depends_on:
+      public-migrate:
+        condition: service_completed_successfully
+    environment:
+      FIMRA_DATABASE_URL: ${FIMRA_PUBLIC_EVENTS_DATABASE_URL:-}
+      FIMRA_FIRE_TRACKING_VERSION: ${FIMRA_FIRE_TRACKING_VERSION:-calibration-v1}
+    command: ["python", "fire_events.py", "watch"]
+    cpus: 0.50
+    mem_limit: 512m
+    read_only: true
+    restart: unless-stopped
+
   public-publisher:
     profiles: [publishing]
     build: *public-geo-build
