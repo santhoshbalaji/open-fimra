@@ -95,7 +95,7 @@ def validate(db, version, parameters, start, end):
         """, (version, start, end))]
         if not seeds:
             raise ValueError("The requested range has no linked VIIRS inputs to replay")
-        keys, prior, _, _ = neighborhood(db, version, seeds)
+        keys, prior, _, _, _ = neighborhood(db, version, seeds)
         cold = replay(db, version, parameters, keys, as_of, reverse=False)
         if cold != replay(db, version, parameters, keys, as_of, reverse=True):
             raise ValueError("IDs, lineage or revisions differ between sealed arrival orders")

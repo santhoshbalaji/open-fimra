@@ -3,7 +3,7 @@ import { pageHref } from "../pages";
 import { element, link, table } from "../portal/dom";
 import { snapshotLabel } from "../timestamps";
 import { dossierCopy as c } from "./copy";
-import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Range, type Sensor, type Weather } from "./data";
+import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Meteosat, type Range, type Sensor, type Weather } from "./data";
 import { imageryContent } from "./imagery";
 import { outlinePanel } from "./outline";
 
@@ -16,8 +16,8 @@ const when = (date: string) => Object.assign(element("time", snapshotLabel(date)
 const bearing = ([start, span]: Range) =>
   span ? c.aspectRange(value(start), value((start + span) % 360)) : units(start, "°");
 
-const instruments: Record<Sensor, string> = { VIIRS: "VIIRS", MODIS: "MODIS", SLSTR: "Sentinel-3 SLSTR", SEVIRI: "Meteosat SEVIRI" };
-const sources: Record<string, string> = { firms: "NASA FIRMS", noaa_nodd: "NOAA NODD", cdse: "Copernicus", lsasaf: "EUMETSAT LSA SAF" };
+const instruments: Record<Sensor, string> = { VIIRS: "VIIRS", MODIS: "MODIS", SLSTR: "Sentinel-3 SLSTR" };
+const sources: Record<string, string> = { firms: "NASA FIRMS", noaa_nodd: "NOAA NODD", cdse: "Copernicus" };
 
 function facts(rows: [string, string | HTMLElement][], className = "dossier-facts") {
   const list = element("dl", "", className);
@@ -130,14 +130,15 @@ function frp(event: EventSummary) {
   const title = isHeat(event) ? c.heatFrp : c.frp;
   const panel = section(title);
   const detail = event.dossier?.frp;
-  if (detail?.rows.length) {
-    const includeSum = detail.rows.some(row => row.sum_mw != null);
-    const rows = detail.rows.map(row => [when(row.observed_at), sensor(row.instrument), row.satellite, row.product,
+  const polar = detail?.rows.filter(row => Object.hasOwn(instruments, row.instrument)) ?? [];
+  if (polar.length) {
+    const includeSum = polar.some(row => row.sum_mw != null);
+    const rows = polar.map(row => [when(row.observed_at), sensor(row.instrument), row.satellite, row.product,
       sources[row.source] ?? c.unavailableValue, value(row.median_mw), value(row.max_mw),
       ...(includeSum ? [value(row.sum_mw)] : []), formatCount(row.valid_count), formatCount(row.missing_count)]);
     panel.append(table(title, [c.pass, c.sensor, c.satellite, c.product, c.source, c.median, c.max,
       ...(includeSum ? [c.sum] : []), c.readings, c.missingReadings], rows));
-    if (detail.partial) panel.append(element("p", c.recentFrp, "dossier-muted"));
+    if (detail?.partial) panel.append(element("p", c.recentFrp, "dossier-muted"));
   } else {
     const rows = (Object.keys(instruments) as Sensor[]).flatMap(instrument =>
       (event.frp_by_sensor[instrument] ?? []).map(row => [sensor(instrument), row.satellite ?? c.unavailableValue,
@@ -147,6 +148,19 @@ function frp(event: EventSummary) {
   }
   panel.append(element("p", c.frpLimit, "dossier-muted"));
   return panel;
+}
+
+function meteosat(series: Meteosat) {
+  const m = c.meteosat;
+  const readings = element("details", "", "dossier-meteosat");
+  const rows = series.rows.map(row => [when(row.observed_at), formatCount(row.pixel_count),
+    value(row.sum_mw), formatCount(row.missing_frp_count)]);
+  readings.append(element("summary", m.readings), table(m.readings, [m.scan, m.pixels, m.power, m.missing], rows));
+  if (series.partial) readings.append(element("p", m.partial, "dossier-muted"));
+  return section(m.heading, badge("", m.status, "dossier-meteosat-badge"), element("p", m.note),
+    element("p", m.gaps, "dossier-muted"),
+    facts([[m.first, when(series.first_detected_at)], [m.last, when(series.last_detected_at)],
+      [m.total, formatCount(series.pixel_count)]]), readings);
 }
 
 function setting(event: EventSummary) {
@@ -230,8 +244,20 @@ function history(event: EventSummary, path: string) {
 function credits(event: EventSummary) {
   const panel = section(c.credits, element("p", c.openFIMRA));
   for (const item of event.dossier?.credits ?? []) {
+    if (item.id === "lsasaf" && (event.tier !== "large" || !event.dossier?.meteosat)) continue;
     const group = element("div");
     group.append(element("h3", item.dataset), element("p", item.credit));
+    if (item.id === "lsasaf") {
+      if (item.acknowledgement) group.append(element("p", item.acknowledgement));
+      if (item.changes) group.append(element("p", item.changes));
+      const m = c.meteosat;
+      const links = element("div", "", "dossier-links");
+      for (const [label, url] of [[m.product, item.url], [m.licence, item.license_url],
+        [m.disclaimer, item.disclaimer_url], [m.consortium, item.consortium_url]]) {
+        if (label && url?.startsWith("https://")) links.append(link(label, url));
+      }
+      group.append(links);
+    }
     panel.append(group);
   }
   panel.append(link(c.rights, pageHref("data") + "#rights"));
@@ -265,6 +291,7 @@ export async function showDossier(root: HTMLElement) {
     }
     if (event.tier === "large") evidence.append(progression(event));
     evidence.append(frp(event));
+    if (event.tier === "large" && event.dossier?.meteosat) evidence.append(meteosat(event.dossier.meteosat));
     const settingPanel = setting(event);
     const weather = element("div", "", "dossier-weather");
     showWeather(weather, event.dossier?.weather);

@@ -7,15 +7,16 @@ from operator import itemgetter
 
 from fire_event_products import COMPASS, bearing_arc
 from fire_pass_evidence import no_data_wording, not_seen_wording
-from publication_rows import SOURCES, utc_text
+from publication_rows import POINT_SOURCES, utc_text
 
 SUMMARY_BYTES = 60_000
 PASS_BYTES = 23_000
 MAX_PASSES = 24
 MAX_FRP_ROWS = 48
+MAX_METEOSAT_ROWS = 48
 MAX_STEPS = 12
 MAX_HISTORY = 6
-INSTRUMENTS = ("VIIRS", "MODIS", "SLSTR", "SEVIRI")
+INSTRUMENTS = ("VIIRS", "MODIS", "SLSTR")
 REASONS = ("initial", "late_data", "merge", "split", "correction", "coverage")
 SUPPRESSIONS = (
     "not_large", "too_few_passes", "unusable_footprint", "expected_pass_gap",
@@ -79,7 +80,7 @@ def frp_rows(series):
     for group in series:
         instrument, satellite, source, product = (group.get(key) for key in
                                                    ("instrument", "satellite", "source", "product"))
-        if instrument not in INSTRUMENTS or source not in SOURCES or not label(satellite) or not label(product):
+        if instrument not in INSTRUMENTS or source not in POINT_SOURCES or not label(satellite) or not label(product):
             continue
         rows = []
         for item in group.get("passes", [])[-MAX_FRP_ROWS:]:
@@ -130,6 +131,17 @@ def products_detail(product, tier):
         detail["coverage"] = coverage(product["coverage"])
     if tier == "large" and (movement := progression(product["progression"])) is not None:
         detail["progression"] = movement
+    if tier == "large" and (series := product.get("meteosat")):
+        detail["meteosat"] = {
+            "slot_minutes": 15, "pixel_count": count(series["pixel_count"]),
+            "first_detected_at": timestamp(series["first_detected_at"]),
+            "last_detected_at": timestamp(series["last_detected_at"]),
+            "rows": [{
+                "observed_at": timestamp(row["observed_at"]), "pixel_count": count(row["pixel_count"]),
+                "sum_mw": number(row["sum_mw"]), "missing_frp_count": count(row["missing_frp_count"]),
+            } for row in series["rows"][-MAX_METEOSAT_ROWS:]],
+            "partial": len(series["rows"]) > MAX_METEOSAT_ROWS,
+        }
     return detail
 
 

@@ -86,11 +86,32 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.getByRole("heading", { name: "Imagery", exact: true }).count(),
             name === "tracked" || name === "large" ? 1 : 0);
           if (name === "tracked") await page.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).first().waitFor();
+          const meteosat = page.getByRole("heading", { name: "Meteosat-9 heat detections" });
+          const credit = page.getByText("Contains modified EUMETSAT Meteosat-9 MSG-IODC FRP-PIXEL data 2026.", { exact: true });
+          assert.equal(await meteosat.count(), name === "large" ? 1 : 0);
+          assert.equal(await credit.count(), name === "large" ? 1 : 0);
           if (name === "large") {
             await page.getByText("3.2–7.4 m/s", { exact: true }).waitFor();
             assert.ok(await page.getByText("Not seen in 3 expected passes · cloud unknown", { exact: true }).first().isVisible());
-            assert.equal(await page.getByRole("row").filter({ hasText: /Meteosat SEVIRI.*49/ }).count(), 1);
+            const panel = meteosat.locator("..");
+            assert.ok(await panel.getByText("Demonstration", { exact: true }).isVisible());
+            assert.ok(await panel.getByText(/3–5 km across.*15 minutes.*Clouds can hide heat/).isVisible());
+            assert.ok(await credit.isVisible());
+            for (const label of ["LSA SAF product", "CC BY 4.0 licence", "Provider disclaimer", "LSA SAF consortium credits"]) {
+              assert.match(await page.getByRole("link", { name: label, exact: true }).getAttribute("href"), /^https:\/\//);
+            }
+            const toggle = panel.locator("summary");
+            await toggle.press("Enter");
+            const readings = panel.getByRole("table");
+            assert.equal(await readings.getByRole("row").count(), 49);
+            assert.equal(await readings.getByRole("cell", { name: "49", exact: true }).count(), 1);
             assert.equal(await page.getByRole("row").filter({ hasText: /NOAA-20.*49/ }).count(), 0);
+            await axe(page, `dossier Meteosat readings ${size} ${colorScheme}`, ".dossier-meteosat");
+            if (captures) {
+              await panel.evaluate(node => node.scrollIntoView({ block: "start" }));
+              await page.screenshot({ path: join(captures, `meteosat-${size}-${colorScheme}.png`), scale: "css" });
+            }
+            await toggle.press("Enter");
           }
           if (name === "tracked") await page.getByText("No weather summary is available for this revision.").waitFor();
           if (name === "heat") assert.equal(await page.getByRole("heading", { name: "Satellites cannot tell how a fire started" }).count(), 0);

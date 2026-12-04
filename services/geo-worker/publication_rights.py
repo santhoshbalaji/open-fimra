@@ -1,5 +1,7 @@
 """Attribution and terms distributed with every Fire Map snapshot."""
 
+from datetime import UTC, datetime
+
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 LICENSE = "CC BY 4.0"
 CREDIT = "Open FIMRA Fire Map"
@@ -71,8 +73,19 @@ UPSTREAM = [
     {
         "id": "lsasaf", "dataset": "EUMETSAT LSA SAF SEVIRI FRP", "terms": "CC BY 4.0",
         "url": "https://lsa-saf.eumetsat.int/en/data/products/fire-products/", "license_url": CC_BY,
-        "credit": "EUMETSAT LSA SAF MSG-IODC SEVIRI FRP-PIXEL fire radiative power data.",
-        "use": "Meteosat satellite observations and their aggregates when present",
+        "status": "Demonstration",
+        "disclaimer_url": "https://lsa-saf.eumetsat.int/en/data/data-access/",
+        "consortium_url": "https://lsa-saf.eumetsat.int/en/about/about-us/",
+        "acknowledgement": (
+            "Data source: EUMETSAT LSA SAF, MSG-IODC Fire Radiative Power – Pixel (FRP-PIXEL, Demonstration). "
+            "Open FIMRA grouped the satellite detections into events and computed the published statistics. "
+            "Source data licensed by EUMETSAT under CC BY 4.0."
+        ),
+        "changes": (
+            "Open FIMRA excluded persistent and ambiguous pixels and added the available power readings "
+            "from each fire's linked pixels within each 15-minute scan."
+        ),
+        "use": "Feed freshness and supplementary detections for large fires",
     },
     {
         "id": "natural_earth", "dataset": "Natural Earth", "terms": "Public domain",
@@ -114,10 +127,18 @@ def sentinel_credit(years):
     return f"Contains modified Copernicus Sentinel data {period}."
 
 
-def event_credits(sources, sentinel_years):
-    return [{"dataset": item["dataset"], "credit": (
-        sentinel_credit(sentinel_years) if item["id"] == "cdse" else item["credit"]
-    )} for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE] if item["id"] in sources]
+def meteosat_attribution(item, year):
+    return dict(item, credit=f"Contains modified EUMETSAT Meteosat-9 MSG-IODC FRP-PIXEL data {year}.")
+
+
+def event_credits(sources, sentinel_years, publication_year):
+    return [
+        meteosat_attribution(item, publication_year) if item["id"] == "lsasaf" else {
+            "dataset": item["dataset"],
+            "credit": sentinel_credit(sentinel_years) if item["id"] == "cdse" else item["credit"],
+        }
+        for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE] if item["id"] in sources
+    ]
 
 
 def download_readme(sentinel_years, admin_version=None):
@@ -129,6 +150,8 @@ def download_readme(sentinel_years, admin_version=None):
         "Fire Map source credits (where used in these downloads)",
     ]
     for item in UPSTREAM:
+        if item["id"] == "lsasaf":
+            continue
         if item["id"] == "cdse":
             if not sentinel_years:
                 continue
@@ -144,12 +167,17 @@ def download_readme(sentinel_years, admin_version=None):
     return "\n".join(lines) + "\n"
 
 
-def rights(sentinel_years, admin_version=None, *, event_sources=None):
+def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
-    classified = observations + ["worldcover", "natural_earth"]
+    classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
-    upstream = [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
-                for item in UPSTREAM]
+    upstream = []
+    for item in UPSTREAM:
+        if item["id"] == "cdse":
+            item = dict(item, credit=sentinel_credit(sentinel_years))
+        elif item["id"] == "lsasaf":
+            item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
+        upstream.append(item)
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
     upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE) if item["id"] in (event_sources or ()))
     register = {

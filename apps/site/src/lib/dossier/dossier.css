@@ -86,7 +86,19 @@
 .dossier-sensor > span { display: inline-block; flex: 0 0 .6rem; height: .6rem; background: var(--site-accent); }
 .dossier-sensor > [data-sensor="VIIRS"] { border-radius: 50%; }
 .dossier-sensor > [data-sensor="SLSTR"] { transform: rotate(45deg) scale(.8); }
-.dossier-sensor > [data-sensor="SEVIRI"] { border: 1px dashed var(--site-accent); background: transparent; }
+.dossier-meteosat-badge > span:first-child {
+  inline-size: .6rem;
+  block-size: .6rem;
+  border: 1px dashed var(--site-accent);
+}
+.dossier-meteosat summary {
+  min-block-size: var(--site-touch);
+  align-content: center;
+  color: var(--site-accent);
+  font-weight: 650;
+  cursor: pointer;
+}
+.dossier-meteosat .portal-table { max-block-size: 20rem; }
 .dossier-setting { display: grid; gap: var(--space-16); }
 .dossier-weather, .dossier-ground {
   margin-block-start: var(--space-16);

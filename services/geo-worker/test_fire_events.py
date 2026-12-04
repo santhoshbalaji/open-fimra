@@ -10,13 +10,15 @@ from unittest.mock import patch
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from shapely import box
 
 from fire_clusters import VERSION
 from fire_event_state import event_status, identity_claims, sensor_metrics
 from fire_events import drain_batch, enqueue_day, enqueue_products_day
 from fire_link_geometry import group_attributes
-from fire_links import parameters_for, save_groups
+from fire_links import parameters_for, process_coarse, save_groups
 from fire_pass_evidence import PassEvidence
+from tracking_geometry import projected
 from validate_fire_events import replay
 
 ZERO = datetime(2023, 5, 2, tzinfo=UTC)
@@ -100,9 +102,9 @@ class FireEventDatabaseTest(unittest.TestCase):
             VALUES (%s, %s, %s, 'time', 'NOAA-20', tstzrange(%s, %s, '[]'),
                     ST_Multi(ST_MakeEnvelope(%s, 21, %s, 21.002, 4326)),
                     ST_SetSRID(ST_MakePoint(%s, 21.001), 4326), %s, ARRAY['fixture'], '{}', %s,
-                    %s, 1, 'Fixture State', 2, 'Fixture District', true, %s, decode('00', 'hex'))
+                    %s, 1, 'Fixture State', 2, 'Fixture District', true, %s, %s)
         """, (VERSION, key, pass_key, when, when, longitude, longitude + .002, longitude + .001, len(shares),
-              Jsonb(tree), fixed, when))
+              Jsonb(tree), fixed, when, projected(box(longitude, 21, longitude + .002, 21.002).wkb).wkb))
         for member in range(len(shares)):
             det = self.db.execute("""
                 INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, frp_mw)
@@ -214,6 +216,111 @@ class FireEventDatabaseTest(unittest.TestCase):
             SELECT frp_by_sensor FROM fire_event_products WHERE (event_id, revision) = (%s, 2)
         """, (after["event_id"],)).fetchone()["frp_by_sensor"]
         self.assertEqual({row["instrument"]: row["passes"][0]["sum_mw"] for row in frp}, {"MODIS": 42, "VIIRS": 2})
+
+    def test_meteosat_links_unique_large_events_and_revises_separate_products(self):
+        self.db.execute("""
+            INSERT INTO fire_map_thresholds VALUES ('fixture-meteosat', 'fixture', 'fixture', 50);
+            INSERT INTO fire_map_threshold_setting VALUES (true, 'fixture-meteosat')
+            ON CONFLICT (singleton) DO UPDATE SET version = excluded.version;
+            INSERT INTO fixed_heat_sites (grid_x, grid_y, geom, reference_version, share_method_version,
+                                         detector_version, evidence, review_status)
+            SELECT cell[1], cell[2], point, 'fixture', 'fixture', 'fixture', '{}', 'confirmed'
+            FROM (SELECT point, fixed_heat_cell(point) AS cell
+                  FROM (SELECT ST_SetSRID(ST_Point(77.998, 20.985), 4326) AS point) p) q;
+        """)
+
+        def pixel(line, stamp, west, south, power):
+            detection = self.db.execute("""
+                INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, frp_mw)
+                VALUES ('lsasaf', 'SEVIRI_IODC_FRP', 'Meteosat-9', 'SEVIRI', %s, %s,
+                        ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s) RETURNING id
+            """, (f"fixture-iodc:{stamp.isoformat()}:{line}", stamp, west + .016, south + .016, power)).fetchone()["id"]
+            self.db.execute("""
+                INSERT INTO lsasaf_footprints VALUES (%s, %s, %s, 200, ST_MakeEnvelope(%s, %s, %s, %s, 4326))
+            """, (detection, stamp, line, west, south, west + .032, south + .032))
+            return detection
+
+        west = [self.cluster(n, n - 1, shares=(True, True, True)) for n in (1, 2, 3)]
+        east = [self.cluster(n, n - 4, longitude=78.032, shares=(True, True, True)) for n in (4, 5, 6)]
+        small = self.cluster(7, 1, longitude=78.1)
+        self.link({west[0]: west, east[0]: east, small: [small]})
+        stamp = ZERO + timedelta(hours=1)
+        modis = self.db.execute("""
+            INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, frp_mw)
+            VALUES ('firms', 'MODIS_NRT', 'Aqua', 'MODIS', 'fixture-iodc-modis', %s,
+                    ST_SetSRID(ST_Point(78.001, 21.001), 4326), 42) RETURNING id
+        """, (stamp,)).fetchone()["id"]
+        self.db.execute("""
+            UPDATE detection_enrichment
+            SET generated_footprint = ST_Multi(ST_MakeEnvelope(78, 21, 78.002, 21.002, 4326)),
+                footprint_version = 'synthetic', footprint_method = 'synthetic'
+            WHERE (detection_id, observed_at) = (%s, %s)
+        """, (modis, stamp))
+        west_a = pixel(100, stamp, 77.973, 21.001, 6)
+        west_b = pixel(101, stamp, 77.975, 21.001, 8)
+        east_a = pixel(102, stamp, 78.029, 21.001, 90)
+        overlap = pixel(103, stamp, 78.001, 21.001, 200)
+        small_a = pixel(104, stamp, 78.099, 21.001, 200)
+        pixel(105, stamp, 77.984, 20.978, 200)  # Touches the confirmed heat cell.
+        for hours in (-24, -12, -6, 0):
+            pixel(106, stamp + timedelta(hours=hours), 77.974, 21.001, 200)
+
+        def refresh():
+            state = {"coarse_token": None}
+            process_coarse(self.db, VERSION, ZERO.date(), self.params, state, meteosat=True)
+            self.db.execute("UPDATE fire_event_dirty_groups SET ready_at = '-infinity'")
+            return self.drain()
+
+        self.assertEqual(refresh(), 3)
+        outcomes = {row["detection_id"]: (row["group_key"], row["outcome"])
+                    for row in self.db.execute("SELECT * FROM fire_provisional_coarse_links WHERE instrument = 'SEVIRI'")}
+        self.assertEqual(outcomes, {
+            west_a: (west[0], "attached"), west_b: (west[0], "attached"), east_a: (east[0], "attached"),
+            overlap: (None, "ambiguous"), small_a: (None, "unmatched"),
+        })
+
+        def products(key, revision):
+            return self.db.execute("""
+                SELECT frp_by_sensor, meteosat FROM fire_event_products WHERE (event_id, revision) = (%s, %s)
+            """, (self.current(key)["event_id"], revision)).fetchone()
+
+        first = products(west[0], 1)
+        self.assertEqual(first["meteosat"]["rows"], [
+            {"observed_at": stamp.isoformat(), "pixel_count": 2, "sum_mw": 14, "missing_frp_count": 0},
+        ])
+        self.assertEqual(products(east[0], 1)["meteosat"]["rows"][0]["sum_mw"], 90)
+        self.assertIsNone(products(small, 1)["meteosat"])
+        self.assertEqual({item["instrument"]: item["passes"][0]["sum_mw"] for item in first["frp_by_sensor"]},
+                         {"MODIS": 42, "VIIRS": 9})
+
+        later = stamp + timedelta(minutes=15)
+        pixel(100, later, 77.973, 21.001, None)
+        self.assertEqual(refresh(), 1)
+        next_series = products(west[0], 2)["meteosat"]
+        self.assertEqual(next_series["first_detected_at"], stamp.isoformat())
+        self.assertEqual(next_series["last_detected_at"], later.isoformat())
+        self.assertEqual(next_series["pixel_count"], 3)
+        self.assertEqual(next_series["rows"][-1],
+                         {"observed_at": later.isoformat(), "pixel_count": 1, "sum_mw": None, "missing_frp_count": 1})
+        self.assertEqual(products(west[0], 1), first)
+        self.assertEqual(self.current(east[0])["revision"], 1)
+        self.assertEqual(refresh(), 0)
+
+        # Model a corrected link and a batch with only its destination ready.
+        # The old owner must relinquish the pixel in the same revision batch.
+        self.db.execute("""
+            UPDATE fire_provisional_coarse_links SET group_key = %s, candidate_group_keys = ARRAY[%s]
+            WHERE detection_id = %s
+        """, (east[0], east[0], west_a))
+        self.db.execute("INSERT INTO fire_event_dirty_groups (parameter_version, group_key) VALUES (%s, %s)",
+                        (VERSION, east[0]))
+        self.assertEqual(self.drain(), 2)
+        self.assertEqual(products(west[0], 3)["meteosat"]["rows"][0]["sum_mw"], 8)
+        self.assertEqual(products(east[0], 2)["meteosat"]["rows"][0]["sum_mw"], 96)
+        owners = self.db.execute("""
+            SELECT event_id FROM fire_event_meteosat_members WHERE detection_id = %s
+        """, (west_a,)).fetchall()
+        self.assertEqual(owners, [{"event_id": self.current(east[0])["event_id"]}])
 
     def test_products_backfill_current_revision_and_repeat_is_idempotent(self):
         key = self.cluster(1, 0, shares=(True, True))

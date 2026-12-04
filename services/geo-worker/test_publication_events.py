@@ -23,7 +23,8 @@ import test_publish_fire_map as base
 from fire_clusters import VERSION
 from fire_event_state import allocation
 from publication_dossier import (
-    MAX_FRP_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES, footprint_context, products_detail,
+    MAX_FRP_ROWS, MAX_METEOSAT_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES,
+    footprint_context, products_detail,
 )
 from publication_events import (
     HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_detail, event_prefix, id_shards,
@@ -381,6 +382,21 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                               for file in (root / "v" / baseline).rglob("*") if file.is_file()}
             with db.transaction():
                 ids = seed_events(db)
+                db.execute("""
+                    UPDATE fire_event_revisions SET summary = summary || '{"tier":"large"}'::jsonb
+                    WHERE event_id = %s
+                """, (ids[-1],))
+                slots = [(STAMP + timedelta(minutes=15 * slot)).isoformat() for slot in range(MAX_METEOSAT_ROWS + 2)]
+                series = {"slot_minutes": 15, "pixel_count": len(slots), "first_detected_at": slots[0],
+                          "last_detected_at": slots[-1], "rows": [
+                              {"observed_at": slot, "pixel_count": 1, "sum_mw": 12, "missing_frp_count": 0}
+                              for slot in slots
+                          ]}
+                db.execute("""
+                    INSERT INTO fire_event_products
+                        (event_id, revision, input_digest, progression, frp_by_sensor, coverage, meteosat)
+                    SELECT id, 1, %s, '{}', '[]', '{}', %s FROM unnest(%s::text[]) AS fixture(id)
+                """, ("b" * 64, Jsonb(series), list(ids[-2:])))
             self.assertEqual(run(publish_events=False), baseline)
             self.assertEqual((root / "latest.json").read_bytes(), original)
             self.assertTrue(all(sha256(root / file) == checksum for file, checksum in original_files.items()))
@@ -416,10 +432,27 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             rights = read_json(root / old["rights"])
             self.assertEqual(set(rights["datasets"]["fire_events"]),
                              {"firms", "noaa_nodd", "cdse", "worldcover", "natural_earth", "lgd", "survey_of_india",
-                              "nasa_gibs"})
+                              "nasa_gibs", "lsasaf"})
             gibs = next(item for item in rights["upstream"] if item["id"] == "nasa_gibs")
             self.assertEqual(gibs["credit"], imagery["credit"])
             self.assertNotIn("nasa_gibs", rights["datasets"]["hotspot_points"])
+            self.assertNotIn("lsasaf", rights["datasets"]["hotspot_points"])
+            published_credit = next(item for item in rights["upstream"] if item["id"] == "lsasaf")
+            self.assertEqual(published_credit["credit"],
+                             "Contains modified EUMETSAT Meteosat-9 MSG-IODC FRP-PIXEL data 2026.")
+            self.assertEqual(published_credit["status"], "Demonstration")
+            for field in ("url", "license_url", "disclaimer_url", "consortium_url"):
+                self.assertTrue(published_credit[field].startswith("https://"))
+            large = core(old, ids[-1])
+            self.assertEqual(published_credit, next(item for item in large["dossier"]["credits"]
+                                                    if item.get("id") == "lsasaf"))
+            pilot = large["dossier"]["meteosat"]
+            self.assertTrue(pilot["partial"])
+            self.assertEqual(pilot["pixel_count"], len(slots))
+            self.assertEqual(pilot["first_detected_at"], slots[0].replace("+00:00", "Z"))
+            self.assertEqual(pilot["last_detected_at"], slots[-1].replace("+00:00", "Z"))
+            self.assertEqual(len(pilot["rows"]), MAX_METEOSAT_ROWS)
+            self.assertNotIn("meteosat", core(old, ids[-2])["dossier"])
             for version in (root / "v").iterdir():
                 event_dir = version / "events"
                 if not event_dir.is_dir():

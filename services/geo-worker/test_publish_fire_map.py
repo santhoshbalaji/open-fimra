@@ -134,8 +134,9 @@ class PublicationUnitTests(unittest.TestCase):
         readme = download_readme({2026, 2024})
         for text in (NOTICE, CC_BY, RIGHTS_URL, "Credit Open FIMRA Fire Map", "snapshot date or version",
                      "indicate any changes", "Contains modified Copernicus Sentinel data 2024, 2026.",
-                     "NASA", "Source: NOAA/NESDIS.", "ESA WorldCover", "EUMETSAT LSA SAF"):
+                     "NASA", "Source: NOAA/NESDIS.", "ESA WorldCover"):
             self.assertIn(text, readme)
+        self.assertNotIn("EUMETSAT LSA SAF", readme)
         self.assertNotIn("2025", readme)
         self.assertNotIn("modified Copernicus Sentinel data 20", download_readme(set()))
 

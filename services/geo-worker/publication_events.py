@@ -24,7 +24,7 @@ from publication_dossier import (
 from publication_files import digest, read_json, sync, sync_tree
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
 from publication_rights import GIBS_SOURCE, event_credits
-from publication_rows import SOURCES, compact, utc_text
+from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
 SCHEMA = 1
@@ -45,7 +45,7 @@ GRID_FROM_WGS84 = Transformer.from_crs(4326, 6933, always_xy=True)
 # joined. For an alias, consult its last D2-eligible fire revision.
 EVENT_ROWS = """
 SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_version,
-       r.sequence, r.reason, r.summary, r.footprint_key, p.input_digest,
+       r.sequence, r.reason, r.summary, r.footprint_key, p.input_digest, p.meteosat IS NOT NULL AS has_meteosat,
        CASE WHEN e.merged_into IS NOT NULL THEN (
            SELECT prior.footprint_key FROM fire_event_revisions prior
            WHERE prior.event_id = e.event_id AND prior.revision < e.current_revision
@@ -121,7 +121,7 @@ def event_core(row):
                 "satellite": label(series["satellite"]), "source": series["source"], "product": label(series["product"]),
                 "count": integer(series["count"]),
                 **{field: number(series[field]) for field in ("min", "max", "mean", "peak_pass_mw")},
-            } for series in frp[key][:12] if series["source"] in SOURCES]
+            } for series in frp[key][:12] if series["source"] in POINT_SOURCES]
             for key in INSTRUMENTS if key in frp
         },
         **{key: text(summary.get(key)) for key in ("state_name", "district_name")},
@@ -252,7 +252,7 @@ def read_detail_rows(db, event_ids):
     if not event_ids:
         return {}
     rows = db.execute("""
-        SELECT e.event_id, p.progression, p.frp_by_sensor, p.coverage,
+        SELECT e.event_id, p.progression, p.frp_by_sensor, p.coverage, p.meteosat,
                history.rows AS history, passes.rows AS passes, first_pass.footprint AS first_footprint
         FROM fire_events e
         LEFT JOIN fire_event_products p ON (p.event_id, p.revision) = (e.event_id, e.current_revision)
@@ -301,7 +301,7 @@ def pass_series(rows, total, mask, fixed):
     return {"rows": list(reversed(passes)), "partial": partial}
 
 
-def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years):
+def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year):
     detail = {"version": DETAIL_VERSION, "history": [
         {"revision": revision, "reason": reason, "recorded_at": utc_text(datetime.fromisoformat(when))}
         for revision, reason, when in row["history"]
@@ -311,6 +311,8 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
     if mask.covers(shape):
         if row["progression"] is not None:
             detail.update(products_detail(row, core["tier"]))
+        if "meteosat" in detail:
+            sources.add("lsasaf")
         if context:
             detail["context"] = context
             if context.get("terrain"):
@@ -334,7 +336,7 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
             if imagery:
                 detail["imagery"] = imagery
                 sources.add(GIBS_SOURCE["id"])
-    detail["credits"] = event_credits(sources, years)
+    detail["credits"] = event_credits(sources, years, publication_year)
     return detail
 
 
@@ -353,7 +355,7 @@ def bounded_summary(core):
     raise ValueError("Fire Map event summary metadata exceeds the dossier byte limit")
 
 
-def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version):
+def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year):
     public, cached, merged, aliases = {}, {}, {}, {}
     recent, sources, sentinel_years = [], set(), set()
     with db.cursor("fire_map_events") as cursor:
@@ -361,8 +363,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         while batch := cursor.fetchmany(256):
             active = [row for row in batch if publishable(row["summary"]) and row["footprint_key"]]
             contexts = read_context(db, [row["event_id"] for row in active], context_version)
-            tokens = {row["event_id"]: digest([row["sequence"], row["input_digest"], contexts.get(row["event_id"])])
-                      for row in active}
+            tokens = {row["event_id"]: digest([
+                row["sequence"], row["input_digest"], contexts.get(row["event_id"]),
+                publication_year if row["has_meteosat"] else None,
+            ]) for row in active}
             reusable = {event_id: (saved[1], saved[2], saved[4], saved[5]) for event_id, token in tokens.items()
                         if (saved := prior.get(event_id)) and saved[3] == token}
             changed = [row for row in active if row["event_id"] not in reusable]
@@ -405,7 +409,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     if data:
                         files[f"{event_id}/outline.geojson"] = data
                     core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
-                                                    catalog, contexts.get(event_id), used, years)
+                                                    catalog, contexts.get(event_id), used, years, publication_year)
                     files[f"{event_id}/summary.json"] = bounded_summary(core)
                     key = objects.add(files)
 
@@ -431,7 +435,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     return public, cached, [row for _, row in recent], sources, sentinel_years
 
 
-def build_events(db, root, cutoff, mask, sites, policy, previous, context_version=None):
+def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None):
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
@@ -446,7 +450,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, context_versio
     with tempfile.TemporaryDirectory(prefix="stage-events-", dir=root / ".publisher") as directory:
         objects = EventObjects(versions, Path(directory))
         public, current, recent, sources, sentinel_years = event_rows(
-            db, cache, mask, fixed, catalog, objects, cutoff, context_version)
+            db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year)
         files = dict(id_shards(public))
         files["listing.json"] = listing(recent, 128, LISTING_BYTES)
         files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)

@@ -731,6 +731,89 @@ Coarse checkpoints are revisited on both sides of a changed UTC boundary.
 Run the same backfill command after interruption or when input corrections
 reach dates outside the live window.
 
+### Meteosat-9 IODC pilot
+
+The public API polls the registered LSA SAF MSG-IODC FRP-PIXEL ListProduct
+over HTTPS. The connector checks the last 24 hours of 15-minute slots and
+stores each validated native grid pixel once. The pilot uses the native
+Meteosat-9 footprint. It excludes footprints touching an active confirmed
+500 m heat cell. It also screens repeat heat on the native grid by UTC day.
+A grid cell is excluded when its hits during that UTC day and its two
+adjacent days span at least 24 hours and occupy at least four six-hour UTC
+blocks. Late scans inside the live sweep can revise an earlier attachment.
+
+A pixel must be within 200 m and 90 minutes of a sealed VIIRS footprint, with
+exactly one provisional group in that gate. A second group of any tier makes
+the match ambiguous. A unique group receives the pixel only at the large tier.
+Tier changes replay the windows around the group's earlier VIIRS anchors.
+The event ledger counts each attached pixel once per nominal scan. It stores
+the full series, the pixel count and the first and last Meteosat detection
+times on the event revision. When a correction moves a pixel between events,
+the ledger revises both events in one transaction. The power total for each
+scan adds available Meteosat readings in MW. Scans with no available readings
+have a null total.
+The pilot has no effect on event identity, VIIRS outlines or pass status.
+
+With `FIMRA_PUBLISH_EVENTS=1`, eligible large-fire dossiers include the
+latest 48 detected slots and totals for the full revision. The dossier and
+its pinned `rights.json` include the Demonstration status and LSA SAF credit
+with the UTC publication year. The Fire Map exposes LSA SAF freshness and
+the large-fire series. The general hotspot and area products continue to use
+their polar sensors.
+
+#### Enable the pilot on the public data host
+
+Use the existing public data host with the event and publisher roles already
+set up. Obtain the operator's LSA SAF account through the
+[LSA SAF help desk](https://lsa-saf.eumetsat.int/en/about/contacts/) if needed.
+Provision the password as a file outside the deployment checkout, for example
+`/srv/fire-map/secrets/lsasaf-password`. Grant read access only to the operator
+and the container user (UID/GID 65534 in the public image). For example, use
+host owner `root`, group `65534` and mode `0440` on a deployment without user
+namespace remapping. The Compose overlay mounts the file read-only at
+`/run/secrets/lsasaf_password` in `public-api`.
+
+Set these values in the private host `.env.public`. Put the registered user
+name in `FIMRA_LSASAF_USERNAME` and leave `FIMRA_LSASAF_PASSWORD` empty.
+
+```dotenv
+FIMRA_LSASAF_ENABLED=true
+FIMRA_LSASAF_PASSWORD_FILE=/srv/fire-map/secrets/lsasaf-password
+FIMRA_LINK_METEOSAT_ENABLED=true
+FIMRA_PUBLISH_EVENTS=1
+```
+
+Run from the deployment checkout. Keep the overlay in the Compose invocation
+for future API recreations. Migration 00066 adds the revision product and its
+current pixel ownership table. Apply the event worker grant after migrating
+and before starting the updated worker, even if pilot ingestion remains off.
+
+```sh
+public_compose() {
+  docker compose -p open-fimra-public --env-file .env.public \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    -f deploy/compose/compose.public-lsasaf.yml --profile events --profile publishing "$@"
+}
+public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-meteosat-grants.sql
+public_compose run --rm --no-deps -T --entrypoint /bin/sh public-api \
+  -ec 'test -r "$FIMRA_LSASAF_PASSWORD_FILE"'
+public_compose up -d --build --no-deps --force-recreate \
+  public-api public-fire-links public-fire-events public-publisher
+```
+
+The workers pick up the live window on their next cycles. The publisher
+refreshes its cached hotspot files for the restricted source scope. Check its
+freshness file for a successful LSA SAF poll. When the first
+eligible large fire has a unique attachment, check its `dossier.meteosat`
+object and the pinned rights entry for `lsasaf`. Enable the dossier site build
+with `PUBLIC_FIRE_DOSSIER=1` after the owner approves the D5 wording. To stop
+the pilot's polling and new attachments, set both `FIMRA_LSASAF_ENABLED`
+and `FIMRA_LINK_METEOSAT_ENABLED` to `false` and recreate the API and linker.
+To withdraw event files from the live catalogue, use the publication switch
+and retention procedure in [the event catalogue runbook](#enable-on-the-public-data-host).
+
 ### Upgrade the public data host
 
 Use the `public_compose` shortcut above. Stop any running one-off

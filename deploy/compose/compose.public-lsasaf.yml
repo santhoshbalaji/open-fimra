@@ -1,0 +1,12 @@
+# Add to the public Compose files when using a host-mounted LSA SAF password.
+services:
+  public-api:
+    environment:
+      FIMRA_LSASAF_PASSWORD_FILE: /run/secrets/lsasaf_password
+    volumes:
+      - type: bind
+        source: ${FIMRA_LSASAF_PASSWORD_FILE:?set the absolute path to the LSA SAF password file}
+        target: /run/secrets/lsasaf_password
+        read_only: true
+        bind:
+          create_host_path: false
