@@ -535,6 +535,13 @@ once. Later assignments invalidate only their affected days and months.
 New detections can briefly have empty fields while their assignment batch
 is pending. The existing snapshot stays available during the rebuild.
 
+To add area files to an already configured deployment, reapply the
+administrative runtime grants as the database owner and rebuild the publisher
+image. Stop the continuous publisher before running the one-shot command
+against the existing publication directory, then start it again. The current
+administrative version pin and dedicated publisher role supply the area
+directory. These files require no database migration.
+
 `freshness.json` includes `enabled_sources` booleans for `firms`,
 `noaa_nodd`, `cdse` and `lsasaf`, alongside the existing poll and
 archive records. Public Compose mirrors `FIMRA_NOAA_NODD_ENABLED`,
@@ -564,6 +571,13 @@ switching database installations or restoring a database to an earlier point.
 | `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
 | `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and a `README.txt` with the safety notice, licence and source credits. Days and months start at midnight UTC. |
 | `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
+| `areas/latest.json` | Alias of `latest.json`. Its `areas` field points to the area index in the same immutable version. |
+| `v/<version>/areas/index.json` | Area schema version, cutoff, season dates, state directory, file templates, search shard paths, season files and rights link. |
+| `v/<version>/areas/india/summary.json`, `areas/state/<lgd>/summary.json` and `areas/district/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. |
+| `v/<version>/areas/state/<lgd>/districts.json` | District directory for one state. |
+| `v/<version>/areas/search/<prefix>.json` | Place search records. A large prefix can have numbered parts. |
+| `v/<version>/seasons/<start-year>/summary.json` | National monthly bins, comparison periods, source coverage and links to per-area season files. |
+| `v/<version>/areas/<kind>/<lgd>/seasons/<start-year>.json` | State or district monthly bins and comparison counts. Read the national season file for the coverage dates and comparison windows. |
 
 The site resolves links from `latest.json` relative to the publication
 directory. The `map_budget.overview_initial` and `map_budget.points_24h_initial`
@@ -604,6 +618,77 @@ window can keep another archive. Interrupted builds retain completed files
 for the next attempt. The initial change file contains all published points.
 The publisher keeps its internal filenames under hidden paths which are blocked
 by the file server.
+
+### Area and season file contract
+
+Use the `areas` URL from either latest pointer. Resolve paths in that index
+from the immutable version directory above `areas/`. The index pins every
+request in a view to the same release. Its `as_of` is `map_as_of` from the
+snapshot. A retained map during a feed outage retains this cutoff as well.
+Clients use the snapshot's `rights.json` for credits, terms and the notice.
+
+The directory covers the active administrative reference, including areas with
+zero observations. Its only geographic identifiers are names and LGD codes.
+State routes use `/places/<state-slug>` and district routes use
+`/places/<state-slug>/<district-slug>`. Each slug ends with its LGD code.
+`name_hi` is reserved for licensed Hindi names and currently carries null.
+`search` maps a prefix to one or more shard paths. Lowercase and normalize
+names to ASCII words, then use the first two characters of a word or LGD
+code, or the full code if it has one digit. Filter the returned records by
+the full query and show the parent state for district matches.
+
+`map_detections` uses the map's deduplicated representative, country mask,
+active tree-cover rule and confirmed fixed-heat exclusion. The
+`all_land_detections` count applies the same country mask, deduplication and
+fixed-heat exclusion across all tree-cover classes, including unclassified
+observations. Both counts use the anchor's time and its stored administrative
+assignment. India includes detections awaiting assignment and those without a
+match. State totals can include detections without a district. Observations
+with an assignment can enter at most one state and one district.
+
+Rolling periods use `(as_of - duration, as_of]` for 24 hours and 7 days.
+An observed fire day is a distinct Asia/Kolkata calendar date with at least
+one `map_detections` observation in the period. For each eligible sensor
+family, `frp_by_sensor_family` gives the number of eligible observations, the
+number with finite FRP, and the minimum and maximum in megawatts. A family
+with zero FRP measurements has null bounds. The top ten rankings use map
+detections in each period and contain `[lgd_code, count]` pairs for states
+within India or districts within a state.
+
+The season runs from November 1 through June 30 in Asia/Kolkata. Its ID is
+the November start year. July through October retain the preceding season
+totals while the rolling windows continue. The boundary is defined in
+`publication_areas.py`. The area `daily` array contains `[date, values]`
+pairs, with zero counts implicit for omitted dates within the series range
+declared by the index. The seasonal `monthly` array contains
+`[YYYY-MM, values]` pairs. A null bin is outside the available time window.
+The latest season also has `weekly` pairs with a zero-based seven-day bin
+number from November 1. For every series, `bin_columns` in the index gives
+the order of the counts. Live bins can include the partial current day up
+to the snapshot cutoff.
+
+The first season starts partway through the archive's calendar window on
+February 1, 2024 at 00:00 UTC. Historic and current season files identify
+partial coverage, open poll gaps and unresolved archive windows in national
+season metadata. Days without observations may have unknown coverage.
+Year-over-year counts use the fixed NOAA-20 and NOAA-21 VIIRS cohort.
+Each comparison pairs the same elapsed, completed IST day offsets with the
+previous season. It removes offsets outside the archive or overlapping a
+known unresolved cohort archive window in either year. A single failed live
+poll is reported in coverage because overlapping feeds may still supply that
+day. The national season file lists the matched date ranges, with exclusive
+ends. The counts are null when there are no comparable dates. Suomi NPP
+historical coverage is pending.
+
+The latest pointer has a 5 KB gzip ceiling. The area index and each summary
+have a 15 KB ceiling. District
+directories use 12 KB, search shards and per-area season files use 20 KB,
+and national season files use 24 KB. The publisher stores derived daily
+counts under `.publisher/` and rebuilds changed UTC input partitions, whose
+observations can affect two IST dates. Unchanged area files share inodes
+across retained snapshots. The first release scans the archive using the
+active map eligibility and stored assignments. It reuses existing map
+downloads and keeps serving the previous snapshot during the scan.
 
 ### Download schemas and changes
 

@@ -6,6 +6,8 @@ GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment,
     fire_map_admin_versions, fire_map_admin_days, fire_map_admin_assignments
     TO fimra_public_publisher;
 GRANT SELECT ON ingest_runs TO fimra_public_publisher;
+GRANT SELECT (source_version, level, lgd_code, name, state_lgd_code) ON ref_admin.units
+    TO fimra_public_publisher;
 
 GRANT SELECT ON detections, detection_links, lsasaf_footprints TO fimra_public_enrichment;
 GRANT SELECT, INSERT, UPDATE ON detection_enrichment, fire_map_thresholds, fire_map_threshold_setting,

@@ -67,6 +67,12 @@ func TestPublishedFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "private.json")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(dir, "areas"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../latest.json", filepath.Join(dir, "areas", "latest.json")); err != nil {
+		t.Fatal(err)
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +157,13 @@ func TestPublishedFiles(t *testing.T) {
 	changed := request(http.MethodGet, "/published/latest.json", client, map[string]string{"If-None-Match": pointerTag}, http.StatusOK)
 	if changed.Header().Get("ETag") == pointerTag || changed.Body.String() != "[]\n" {
 		t.Fatalf("replacement pointer did not invalidate the old ETag: %v %q", changed.Header(), changed.Body)
+	}
+	areas := request(http.MethodGet, "/published/areas/latest.json", client,
+		map[string]string{"If-None-Match": pointerTag}, http.StatusOK)
+	if areas.Header().Get("ETag") != changed.Header().Get("ETag") ||
+		areas.Header().Get("Cache-Control") != changed.Header().Get("Cache-Control") ||
+		areas.Body.String() != changed.Body.String() {
+		t.Fatalf("area pointer did not resolve to the same snapshot: %v %q", areas.Header(), areas.Body)
 	}
 	fileHead := request(http.MethodHead, "/published/v/version/hotspots-7d.fgb", client, nil, http.StatusOK)
 	fileTag := fileHead.Header().Get("ETag")

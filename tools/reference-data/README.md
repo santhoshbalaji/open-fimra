@@ -237,8 +237,10 @@ public up -d --no-deps public-enrichment public-publisher
 
 Enrichment reads the assignment function and writes names and codes to the
 cache. The publisher reads the cache and can check that the version exists.
-Neither role has access to the private shape tables. An outside point returns
-no assignment. A state without a covering district has empty district fields.
+Its directory grant covers the level, name, LGD codes and source version of
+each unit in `ref_admin.units`. Polygon columns, subdivided shapes and
+private manifests remain restricted. An outside point returns no assignment.
+A state without a covering district has empty district fields.
 At shared edges an interior match takes precedence, then the lowest LGD code.
 Districts are looked up only within the chosen state. Clear the version pin
 to publish empty administrative fields again.
