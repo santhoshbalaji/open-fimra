@@ -34,6 +34,11 @@ MAX_DAY_ROWS = 100_000
 PAGE_SIZE = 2048
 LIVE_GRACE = GRACE["firms_nrt"]
 LIVE_INTERVAL = 60
+# Live work units stay short. Archive backfills read dense historical days on a
+# shared database, so they get a longer limit. Both accept PostgreSQL durations.
+LIVE_STATEMENT_TIMEOUT = os.getenv("FIMRA_FIRE_STATEMENT_TIMEOUT", "90s")
+BACKFILL_STATEMENT_TIMEOUT = os.getenv("FIMRA_FIRE_BACKFILL_STATEMENT_TIMEOUT", "20min")
+statement_timeout = LIVE_STATEMENT_TIMEOUT
 BACKFILL_PAUSE = 2
 LOGGER = logging.getLogger(__name__)
 
@@ -105,7 +110,7 @@ def transaction_settings(db, *, read_only=False):
     db.execute("SET LOCAL TIME ZONE 'UTC'")
     db.execute("SET LOCAL work_mem = '16MB'")
     db.execute("SET LOCAL max_parallel_workers_per_gather = 0")
-    db.execute("SET LOCAL statement_timeout = '90s'")
+    db.execute("SELECT set_config('statement_timeout', %s, true)", (statement_timeout,))
     db.execute("SET LOCAL lock_timeout = '2s'")
 
 
@@ -363,6 +368,11 @@ def backfill(db, start, end, version, admin, sources, pause):
             time.sleep(pause)
 
 
+def use_backfill_timeout():
+    global statement_timeout
+    statement_timeout = BACKFILL_STATEMENT_TIMEOUT
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
@@ -386,6 +396,7 @@ def main():
                 parser.error("Choose a nonempty UTC archive range through at most the current day")
             if not math.isfinite(args.pause_seconds) or args.pause_seconds < BACKFILL_PAUSE:
                 parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
+            use_backfill_timeout()
             with connect() as db:
                 backfill(db, args.start, args.end, version, admin, sources, args.pause_seconds)
     except psycopg.Error as error:

@@ -670,7 +670,10 @@ public_compose run --rm --no-deps -T public-pass-clusters \
 
 Use the first UTC day of the installed archive in `--from`. The `--to`
 day is exclusive. Repeat the same command after interruption or for older
-input corrections. For 6.5–7 million observations, the calibration rates
+input corrections. Live work units stop any query after 90 seconds
+(`FIMRA_FIRE_STATEMENT_TIMEOUT`). Archive backfills of clusters and links
+allow 20 minutes (`FIMRA_FIRE_BACKFILL_STATEMENT_TIMEOUT`), because dense
+historical days on a busy shared database can exceed the live limit. For 6.5–7 million observations, the calibration rates
 of 1,065 observations/s for export and 410 observations/s for replay imply
 roughly **6.1–6.6 hours** of serial work. Budget **8–14 hours** for the
 initial run with the time halos, PostGIS writes, CPU limit and the two-second
