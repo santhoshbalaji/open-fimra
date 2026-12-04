@@ -1,6 +1,6 @@
 # Fire event calibration, slice 2.0b
 
-`calibration-v1` keeps the VIIRS grouping settings from `reference-v1` and reduces the coarse footprint match margin from 400 m to 200 m. Migration 00056 registers it for offline validation. The settings preserve the UTC VIIRS groups, tiers and eligibility. The sealed replay and correction ledger evaluate the separate question of event identity.
+`calibration-v1` keeps the VIIRS grouping settings from `reference-v1` and reduces the coarse footprint match margin from 400 m to 200 m. Migration 00055 registers it for offline validation. The settings preserve the UTC VIIRS groups, tiers and eligibility. The sealed replay and correction ledger evaluate the separate question of event identity.
 
 ## Search and holdout
 

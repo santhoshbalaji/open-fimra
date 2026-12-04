@@ -4,7 +4,7 @@ The reference harness exports installation satellite observations to local Parqu
 
 ## Public data host
 
-1. Apply migrations 00051 and 00056 through the usual public stack release. If the E1a migration is numbered 00055, apply it first or include it in the same release so Goose applies them in order. On an already running data-only stack, the database owner can run the migration service from the new checkout.
+1. Apply migrations 00051 and 00055 through the usual public stack release. If the E1a migration is numbered 00055, apply it first or include it in the same release so Goose applies them in order. On an already running data-only stack, the database owner can run the migration service from the new checkout.
 
    ```sh
    docker compose -p open-fimra-public --env-file .env.public \
