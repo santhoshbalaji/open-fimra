@@ -44,5 +44,6 @@ const { id } = Astro.props;
   .pass-controls { display: flex; flex-wrap: wrap; gap: var(--space-8); }
   .pass-status { color: var(--site-secondary); font-size: var(--type-control-size); }
   .pass-status:not(:empty) { margin-block-start: var(--space-8); }
+  [data-pass-steps]:not([open]) > :global([data-atlas-tabs]) { display: none; }
   summary { color: var(--site-accent); padding-block: var(--space-12); min-block-size: var(--site-touch); cursor: pointer; }
 </style>

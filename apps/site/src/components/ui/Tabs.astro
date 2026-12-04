@@ -64,4 +64,7 @@ const panels = await Promise.all(items.map(item => Astro.slots.render(item.id)))
   a[aria-selected="true"] { box-shadow: inset 0 calc(-1 * var(--focus-offset)) var(--site-accent); }
   a:active { background: var(--site-selected); }
   .panel { padding-block: var(--space-12); }
+  @media (scripting: enabled) {
+    .panel + .panel:not([role]):not(:target) { display: none; }
+  }
 </style>
