@@ -579,7 +579,7 @@ with `PASS_PYTHON` set to a Python environment with the pinned `sgp4`, `h3`,
 
 ### Pass delivery and location evidence
 
-Migration 00055 adds private granule receipts and one delivery row per pass,
+Migration 00054 adds private granule receipts and one delivery row per pass,
 source and product. Rebuild `public-api` and `public-overpasses` together to
 enable receipt capture and reconciliation. The worker reconciles delivery
 alongside its rolling inventory every 30 minutes. After an older FIRMS
