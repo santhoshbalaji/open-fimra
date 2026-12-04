@@ -22,7 +22,7 @@ The first screen replayed the baseline and 17 candidates across three March day-
 | 1.5 km cap | 5,976 | 547 | 101 / 126 | 441 / 170 / 789 | 27.62% |
 | 1.5 km cap and 200 m margin | 5,976 | 547 | 101 / 126 | 425 / 141 / 834 | 27.62% |
 
-Both the reference and selected rules yielded 5,533 sightings, 804 tracked fires, 100 large fires and zero persistent heat sites on the holdout. The tighter cap lowered the group count by 7.2% and raised raw arrival-order churn by 5.90 percentage points. The near-repeat probe radius also changes with the cap, so the fall in the probe count alone gives limited evidence about fragmentation. The selected coarse margin yielded 29 fewer ambiguous coarse footprints and 16 fewer attachments. Coarse evidence cannot change VIIRS grouping.
+Both the reference and selected rules yielded 5,533 sightings, 804 tracked fires, 100 large fires and zero persistent heat sites on the holdout. The tighter cap lowered the group count by 7.2% and raised raw arrival-order churn by 5.90 percentage points. The near-repeat probe radius also changes with the cap, so the fall in the probe count alone gives limited evidence about fragmentation. The selected coarse margin yielded 29 fewer ambiguous coarse footprints and 16 fewer attachments. In the first screen the two rules produced identical VIIRS assignment hashes in UTC, raw delivery and sealed order. Coarse evidence cannot change VIIRS grouping.
 
 ### Count sensitivity for the methods page
 

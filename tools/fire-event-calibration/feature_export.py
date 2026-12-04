@@ -187,8 +187,11 @@ class Inventory:
 
 def pass_inventory(db, root, start, end):
     path = root / "pass-inventory.json"
+    limits = {"start": start.isoformat(), "end": end.isoformat()}
     if path.exists():
-        records = read_json(path)
+        snapshot = read_json(path)
+        if any(snapshot[key] != value for key, value in limits.items()):
+            raise ValueError("The pinned pass inventory uses a different UTC export range")
     else:
         if (root / "export.json").exists():
             raise ValueError("Start a new export directory to include pass inventory")
@@ -202,8 +205,9 @@ def pass_inventory(db, root, start, end):
         """, (day_start(start), day_start(end)))
         records = [dict(row, pass_start=row["pass_start"].isoformat(), pass_end=row["pass_end"].isoformat(),
                         bounds=row["bounds"].hex()) for row in rows]
-        write_json(path, records)
-    return Inventory(records), digest(records)
+        snapshot = dict(limits, records=records)
+        write_json(path, snapshot)
+    return Inventory(snapshot["records"]), digest(snapshot)
 
 
 def feature(root, members, fixed, inventory=None):

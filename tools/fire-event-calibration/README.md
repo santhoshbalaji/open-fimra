@@ -4,7 +4,7 @@ The reference harness exports installation satellite observations to local Parqu
 
 ## Public data host
 
-1. Apply migrations 00051 and 00056 through the usual public stack release. On an already running data-only stack, the database owner can run the migration service from the new checkout.
+1. Apply migrations 00051 and 00056 through the usual public stack release. If the E1a migration is numbered 00055, apply it first or include it in the same release so Goose applies them in order. On an already running data-only stack, the database owner can run the migration service from the new checkout.
 
    ```sh
    docker compose -p open-fimra-public --env-file .env.public \
@@ -91,13 +91,16 @@ sweep="$archive/sweep-2.0b"
 python="$archive/venv/bin/python"
 
 "$python" "$tool/sweep.py" generate --features "$features" --output "$sweep/grid"
+cat > "$sweep/screen-shards.json" <<'JSON'
+{"cores":[{"day":"2026-03-05","tile":[41,10]},{"day":"2026-03-16","tile":[39,7]},{"day":"2026-03-26","tile":[48,10]}]}
+JSON
 "$python" "$tool/cli.py" replay --features "$features" --config-dir "$sweep/grid" \
   --shards "$sweep/screen-shards.json" --output "$sweep/screen" \
   --arrival --sealed --delay-every 20 --replace-every 50
 "$python" "$tool/sweep.py" compare --reports "$sweep/screen" --output "$sweep/screen-comparison.json"
 ```
 
-A shard specification is a JSON object such as `{"cores":[{"day":"2026-03-05","tile":[41,10]}],"days_halo":2,"tiles_halo":0}`. Tile numbers are the floor of longitude and latitude divided by two. Use disjoint cores for screening and holdout. Halos load full partitions and contribute to the reported sample. Use a complete month to remove these shard restrictions. The default grid varies one setting at a time, plus selected joint settings. Pass `--full-grid` to generate the factorial grid into a fresh directory.
+The shard specification also accepts `days_halo` and `tiles_halo`, which default to zero. Tile numbers are the floor of longitude and latitude divided by two. Use disjoint cores for screening and holdout. Halos load full partitions and contribute to the reported sample. Use a complete month to remove these shard restrictions. The default grid varies one setting at a time, plus selected joint settings. Pass `--full-grid` to generate the factorial grid into a fresh directory.
 
 Regional report keys are the UTC observation month and state LGD code, with `unknown` for missing codes. Event tiers and page eligibility are assigned to the first observation of an event. Bridge, fragmentation and coarse diagnostics use the triggering observation. Churn records renamed VIIRS within each bucket and counts split or combined groups touching it. A split or combined group can touch several buckets.
 

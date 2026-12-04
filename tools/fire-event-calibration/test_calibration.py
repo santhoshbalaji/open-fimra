@@ -151,6 +151,9 @@ class CalibrationTest(unittest.TestCase):
             self.assertEqual(len(matched), 3)
             self.assertTrue(all(row["pass_key"] == pass_key and row["pass_end_at"] == stop for row in matched))
             self.assertEqual(len(manifest["pass_inventory_sha256"]), 64)
+            with self.assertRaisesRegex(ValueError, "different UTC export range"):
+                export_features(self.url, path, START, END + timedelta(days=1), "reference-v1",
+                                "calibration-fixture", 2, WATERMARK, inventory=True)
             with psycopg.connect(self.url) as db:
                 db.execute("DELETE FROM fire_passes WHERE id = %s", (pass_key,))
             self.assertEqual(manifest, export_features(self.url, path, START, END, "reference-v1", "calibration-fixture", 2,

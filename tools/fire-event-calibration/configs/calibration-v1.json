@@ -1,1 +1,22 @@
-{"parameters":{"adjacency_gap_m":100,"cap_radius_m":3000,"coarse_match_hours":2,"coarse_match_margin_m":200,"geolocation_allowance_m":400,"large_min_passes":3,"large_min_viirs":8,"maximum_gap_hours":24,"meteosat_match_hours":1.5,"near_neighbor_seconds":120,"public_min_tree_cover_share":0.5,"sighting_min_passes":1,"spread_m_per_hour":300,"stationary_max_extent_m":2500,"stationary_min_passes":10,"tracked_min_passes":2},"sha256":"a71708a93482ddac6e2031702642ec3d371ef4b6866dc05135d6d22e21a8a8ba","version":"calibration-v1"}
+{
+    "parameters": {
+        "adjacency_gap_m": 100,
+        "cap_radius_m": 3000,
+        "coarse_match_hours": 2,
+        "coarse_match_margin_m": 200,
+        "geolocation_allowance_m": 400,
+        "large_min_passes": 3,
+        "large_min_viirs": 8,
+        "maximum_gap_hours": 24,
+        "meteosat_match_hours": 1.5,
+        "near_neighbor_seconds": 120,
+        "public_min_tree_cover_share": 0.5,
+        "sighting_min_passes": 1,
+        "spread_m_per_hour": 300,
+        "stationary_max_extent_m": 2500,
+        "stationary_min_passes": 10,
+        "tracked_min_passes": 2
+    },
+    "sha256": "a71708a93482ddac6e2031702642ec3d371ef4b6866dc05135d6d22e21a8a8ba",
+    "version": "calibration-v1"
+}

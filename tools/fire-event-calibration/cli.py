@@ -123,6 +123,8 @@ def run_replay(args):
     with workspace(args.output) as output:
         if output == features or output.is_relative_to(features) or features.is_relative_to(output):
             raise ValueError("Use separate output directories for features and replay")
+        if review and review_root == output and len(configs) == 1:
+            raise ValueError("Use a separate review subdirectory")
         ledger = None
         if args.identity_ledger:
             from identity import update_ledger
