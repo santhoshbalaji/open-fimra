@@ -1,159 +1,128 @@
 ---
 import AtlasPage from "../../layouts/AtlasPage.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
-import Grid from "../../components/ui/Grid.astro";
-import GridCell from "../../components/ui/GridCell.astro";
+import Button from "../../components/ui/Button.astro";
 import Link from "../../components/ui/Link.astro";
 import PageHeading from "../../components/ui/PageHeading.astro";
-import Prose from "../../components/ui/Prose.astro";
 import SpecTable from "../../components/ui/SpecTable.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
-import { asset } from "../../lib/paths";
-import { publication as snapshot, mapHost } from "../../lib/fire-map/config";
+import { ccBy } from "../../lib/credits";
+import { publication } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
-import { adminFieldLimits, ccBy, firms, lgd, lgdCredit, lsaSaf, noaa, noaaProcessing, sentinel, surveyOfIndia, terrainCredit, terrainLicence, terrainNotice, wc } from "../../lib/credits";
+import "../../lib/portal/publication-pages.css";
 
-const title = "Fire Map data";
-const description = "Versioned downloads, source freshness and the terms that apply to satellite observations, derived data and map layers.";
-const rights = [
-  { dataset: "NASA FIRMS", url: firms, terms: "Open with required citation", use: "Use NASA’s FIRMS acknowledgement when publishing observations or derived products." },
-  { dataset: "NOAA VIIRS via NODD", url: noaa, terms: "Public domain", use: `Credit NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, distributed through NOAA Open Data Dissemination. ${noaaProcessing}` },
-  { dataset: "Copernicus Sentinel-3", url: sentinel, terms: "Free to use with attribution", use: "Credit modified output as “Contains modified Copernicus Sentinel data” and include the observation year." },
-  { dataset: "EUMETSAT LSA SAF", url: lsaSaf, terms: "CC BY 4.0", use: "Credit EUMETSAT LSA SAF for permitted Meteosat products and derivatives." },
-  { dataset: "ESA WorldCover 2021", url: wc, terms: "CC BY 4.0", use: "Credit ESA and the WorldCover consortium for tree-cover fractions and derived products." },
-  { dataset: "Natural Earth", url: "https://www.naturalearthdata.com/about/terms-of-use/", terms: "Public domain", use: "Made with Natural Earth. The country mask filters observations on the server, and physical vectors provide the basemap." },
-  { dataset: "NOAA NCEI ETOPO 2022", url: "https://doi.org/10.25921/fd45-gt74", terms: "CC0 1.0", use: "Elevation used for the Fire Map overview." },
-  { dataset: "Copernicus DEM GLO-90", url: terrainLicence, terms: "Full, Free & Open licence", use: `Detailed relief ${terrainCredit}. ${terrainNotice}.` },
-  { dataset: "Survey of India", url: surveyOfIndia, terms: "Restricted sharing", use: "Survey of India boundaries are used on the server to assign the state and district. No Survey of India geometry is published." },
-  { dataset: "Local Government Directory (LGD)", url: lgd, terms: "LGD Copyright Policy", use: `Names and codes from the ${lgdCredit}.` },
-];
-const unused = [
-  ["OpenStreetMap", "https://www.openstreetmap.org/copyright", "ODbL"],
-  ["Google Open Buildings", "https://sites.research.google/open-buildings/", "CC BY 4.0 or ODbL"],
-  ["World Database on Protected Areas", "https://www.protectedplanet.net/en/legal", "Display only, no redistribution"],
+const title = "Download Fire Map data";
+const description = "Download recent satellite hotspots, daily and monthly archives, or counts by place and season.";
+const fields: [string[], string][] = [
+  [["hotspot_id", "observed_at"], "Stable hotspot ID and satellite observation time (UTC)."],
+  [["longitude", "latitude", "geometry"], "Pixel centre (WGS 84 decimal degrees). GeoParquet also carries point geometry."],
+  [["scan_m", "track_m"], "Pixel width across the scan and length along the satellite track (m)."],
+  [["brightness_k", "frp_mw"], "Brightness temperature (K) and fire radiative power (MW), where measured."],
+  [["source", "product", "satellite", "instrument"], "Source and sensor for the preferred observation."],
+  [["confidence", "day_night", "source_records"], "Source confidence, day or night flag, and linked source records (JSON)."],
+  [["tree_cover_share"], "Share of the footprint classified as tree cover by ESA WorldCover 2021 (%)."],
+  [["state", "district", "state_lgd_code", "district_lgd_code"], "Names and Local Government Directory codes, where available."],
+  [["resolution", "h3_cell", "tree_cover_class", "source", "count"], "Observations per hexagon, tree-cover class and source. Compare counts at one H3 resolution."],
 ];
 ---
 <AtlasPage page="data" {title} {description}>
-  <PageHeading {title} {description} />
+  <PageHeading {title} {description}>
+    <nav class="page-actions" aria-label="Data and methods">
+      <Link href={pageHref("methods")}>How the data is made</Link>
+      <Link href="#rights">Rights and credits</Link>
+    </nav>
+  </PageHeading>
 
-  <AtlasSection id="downloads" title="Downloads and freshness">
-    <Grid contained={false}>
-      <GridCell tablet={4} desktop={5}>
-        <Prose>
-          {snapshot ? <div data-public-downloads data-endpoint={snapshot}>
-            <p data-download-status role="status">Reading the publication index…</p>
-            <ul data-download-links hidden></ul>
-            <button type="button" data-download-browse hidden>Browse daily and monthly downloads</button>
-            <label data-download-period hidden>Period <select aria-label="Download period"></select></label>
-            <ul data-download-files hidden></ul>
-            <noscript><p>Find the files in the <a href={snapshot.endsWith(".json") ? snapshot : snapshot.replace(/\/$/, "") + "/latest.json"}>latest snapshot index</a>.</p></noscript>
-          </div> : <p>The Fire Map host provides the live downloads, source freshness and version manifest. {mapHost && <Link href={mapHost}>Open the Fire Map</Link>}</p>}
-          <p>The archive contains daily and monthly hotspot CSV and GeoParquet files, H3 summary tables and changes since the preceding version.</p>
-          <PublishedCounts />
-          <Link href={pageHref("map")}>Explore the snapshot on the Fire Map</Link>
-        </Prose>
-      </GridCell>
-      <GridCell tablet={4} desktop={7}><SourceFreshness /></GridCell>
-    </Grid>
+  <section id="downloads" class="download-grid" aria-label="Downloads" data-downloads={publication}>
+    <article class="reference-card download-card">
+      <h2>Right now</h2>
+      <p>Tree-cover hotspots from the latest snapshot.</p>
+      <ul class="download-files" data-current-files hidden></ul>
+      <p class="reference-meta" data-current-state role="status">○ Snapshot links unavailable.</p>
+      <noscript><Link href="https://data.fimra.cloud/published/latest.json">Latest snapshot index (JSON)</Link></noscript>
+      <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
+    </article>
+
+    <article class="reference-card download-card">
+      <h2>A day or month</h2>
+      <p>Point records in CSV and GeoParquet, plus H3 counts. Archive periods use UTC.</p>
+      <Button data-browse aria-expanded="false" aria-controls="download-picker" hidden>Browse daily and monthly downloads</Button>
+      <div id="download-picker" hidden>
+        <div class="download-controls">
+          <label>Period <select data-period><option value="daily">Day</option><option value="monthly">Month</option></select></label>
+          <label>Month <select data-month></select></label>
+          <label data-day-control>Day <select data-day></select></label>
+        </div>
+        <ul class="download-files" data-archive-files></ul>
+      </div>
+      <p class="reference-meta" data-archive-state role="status">○ Archive picker unavailable.</p>
+      <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
+    </article>
+
+    <article class="reference-card download-card">
+      <h2>Places and seasons</h2>
+      <p>Rolling counts, daily bins and national season comparisons in JSON.</p>
+      <div class="download-controls" data-area-controls hidden>
+        <label>Area <select data-area></select></label>
+        <label data-district-control hidden>District <select data-district></select></label>
+        <label>Season <select data-season-year></select></label>
+      </div>
+      <ul class="download-files" data-area-files hidden></ul>
+      <p class="reference-meta" data-area-state role="status">○ Place and season links unavailable.</p>
+      <p class="reference-links"><Link href={pageHref("places")}>Explore places</Link><Link href={pageHref("season")}>Compare seasons</Link></p>
+      <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
+    </article>
+    <p class="reference-meta save-state" data-save-state role="status"></p>
+  </section>
+
+  <AtlasSection id="freshness" title="Snapshot and feed freshness">
+    <div class="reference-columns">
+      <div class="reference-card"><PublishedCounts /></div>
+      <div class="reference-card"><SourceFreshness showPoll /></div>
+    </div>
+    <div class="reference-links" data-metadata-links hidden></div>
   </AtlasSection>
 
-  <AtlasSection id="schema" title="Download fields">
-    <SpecTable caption="Hotspot records and summary tables" columns={["Field", "Meaning"]}>
-      <tr><th scope="row"><code>hotspot_id</code>, <code>observed_at</code></th><td>Stable observation identifier and original observation time in UTC.</td></tr>
-      <tr><th scope="row"><code>longitude</code>, <code>latitude</code>, <code>geometry</code></th><td>Point coordinates in decimal degrees, with point geometry in GeoParquet.</td></tr>
-      <tr><th scope="row"><code>source</code>, <code>product</code>, <code>satellite</code>, <code>instrument</code>, <code>source_records</code></th><td>Preferred observation and a JSON list of the records linked to it.</td></tr>
-      <tr><th scope="row"><code>scan_m</code>, <code>track_m</code>, <code>brightness_k</code>, <code>frp_mw</code></th><td>Pixel dimensions in metres, brightness temperature in kelvin and fire radiative power in megawatts.</td></tr>
-      <tr><th scope="row"><code>confidence</code>, <code>day_night</code></th><td>Source confidence and day or night flag.</td></tr>
-      <tr><th scope="row"><code>tree_cover_share</code></th><td>Tree cover (ESA WorldCover 2021), as a percentage of the observed footprint.</td></tr>
-      <tr><th scope="row"><code>state</code>, <code>state_lgd_code</code>, <code>district</code>, <code>district_lgd_code</code></th><td>State and district names and Local Government Directory codes, assigned from the first linked observation. {adminFieldLimits}</td></tr>
-      <tr><th scope="row"><code>resolution</code>, <code>h3_cell</code>, <code>tree_cover_class</code>, <code>source</code>, <code>count</code></th><td>Summary count per hexagonal cell, tree-cover class and preferred source. Compare counts at one resolution at a time.</td></tr>
+  <AtlasSection id="schema" title="File contract">
+    <p class="reference-note">The rolling point files carry a compact set of fields. Use the daily or monthly files for sensor details and linked records.</p>
+    <SpecTable caption="Hotspot and H3 fields" columns={["Fields", "Meaning and units"]}>
+      {fields.map(([names, meaning]) => <tr>
+        <th scope="row">{names.map((name, i) => <><code>{name}</code>{i < names.length - 1 && ", "}</>)}</th>
+        <td>{meaning}</td>
+      </tr>)}
     </SpecTable>
   </AtlasSection>
 
-  <AtlasSection id="rights" title="Licences and publication rights">
-    <Prose>
-      <p>Open FIMRA’s own derived data are licensed under <Link href={ccBy}>Creative Commons Attribution 4.0 (CC BY 4.0)</Link>. Displays and downloads retain the provenance and credit of each input dataset. The source terms still apply to material drawn from those datasets.</p>
-      <p>Detections are selected for India on the server. Selection near borders and coasts is approximate. Points show detections in tree cover outside confirmed fixed heat sites. The summary tables count all observations in scope, including ones with an unknown tree-cover class.</p>
-    </Prose>
-    <div class="reading-note">
-      <SpecTable caption="Upstream sources and terms" columns={["Dataset", "Terms", "Publication and credit"]}>
-        {rights.map(({ dataset, url, terms, use }) => <tr>
-          <th scope="row"><Link href={url}>{dataset}</Link></th><td>{terms}</td><td>{use}</td>
-        </tr>)}
-      </SpecTable>
-    </div>
-    <div class="reading-note">
-      <h3>Not used on the public Fire Map</h3>
-      <SpecTable caption="Other datasets and their terms" columns={["Dataset", "Terms"]}>
-        {unused.map(([dataset, url, terms]) => <tr>
-          <th scope="row"><Link href={url}>{dataset}</Link></th><td>{terms}</td>
-        </tr>)}
-      </SpecTable>
-    </div>
-  </AtlasSection>
-
-  <AtlasSection id="credits" title="Imagery and terrain credits">
-    <Prose>
-      <p>The illustrations use NASA Earth Observatory Blue Marble and Black Marble imagery, Copernicus DEM GLO-30 terrain, ESA WorldCover and CelesTrak orbital elements. Physical geography for the archived maps comes from Natural Earth.</p>
-      <p><Link href={asset("licenses/illustration.txt")}>Illustration credits and licence terms</Link> · <Link href={pageHref("methods")}>Processing methods</Link></p>
-    </Prose>
+  <AtlasSection id="rights" title="Rights and credits">
+    <p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p>
+    <p class="reference-meta" data-rights-state role="status">○ Published source credits unavailable.</p>
+    <div class="rights-table" data-rights-table hidden></div>
+    <p class="reference-links"><Link href={pageHref("methods")}>Read the processing methods and limits</Link></p>
   </AtlasSection>
 </AtlasPage>
 
 <script>
-  import { pagePublication } from "../../lib/fire-map/publication";
-  const panel = document.querySelector<HTMLElement>("[data-public-downloads]");
-  if (panel) void (async () => {
-    const status = panel.querySelector<HTMLElement>("[data-download-status]")!;
-    const links = panel.querySelector<HTMLUListElement>("[data-download-links]")!;
-    const button = panel.querySelector<HTMLButtonElement>("[data-download-browse]")!;
-    const period = panel.querySelector<HTMLLabelElement>("[data-download-period]")!;
-    const select = period.querySelector("select")!;
-    const files = panel.querySelector<HTMLUListElement>("[data-download-files]")!;
-    function link(name: string, href: string) {
-      const row = document.createElement("li");
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.textContent = name;
-      row.append(anchor);
-      return row;
-    }
-    try {
-      const version = await pagePublication(panel.dataset.endpoint!);
-      links.replaceChildren(link("Source freshness (JSON)", version.freshnessUrl),
-        link("Version manifest (JSON)", version.manifestUrl), link("Publication rights (JSON)", version.rightsUrl));
-      links.hidden = false;
-      button.hidden = false;
-      status.textContent = "";
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        status.textContent = "Reading the archive manifest…";
-        try {
-          const manifest = await version.manifest();
-          const archive = Object.keys(manifest.files).filter(path => /^(daily|monthly)\//.test(path));
-          const periods = Array.from(new Set(archive.map(path => path.slice(0, path.lastIndexOf("/"))))).sort().reverse();
-          select.replaceChildren(...periods.map(id => new Option(id.replace("daily/", "Day · ").replace("monthly/", "Month · "), id)));
-          const labels: Record<string, string> = { "points.csv": "Hotspots (CSV)", "points.geoparquet": "Hotspots (GeoParquet)",
-            "aggregates.csv": "H3 counts (CSV)", "aggregates.parquet": "H3 counts (Parquet)",
-            "README.txt": "Notice, licence and credits (TXT)" };
-          function showPeriod() {
-            files.replaceChildren(...archive.filter(path => path.startsWith(select.value + "/")).map(path =>
-              link(labels[path.split("/").at(-1)!], version.download(path))));
-          }
-          select.addEventListener("change", showPeriod);
-          showPeriod();
-          files.hidden = period.hidden = !periods.length;
-          button.hidden = true;
-          status.textContent = periods.length ? "" : "The manifest has no daily or monthly files.";
-          if (periods.length) select.focus();
-        } catch {
-          status.textContent = "The manifest could not be loaded. Try again.";
-          button.disabled = false;
-        }
-      });
-    } catch {
-      status.textContent = "The publication index is unavailable.";
-    }
-  })();
+  import { loadDownloads } from "../../lib/portal/downloads";
+  const downloads = document.querySelector<HTMLElement>("[data-downloads]");
+  if (downloads?.dataset.downloads) void loadDownloads(downloads, downloads.dataset.downloads);
 </script>
+
+<style>
+  #downloads { margin-block-end: var(--space-32); }
+  .download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-16); }
+  .download-card { display: flex; flex-direction: column; gap: var(--space-12); border-block-start: 3px solid var(--site-accent); }
+  .download-card h2 { margin: 0; }
+  .download-card > p { color: var(--site-secondary); }
+  .download-card > button { align-self: start; }
+  .download-credit { margin-block-start: auto; padding-block-start: var(--space-8); border-block-start: var(--site-rule) solid var(--site-divider); font-size: var(--type-control-size); }
+  .save-state { grid-column: 1 / -1; }
+  .download-controls { display: flex; gap: var(--space-8); flex-wrap: wrap; }
+  :is(.download-controls, .download-card) label { display: grid; gap: var(--space-4); font-size: var(--type-control-size); }
+  select { min-block-size: var(--site-touch); max-inline-size: 100%; padding-inline: var(--space-8); border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control); background: var(--site-canvas); }
+  .rights-table :global(th) { width: 30%; }
+  #schema :global(th[scope=row]) { max-inline-size: 20rem; }
+  @media (width < 800px) {
+    .download-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

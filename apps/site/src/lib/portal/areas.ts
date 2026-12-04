@@ -118,8 +118,11 @@ export async function openAreas(version: PublishedVersion) {
   }
   const summaryPath = (place: Place) => (place.state_lgd_code ? index.district_summary_template : index.state_summary_template)
     .replace("{lgd}", place.lgd_code);
+  const areaSeasonPath = (place: Place, season: NationalSeason) => season.area_season_template
+    .replace("{kind}", place.state_lgd_code ? "district" : "state")
+    .replace("{lgd}", place.lgd_code).replace("{start_year}", String(season.start_year));
   return {
-    index, version, column, href, summaryPath,
+    index, version, column, href, summaryPath, areaSeasonPath,
     india: () => shared<Summary>(index.india),
     summary: (place: Place) => shared<Summary>(summaryPath(place)),
     districts: async (state: Place) => (
@@ -127,10 +130,9 @@ export async function openAreas(version: PublishedVersion) {
     ).places,
     shard: async (prefix: string) => (await Promise.all((index.search[prefix] ?? []).map(path =>
       shared<{ places: Place[] }>(path)))).flatMap(file => file.places),
+    season: (year: string) => shared<NationalSeason>(index.seasons[year]),
     seasons: () => Promise.all(Object.values(index.seasons).map(path => shared<NationalSeason>(path))),
-    areaSeason: (place: Place, season: NationalSeason) => shared<SeasonBins>(season.area_season_template
-      .replace("{kind}", place.state_lgd_code ? "district" : "state")
-      .replace("{lgd}", place.lgd_code).replace("{start_year}", String(season.start_year))),
+    areaSeason: (place: Place, season: NationalSeason) => shared<SeasonBins>(areaSeasonPath(place, season)),
   };
 }
 

@@ -1,0 +1,81 @@
+import { feedIcons, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../fire-map/feed-status";
+import { pagePublication, publicSources, type Freshness, type Source } from "../fire-map/publication";
+import { sourceLabels } from "../map-symbols";
+import { snapshotLabel } from "../timestamps";
+import { tableFallback } from "./dom";
+
+function ageMinutes(date: string | undefined, now: number) {
+  return date ? Math.max(0, Math.floor((now - Date.parse(date)) / 60_000)) : null;
+}
+
+function ageLabel(minutes: number | null) {
+  if (minutes === null) return "Unreported";
+  if (minutes < 1) return "<1 min ago";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  if (days) return `${days} d ${hours} h ago`;
+  return hours ? `${hours} h ${minutes % 60} min ago` : `${minutes} min ago`;
+}
+
+function stageTime(panel: HTMLElement, stage: string, date?: string) {
+  if (!date || !Number.isFinite(Date.parse(date))) return;
+  const time = panel.querySelector<HTMLTimeElement>(`[data-stage=${stage}] time`)!;
+  time.dateTime = date;
+  time.textContent = snapshotLabel(date);
+  time.hidden = false;
+  time.nextElementSibling!.setAttribute("hidden", "");
+}
+
+function showAges(panel: HTMLElement, freshness: Freshness) {
+  const polls = freshness.feeds.filter(feed => feed.kind === "poll" && freshness.enabled_sources?.[feed.source] !== false);
+  const now = Date.now();
+  const feeds = (Object.keys(publicSources) as Source[]).map(source => {
+    const reports = polls.filter(feed => feed.source === source);
+    const poll = lastSuccessfulPoll(reports);
+    const observation = newestObservation(reports);
+    return {
+      source, poll, observation, pollAge: ageMinutes(poll, now), observationAge: ageMinutes(observation, now),
+      state: feedState(freshness.feeds.filter(feed => feed.source === source), freshness.enabled_sources?.[source]),
+    };
+  });
+  const max = Math.max(1, ...feeds.flatMap(feed => [feed.pollAge ?? 0, feed.observationAge ?? 0]));
+  for (const feed of feeds) {
+    const row = panel.querySelector<HTMLElement>(`[data-timing-source=${feed.source}]`)!;
+    row.dataset.feedState = feed.state;
+    row.querySelector("[data-feed-icon]")!.textContent = feedIcons[feed.state];
+    row.querySelector("[data-feed-label]")!.textContent = feedLabels[feed.state];
+    if (feed.state === "disabled" || feed.state === "archive") continue;
+    for (const [id, age] of [
+      ["poll", feed.pollAge], ["observation", feed.observationAge],
+    ] as const) {
+      const line = row.querySelector<HTMLElement>(`[data-age=${id}]`)!;
+      line.querySelector("[data-age-value]")!.textContent = ageLabel(age);
+      line.querySelector<HTMLElement>(".age-track span")!.style.width = `${100 * (age ?? 0) / max}%`;
+    }
+    row.querySelector("dl")!.hidden = false;
+  }
+  panel.querySelector("[data-timing-note]")!.textContent =
+    "Bars share a time scale. The public feed report does not include median or 95th-percentile delivery times.";
+  panel.querySelector("[data-timing-table]")!.replaceChildren(tableFallback("Feed status and timestamps",
+    ["Feed", "Status", "Last successful poll", "Newest observation"],
+    feeds.map(feed => [
+      sourceLabels[publicSources[feed.source]], feedLabels[feed.state],
+      feed.poll ? snapshotLabel(feed.poll) : "Unreported",
+      feed.observation ? snapshotLabel(feed.observation) : "Unreported",
+    ]),
+  ));
+  stageTime(panel, "satellite", newestObservation(polls));
+  stageTime(panel, "feed", freshness.as_of);
+  stageTime(panel, "poll", lastSuccessfulPoll(polls));
+}
+
+export async function loadMethods(panel: HTMLElement, endpoint: string) {
+  try {
+    const version = await pagePublication(endpoint);
+    stageTime(panel, "publish", version.snapshot.generated_at);
+    stageTime(panel, "enrichment", version.snapshot.map_as_of);
+    showAges(panel, await version.freshness());
+  } catch {
+    // Missing stages and feeds keep their visible unavailable states.
+  }
+}
