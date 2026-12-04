@@ -178,6 +178,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
         const disabled = feeds.getByRole("listitem").filter({ hasText: "EUMETSAT" });
         await quiet.getByText("No report", { exact: true }).waitFor();
         await disabled.getByText("Not enabled", { exact: true }).waitFor();
+        assert.doesNotMatch(await feeds.textContent(), /planned/i);
         assert.notEqual(await quiet.locator("[aria-hidden=true]").textContent(),
           await disabled.locator("[aria-hidden=true]").textContent(), "The freshness icons are distinct");
         await page.getByText("Observations grouped in hexagons", { exact: true }).waitFor();

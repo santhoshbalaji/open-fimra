@@ -39,7 +39,7 @@ const index = (i: number) => branches ? ["01a", "01b", "02"][i] : String(i + 1).
     padding-block: var(--space-8);
   }
   .index { color: var(--site-accent); padding-block-start: var(--space-4); }
-  .entry { display: grid; align-content: start; gap: var(--space-4); }
+  .entry { display: grid; align-content: start; gap: var(--space-4); overflow-wrap: anywhere; }
   .label {
     font-size: var(--type-control-size);
     font-weight: var(--type-ui-title-weight);
