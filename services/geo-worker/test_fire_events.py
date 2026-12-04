@@ -1,0 +1,285 @@
+"""Synthetic checks for Fire Map event identity, evidence and transactions."""
+
+import os
+import unittest
+from collections import Counter
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from fire_clusters import VERSION
+from fire_event_state import event_status, identity_claims, sensor_metrics
+from fire_events import drain_batch, enqueue_day
+from fire_link_geometry import group_attributes
+from fire_links import parameters_for, save_groups
+from fire_pass_evidence import PassEvidence
+from validate_fire_events import replay
+
+ZERO = datetime(2023, 5, 2, tzinfo=UTC)
+AS_OF = ZERO + timedelta(days=12)
+
+
+class FireEventRulesTest(unittest.TestCase):
+    def test_count_only_due_fresh_local_viirs_opportunities(self):
+        def opportunity(key, hours, status, *, confidence="fresh", instrument="VIIRS"):
+            starts = ZERO + timedelta(hours=hours)
+            return PassEvidence(key, "NOAA-20", instrument, starts, starts + timedelta(minutes=2), confidence,
+                                status, starts + timedelta(hours=4), ())
+
+        seen = opportunity("same-orbit", 1, "observed_with_fire")
+        delivered = opportunity("one", 2, "observed_with_no_fire_detected")
+        other_heat = opportunity("two", 3, "observed_with_fire")
+        missed = opportunity("three", 4, "data_not_received")
+        stale = opportunity("old-elements", 5, "data_not_received", confidence="stale")
+        coarse = opportunity("coarse", 6, "data_not_received", instrument="MODIS")
+        pending = opportunity("pending", 7, "not_yet_due")
+
+        def status(passes, hour):
+            return event_status(passes, {"same-orbit"}, ZERO, ZERO + timedelta(hours=hour))["text"]
+
+        self.assertEqual(status([seen, delivered], 5), "Seen in the last pass")
+        self.assertEqual(status([seen, delivered], 6), "Not seen in 1 expected pass · cloud unknown")
+        self.assertEqual(status([other_heat, delivered], 7), "Not seen in 2 expected passes · cloud unknown")
+        self.assertEqual(status([pending, coarse, missed, stale, other_heat], 10), "No data received for 1 pass")
+
+    def test_ambiguous_claims_use_mass_then_stable_keys(self):
+        old = {
+            "a": {"summary": {"first_seen": ZERO.isoformat(), "viirs_count": 2}},
+            "b": {"summary": {"first_seen": ZERO.isoformat(), "viirs_count": 3}},
+        }
+        groups = {"left": {"viirs_count": 3}, "right": {"viirs_count": 3}}
+        overlaps = {"a": Counter(left=1, right=1), "b": Counter(left=2, right=1)}
+        chosen, parts = identity_claims(old, groups, overlaps)
+        self.assertEqual(chosen, {"left": "b"})
+        self.assertEqual(parts, {"a": ["left", "right"], "b": ["left", "right"]})
+        old["a"]["summary"]["viirs_count"] = 3
+        self.assertEqual(identity_claims(old, groups, overlaps)[0], {"left": "a"})
+
+    def test_frp_keeps_sources_products_and_sensors_separate(self):
+        def pixel(instrument, product, value, pass_key="pass-1"):
+            return dict(instrument=instrument, satellite="fixture", source="firms", product=product,
+                        pass_key=pass_key, frp_mw=value)
+
+        counts, frp = sensor_metrics([
+            pixel("VIIRS", "NRT", 2), pixel("VIIRS", "NRT", 3), pixel("VIIRS", "SP", 9),
+            pixel("VIIRS", "NRT", 4, "pass-2"), pixel("MODIS", "NRT", 31),
+            pixel("SLSTR", "FRP", None),
+        ])
+        self.assertEqual(counts, {"VIIRS": 2, "MODIS": 1, "SLSTR": 1})
+        self.assertEqual([row["peak_pass_mw"] for row in frp["VIIRS"]], [5, 9])
+        self.assertEqual(frp["MODIS"][0]["mean"], 31)
+        self.assertIsNone(frp["SLSTR"][0]["peak_pass_mw"])
+
+
+@unittest.skipUnless(os.getenv("FIMRA_EVENT_LEDGER_TEST") == "1", "requires a migrated test database")
+class FireEventDatabaseTest(unittest.TestCase):
+    def setUp(self):
+        self.db = psycopg.connect(os.environ.get("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True)
+        self.addCleanup(self.db.close)
+        self.enterContext(self.db.transaction(force_rollback=True))
+        self.db.execute("SET LOCAL TIME ZONE 'UTC'")
+        self.db.execute("SELECT ensure_detection_partition('2023-05-01')")
+        self.params = parameters_for(self.db, VERSION)
+        self.clusters = {}
+
+    def cluster(self, index, hour, *, shares=(True,), fixed=False, longitude=78.0):
+        key = f"{index:064x}"
+        when = ZERO + timedelta(hours=hour)
+        pass_key = f"NOAA-20|VIIRS|time|{when.isoformat()}|{index}"
+        tree = {"count": sum(share is not None for share in shares), "at_or_above_threshold": sum(
+            share is True for share in shares)}
+        self.db.execute("""
+            INSERT INTO fire_pass_clusters (parameter_version, cluster_key, pass_key, pass_method, satellite,
+                input_window, footprint, centroid, viirs_count, footprint_methods, frp_by_sensor, tree_cover,
+                fixed_heat, state_lgd_code, state_name, district_lgd_code, district_name, sealed,
+                link_observed_at, link_footprint)
+            VALUES (%s, %s, %s, 'time', 'NOAA-20', tstzrange(%s, %s, '[]'),
+                    ST_Multi(ST_MakeEnvelope(%s, 21, %s, 21.002, 4326)),
+                    ST_SetSRID(ST_MakePoint(%s, 21.001), 4326), %s, ARRAY['fixture'], '{}', %s,
+                    %s, 1, 'Fixture State', 2, 'Fixture District', true, %s, decode('00', 'hex'))
+        """, (VERSION, key, pass_key, when, when, longitude, longitude + .002, longitude + .001, len(shares),
+              Jsonb(tree), fixed, when))
+        for member in range(len(shares)):
+            det = self.db.execute("""
+                INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, frp_mw)
+                VALUES ('firms', 'VIIRS_NOAA20_NRT', 'N20', 'VIIRS', %s, %s,
+                        ST_SetSRID(ST_MakePoint(%s, 21.001), 4326), %s)
+                RETURNING id
+            """, (f"event-fixture-{index}-{member}", when, longitude + .001, 2 + member)).fetchone()["id"]
+            self.db.execute("INSERT INTO fire_cluster_members VALUES (%s, %s, %s, %s, %s, %s)",
+                            (VERSION, key, det, when, det, when))
+        self.clusters[key] = (when, pass_key, len(shares), tree["at_or_above_threshold"], fixed)
+        return key
+
+    def link(self, groups):
+        self.db.execute("DELETE FROM fire_provisional_cluster_links WHERE parameter_version = %s", (VERSION,))
+        self.db.execute("DELETE FROM fire_provisional_groups WHERE parameter_version = %s", (VERSION,))
+        for key, clusters in groups.items():
+            for cluster in clusters:
+                when, pass_key, count, tree, fixed = self.clusters[cluster]
+                self.db.execute("""
+                    INSERT INTO fire_provisional_cluster_links
+                    VALUES (%s, %s, %s, %s, %s, %s, NULL, 'new', ARRAY[]::text[], %s, %s, %s, 0, 0, 12, 12)
+                """, (VERSION, when.date(), cluster, pass_key, when, key, count, tree, fixed))
+        save_groups(self.db, VERSION, sorted(groups), self.params)
+        self.db.execute("""
+            INSERT INTO fire_link_days
+            SELECT parameter_version, day, revision, false, 'fixture'
+            FROM fire_link_input_days WHERE parameter_version = %s
+            ON CONFLICT (parameter_version, day) DO UPDATE
+            SET viirs_revision = excluded.viirs_revision, needs_link = false, coarse_token = excluded.coarse_token
+        """, (VERSION,))
+        # Each test models multiple committed link checkpoints inside an outer
+        # rollback, so use an explicit wake-up even when PostgreSQL reuses its xid.
+        self.db.execute("UPDATE fire_event_dirty_groups SET ready_at = '-infinity'")
+
+    def drain(self, *, as_of=AS_OF, reverse=False):
+        return drain_batch(self.db, VERSION, self.params, as_of, reverse=reverse)
+
+    def current(self, key):
+        return self.db.execute("""
+            SELECT c.*, ST_IsValid(c.footprint) AS valid_footprint FROM fire_event_current c
+            JOIN fire_events e USING (event_id) WHERE e.group_key = %s
+        """, (key,)).fetchone()
+
+    def test_seal_idempotent_retry_and_earlier_archive_input(self):
+        later = self.cluster(1, 6)
+        self.link({later: [later]})
+        self.db.execute("DELETE FROM fire_event_dirty_groups")
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 1)
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 0)
+        self.assertEqual(self.drain(as_of=ZERO + timedelta(hours=9)), 0)
+        self.assertIsNone(self.current(later))
+        self.assertEqual(self.drain(), 1)
+        before = self.current(later)
+        self.assertRegex(before["event_id"], r"^IN-2023-[A-Z2-7]{26}$")
+        self.link({later: [later]})
+        self.assertEqual(self.drain(), 0)
+        self.assertIs(self.drain(), False)
+
+        earlier = self.cluster(2, -1)
+        self.link({earlier: [earlier, later]})
+        self.db.execute("UPDATE fire_link_days SET needs_link = true WHERE day = %s", ((ZERO - timedelta(days=1)).date(),))
+        self.assertEqual(self.drain(), 0)
+        self.assertEqual(self.current(later)["event_id"], before["event_id"])
+        self.link({earlier: [earlier, later]})
+        self.assertEqual(self.drain(), 1)
+        revised = self.current(earlier)
+        self.assertEqual(revised["event_id"], before["event_id"])
+        self.assertEqual(revised["revision"], 2)
+        self.assertEqual(revised["summary"]["first_seen"], (ZERO - timedelta(hours=1)).isoformat())
+        self.assertEqual(revised["summary"]["pass_count_by_sensor"], {"VIIRS": 2})
+        audit = self.db.execute("""
+            SELECT reason, changed_fields, input_watermark FROM fire_event_revisions WHERE event_id = %s AND revision = 2
+        """, (before["event_id"],)).fetchone()
+        self.assertEqual(audit["reason"], "late_data")
+        self.assertIn("first_seen", audit["changed_fields"])
+        self.assertTrue(audit["input_watermark"]["link_days"])
+        self.assertTrue(revised["valid_footprint"])
+
+    def test_coarse_attachment_changes_frp_without_changing_the_viirs_clock_or_outline(self):
+        key = self.cluster(1, 0)
+        self.link({key: [key]})
+        self.assertEqual(self.drain(), 1)
+        before = self.current(key)
+        when = ZERO + timedelta(hours=1)
+        det = self.db.execute("""
+            INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, frp_mw)
+            VALUES ('firms', 'MODIS_NRT', 'Aqua', 'MODIS', 'fixture-modis', %s,
+                    ST_SetSRID(ST_MakePoint(78, 21), 4326), 42) RETURNING id
+        """, (when,)).fetchone()["id"]
+        self.db.execute("""
+            INSERT INTO fire_provisional_coarse_links
+            VALUES (%s, %s, 'fixture-modis', %s, %s, 'MODIS', 'attached', %s, ARRAY[%s], true)
+        """, (VERSION, ZERO.date(), det, when, key, key))
+        self.assertEqual(self.drain(), 1)
+        after = self.current(key)
+        self.assertEqual(after["event_id"], before["event_id"])
+        self.assertEqual(after["summary"]["last_seen"], before["summary"]["last_seen"])
+        self.assertEqual(after["footprint"], before["footprint"])
+        self.assertEqual(after["summary"]["pass_count_by_sensor"], {"VIIRS": 1, "MODIS": 1})
+        self.assertEqual(after["summary"]["frp_by_sensor"]["MODIS"][0]["peak_pass_mw"], 42)
+
+    def test_archive_delivery_refresh_keeps_id_and_revises_status(self):
+        key = self.cluster(1, 0)
+        self.link({key: [key]})
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 1)
+        begins = ZERO + timedelta(days=1)
+        ends = begins + timedelta(minutes=2)
+        due = ends + timedelta(hours=4)
+        missed = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh", "data_not_received", due, ())
+        received = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh",
+                                "observed_with_no_fire_detected", due, ())
+        with patch("fire_events.expected_passes", return_value=[missed]):
+            self.assertEqual(self.drain(), 1)
+        before = self.current(key)
+        self.assertEqual(before["summary"]["status"]["text"], "No data received for 1 pass")
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 0)
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
+        with patch("fire_events.expected_passes", return_value=[received]):
+            self.assertEqual(self.drain(), 1)
+        after = self.current(key)
+        self.assertEqual(after["event_id"], before["event_id"])
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertEqual(after["summary"]["status"]["text"], "Not seen in 1 expected pass · cloud unknown")
+
+    def test_merge_split_remerge_and_tombstone_chain(self):
+        a, extra, b, older = (self.cluster(i, hour, longitude=78.0 + i * .002)
+                              for i, hour in ((1, 0), (2, 3), (3, 1), (4, -1)))
+        self.link({a: [a, extra], b: [b], older: [older]})
+        self.assertEqual(self.drain(reverse=True), 3)
+        root, lost, earliest = (self.current(key)["event_id"] for key in (a, b, older))
+        self.link({a: [a, extra, b], older: [older]})
+        self.assertEqual(self.drain(), 2)
+        self.assertEqual(self.current(a)["event_id"], root)
+
+        self.link({b: [b], a: [a, extra], older: [older]})
+        self.assertEqual(self.drain(reverse=True), 2)
+        branch = self.current(b)["event_id"]
+        self.assertNotEqual(branch, lost)
+        self.assertEqual(self.current(a)["event_id"], root)
+        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM fire_event_lineage WHERE relation = 'split'")
+                         .fetchone()["n"], 2)
+
+        self.link({a: [a, extra, b], older: [older]})
+        self.assertEqual(self.drain(), 2)
+        self.link({older: [older, a, extra, b]})
+        self.assertEqual(self.drain(), 2)
+        self.assertEqual(self.current(older)["event_id"], earliest)
+        for event_id in (lost, branch, root, earliest):
+            resolved = self.db.execute("SELECT resolve_fire_event_id(%s) AS survivor", (event_id,)).fetchone()
+            self.assertEqual(resolved["survivor"], earliest)
+        revisions = self.db.execute("""
+            SELECT array_agg(revision ORDER BY sequence) AS seen FROM fire_event_revisions GROUP BY event_id
+        """)
+        for row in revisions:
+            self.assertEqual(row["seen"], list(range(1, len(row["seen"]) + 1)))
+        with self.assertRaises(psycopg.errors.RaiseException), self.db.transaction():
+            self.db.execute("""
+                UPDATE fire_events SET merged_into = %s, group_key = NULL, next_status_at = NULL WHERE event_id = %s
+            """, (lost, earliest))
+        with self.assertRaises(psycopg.errors.CheckViolation), self.db.transaction():
+            self.db.execute("""
+                INSERT INTO fire_event_lineage
+                SELECT successor_id, successor_revision, successor_sequence, predecessor_id,
+                       predecessor_revision, predecessor_sequence, relation FROM fire_event_lineage LIMIT 1
+            """)
+        expected = replay(self.db, VERSION, self.params, {older}, AS_OF, reverse=False, prior_ids=[earliest])
+        self.assertEqual(expected, replay(self.db, VERSION, self.params, {older}, AS_OF, reverse=True,
+                                          prior_ids=[earliest]))
+
+    def test_unknown_tree_cover_and_stationary_heat(self):
+        low = self.cluster(1, 0, shares=(True, None, None))
+        half = self.cluster(2, 1, shares=(True, None), fixed=True)
+        self.link({low: [low], half: [half]})
+        self.assertEqual(self.drain(), 2)
+        self.assertFalse(self.current(low)["summary"]["public_eligible"])
+        stationary = self.current(half)["summary"]
+        self.assertTrue(stationary["public_eligible"])
+        self.assertTrue(stationary["stationary_heat"])
+        self.assertFalse(stationary["rank_eligible"])
+        _, tier, _ = group_attributes(self.params, 10, 10, 10, False, (0, 0, 10, 10))
+        self.assertEqual(tier, "persistent_stationary_heat")

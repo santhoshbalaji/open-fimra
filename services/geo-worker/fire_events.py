@@ -1,0 +1,561 @@
+"""Reconcile sealed Fire Map groups into the authoritative event ledger."""
+
+import argparse
+import logging
+import math
+import os
+import time
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, timedelta
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from shapely import from_wkb
+
+from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
+                           use_backfill_timeout, utc_days)
+from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
+                              identity_claims, revision_fields)
+from fire_links import parameters_for
+from fire_pass_evidence import expected_passes
+from orbit_prediction import INDIA
+from publication_rows import as_datetime, satellite_name
+from tracking_observations import INVENTORY, Inventory, pass_identity
+
+LOCK = 21059
+BATCH_SIZE = 128
+RETRY = timedelta(minutes=2)
+VIIRS_SATELLITES = ("NOAA-20", "NOAA-21", "Suomi NPP")
+LOGGER = logging.getLogger(__name__)
+
+CURRENT_EVENTS = """
+    SELECT e.*, r.summary, r.footprint_key, r.sequence
+    FROM fire_events e JOIN fire_event_revisions r
+    ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+"""
+
+# Compare canonical roots and representatives, including a previous root that
+# is now an alias. Count each predecessor observation only once.
+OVERLAPS = """
+    SELECT l.group_key, e.event_id, count(DISTINCT (e.root_id, e.root_at)) AS mass
+    FROM fire_provisional_cluster_links l
+    JOIN fire_cluster_members m USING (parameter_version, cluster_key)
+    CROSS JOIN LATERAL (
+        VALUES (m.root_id, m.root_observed_at), (m.detection_id, m.observed_at)
+        UNION
+        SELECT detection_id, observed_at FROM detection_links
+        WHERE (primary_id, primary_observed_at) = (m.root_id, m.root_observed_at)
+    ) AS k(id, at)
+    CROSS JOIN LATERAL (
+        SELECT event_id, root_id, root_at FROM fire_event_members
+        WHERE parameter_version = l.parameter_version AND (root_id, root_at) = (k.id, k.at)
+        UNION
+        SELECT event_id, root_id, root_at FROM fire_event_members
+        WHERE parameter_version = l.parameter_version AND (detection_id, observed_at) = (k.id, k.at)
+    ) e
+    WHERE l.parameter_version = %s AND l.group_key = ANY(%s)
+    GROUP BY l.group_key, e.event_id
+"""
+
+CONTINUATIONS = """
+    SELECT DISTINCT l.group_key
+    FROM fire_event_members e
+    CROSS JOIN LATERAL (
+        VALUES (e.root_id, e.root_at), (e.detection_id, e.observed_at)
+        UNION
+        SELECT primary_id, primary_observed_at FROM detection_links
+        WHERE (detection_id, observed_at) IN ((e.root_id, e.root_at), (e.detection_id, e.observed_at))
+    ) AS k(id, at)
+    CROSS JOIN LATERAL (
+        SELECT cluster_key FROM fire_cluster_members
+        WHERE parameter_version = e.parameter_version AND (root_id, root_observed_at) = (k.id, k.at)
+        UNION
+        SELECT cluster_key FROM fire_cluster_members
+        WHERE parameter_version = e.parameter_version AND (detection_id, observed_at) = (k.id, k.at)
+    ) m
+    JOIN fire_provisional_cluster_links l ON (l.parameter_version, l.cluster_key) = (e.parameter_version, m.cluster_key)
+    WHERE e.event_id = ANY(%s)
+"""
+
+
+def neighborhood(db, version, seeds):
+    """Close over both directions before making any merge or split decisions."""
+    keys, pending, prior, overlaps = set(), set(seeds), {}, defaultdict(Counter)
+    while pending:
+        batch = sorted(pending)
+        keys.update(batch)
+        for row in db.execute(OVERLAPS, (version, batch)):
+            overlaps[row["event_id"]][row["group_key"]] = row["mass"]
+        events = db.execute(CURRENT_EVENTS + """
+            WHERE e.parameter_version = %s AND (e.group_key = ANY(%s) OR e.event_id = ANY(%s))
+        """, (version, batch, sorted(overlaps.keys() - prior.keys())))
+        added = {row["event_id"]: row for row in events if row["event_id"] not in prior}
+        prior.update(added)
+        pending = {row["group_key"] for row in added.values()} - keys
+        if added:
+            pending.update(row["group_key"] for row in db.execute(CONTINUATIONS, (sorted(added),))
+                           if row["group_key"] not in keys)
+    groups = {row["group_key"]: row for row in db.execute("""
+        SELECT * FROM fire_provisional_groups WHERE parameter_version = %s AND group_key = ANY(%s)
+    """, (version, sorted(keys)))}
+    return keys, prior, groups, overlaps
+
+
+def scope_days(prior, groups, parameters):
+    times = [(g["first_observed_at"], g["last_observed_at"]) for g in groups.values()]
+    times.extend((datetime.fromisoformat(e["summary"]["first_seen"]), datetime.fromisoformat(e["summary"]["last_seen"]))
+                 for e in prior.values())
+    hours = max(parameters["maximum_gap_hours"], parameters["coarse_match_hours"],
+                parameters["meteosat_match_hours"])
+    halo = timedelta(hours=hours + 3)
+    return {day for first, last in times for day in utc_days((first - halo).date(), (last + halo).date() + DAY)}
+
+
+def link_checkpoints(db, version, days):
+    rows = db.execute("""
+        SELECT d.day, i.revision::text AS input_revision, l.viirs_revision::text AS linked_revision,
+               l.needs_link, l.coarse_token, l.day IS NOT NULL AS linked
+        FROM unnest(%s::date[]) d(day)
+        LEFT JOIN fire_link_input_days i ON (i.parameter_version, i.day) = (%s, d.day)
+        LEFT JOIN fire_link_days l ON (l.parameter_version, l.day) = (%s, d.day)
+        ORDER BY d.day
+    """, (sorted(days), version, version))
+    return {row["day"]: row for row in rows}
+
+
+def affected_components(keys, prior, overlaps):
+    """Keep unrelated groups moving when one correction still has upstream work."""
+    by_group, by_event = defaultdict(set), defaultdict(set)
+    for event_id, old in prior.items():
+        by_event[event_id].update(overlaps[event_id])
+        if old["group_key"] is not None:
+            by_event[event_id].add(old["group_key"])
+        for key in by_event[event_id]:
+            by_group[key].add(event_id)
+    remaining = set(keys)
+    while remaining:
+        pending, groups, events = {remaining.pop()}, set(), set()
+        while pending:
+            key = pending.pop()
+            groups.add(key)
+            neighbors = by_group[key] - events
+            events.update(neighbors)
+            for event_id in neighbors:
+                pending.update(by_event[event_id] - groups)
+        remaining.difference_update(groups)
+        yield groups, events
+
+
+def load_evidence(db, version, groups):
+    clusters, members, coarse = defaultdict(list), defaultdict(list), defaultdict(list)
+    params = (version, sorted(groups))
+    for row in db.execute("""
+        SELECT l.group_key, l.cluster_key, l.observed_at AS link_at, l.pass_key,
+               ST_AsBinary(c.footprint, 'NDR') AS footprint,
+               ST_AsBinary(ST_PointOnSurface(c.footprint), 'NDR') AS location,
+               c.state_lgd_code, c.state_name, c.district_lgd_code, c.district_name
+        FROM fire_provisional_cluster_links l JOIN fire_pass_clusters c USING (parameter_version, cluster_key)
+        WHERE l.parameter_version = %s AND l.group_key = ANY(%s) AND c.sealed
+          AND (l.pass_key, l.observed_at) = (c.pass_key, c.link_observed_at)
+        ORDER BY l.group_key, l.observed_at, l.cluster_key
+    """, params):
+        row["shape"] = from_wkb(row["footprint"])
+        clusters[row["group_key"]].append(row)
+    for row in db.execute("""
+        SELECT l.group_key, m.root_id, m.root_observed_at AS root_at, m.detection_id, m.observed_at,
+               l.pass_key, 'VIIRS' AS instrument, c.satellite, d.source, d.product, d.frp_mw
+        FROM fire_provisional_cluster_links l
+        JOIN fire_pass_clusters c USING (parameter_version, cluster_key)
+        JOIN fire_cluster_members m USING (parameter_version, cluster_key)
+        JOIN LATERAL (
+            SELECT source, product, frp_mw FROM detections
+            WHERE (id, observed_at) = (m.detection_id, m.observed_at) AND workspace_id IS NULL LIMIT 1
+        ) d ON true
+        WHERE l.parameter_version = %s AND l.group_key = ANY(%s)
+        ORDER BY l.group_key, m.root_observed_at, m.root_id
+    """, params):
+        members[row["group_key"]].append(row)
+    attached = db.execute("""
+        SELECT l.group_key, l.instrument, l.observed_at, d.satellite, d.source, d.product, d.frp_mw,
+               coalesce(d.raw->>'granule_id', d.raw->>'granule') AS granule,
+               ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude
+        FROM fire_provisional_coarse_links l JOIN LATERAL (
+            SELECT satellite, source, product, frp_mw, raw, geom FROM detections
+            WHERE (id, observed_at) = (l.detection_id, l.observed_at) AND workspace_id IS NULL LIMIT 1
+        ) d ON true
+        WHERE l.parameter_version = %s AND l.group_key = ANY(%s) AND l.outcome = 'attached'
+        ORDER BY l.observed_at, l.observation_key
+    """, params).fetchall()
+    if attached:
+        days = sorted({row["observed_at"].date() for row in attached})
+        passes = {item["id"]: item for day in days
+                  for item in db.execute(INVENTORY, (as_datetime(day), as_datetime(day + DAY)))}
+        inventory = Inventory(passes.values())
+        for row in attached:
+            row["satellite"] = satellite_name((row["satellite"] or "Unknown").strip())
+            row["pass_key"], _, _ = pass_identity(row["satellite"], row["instrument"], row["observed_at"],
+                                                  row["granule"], row["longitude"], row["latitude"], inventory)
+            coarse[row["group_key"]].append(row)
+    return clusters, members, coarse
+
+
+def coverage(db, clusters, members, as_of):
+    latest = max(members, key=lambda row: (row["observed_at"], row["pass_key"]))
+    last_seen = latest["observed_at"]
+    horizon = last_seen + STATUS_HORIZON
+    cutoff = min(horizon, as_of)
+    location = from_wkb(next(row["location"] for row in clusters if row["pass_key"] == latest["pass_key"]))
+    passes = (expected_passes(db, location, last_seen, cutoff, as_of, satellites=VIIRS_SATELLITES)
+              if cutoff > last_seen and INDIA.covers(location) else [])
+    known_passes = {row["pass_key"] for row in clusters}
+    status = event_status(passes, known_passes, last_seen, as_of)
+    watermark = [{"pass_id": p.pass_id, "due_at": p.due_at.isoformat(), "confidence": p.confidence,
+                  "state": p.status, "receipts": [[d.product.name, d.evidence.kind, d.evidence.key,
+                                                  d.first_received_at.isoformat()]
+                                                 for d in p.deliveries if d.evidence is not None]}
+                 for p in passes if p.due_at <= cutoff]
+    next_status = min(as_of + STATUS_INTERVAL, horizon) if as_of < horizon else None
+    return status, next_status, watermark
+
+
+def allocate_groups(db, version, groups, members, choices, prior):
+    chosen = dict(choices)
+    allocations = {}
+    remaining = groups.keys() - chosen.keys()
+    first_seen = {key: min(row["observed_at"] for row in members[key]) for key in remaining}
+    candidates = {key: allocation(version, key, first_seen[key]) for key in remaining}
+    taken = {row["event_id"]: row for row in db.execute(CURRENT_EVENTS + " WHERE e.event_id = ANY(%s)",
+                                                      ([event_id for event_id, _ in candidates.values()],))}
+    for key in sorted(remaining):
+        event_id, allocation_key = candidates[key]
+        attempt = 0
+        while event_id in taken or event_id in allocations:
+            old = taken.get(event_id)
+            if (old and old["allocation_key"] == allocation_key and old["group_key"] is None
+                    and old["merged_into"] is None):
+                # A withdrawn event can return when the same input is restored.
+                prior[event_id] = old
+                break
+            attempt += 1
+            event_id, allocation_key = allocation(version, key, first_seen[key], attempt)
+            row = db.execute(CURRENT_EVENTS + " WHERE e.event_id = %s", (event_id,)).fetchone()
+            if row:
+                taken[event_id] = row
+        chosen[key] = event_id
+        if event_id not in prior:
+            allocations[event_id] = allocation_key
+    return chosen, allocations
+
+
+def append_revision(db, event_id, old, summary, footprint_key, fields, reason, watermark):
+    revision = old["current_revision"] + 1 if old else 1
+    row = db.execute("""
+        INSERT INTO fire_event_revisions (event_id, revision, summary, footprint_key, changed_fields,
+                                          reason, input_watermark)
+        VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING sequence
+    """, (event_id, revision, Jsonb(summary), footprint_key, fields, reason, Jsonb(watermark))).fetchone()
+    return revision, row["sequence"]
+
+
+def write_lineage(db, prior, revisions, edges):
+    with db.cursor().copy("""
+        COPY fire_event_lineage (predecessor_id, predecessor_revision, predecessor_sequence,
+                                 successor_id, successor_revision, successor_sequence, relation) FROM STDIN
+    """) as stream:
+        for event_id, successor, relation in sorted(edges):
+            old = prior[event_id]
+            stream.write_row((event_id, old["current_revision"], old["sequence"], successor,
+                              *revisions[successor], relation))
+
+
+def save_membership(db, version, changes, clusters, members):
+    for table in ("fire_event_clusters", "fire_event_members"):
+        db.execute(f"DELETE FROM {table} WHERE event_id = ANY(%s)", (sorted(changes),))
+    with db.cursor().copy("COPY fire_event_clusters (parameter_version, cluster_key, event_id) FROM STDIN") as stream:
+        for event_id, group_key in sorted(changes.items()):
+            if group_key is not None:
+                for row in clusters[group_key]:
+                    stream.write_row((version, row["cluster_key"], event_id))
+    with db.cursor().copy("COPY fire_event_members FROM STDIN") as stream:
+        for event_id, group_key in sorted(changes.items()):
+            if group_key is not None:
+                for m in members[group_key]:
+                    stream.write_row((version, m["root_id"], m["root_at"], m["detection_id"], m["observed_at"], event_id))
+
+
+def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence, as_of):
+    clusters, members, coarse = evidence
+    survivors, parts = identity_claims(prior, groups, overlaps)
+    chosen, allocations = allocate_groups(db, version, groups, members, survivors, prior)
+    group_for = {event_id: key for key, event_id in chosen.items()}
+
+    edges, redirects, split_ids, merge_ids = set(), {}, set(), set()
+    for event_id, match in parts.items():
+        targets = [chosen[key] for key in match]
+        if event_id not in group_for:
+            redirects[event_id] = targets[0]
+            edges.add((event_id, targets[0], "merge"))
+            merge_ids.update((event_id, targets[0]))
+        if len(targets) > 1:
+            edges.update((event_id, target, "split") for target in targets)
+            split_ids.update([event_id, *targets])
+
+    # Release changing group keys before claiming them, including when two
+    # predecessor groups exchange keys. No observer sees these intermediate writes.
+    changing = [event_id for event_id, row in prior.items()
+                if row["group_key"] is not None and row["group_key"] != group_for.get(event_id)]
+    db.execute("UPDATE fire_events SET group_key = NULL, next_status_at = NULL WHERE event_id = ANY(%s)", (changing,))
+    with db.cursor() as cursor:
+        cursor.executemany("""
+            INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
+            VALUES (%s, %s, %s, 1)
+        """, [(event_id, version, key) for event_id, key in sorted(allocations.items())])
+
+    revisions, membership_changes = {}, {}
+    for event_id in sorted(prior.keys() | group_for.keys()):
+        key, old = group_for.get(event_id), prior.get(event_id)
+        merge_target = redirects.get(event_id)
+        watermark = {"parameter_version": version, "algorithm": "fire-event-v1",
+                     "link_days": link_inputs[key if key is not None else old["group_key"]]}
+        footprint_key = None
+        next_status = None
+        membership_key = None
+        if key is None:
+            summary = {"lineage_state": "merged", "merged_into": merge_target} if merge_target else {
+                "lineage_state": "withdrawn"}
+        else:
+            status, next_status, watermark["delivery_passes"] = coverage(db, clusters[key], members[key], as_of)
+            summary, footprint = event_attributes(groups[key], clusters[key], members[key], coarse[key], status)
+            footprint_key = digest(footprint)
+            membership_key = digest([[c["cluster_key"] for c in clusters[key]], [
+                [m["root_id"], m["root_at"], m["detection_id"], m["observed_at"]] for m in members[key]]])
+            if old is None or old["footprint_key"] != footprint_key:
+                db.execute("""
+                    INSERT INTO fire_event_footprints VALUES (%s, ST_GeomFromEWKB(decode(%s, 'hex')))
+                    ON CONFLICT DO NOTHING
+                """, (footprint_key, footprint))
+            watermark.update(group_key=key, membership_hash=membership_key)
+        watermark["as_of"] = as_of.isoformat()
+        if membership_key != (old["membership_key"] if old else None):
+            membership_changes[event_id] = key
+
+        lineage_changed = event_id in split_ids or event_id in merge_ids
+        fields = revision_fields(old, summary, footprint_key, lineage_changed)
+        revision = old["current_revision"] if old else 1
+        if fields:
+            if event_id in merge_ids:
+                reason = "merge"
+            elif event_id in split_ids:
+                reason = "split"
+            elif old is None:
+                reason = "initial"
+            elif fields == ["status"]:
+                reason = "coverage"
+            elif (key is not None and old["group_key"] is not None and
+                  overlaps[event_id][key] == old["summary"]["viirs_count"] < summary["viirs_count"]):
+                reason = "late_data"
+            else:
+                reason = "correction"
+            revisions[event_id] = append_revision(db, event_id, old, summary, footprint_key, fields, reason, watermark)
+            revision = revisions[event_id][0]
+        db.execute("""
+            UPDATE fire_events SET group_key = %s, current_revision = %s, merged_into = %s,
+                                   next_status_at = %s, membership_key = %s WHERE event_id = %s
+        """, (key, revision, merge_target, next_status, membership_key, event_id))
+    if membership_changes:
+        save_membership(db, version, membership_changes, clusters, members)
+    if edges:
+        write_lineage(db, prior, revisions, edges)
+    db.execute("DELETE FROM fire_event_dirty_groups WHERE parameter_version = %s AND group_key = ANY(%s)",
+               (version, sorted(keys)))
+    return len(revisions)
+
+
+def enqueue_status(db, version, as_of):
+    db.execute("""
+        INSERT INTO fire_event_dirty_groups (parameter_version, group_key)
+        SELECT e.parameter_version, e.group_key FROM fire_events e
+        WHERE parameter_version = %s AND next_status_at <= %s
+          AND NOT EXISTS (SELECT FROM fire_event_dirty_groups q
+                          WHERE (q.parameter_version, q.group_key) = (e.parameter_version, e.group_key))
+        ORDER BY next_status_at, group_key LIMIT %s ON CONFLICT DO NOTHING
+    """, (version, as_of, BATCH_SIZE))
+
+
+def drain_batch(db, version, parameters, as_of, *, reverse=False):
+    direction = "DESC" if reverse else "ASC"
+    seeds = {row["group_key"] for row in db.execute(f"""
+        SELECT group_key FROM fire_event_dirty_groups WHERE parameter_version = %s AND ready_at <= %s
+        ORDER BY ready_at {direction}, group_key {direction} LIMIT %s
+    """, (version, as_of, BATCH_SIZE))}
+    if not seeds:
+        return False
+    keys, prior, groups, overlaps = neighborhood(db, version, seeds)
+    checkpoints = link_checkpoints(db, version, scope_days(prior, groups, parameters))
+    evidence = load_evidence(db, version, groups)
+    clusters, members, _ = evidence
+    claimed = {key for matches in overlaps.values() for key in matches}
+    ready, ready_ids, link_inputs, deferred = set(), set(), {}, defaultdict(set)
+    for component, ids in affected_components(keys, prior, overlaps):
+        current = {key: groups[key] for key in component & groups.keys()}
+        day_rows = [checkpoints[day] for day in sorted(scope_days({i: prior[i] for i in ids}, current, parameters))]
+        pending = any(row["input_revision"] != row["linked_revision"] or row["needs_link"]
+                      or (row["linked"] and not row["coarse_token"]) for row in day_rows)
+        incomplete = any(len(members[key]) != g["viirs_count"] or len(clusters[key]) != g["pass_count"]
+                         for key, g in current.items())
+        # A new group seals on the complete linked inputs after delivery grace.
+        # Existing IDs can reconcile as soon as their linked inputs settle.
+        deadline = max((g["last_observed_at"] + LIVE_GRACE for key, g in current.items() if key not in claimed),
+                       default=as_of)
+        if pending or incomplete or deadline > as_of:
+            deferred[max(as_of + RETRY, deadline)].update(seeds & component)
+            continue
+        watermark = [[row["day"].isoformat(), row["linked_revision"], row["coarse_token"]]
+                     for row in day_rows if row["linked"]]
+        link_inputs.update(dict.fromkeys(component, watermark))
+        ready.update(component)
+        ready_ids.update(ids)
+    for deadline, component in deferred.items():
+        db.execute("""
+            UPDATE fire_event_dirty_groups SET ready_at = %s
+            WHERE parameter_version = %s AND group_key = ANY(%s)
+        """, (deadline, version, sorted(component)))
+    if not ready:
+        return 0
+    return reconcile(db, version, ready, {key: prior[key] for key in ready_ids},
+                     {key: groups[key] for key in ready & groups.keys()},
+                     {key: overlaps[key] for key in ready_ids}, link_inputs, evidence, as_of)
+
+
+def process_batch(db, version, parameters, *, as_of=None):
+    with db.transaction():
+        transaction_settings(db)
+        if not db.execute("SELECT pg_try_advisory_xact_lock(%s) AS ok", (LOCK,)).fetchone()["ok"]:
+            return None
+        as_of = as_of or db.execute("SELECT transaction_timestamp() AS now").fetchone()["now"]
+        enqueue_status(db, version, as_of)
+        return drain_batch(db, version, parameters, as_of)
+
+
+def enqueue_day(db, version, day, *, refresh=False):
+    with db.transaction():
+        queued = db.execute("""
+            INSERT INTO fire_event_dirty_groups (parameter_version, group_key)
+            SELECT g.parameter_version, g.group_key FROM fire_provisional_groups g
+            WHERE g.parameter_version = %s AND g.first_observed_at >= %s AND g.first_observed_at < %s
+              AND (%s OR NOT EXISTS (SELECT FROM fire_event_backfill_days b
+                                     WHERE (b.parameter_version, b.day) = (%s, %s)))
+            ORDER BY g.group_key ON CONFLICT (parameter_version, group_key) DO UPDATE
+            SET ready_at = excluded.ready_at, generation = excluded.generation WHERE %s
+        """, (version, as_datetime(day), as_datetime(day + DAY), refresh, version, day, refresh)).rowcount
+        checkpointed = db.execute("""
+            INSERT INTO fire_event_backfill_days VALUES (%s, %s) ON CONFLICT DO NOTHING
+        """, (version, day)).rowcount
+        return queued if refresh else checkpointed
+
+
+def connect():
+    url = os.getenv("FIMRA_DATABASE_URL")
+    if not url:
+        raise ValueError("Set the dedicated event worker FIMRA_DATABASE_URL")
+    return psycopg.connect(url, row_factory=dict_row, autocommit=True, application_name="fimra-fire-events",
+                           connect_timeout=10)
+
+
+def run_batch(db, version, parameters):
+    try:
+        return process_batch(db, version, parameters)
+    except (psycopg.errors.SerializationFailure, psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable):
+        return None
+
+
+def backfill(db, version, parameters, start, end, pause, *, refresh=False):
+    for day in utc_days(start, end):
+        seeded = enqueue_day(db, version, day, refresh=refresh)
+        changed = 0
+        while True:
+            result = run_batch(db, version, parameters)
+            if result is False:
+                break
+            if result is None:
+                time.sleep(pause)
+            else:
+                changed += result
+        if seeded or changed:
+            LOGGER.info("Checkpointed UTC day %s (%s revisions)", day, changed)
+            time.sleep(pause)
+    pending = db.execute("""
+        SELECT EXISTS (
+            SELECT FROM fire_event_dirty_groups q JOIN fire_provisional_groups g USING (parameter_version, group_key)
+            WHERE q.parameter_version = %s AND g.first_observed_at >= %s AND g.first_observed_at < %s
+              AND g.last_observed_at + %s <= now()
+        ) AS pending
+    """, (version, as_datetime(start), as_datetime(end), LIVE_GRACE)).fetchone()["pending"]
+    if pending:
+        raise ValueError("Eligible archive groups are pending. Finish the upstream link replay and repeat backfill")
+
+
+def watch(version):
+    while True:
+        try:
+            with connect() as db:
+                parameters = parameters_for(db, version)
+                today = datetime.now(UTC).date()
+                for day in utc_days(today - 3 * DAY, today + DAY):
+                    enqueue_day(db, version, day)
+                for _ in range(8):
+                    result = run_batch(db, version, parameters)
+                    if result is False or result is None:
+                        break
+                    if result:
+                        LOGGER.info("Committed %s event revisions", result)
+        except psycopg.Error as error:
+            LOGGER.error("Event database error (%s)", error.sqlstate or type(error).__name__)
+        except ValueError as error:
+            LOGGER.error("Event worker paused (%s)", error)
+        time.sleep(LIVE_INTERVAL)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    commands.add_parser("watch")
+    for mode in ("backfill", "validate"):
+        command = commands.add_parser(mode)
+        command.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
+        command.add_argument("--to", dest="end", required=True, type=date.fromisoformat)
+        if mode == "backfill":
+            command.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
+            command.add_argument("--refresh", action="store_true",
+                                 help="recheck already checkpointed UTC days for late pass evidence")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    version = os.getenv("FIMRA_FIRE_TRACKING_VERSION") or VERSION
+    try:
+        if args.mode == "watch":
+            watch(version)
+        else:
+            if args.start >= args.end or args.end > datetime.now(UTC).date() + DAY:
+                parser.error("Choose a nonempty UTC range through at most the current day")
+            use_backfill_timeout()
+            with connect() as db:
+                parameters = parameters_for(db, version)
+                if args.mode == "backfill":
+                    if not math.isfinite(args.pause_seconds) or args.pause_seconds < BACKFILL_PAUSE:
+                        parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
+                    backfill(db, version, parameters, args.start, args.end, args.pause_seconds, refresh=args.refresh)
+                else:
+                    from validate_fire_events import validate
+                    print(validate(db, version, parameters, args.start, args.end))
+    except psycopg.Error as error:
+        LOGGER.error("Event database error (%s)", error.sqlstate or type(error).__name__)
+        return 1
+    except ValueError as error:
+        LOGGER.error("Event worker stopped (%s)", error)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
