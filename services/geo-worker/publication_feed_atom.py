@@ -49,10 +49,11 @@ def atom_entries(db, root, current, cutoff):
             event_id = row["event_id"]
             if event_id not in current:
                 continue
-            core = read_json(root / detail_url(current[event_id][1], event_id))
+            path = detail_url(current[event_id][1], event_id)
+            core = read_json(root / path)
             if core["tier"] not in ("tracked", "large") or not start <= datetime.fromisoformat(core["last_seen"]) <= cutoff:
                 continue
-            entries.append((event_id, core["tier"], core["district_name"], core["state_name"], row["recorded_at"]))
+            entries.append((event_id, core["tier"], core["district_name"], core["state_name"], path, row["recorded_at"]))
             if len(entries) == LIMIT:
                 break
     return entries
@@ -72,12 +73,12 @@ def atom_bytes(entries, cutoff):
     ET.SubElement(feed, "link", rel="self", href=DATA + PATH, type="application/atom+xml")
     ET.SubElement(feed, "link", rel="alternate", href=SITE + "/map/")
     ET.SubElement(feed, "link", rel="related", href=RIGHTS_URL, title="Data sources and credits")
-    for event_id, tier, district, state, recorded in entries:
+    for event_id, tier, district, state, path, recorded in entries:
         entry = ET.SubElement(feed, "entry")
         add(entry, "id", SITE + "/fires/?id=" + event_id)
         location = f" in {district} district" if district else f" in {state}" if state else ""
         add(entry, "title", f"New {tier} fire{location}")
         add(entry, "updated", utc_text(recorded))
         add(entry, "summary", "Based on satellite observations. " + NOTICE)
-        ET.SubElement(entry, "link", rel="alternate", href=SITE + "/fires/?id=" + event_id)
+        ET.SubElement(entry, "link", rel="alternate", href=DATA + path, type="application/json")
     return ET.tostring(feed, encoding="utf-8", xml_declaration=True) + b"\n"

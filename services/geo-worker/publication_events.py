@@ -355,8 +355,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             contexts = read_context(db, [row["event_id"] for row in active], context_version)
             tokens = {row["event_id"]: digest([row["sequence"], row["input_digest"], contexts.get(row["event_id"])])
                       for row in active}
-            reusable = {event_id: saved[1:] for event_id, token in tokens.items()
-                        if (saved := prior.get(event_id)) and saved[0] == token}
+            reusable = {event_id: (saved[1], saved[2], saved[4], saved[5]) for event_id, token in tokens.items()
+                        if (saved := prior.get(event_id)) and saved[3] == token}
             changed = [row for row in active if row["event_id"] not in reusable]
             details = read_detail_rows(db, [row["event_id"] for row in changed])
             keys = {row["footprint_key"] for row in changed}
@@ -402,7 +402,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     key = objects.add(files)
 
                 public[event_id] = key
-                cached[event_id] = [tokens[event_id], key, location, sorted(used), sorted(years)]
+                # The change feed reads the sequence and object key from this entry.
+                cached[event_id] = [row["sequence"], key, location, tokens[event_id], sorted(used), sorted(years)]
                 sources.update(used)
                 sentinel_years.update(years)
                 if core["tier"] != HEAT and cutoff - timedelta(days=7) <= seen <= cutoff:

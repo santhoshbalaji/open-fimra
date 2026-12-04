@@ -1481,7 +1481,8 @@ or a publication restore without the previous feed state.
 Subscribe to `/published/events/changes/summary.atom` for up to 20 newly
 notable fires recorded and observed in the past seven days. The catalogue's
 tree-cover and fixed-heat checks apply. Each fire keeps the same Atom ID,
-including when additional observations arrive.
+including when additional observations arrive. Entry links point to the
+published JSON event record.
 
 For an existing event catalogue, reapply the updated
 `event-publisher-grants.sql` using the command above before restarting the
