@@ -13,7 +13,10 @@ import psycopg
 from psycopg.rows import dict_row
 from shapely import from_wkb
 
-from fire_clusters import BACKFILL_PAUSE, DAY, LIVE_INTERVAL, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings, utc_days
+from fire_clusters import (
+    BACKFILL_PAUSE, DAY, LIVE_INTERVAL, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings,
+    use_backfill_timeout, utc_days,
+)
 from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
 from publication_rows import LINK_WINDOW, as_datetime, settings
 from tracking_geometry import projected
@@ -309,6 +312,7 @@ def main():
                 parser.error("Choose a nonempty UTC archive range through at most the current day")
             if not math.isfinite(args.pause_seconds) or args.pause_seconds < BACKFILL_PAUSE:
                 parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
+            use_backfill_timeout()
             with connect() as db:
                 parameters = parameters_for(db, version)
                 for coarse in (False, True):
