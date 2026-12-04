@@ -22,19 +22,25 @@ type cached struct {
 	data decoded
 }
 
+type Receipt struct {
+	ObjectKey, Footprint string
+	Start, End           time.Time
+	HasFire              bool
+}
+
 func NewClient(httpClient *http.Client) *Client {
 	return &Client{http: httpClient, cache: make(map[string]cached)}
 }
 
 // Fetch lists the rolling observation window and shares the downloads between
 // workspaces. Call it serially on a given Client.
-func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time, boxes []firms.Bounds) ([][]firms.Observation, error) {
+func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time, boxes []firms.Bounds) ([][]firms.Observation, []Receipt, error) {
 	objects, err := list(ctx, c.http, sat, start, end)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(objects) == 0 {
-		return nil, fmt.Errorf("%s bucket has no granules in the observation window", sat.Code)
+		return nil, nil, fmt.Errorf("%s bucket has no granules in the observation window", sat.Code)
 	}
 	results := make([]cached, len(objects))
 	var group errgroup.Group
@@ -65,9 +71,14 @@ func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time,
 		}
 	}
 	byWorkspace := make([][]firms.Observation, len(boxes))
+	var receipts []Receipt
 	for i, result := range results {
+		g := objects[i]
 		if result.data.box != nil || result.data.pixelsRead {
-			c.cache[objects[i].Key] = result
+			c.cache[g.Key] = result
+		}
+		if result.data.pixelsRead && result.data.wkt != "" && result.data.covers(boxes) {
+			receipts = append(receipts, Receipt{g.Key, result.data.wkt, g.Start, g.End, len(result.data.pixels) > 0})
 		}
 		for _, pixel := range result.data.pixels {
 			for w, box := range boxes {
@@ -77,5 +88,5 @@ func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time,
 			}
 		}
 	}
-	return byWorkspace, fetchErr
+	return byWorkspace, receipts, fetchErr
 }

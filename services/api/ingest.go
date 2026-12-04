@@ -43,6 +43,7 @@ type ingestRun struct {
 	WorkspaceOnly bool
 	// Successful objects from a multipart poll can be ingested despite a fetch error.
 	AllowPartial bool
+	granules     *[]fireGranule
 	// apply lets a scan feed commit its manifest, including valid empty scans, with its records.
 	apply func(context.Context, pgx.Tx, int64, *ingestCounts) (*time.Time, error)
 }
@@ -117,7 +118,8 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 		}
 	}
 	var bySatellite []byte
-	if err == nil || (run.AllowPartial && (run.apply != nil || len(observations) > 0) && ctx.Err() == nil) {
+	hasGranules := !workspaceMatching(ctx) && run.granules != nil && len(*run.granules) > 0
+	if err == nil || (run.AllowPartial && (run.apply != nil || len(observations) > 0 || hasGranules) && ctx.Err() == nil) {
 		status := "succeeded"
 		var message *string
 		if readErr != nil {
@@ -143,6 +145,11 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 			} else if workspaceMatching(ctx) && counts.Inserted > counts.Linked {
 				if _, err := tx.Exec(ctx, "INSERT INTO detection_match_runs (ingest_run_id) VALUES ($1)", id); err != nil {
 					return fmt.Errorf("queue workspace matching: %w", err)
+				}
+			}
+			if hasGranules {
+				if err := storeFireGranules(ctx, tx, run, timing.fetchedAt); err != nil {
+					return err
 				}
 			}
 			_, err := tx.Exec(ctx, `

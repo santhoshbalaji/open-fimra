@@ -24,27 +24,32 @@ func intersects(a, b bounds) bool {
 
 var polygonWKT = regexp.MustCompile(`(?i)^POLYGON\s*\(\s*\(([0-9 .,eE+\-]+)\)\s*\)$`)
 
-func footprint(attrs api.AttributeMap) *bounds {
+func footprint(attrs api.AttributeMap) (*bounds, string) {
 	value, _ := attrs.Get("geospatial_bounds")
 	wkt, _ := value.(string)
 	match := polygonWKT.FindStringSubmatch(strings.TrimSpace(wkt))
 	if match == nil {
-		return nil
+		return nil, ""
 	}
 	box := bounds{West: 180, South: 90, East: -180, North: -90}
 	vertices := strings.Split(match[1], ",")
 	if len(vertices) < 4 {
-		return nil
+		return nil, ""
 	}
-	for _, vertex := range vertices {
+	var first, last [2]float64
+	for i, vertex := range vertices {
 		xy := strings.Fields(vertex)
 		if len(xy) != 2 {
-			return nil
+			return nil, ""
 		}
 		lon, xerr := strconv.ParseFloat(xy[0], 64)
 		lat, yerr := strconv.ParseFloat(xy[1], 64)
 		if xerr != nil || yerr != nil || math.Abs(lon) > 180 || math.Abs(lat) > 90 {
-			return nil
+			return nil, ""
+		}
+		last = [2]float64{lon, lat}
+		if i == 0 {
+			first = last
 		}
 		box.West, box.East = min(box.West, lon), max(box.East, lon)
 		box.South, box.North = min(box.South, lat), max(box.North, lat)
@@ -52,14 +57,19 @@ func footprint(attrs api.AttributeMap) *bounds {
 	// The coordinates are rounded and the edges are sampled. For polar or
 	// dateline-crossing swaths, fall back to the actual fire points.
 	if box.East-box.West >= 180 || box.North > 65 || box.South < -65 {
-		return nil
+		return nil, ""
+	}
+	if first != last {
+		vertices = append(vertices, vertices[0])
 	}
 	const padding = 0.25
-	return &bounds{West: box.West - padding, East: box.East + padding, South: box.South - padding, North: box.North + padding}
+	return &bounds{West: box.West - padding, East: box.East + padding, South: box.South - padding, North: box.North + padding},
+		"POLYGON((" + strings.Join(vertices, ",") + "))"
 }
 
 type decoded struct {
 	box    *bounds
+	wkt    string
 	pixels []firms.Observation
 	// A swath outside the current areas may need decoding if the areas change.
 	pixelsRead bool
@@ -77,7 +87,7 @@ func readPixels(file api.ReadSeekerCloser, g granule, sat Satellite, boxes []bou
 		return decoded{}, err
 	}
 	defer group.Close()
-	data.box = footprint(group.Attributes())
+	data.box, data.wkt = footprint(group.Attributes())
 	if !data.covers(boxes) {
 		return data, nil
 	}

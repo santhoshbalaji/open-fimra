@@ -521,6 +521,8 @@ prefix with these commands. Use intervals of up to 31 days for archive runs.
 | `python fire_passes.py refresh --from 2024-01-01 --to 2024-01-08` | Fill the inventory for an archive interval using stored GP. |
 | `python fire_passes.py predict --from 2024-01-01 --to 2024-01-02 --point 81.335 20.455` | Predict scan windows at a WGS 84 point given as longitude then latitude. Use `--h3 CELL` for an H3 cell centre. |
 | `python fire_passes.py validate --from 2024-01-01 --to 2024-01-02 --limit-per-source 5000` | Report match rates and time offsets for sampled installation FIRMS and NOAA NODD detections. |
+| `python fire_passes.py refresh-delivery --from 2024-01-01 --to 2024-01-02` | Reconcile delivery for passes already inventoried in an archive interval. |
+| `python fire_passes.py validate-delivery --from 2024-01-01 --to 2024-01-02` | Report receipt shares, missed and pending counts, and arrival delays over a past interval. |
 
 The current endpoint serves the latest GP set. The nearest stored epoch
 drives each predicted orbit. Elements within three days of the scan time
@@ -574,6 +576,36 @@ the interval up to the configured limit per source.
 For local tests on the migrated worktree database, run `make pass-inventory-test`
 with `PASS_PYTHON` set to a Python environment with the pinned `sgp4`, `h3`,
 `shapely` and `psycopg[binary]` versions from `requirements.lock`.
+
+### Pass delivery and location evidence
+
+Migration 00055 adds private granule receipts and one delivery row per pass,
+source and product. Rebuild `public-api` and `public-overpasses` together to
+enable receipt capture and reconciliation. The worker reconciles delivery
+alongside its rolling inventory every 30 minutes. After an older FIRMS
+backfill, run `refresh-delivery` for the affected inventory interval. A
+historical `refresh` also reconciles delivery for its predicted passes.
+
+NOAA NODD and CDSE use successfully read sparse granules and their native
+footprints, including granules with zero fire pixels. Older detections can
+still provide positive evidence. FIRMS reports successful sparse area
+responses from the standard public ingest bounds. NRT responses must cover
+the scan window and arrive after the four-hour grace. A standard-processing
+backfill for the whole window supplies archive evidence. It can fill a
+missing pass while the product's 180-day reporting grace is still open.
+Initial NODD and CDSE grace periods are two and four hours respectively.
+The delivery report uses fresh regional predictions and shows first local
+ingest delays relative to regional pass exit. FIRMS responses without
+granule or detection timing have a separate count.
+
+The internal Python interface is `fire_pass_evidence.expected_passes`.
+It accepts a WGS 84 Shapely point or small polygon, a UTC time range and an
+evidence cutoff. Each physical pass appears once with its product receipts,
+local scan window, element confidence, evidence status and cloud state.
+Polygon windows are rounded to the 20-second swath grid. The live deadline
+uses the last live product's grace. Cloud is unknown. The wording helpers
+count fresh passes after the live deadline and supply plural keys for a
+future Hindi translation.
 
 ## Publishing
 
