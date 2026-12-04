@@ -10,6 +10,18 @@ from urllib.request import urlopen
 
 BUCKET = "https://copernicus-dem-90m.s3.eu-central-1.amazonaws.com"
 TILE = re.compile(r"Copernicus_DSM_COG_30_([NS])(\d{2})_00_([EW])(\d{3})_00_DEM")
+DEM_LICENCE = (
+    "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/"
+    "copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19"
+)
+DEM_CREDIT = (
+    "produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and "
+    "Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
+)
+DEM_NOTICE = (
+    "The organisations in charge of the Copernicus programme by law or by delegation do not incur "
+    "any liability for any use of the Copernicus WorldDEM™-90"
+)
 
 
 def tile_names(index, bounds):
@@ -47,12 +59,17 @@ def download(url, target):
                 temporary.unlink(missing_ok=True)
 
 
-def dem_tiles(cache, bounds):
+def tile_inventory(cache, bounds):
     cache.mkdir(parents=True, exist_ok=True)
     index = download(f"{BUCKET}/tileList.txt", cache / "tileList.txt")
     names = sorted(set(tile_names(index.read_text(), bounds)))
     if not names:
         raise ValueError("No Copernicus DEM tiles intersect the requested bounds")
+    return index, names
+
+
+def dem_tiles(cache, bounds):
+    _, names = tile_inventory(cache, bounds)
 
     def get(name):
         return download(f"{BUCKET}/{name}/{name}.tif", cache / f"{name}.tif")

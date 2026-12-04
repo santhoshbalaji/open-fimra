@@ -354,8 +354,9 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 | NOAA VIIRS via NOAA Open Data Dissemination (NODD) | Public domain | Detections and derived products with source credit |
 | Copernicus Sentinel | Free to use with attribution | Modified output with the credit “Contains modified Copernicus Sentinel data” |
 | CelesTrak General Perturbations (GP) | [CelesTrak Usage Policy](https://celestrak.org/usage-policy.php). Request compressed CSV for current GP, cache it locally and allow at least two hours between requests for the same data. Use the [historical request form](https://celestrak.org/NORAD/archives/request.php) for archive imports. | Store elements with provenance and derive private pass predictions. Keep raw elements and predictions out of public outputs in this slice. |
+| Copernicus DEM GLO-90 | [Copernicus DEM GLO-30/GLO-90 licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19) | Relief and derived terrain metrics with the WorldDEM-90 attribution and liability notice recorded in the reference manifest |
 | EUMETSAT LSA SAF | CC BY 4.0 | Permitted products and derivatives with attribution. Add Meteosat after the initial setup. |
-| ESA WorldCover | CC BY 4.0 | Tree-cover fractions and derived products with attribution |
+| ESA WorldCover 2021 v200 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Tree-cover and land-cover class fractions with attribution to the ESA WorldCover project and credit for the modified Copernicus Sentinel data |
 | Natural Earth physical vectors | Public domain | Land, coastline, water features and physical labels |
 | NOAA NCEI ETOPO | CC0 1.0 | Derived hillshade with source credit |
 | OpenStreetMap | ODbL | Use in the basemap with attribution and follow ODbL share-alike requirements for derived databases |

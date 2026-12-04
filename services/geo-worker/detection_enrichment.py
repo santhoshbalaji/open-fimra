@@ -5,7 +5,7 @@ import json
 import math
 import os
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -16,6 +16,8 @@ from psycopg.rows import dict_row
 
 from admin_assignment import admin_available, assign_admin_day
 from calibrate_tree_cover import calibrate
+from context_raster import ContextRasters
+from detection_context import DEFAULT_RATE, LIVE_BATCH_SIZE, backfill, live_batch
 from fixed_heat import find_sites
 from footprint_raster import NODATA, SHARE_METHOD, TREE, tree_cover_share
 from pixel_footprints import (
@@ -290,7 +292,15 @@ def run_once(conn, args):
 
 
 def watch(conn, args):
+    with ExitStack() as resources:
+        context = (resources.enter_context(ContextRasters(args.reference_dir, args.context_version))
+                   if args.context_version else None)
+        watch_batches(conn, args, context)
+
+
+def watch_batches(conn, args, context):
     current_path, raster = None, None
+    next_context_batch = 0
     try:
         while True:
             # Yield the lock between batches so operators can run calibration.
@@ -309,10 +319,20 @@ def watch(conn, args):
                              if admin_available(conn, args.admin_version) else None)
                     threshold = active_threshold(conn, current)
                     shares = share_batch(conn, raster, current, threshold, args.batch_size)
+                    contextualized = 0
+                    if context is not None and time.monotonic() >= next_context_batch:
+                        started = time.monotonic()
+                        contextualized = live_batch(conn, context, args.context_version, min(args.batch_size, LIVE_BATCH_SIZE))
+                        next_context_batch = started + contextualized / args.context_rate
+                    if contextualized:
+                        print(f"Processed {contextualized:,} live footprint contexts ({args.context_version})", flush=True)
                     if bootstrap or footprints or shares or admin is not None:
                         if bootstrap or footprints or shares or admin:
                             print(f"Enriched {footprints:,} footprints and {shares:,} shares ({current}), "
                                   f"{admin or 0:,} administrative assignments", flush=True)
+                        continue
+                    if next_context_batch > time.monotonic():
+                        time.sleep(max(0, next_context_batch - time.monotonic()))
                         continue
             time.sleep(30)
     finally:
@@ -346,11 +366,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-size", type=bounded_int(1, 5000), default=1000)
     parser.add_argument("--reference-dir", default=os.environ.get("FIMRA_REFERENCE_DIR"))
+    parser.add_argument("--context-rate", type=bounded_int(1, 1000),
+                        default=os.environ.get("FIMRA_CONTEXT_RATE", str(DEFAULT_RATE)),
+                        help="cap footprint context work in rows per second")
     parser.set_defaults(admin_version=os.environ.get("FIMRA_ADMIN_SOURCE_VERSION"))
+    parser.set_defaults(context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION"))
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("footprints", help="store new and historical satellite footprints")
     commands.add_parser("shares", help="update tree-cover shares and classifications for the current versions")
     commands.add_parser("admin", help="assign new and historical hotspots for the pinned administrative version")
+    context = commands.add_parser("context", help="backfill the pinned footprint context reference")
+    context.add_argument("--refresh-fixed-heat", action="store_true", help="also refresh distances for changed reviews")
+    context.add_argument("--max-rows", type=bounded_int(1, 100_000_000), help="scan at most this many footprints")
     commands.add_parser("watch", help="process new detections and changes to reference or threshold versions")
     report = commands.add_parser("calibrate", help="report FIRMS standard-processing threshold candidates")
     fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
@@ -367,6 +394,8 @@ def main():
     args = parser.parse_args()
     if args.command not in ("footprints", "admin") and not args.reference_dir:
         parser.error("set FIMRA_REFERENCE_DIR or pass --reference-dir")
+    if args.command == "context" and not args.context_version:
+        parser.error("set FIMRA_CONTEXT_REFERENCE_VERSION")
     if args.command in ("calibrate", "fixed-heat") and args.start >= args.until:
         parser.error("--until must be after --from")
     if args.command == "fixed-heat" and ((args.until - args.start).days < 330 or len(set(args.off_season_months)) < 3):
@@ -378,6 +407,10 @@ def main():
                              options="-c TimeZone=UTC", row_factory=dict_row, connect_timeout=5) as conn:
             if args.command == "watch":
                 watch(conn, args)
+            elif args.command == "context":
+                with ContextRasters(args.reference_dir, args.context_version) as rasters:
+                    backfill(conn, rasters, args.context_version, args.batch_size, args.context_rate,
+                             refresh_fixed_heat=args.refresh_fixed_heat, max_rows=args.max_rows)
             else:
                 with job_lock(conn, wait=True):
                     run_once(conn, args)

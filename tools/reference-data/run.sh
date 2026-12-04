@@ -25,6 +25,10 @@ case "$1" in
         mode=ro
         docker_args+=(--network none --read-only)
         ;;
+    context)
+        : "${CONTEXT_VERSION:?Set CONTEXT_VERSION to a new footprint-context reference version}"
+        mode=rw
+        ;;
     terrain)
         : "${TERRAIN_VERSION:?Set TERRAIN_VERSION to a new terrain version}"
         : "${REF_VERSION:?Set REF_VERSION to the source reference version}"
@@ -52,7 +56,11 @@ case "$1" in
         ;;
     *) exit 2 ;;
 esac
-if [[ -n "${REF_VERSION:-}" ]]; then
+script=reference.py
+if [[ "$1" == context ]]; then
+    script=context_reference.py
+    args=(--version "$CONTEXT_VERSION" --terrain-version "${TERRAIN_VERSION:-india-v1}" "${@:2}")
+elif [[ -n "${REF_VERSION:-}" ]]; then
     args+=(--version "$REF_VERSION")
 fi
 root=$(cd "$root" && pwd -P)
@@ -65,4 +73,4 @@ exec docker run "${docker_args[@]}" \
     -e PYTHONDONTWRITEBYTECODE=1 -e OPENBLAS_NUM_THREADS=1 \
     -e FIMRA_INGEST_BOUNDS -e FIMRA_REFERENCE_ROOT=/reference \
     -v "$pipeline:/tool:ro" -v "$root:/reference:$mode" \
-    --entrypoint python "$REFERENCE_IMAGE" /tool/reference.py "${args[@]}"
+    --entrypoint python "$REFERENCE_IMAGE" "/tool/$script" "${args[@]}"
