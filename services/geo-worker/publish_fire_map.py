@@ -19,6 +19,7 @@ from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
 from publication_areas import AREA_SCHEMA, place_registry, write_areas
 from publication_events import build_events, expired_event_objects
+from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
 from publication_formats import (
     FILES,
@@ -211,7 +212,7 @@ def prune(root, latest, keep):
     versions = root / "v"
     retained = retained_versions(root, latest, keep)
     paths = set()
-    event_catalogues = set()
+    feed_objects, event_catalogues = retained_feed(root)
     for version in retained:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
@@ -220,7 +221,8 @@ def prune(root, latest, keep):
             event_catalogues.add(state["event_catalogue"])
     expired = [directory for directory in versions.iterdir()
                if directory not in retained and (directory / ".state.json").is_file()]
-    expired.extend(expired_event_objects(versions, event_catalogues))
+    expired.extend(path for path in expired_event_objects(versions, event_catalogues)
+                   if path.name not in feed_objects)
     if expired:
         with tempfile.TemporaryDirectory(prefix="stage-prune-", dir=root / ".publisher") as trash:
             for directory in expired:
@@ -315,17 +317,19 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
         sentinel_years.update(int(year) for (year,) in area_cache.execute(
             "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
-        event_pointer, event_sources = None, None
+        event_pointer, event_sources, feed_release = None, None, None
         if publish_events:
             catalogue, event_pointer, event_sources, event_years = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
+            feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites)
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
+            promote_feed(root, feed_release)
             prune(root, previous, keep)
             return previous
         version = cutoff.strftime("%Y%m%dT%H%M%SZ") + "-" + digest([cycle, previous])[:20]
@@ -411,6 +415,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sync(root)
         if publish_events:
             event_pointer_alias(root, True)
+        promote_feed(root, feed_release)
         prune(root, version, keep)
         return version
 

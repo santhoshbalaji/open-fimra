@@ -122,6 +122,8 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		}
 		h.Set("ETag", etag)
 		switch strings.ToLower(path.Ext(name)) {
+		case ".atom":
+			h.Set("Content-Type", "application/atom+xml; charset=utf-8")
 		case ".csv":
 			h.Set("Content-Type", "text/csv; charset=utf-8")
 		case ".geojson":
