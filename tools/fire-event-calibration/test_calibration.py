@@ -247,3 +247,9 @@ class CalibrationTest(unittest.TestCase):
         self.assertEqual(result["metrics"]["utc_event"]["viirs_assigned"], result["id_churn"]["viirs"])
         self.assertEqual(result["metrics"]["delivery_event"]["viirs_assigned"], result["id_churn"]["viirs"])
         self.assertEqual(result["metrics"]["sealed_event"]["viirs_assigned"], result["sealed_churn"]["viirs"])
+        with closing(database(self.root / "acquisition.sqlite")) as db:
+            [stress] = list(replay(features, manifest, db, [config], True, 3, 12, 2, 24, 1000, 400,
+                                   sealed=True, arrival_clock="acquisition"))
+        self.assertEqual("acquisition", stress["delivery_scenario"]["arrival_clock"])
+        self.assertEqual(result["metrics"]["utc_event"]["viirs_assignment_sha256"],
+                         stress["metrics"]["utc_event"]["viirs_assignment_sha256"])

@@ -71,7 +71,7 @@ class IdentityTest(unittest.TestCase):
                 ("same-pass", "prior", 11, 29),
                 ("replaced", "old", 5, 35),
             ])
-            seal_batches(db, buffer_seconds=10)
+            self.assertEqual(seal_batches(db, buffer_seconds=10), 2)
             rows = list(db.execute("SELECT key, release_at FROM clusters ORDER BY release_at, observed, key"))
         self.assertEqual([tuple(row) for row in rows], [
             ("late-earlier", 35), ("same-pass", 35), ("first-ready", 35), ("replaced", 45),

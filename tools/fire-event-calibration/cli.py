@@ -100,8 +100,8 @@ def run_replay(args):
         raise ValueError("Select at least one parameter set")
     if len({item["version"] for item in configs}) != len(configs):
         raise ValueError("Each candidate needs a distinct parameter version")
-    if not args.arrival and (args.delay_every or args.replace_every or args.sealed):
-        raise ValueError("Delay, replacement and sealed delivery require --arrival")
+    if not args.arrival and (args.delay_every or args.replace_every or args.sealed or args.arrival_clock != "provider"):
+        raise ValueError("Delivery scenarios require --arrival")
     if args.identity_ledger and (not args.sealed or len(configs) != 1):
         raise ValueError("Use --identity-ledger with one sealed candidate")
     if args.prior_ledger and not args.identity_ledger:
@@ -138,7 +138,7 @@ def run_replay(args):
                 for result in replay(
                     features, manifest, db, configs, args.arrival, args.delay_every, args.delay_hours,
                     args.replace_every, args.replacement_hours, args.max_pass_rows, args.sample_size,
-                    sealed=args.sealed, review=review, ledger=ledger,
+                    sealed=args.sealed, review=review, ledger=ledger, arrival_clock=args.arrival_clock,
                 ):
                     version = result["parameter_set"]["version"]
                     write_json(output / f"{version}.json", result)
@@ -167,6 +167,8 @@ def main():
     run.add_argument("--identity-ledger", action="store_true", help="Retain sealed IDs across corrected snapshots")
     run.add_argument("--prior-ledger", type=Path, help="Use an existing identity ledger from a different output directory")
     run.add_argument("--arrival", action="store_true")
+    run.add_argument("--arrival-clock", choices=("provider", "acquisition"), default="provider",
+                     help="Use acquisition plus one hour to simulate delivery across an archive backfill")
     run.add_argument("--sealed", action="store_true", help="Also replay in sealed delivery batches")
     run.add_argument("--delay-every", type=integer(0, 1000000), default=0)
     run.add_argument("--delay-hours", type=integer(1, 168), default=12)

@@ -82,7 +82,7 @@ def comparison(reports):
             for order, result in report["metrics"].items()
         }
         for key in ("pass_statistics_by_region_month", "id_churn_by_region_month", "sealed_churn",
-                    "sealed_churn_by_region_month", "seal_scenario", "identity_revision"):
+                    "sealed_churn_by_region_month", "sealed_batches", "seal_scenario", "identity_revision"):
             if key in report:
                 row[key] = report[key]
         variants.append(row)

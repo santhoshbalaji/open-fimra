@@ -30,7 +30,9 @@ The small screen yielded **1,273–1,589 groups** against **1,294** with the ref
 
 ### Delivery and corrections
 
-The holdout included a deterministic 12-hour delay on roughly one in 20 rows and 24-hour replacements on roughly one in 50. In raw order, 3,421 of 15,750 assigned VIIRS observations took a different ID from UTC order. There were 396 UTC groups split and 317 delivery groups combining multiple UTC groups. With the pass grace and sealed batches, the same holdout had **0 ID changes, 0 splits and 0 combinations**. Both parameter versions share these VIIRS results.
+The holdout included a deterministic 12-hour delay on roughly one in 20 rows and 24-hour replacements on roughly one in 50. In raw order, 3,421 of 15,750 assigned VIIRS observations took a different ID from UTC order. There were 396 UTC groups split and 317 delivery groups combining multiple UTC groups. With the pass grace and sealed batches, the same holdout had **0 ID changes, 0 splits and 0 combinations**. Both parameter versions share these VIIRS results. The archived delivery-ready times span 37.1 hours, so the 63 pass keys fit inside one 72-hour batch.
+
+A second holdout replay set the initial delivery clock one hour after acquisition and kept the same injected delays and replacements. It exercised five sealed batches. Raw order renamed 1,290 of 15,750 assigned VIIRS observations (8.19%), split 144 UTC groups and combined UTC groups in 102 delivery groups. Sealed order renamed 59 (0.37%), split 5 UTC groups and combined UTC groups in 1 delivery group. Both experiments count departures from UTC grouping. Human labels are needed to classify incorrect splits and merges.
 
 The pass waits for the final usable input and at least four hours after the last observed pass evidence or the matched inventory window end. The replay buffers ready passes for up to 72 hours and orders them by acquisition inside each batch. Data spilling into later batches can still alter matches. This is a retrospective calibration experiment with a publication delay. A live release needs observed source latency and a trusted signal for pass completeness. The correction ledger retains the oldest surviving ID on a merge and retains a predecessor ID on a split only if the largest strong-VIIRS continuation is unique and carries its original anchor. The ledger works across snapshots of the same replay scope. Case adjudication is needed to estimate actual false merges.
 
@@ -45,9 +47,18 @@ The pass waits for the final usable input and at least four hours after the last
 | 23 | 1,103 | 27.8% | 0.0% |
 | Unknown | 12,933 | 20.3% | 0.0% |
 
-### March reference
+### Complete March replay
 
-The complete March `reference-v1` export contained 666,807 observations. The original replay found 211,983 sightings, 39,106 tracked fires, 3,108 large fires and 3 persistent heat sites. Coarse outcomes were 12,616 attached, 4,793 ambiguous and 27,322 unmatched. There were 2,019 dense-graph bridges, 2,355 low-confidence bridges and 83,223 unassigned low- or unknown-confidence observations. Raw order renamed 119,010 of 538,853 assigned VIIRS observations (22.09%), split 12,751 UTC events and combined UTC events in 7,782 delivery groups. All 449 pass keys were inferred from 15-minute slots.
+Both rules used the same 666,807 observations. The candidate's sealed and UTC orders had identical VIIRS assignment hashes. Both rules produced 243,295 UTC-order groups and 254,200 raw-delivery groups.
+
+| Order | Sightings | Tracked | Large | Persistent heat | Reference coarse attached / ambiguous / unmatched | Candidate coarse attached / ambiguous / unmatched |
+|---|---:|---:|---:|---:|---:|---:|
+| UTC | 198,997 | 39,937 | 4,295 | 66 | 13,085 / 4,324 / 27,322 | 12,966 / 3,457 / 28,308 |
+| Raw delivery | 211,983 | 39,106 | 3,108 | 3 | 12,616 / 4,793 / 27,322 | 12,525 / 3,898 / 28,308 |
+
+In UTC order, the candidate reduced coarse ambiguity by 867 (20.1%) with 119 fewer attachments (0.9%). Both rules logged 2,019 dense-graph bridges, 2,355 low-confidence bridges and 83,223 unassigned low- or unknown-confidence observations. All 449 pass keys were inferred from 15-minute slots. The pinned inventory path is available for future exports with matching orbit windows.
+
+Raw order renamed 119,010 of 538,853 assigned VIIRS observations (22.09%), split 12,751 UTC groups and combined UTC groups in 7,782 delivery groups. The candidate's sealed order had zero of each. The three-order candidate replay took 29 minutes and produced 400 review cases across 13 strata.
 
 ### Adjudication and seasonal validation
 

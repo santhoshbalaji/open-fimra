@@ -27,6 +27,7 @@ COARSE = {"MODIS", "SLSTR", "SEVIRI"}
 ALGORITHM = "reference-2"
 PASS_GRACE_SECONDS = 4 * 3600
 BUFFER_SECONDS = 72 * 3600
+ACQUISITION_DELIVERY_LAG_SECONDS = 3600
 EDGE_LIMIT = 1_000_000
 
 FEATURE_TABLE = """
@@ -79,7 +80,8 @@ def projected(wkb):
     return shape
 
 
-def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours, replace_every, replacement_hours):
+def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours, replace_every, replacement_hours,
+                    arrival_clock):
     root = root.resolve()
     db.executescript(FEATURE_TABLE)
     counters = Counter(exported=0, usable=0, missing_or_invalid_footprint=0, unsupported_instrument=0,
@@ -98,8 +100,13 @@ def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours
             observed = row["observed_at"].timestamp()
             delivery = row["delivered_at"].timestamp()
             initial = row["initial_delivery_at"].timestamp()
-            if initial < delivery:
+            had_replacement = initial < delivery
+            if had_replacement:
                 counters["earlier_provider_versions"] += 1
+            if arrival_clock == "acquisition":
+                replacement_lag = delivery - initial
+                initial = observed + ACQUISITION_DELIVERY_LAG_SECONDS
+                delivery = initial + replacement_lag
             selector = int(row["key"][:16], 16)
             inject_replacement = replace_every and selector % replace_every == 0
             if inject_replacement:
@@ -109,7 +116,7 @@ def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours
                 delivery += delay_hours * 3600
                 counters["injected_delays"] += 1
             footprint = to_wkb(geom)
-            if arrival_replay and (initial < row["delivered_at"].timestamp() or inject_replacement):
+            if arrival_replay and (had_replacement or inject_replacement):
                 # Stage the earlier, unready version under the same observation
                 # key. Only its final version can seal the pass.
                 replacements.append((row["key"], delivery, footprint))
@@ -337,14 +344,17 @@ def seal_batches(db, buffer_seconds=BUFFER_SECONDS):
     """Close one batch of ready passes at a time, using acquisition order inside each batch."""
     db.execute("CREATE INDEX clusters_close ON clusters (close_at, pass_key)")
     releases = []
+    batches = 0
     deadline = None
     for row in db.execute("SELECT DISTINCT close_at, pass_key FROM clusters ORDER BY close_at, pass_key"):
         if deadline is None or row["close_at"] >= deadline:
             deadline = row["close_at"] + buffer_seconds
+            batches += 1
         releases.append((deadline, row["pass_key"]))
     db.execute("CREATE INDEX clusters_pass ON clusters (pass_key)")
     db.executemany("UPDATE clusters SET release_at = ? WHERE pass_key = ?", releases)
     db.execute("CREATE INDEX clusters_release ON clusters (release_at, observed, key)")
+    return batches
 
 
 def search_clusters(db, shape, time, margin, seconds, label, where="", extra=()):
@@ -533,8 +543,10 @@ def churn(db, delivery_label):
 
 
 def replay(root, manifest, db, configs, arrival, delay_every, delay_hours,
-           replace_every, replacement_hours, max_pass_rows, sample_size, *, sealed=False, review=None, ledger=None):
-    input_stats = import_features(db, root, manifest, arrival, delay_every, delay_hours, replace_every, replacement_hours)
+           replace_every, replacement_hours, max_pass_rows, sample_size, *, sealed=False, review=None, ledger=None,
+           arrival_clock="provider"):
+    input_stats = import_features(db, root, manifest, arrival, delay_every, delay_hours, replace_every, replacement_hours,
+                                  arrival_clock)
     for config in configs:
         params = validate_config(config)
         stats = Counter(pass_keys=0, inferred_pass_keys=0, inventory_pass_keys=0, dense_graph_bridges=0,
@@ -547,7 +559,7 @@ def replay(root, manifest, db, configs, arrival, delay_every, delay_hours,
         if arrival:
             orders.append("delivery_event")
         if sealed:
-            seal_batches(db)
+            batches = seal_batches(db)
             orders.append("sealed_event")
         metrics = {}
         for label in orders:
@@ -574,7 +586,11 @@ def replay(root, manifest, db, configs, arrival, delay_every, delay_hours,
             "delivery_scenario": {"delay_every": delay_every, "delay_hours": delay_hours,
                                   "replace_every": replace_every, "replacement_hours": replacement_hours} if arrival else None,
         }
+        if arrival and arrival_clock != "provider":
+            result["delivery_scenario"]["arrival_clock"] = arrival_clock
+            result["delivery_scenario"]["acquisition_lag_hours"] = ACQUISITION_DELIVERY_LAG_SECONDS / 3600
         if sealed:
+            result["sealed_batches"] = batches
             result["sealed_churn"], result["sealed_churn_by_region_month"] = churn(db, "sealed_event")
             result["seal_scenario"] = {"pass_grace_hours": PASS_GRACE_SECONDS / 3600, "buffer_hours": BUFFER_SECONDS / 3600}
         if review:
