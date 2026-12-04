@@ -17,10 +17,10 @@ from psycopg.rows import dict_row
 from parameters import FORMAT_VERSION, REPO, canonical, config_for, digest, read_json, source_hash, write_json
 
 sys.path.insert(0, str(REPO / "services/geo-worker"))
-from publication_rows import LINK_WINDOW, SOURCES, representative_rank, satellite_name, settings
+from publication_rows import SOURCES, representative_rank, satellite_name, settings
 
 # The keyset walks UTC day ranges on the partitioned input. Limit roots before
-# expanding aliases or touching enrichment. The halo only applies to aliases.
+# expanding aliases. Follow each alias by its full partitioned detection key.
 PAGE = """
 WITH roots AS MATERIALIZED (
     SELECT d.id, d.observed_at
@@ -32,14 +32,18 @@ WITH roots AS MATERIALIZED (
       AND d.ingested_at <= %(cutoff)s
       AND d.id <= %(high_id)s AND NOT d.xmin::text = ANY(%(in_flight)s)
       AND NOT EXISTS (
-          SELECT FROM detection_links l JOIN detections p
-            ON (p.id, p.observed_at) = (l.primary_id, l.primary_observed_at)
+          SELECT FROM detection_links l
+          JOIN LATERAL (
+              SELECT 1 FROM detections p
+              WHERE (p.id, p.observed_at) = (l.primary_id, l.primary_observed_at)
+                AND p.ingested_at <= %(cutoff)s AND p.id <= %(high_id)s
+                AND NOT p.xmin::text = ANY(%(in_flight)s)
+                AND p.workspace_id IS NULL AND p.source = ANY(%(sources)s)
+              LIMIT 1
+          ) primary_detection ON true
           WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at)
-            AND p.observed_at >= %(link_start)s AND p.observed_at < %(link_end)s
-            AND l.linked_at <= %(cutoff)s AND p.ingested_at <= %(cutoff)s
-            AND p.id <= %(high_id)s AND NOT p.xmin::text = ANY(%(in_flight)s)
-            AND NOT l.xmin::text = ANY(%(in_flight)s)
-            AND p.workspace_id IS NULL AND p.source = ANY(%(sources)s)
+            AND l.linked_at <= %(cutoff)s AND NOT l.xmin::text = ANY(%(in_flight)s)
+          OFFSET 0
       )
     ORDER BY d.observed_at, d.id
     LIMIT %(page_size)s
@@ -47,10 +51,13 @@ WITH roots AS MATERIALIZED (
     SELECT r.id root_id, r.observed_at root_time, r.id, r.observed_at FROM roots r
     UNION ALL
     SELECT r.id, r.observed_at, l.detection_id, l.observed_at
-    FROM roots r JOIN detection_links l
-      ON (l.primary_id, l.primary_observed_at) = (r.id, r.observed_at)
-    WHERE l.observed_at >= %(link_start)s AND l.observed_at < %(link_end)s
-      AND l.linked_at <= %(cutoff)s AND NOT l.xmin::text = ANY(%(in_flight)s)
+    FROM roots r
+    JOIN LATERAL (
+        SELECT l.detection_id, l.observed_at FROM detection_links l
+        WHERE (l.primary_id, l.primary_observed_at) = (r.id, r.observed_at)
+          AND l.linked_at <= %(cutoff)s AND NOT l.xmin::text = ANY(%(in_flight)s)
+        OFFSET 0
+    ) l ON true
 )
 SELECT m.root_id, m.root_time, d.id, d.observed_at, d.source, d.source_key, d.product, d.satellite,
        d.instrument, d.frp_mw, d.confidence, d.scan_m, d.track_m, d.ingested_at,
@@ -67,16 +74,17 @@ SELECT m.root_id, m.root_time, d.id, d.observed_at, d.source, d.source_key, d.pr
        CASE WHEN %(fixed)s THEN fixed_heat_cell(d.geom) END AS heat_cell,
        a.state_lgd_code, a.district_lgd_code
 FROM members m
-JOIN detections d ON (d.id, d.observed_at) = (m.id, m.observed_at)
+JOIN LATERAL (
+    SELECT d.* FROM detections d
+    WHERE (d.id, d.observed_at) = (m.id, m.observed_at)
+      AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s) AND d.ingested_at <= %(cutoff)s
+      AND d.id <= %(high_id)s AND NOT d.xmin::text = ANY(%(in_flight)s)
+    LIMIT 1
+) d ON true
 LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.id, m.observed_at)
-    AND e.observed_at >= %(link_start)s AND e.observed_at < %(link_end)s
 LEFT JOIN lsasaf_footprints f ON d.source = 'lsasaf' AND (f.detection_id, f.slot) = (m.id, m.observed_at)
-    AND f.slot >= %(link_start)s AND f.slot < %(link_end)s
 LEFT JOIN fire_map_admin_assignments a ON (a.detection_id, a.observed_at, a.source_version)
     = (m.root_id, m.root_time, %(admin)s)
-WHERE d.observed_at >= %(link_start)s AND d.observed_at < %(link_end)s
-  AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s) AND d.ingested_at <= %(cutoff)s
-  AND d.id <= %(high_id)s AND NOT d.xmin::text = ANY(%(in_flight)s)
 ORDER BY m.root_time, m.root_id, m.id
 """
 
@@ -179,8 +187,7 @@ def pages(db, day, cutoff, mark, sources, threshold, fixed, admin, size):
     start = day_start(day)
     end = start + timedelta(days=1)
     params = dict(threshold, start=start, end=end, cutoff=cutoff, admin=admin, sources=sources,
-                  fixed=bool(fixed), page_size=size, link_start=start - LINK_WINDOW, link_end=end + LINK_WINDOW,
-                  **mark)
+                  fixed=bool(fixed), page_size=size, **mark)
     after = (start, 0)
     while True:
         params["after_time"], params["after_id"] = after

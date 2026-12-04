@@ -45,7 +45,7 @@ class CalibrationTest(unittest.TestCase):
             for n in range(3):
                 cls.pixel(db, f"boundary-{n}", MIDNIGHT, 75 + n, 20)
             parent = cls.pixel(db, "parent", MIDNIGHT - timedelta(seconds=30), 75, 21, share=20)
-            alias = cls.pixel(db, "alias", MIDNIGHT + timedelta(seconds=30), 75, 21, share=90, product="VIIRS_NOAA20_SP",
+            alias = cls.pixel(db, "alias", MIDNIGHT + timedelta(seconds=150), 75, 21, share=90, product="VIIRS_NOAA20_SP",
                               ingested=ORIGINAL_INGEST + timedelta(hours=1))
             db.execute("""
                 INSERT INTO detection_links (detection_id, observed_at, primary_id, primary_observed_at, reason,
@@ -126,7 +126,7 @@ class CalibrationTest(unittest.TestCase):
         self.assertEqual(len(rows), len({row["key"] for row in rows}))
         representative = next(row for row in rows if row["product"] == "VIIRS_NOAA20_SP")
         self.assertEqual(MIDNIGHT - timedelta(seconds=30), representative["anchor_at"])
-        self.assertEqual(MIDNIGHT + timedelta(seconds=30), representative["observed_at"])
+        self.assertEqual(MIDNIGHT + timedelta(seconds=150), representative["observed_at"])
         self.assertNotEqual(representative["key"], representative["representative_key"])
         self.assertEqual((90, 1, 2), (representative["tree_cover_share"], representative["state_lgd_code"],
                                       representative["district_lgd_code"]))
