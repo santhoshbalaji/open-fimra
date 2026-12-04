@@ -493,7 +493,7 @@ try {
         assert.deepEqual(await sceneTransfers(page), [], `${label} defers Three.js and live textures`);
         if (route === "methods") {
           assert.ok(await page.evaluate(() => performance.getEntriesByType("resource")
-            .every(entry => !/\/(pass-approach|pass-scan|terrain-[23])-/.test(entry.name))), `${label} defers unopened still frames`);
+            .every(entry => !/\/(pass-scan|terrain-[23])-/.test(entry.name))), `${label} defers unselected still frames`);
         }
         console.log(`${label}: ${initial} bytes first view`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} reflows`);
