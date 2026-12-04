@@ -303,6 +303,7 @@ def watch_batches(conn, args, context):
     next_context_batch = 0
     try:
         while True:
+            idle_delay = 30
             # Yield the lock between batches so operators can run calibration.
             with job_lock(conn, wait=False) as acquired:
                 if acquired:
@@ -331,10 +332,10 @@ def watch_batches(conn, args, context):
                             print(f"Enriched {footprints:,} footprints and {shares:,} shares ({current}), "
                                   f"{admin or 0:,} administrative assignments", flush=True)
                         continue
-                    if next_context_batch > time.monotonic():
-                        time.sleep(max(0, next_context_batch - time.monotonic()))
-                        continue
-            time.sleep(30)
+                    if contextualized or next_context_batch > time.monotonic():
+                        idle_delay = max(0, next_context_batch - time.monotonic())
+            if idle_delay:
+                time.sleep(idle_delay)
     finally:
         if raster is not None:
             raster.Close()

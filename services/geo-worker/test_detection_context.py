@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal, osr
@@ -19,7 +21,7 @@ from context_raster import (
     ContextRasters, circular_mean, land_cover_context, spatial_reference, terrain_context,
 )
 from detection_context import FixedHeatCatalog, archive_batch, live_batch
-from detection_enrichment import footprint_batch
+from detection_enrichment import footprint_batch, watch_batches
 
 
 def make_raster(path, data, step, *, x=0, y=200, terrain=False):
@@ -99,6 +101,25 @@ class ContextSamplingTests(unittest.TestCase):
             (root / "context" / "fixture-v2" / "manifest.json").write_text('{"version":"fixture-v1"}')
             with self.assertRaisesRegex(ValueError, "Unexpected footprint context reference"):
                 ContextRasters(root, "fixture-v2")
+
+    def test_live_work_drains_without_idle_wait_after_a_slow_batch(self):
+        args = SimpleNamespace(reference_dir="fixture", batch_size=100, admin_version=None,
+                               context_version="fixture-v1", context_rate=250)
+        connection = Mock()
+        connection.execute.return_value.fetchone.return_value = {"acquired": True}
+        clock = Mock()
+        clock.monotonic.side_effect = [0, 0, 1, 1, 1]
+        batch = Mock(side_effect=[100, StopIteration])
+        with patch.multiple(
+            "detection_enrichment",
+            time=clock, reference_build=Mock(return_value="fixture"), open_reference=Mock(return_value=("tree", Mock())),
+            bootstrap_batch=Mock(return_value=False), footprint_batch=Mock(return_value=0),
+            admin_available=Mock(return_value=False), active_threshold=Mock(), share_batch=Mock(return_value=0),
+            live_batch=batch,
+        ), self.assertRaises(StopIteration):
+            watch_batches(connection, args, object())
+        self.assertEqual(batch.call_count, 2)
+        clock.sleep.assert_not_called()
 
 
 @unittest.skipUnless(os.environ.get("FIMRA_ENRICHMENT_TEST") == "1", "requires a migrated worktree database")
