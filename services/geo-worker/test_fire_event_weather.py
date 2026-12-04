@@ -229,6 +229,7 @@ class WeatherDatabaseTest(GribFixture):
         self.add_asset(CYCLE, 1, CYCLE, surface=True)
         with psycopg.connect(os.getenv("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True) as db:
             with db.transaction(force_rollback=True):
+                db.execute("SET LOCAL TIME ZONE 'Asia/Kolkata'")
                 db.execute("""
                     INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
                     VALUES (%s, 'calibration-v1', repeat('a', 64), 2)

@@ -7,7 +7,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from urllib.error import HTTPError
@@ -80,11 +80,12 @@ class Asset:
 
 
 def floor_hour(when):
-    return when.replace(minute=0, second=0, microsecond=0)
+    return when.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
 def floor_cycle(when):
-    return floor_hour(when).replace(hour=when.hour // 6 * 6)
+    hour = floor_hour(when)
+    return hour.replace(hour=hour.hour // 6 * 6)
 
 
 def candidate_cycles(valid, as_of, earliest):

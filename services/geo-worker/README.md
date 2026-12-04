@@ -1152,77 +1152,6 @@ arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
 after that boundary can add revisions to the live ledger.
 
-## Fire event pass products
-
-The `public-fire-events` worker under the `events` profile commits the
-products with the ledger revision. The publisher joins both product tables
-on `(event_id, revision)`. Use the matching revision when reading from
-`fire_event_current` or replaying a revision. Only events with current
-VIIRS membership have products. The first backfill fills the current
-revision of each existing event. Older revisions from before migration
-00060 lack these products.
-
-- `fire_event_pass_metrics` holds the full VIIRS footprint union, including
-  holes, for each physical pass key. The time is the earliest cluster
-  acquisition in that pass. The stored area is WGS 84 spheroidal square
-  metres. The geometry represents observed hotspot pixels. MODIS, SLSTR
-  and SEVIRI contribute only to the FRP series.
-- `fire_event_products.progression` holds `reason` and `steps`. A step
-  identifies its two passes and UTC times, the new footprint area, an
-  eight-point compass sector, a clockwise true-bearing interval and an
-  apparent rate range in km/day. A bearing range can cross 0°. Rate measures
-  the apparent progression of satellite detections over the interval.
-- `fire_event_products.frp_by_sensor` keeps separate series by instrument,
-  spacecraft, source and product. Each has max and median MW, sample counts
-  and per-pass stats with a sum of available MW where supported. Ledger
-  membership selects one canonical observation per physical pixel. Provider
-  record keys remove retries within each series; equal values from different
-  pixels still count. NASA FIRMS VIIRS and NOAA VIIRS already apportion one
-  M13 retrieval across the associated I-band pixels. Missing values and
-  VIIRS zero retrievals contribute to the missing count. Sums represent the
-  available sample. [NASA VIIRS user guide](https://earthdata.nasa.gov/s3fs-public/2024-07/VIIRS_C2_AF-375m_User_Guide_1.0.pdf#page=8) · [NOAA VIIRS algorithm, §2.3.2.10](https://www.star.nesdis.noaa.gov/atmospheric-composition-training/documents/VIIRS_AF_Iband_ATBD.pdf#page=19)
-- `fire_event_products.coverage` keeps separate `delivered_no_detection`
-  and `missed_or_not_delivered` counts, with the wording objects
-  `not_seen` and `no_data` when the respective count is positive. It uses
-  fresh local VIIRS expectations after the last sighting and delivery grace,
-  up to the ledger's seven-day horizon. Cloud status is unknown.
-
-Progression uses the earliest daytime VIIRS pass in the local solar
-afternoon on each UTC date. It requires at least three comparable passes
-for a large fire. The algorithm subtracts the union of every earlier
-VIIRS footprint from the later pass. It measures outward from the nearest
-earlier footprint edge in the calibrated metric projection and uses true
-bearings at the advancing edge. One measured pixel width sets the rate
-uncertainty. Progression is suppressed when new area is below four
-nominal VIIRS pixels, displacement is within one pixel, scan dimensions
-are unknown or exceed 600 m, bearings span more than 90°, or the daily
-sequence has a gap. A skipped UTC date, a gap over 36 hours, or a fresh
-local afternoon pass from a comparison spacecraft that missed delivery
-grace qualifies as a gap. These are conservative starting thresholds.
-
-### Upgrade the public data host
-
-Use the `public_compose` function above after the event ledger is deployed.
-Keep its existing `FIMRA_PUBLIC_EVENTS_DATABASE_URL` and tracking version.
-Apply migration 00060 and grant access to the existing worker and publisher
-roles. Use the event ledger archive's actual UTC start and exclusive end.
-
-```sh
-public_compose run --rm --build -T public-migrate
-public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
-  -v ON_ERROR_STOP=1 < deploy/compose/public/event-products-grants.sql
-
-archive_from=2024-01-01
-archive_to="$(date -u +%F)"
-public_compose run --rm --build --no-deps -T public-fire-events \
-  python fire_events.py backfill --products-only --from "$archive_from" --to "$archive_to"
-public_compose up -d --build --wait public-fire-events
-```
-
-Repeat the backfill after an interruption. A current revision with stored
-products skips the backfill queue. The worker creates a new revision when
-a later correction changes the products.
-
 ## GFS weather context for fire events
 
 The `public-fire-weather` worker samples NOAA/NCEP GFS 0.25° data from
@@ -1315,3 +1244,74 @@ public_compose run --rm --no-deps -T public-fire-weather \
 Set `gfs_cycle_utc` to the ISO 8601 time of a recent 00, 06, 12 or 18 UTC
 cycle. The command reports the total sidecar and GRIB response-body bytes
 for f000–f007.
+
+## Fire event pass products
+
+The `public-fire-events` worker under the `events` profile commits the
+products with the ledger revision. The publisher joins both product tables
+on `(event_id, revision)`. Use the matching revision when reading from
+`fire_event_current` or replaying a revision. Only events with current
+VIIRS membership have products. The first backfill fills the current
+revision of each existing event. Older revisions from before migration
+00060 lack these products.
+
+- `fire_event_pass_metrics` holds the full VIIRS footprint union, including
+  holes, for each physical pass key. The time is the earliest cluster
+  acquisition in that pass. The stored area is WGS 84 spheroidal square
+  metres. The geometry represents observed hotspot pixels. MODIS, SLSTR
+  and SEVIRI contribute only to the FRP series.
+- `fire_event_products.progression` holds `reason` and `steps`. A step
+  identifies its two passes and UTC times, the new footprint area, an
+  eight-point compass sector, a clockwise true-bearing interval and an
+  apparent rate range in km/day. A bearing range can cross 0°. Rate measures
+  the apparent progression of satellite detections over the interval.
+- `fire_event_products.frp_by_sensor` keeps separate series by instrument,
+  spacecraft, source and product. Each has max and median MW, sample counts
+  and per-pass stats with a sum of available MW where supported. Ledger
+  membership selects one canonical observation per physical pixel. Provider
+  record keys remove retries within each series; equal values from different
+  pixels still count. NASA FIRMS VIIRS and NOAA VIIRS already apportion one
+  M13 retrieval across the associated I-band pixels. Missing values and
+  VIIRS zero retrievals contribute to the missing count. Sums represent the
+  available sample. [NASA VIIRS user guide](https://earthdata.nasa.gov/s3fs-public/2024-07/VIIRS_C2_AF-375m_User_Guide_1.0.pdf#page=8) · [NOAA VIIRS algorithm, §2.3.2.10](https://www.star.nesdis.noaa.gov/atmospheric-composition-training/documents/VIIRS_AF_Iband_ATBD.pdf#page=19)
+- `fire_event_products.coverage` keeps separate `delivered_no_detection`
+  and `missed_or_not_delivered` counts, with the wording objects
+  `not_seen` and `no_data` when the respective count is positive. It uses
+  fresh local VIIRS expectations after the last sighting and delivery grace,
+  up to the ledger's seven-day horizon. Cloud status is unknown.
+
+Progression uses the earliest daytime VIIRS pass in the local solar
+afternoon on each UTC date. It requires at least three comparable passes
+for a large fire. The algorithm subtracts the union of every earlier
+VIIRS footprint from the later pass. It measures outward from the nearest
+earlier footprint edge in the calibrated metric projection and uses true
+bearings at the advancing edge. One measured pixel width sets the rate
+uncertainty. Progression is suppressed when new area is below four
+nominal VIIRS pixels, displacement is within one pixel, scan dimensions
+are unknown or exceed 600 m, bearings span more than 90°, or the daily
+sequence has a gap. A skipped UTC date, a gap over 36 hours, or a fresh
+local afternoon pass from a comparison spacecraft that missed delivery
+grace qualifies as a gap. These are conservative starting thresholds.
+
+### Upgrade the public data host
+
+Use the `public_compose` function above after the event ledger is deployed.
+Keep its existing `FIMRA_PUBLIC_EVENTS_DATABASE_URL` and tracking version.
+Apply migration 00060 and grant access to the existing worker and publisher
+roles. Use the event ledger archive's actual UTC start and exclusive end.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-products-grants.sql
+
+archive_from=2024-01-01
+archive_to="$(date -u +%F)"
+public_compose run --rm --build --no-deps -T public-fire-events \
+  python fire_events.py backfill --products-only --from "$archive_from" --to "$archive_to"
+public_compose up -d --build --wait public-fire-events
+```
+
+Repeat the backfill after an interruption. A current revision with stored
+products skips the backfill queue. The worker creates a new revision when
+a later correction changes the products.
