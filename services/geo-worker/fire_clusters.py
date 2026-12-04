@@ -44,7 +44,7 @@ VIIRS_PAGE = TRACKING_ROWS.format(
 CLUSTER_COLUMNS = """
     parameter_version, cluster_key, pass_key, pass_id, pass_method, satellite, input_window,
     footprint, centroid, viirs_count, footprint_methods, frp_by_sensor, tree_cover, fixed_heat,
-    state_lgd_code, state_name, district_lgd_code, district_name, sealed
+    state_lgd_code, state_name, district_lgd_code, district_name, sealed, link_observed_at, link_footprint
 """
 MEMBER_COLUMNS = "parameter_version, cluster_key, root_id, root_observed_at, detection_id, observed_at"
 
@@ -144,7 +144,7 @@ def context(db, day, version, admin, sources, as_of=None):
     # The adjacent days can contribute members of a pass crossing midnight.
     # Inventory changes can also move a member between an inferred and real pass.
     token = hashlib.sha256(json.dumps(
-        [version, threshold, fixed, admin, sorted(sources), revisions, admin_revisions,
+        ["metric-link-input-v1", version, threshold, fixed, admin, sorted(sources), revisions, admin_revisions,
          [(p["id"], p["pass_start"], p["pass_end"], p["bounds"].hex(), seals[p["id"]] <= as_of)
           for p in inventory]],
         sort_keys=True, default=str,
@@ -258,6 +258,7 @@ def cluster_record(ctx, members, shape, span, sealed):
         Jsonb({"VIIRS": dict(statistics(frp), sum_mw=math.fsum(frp) if frp else None)}), Jsonb(tree_cover),
         anchor["fixed_heat"], anchor["state_lgd_code"], anchor["state_name"],
         anchor["district_lgd_code"], anchor["district_name"], sealed,
+        anchor["observed_at"], to_wkb(shape, byte_order=1, output_dimension=2),
     )
 
 
