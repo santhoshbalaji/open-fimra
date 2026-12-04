@@ -4,6 +4,7 @@ import { element, link, table } from "../portal/dom";
 import { snapshotLabel } from "../timestamps";
 import { dossierCopy as c } from "./copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Range, type Sensor, type Weather } from "./data";
+import { imageryContent } from "./imagery";
 import { outlinePanel } from "./outline";
 
 const value = (number?: number | null) => number == null ? c.unavailableValue : formatMeasurement(number);
@@ -273,7 +274,11 @@ export async function showDossier(root: HTMLElement) {
     settingPanel.append(weather);
     contextColumn.append(settingPanel, context(event));
     panels.append(evidence, contextColumn);
-    root.replaceChildren(headerBlock, panels, history(event, objectUrl), credits(event));
+    root.replaceChildren(headerBlock, panels);
+    if (event.tier === "tracked" || event.tier === "large") {
+      root.append(section(c.imagery, imageryContent(event.dossier?.imagery)));
+    }
+    root.append(history(event, objectUrl), credits(event));
     document.title = `${title} | Open FIMRA`;
     if (requested !== event.id) {
       const location = new URL(window.location.href);

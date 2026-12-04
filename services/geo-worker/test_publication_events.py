@@ -10,6 +10,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from psycopg.sql import Identifier, SQL
@@ -25,10 +26,11 @@ from publication_dossier import (
     MAX_FRP_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES, footprint_context, products_detail,
 )
 from publication_events import (
-    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_prefix, id_shards, json_bytes,
-    outline, pass_series,
+    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_detail, event_prefix, id_shards,
+    json_bytes, outline, pass_series,
 )
 from publication_files import digest, read_json, sha256
+from publication_imagery import imagery_snapshots, snapshot_frame
 from publish_fire_map import publish
 from test_publish_fire_map import (
     MASK, NOW, POLICY, PRIVATE_TOKEN, PRIVATE_VERTEX, database, database_role,
@@ -75,6 +77,60 @@ def resolve(root, pointer, event_id):
 
 
 class EventPublicationUnitTests(unittest.TestCase):
+    def test_imagery_url_uses_padded_snapshot_extent_and_utc_days(self):
+        bounds = (77.11234, 22.14567, 77.51234, 22.17567)
+        imagery = imagery_snapshots(bounds, "2025-01-01T00:10:00+05:30", "2025-01-01T23:55:00Z")
+        self.assertEqual([imagery[period]["date"] for period in ("before", "after")], ["2024-12-30", "2025-01-02"])
+        for period in ("before", "after"):
+            shots = imagery[period]["snapshots"]
+            self.assertEqual([shot["layer"] for shot in shots], [
+                "VIIRS_NOAA20_CorrectedReflectance_TrueColor", "MODIS_Aqua_CorrectedReflectance_TrueColor",
+                "VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1",
+            ])
+            for shot in shots:
+                url = urlparse(shot["url"])
+                self.assertEqual((url.scheme, url.netloc, url.path),
+                                 ("https", "wvs.earthdata.nasa.gov", "/api/v1/snapshot"))
+                self.assertEqual(parse_qs(url.query), {
+                    "REQUEST": ["GetSnapshot"], "TIME": [imagery[period]["date"]],
+                    "BBOX": ["22.125,77.052,22.196,77.573"], "CRS": ["EPSG:4326"],
+                    "FORMAT": ["image/png"], "WIDTH": ["480"], "HEIGHT": ["71"], "LAYERS": [shot["layer"]],
+                })
+
+    def test_imagery_frame_rejects_bad_bounds_and_limits_dimensions(self):
+        for bounds in ((78, 22, 78, 23), (78, 22, 79, 91), (-179, 22, 179, 23),
+                       (float("nan"), 22, 79, 23)):
+            self.assertIsNone(snapshot_frame(bounds))
+        self.assertEqual(snapshot_frame((179.99, 89.98, 180, 90)), ("89.960,179.970,90.000,180.000", 1, 480))
+        self.assertEqual(snapshot_frame((76.12, 22.12, 76.13, 22.23))[2], 480)
+
+    def test_imagery_uses_available_historical_layers(self):
+        bounds = (76, 22, 77, 23)
+        earlier = imagery_snapshots(bounds, "2018-01-04T00:00:00Z", "2018-01-05T08:00:00Z")
+        for period in ("before", "after"):
+            self.assertTrue(earlier[period]["snapshots"][0]["layer"].startswith("VIIRS_SNPP_"))
+        modis_only = imagery_snapshots(bounds, "2013-06-08T00:00:00Z", "2013-06-09T08:00:00Z")
+        self.assertEqual([row["layer"] for row in modis_only["before"]["snapshots"]],
+                         ["MODIS_Aqua_CorrectedReflectance_TrueColor"])
+        self.assertIsNone(imagery_snapshots(bounds, "2001-01-01T00:00:00Z", "2001-01-01T00:00:00Z"))
+
+    def test_imagery_eligibility_uses_public_footprint_and_viirs_passes(self):
+        private = box(71, 21, 72.03, 21.02)
+        public = private.intersection(MASK)
+        row = {"history": []}
+        core = summary(tier="large")
+        sources = set()
+        detail = event_detail(core, row, private, public, MASK, STRtree([]), None, None, sources, set())
+        shot = detail["imagery"]["before"]["snapshots"][0]
+        self.assertEqual(parse_qs(urlparse(shot["url"]).query)["BBOX"], ["20.980,71.980,21.040,72.050"])
+        self.assertIn("nasa_gibs", sources)
+        for footprint, passes in ((box(72, 21, 72.005, 21.005), 2), (public, 1)):
+            core["pass_count_by_sensor"]["VIIRS"] = passes
+            sources = set()
+            detail = event_detail(core, row, private, footprint, MASK, STRtree([]), None, None, sources, set())
+            self.assertNotIn("imagery", detail)
+            self.assertNotIn("nasa_gibs", sources)
+
     def test_dossier_products_have_typed_fields_and_caps(self):
         earlier, later = (STAMP - timedelta(days=1)).isoformat(), STAMP.isoformat()
         sample = dict(observed_at=later, max_mw=42, median_mw=31.5, sum_mw=88, valid_count=4,
@@ -339,9 +395,15 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             for index in (0, 1, 5):
                 self.assertIsNone(resolve(root, old, ids[index]))
             self.assertEqual(core(old, ids[2])["tier"], "persistent_stationary_heat")
+            self.assertNotIn("imagery", core(old, ids[2])["dossier"])
             self.assertNotIn("context", core(old, survivor)["dossier"])
             self.assertNotIn("passes", core(old, survivor)["dossier"])
+            imagery = core(old, survivor)["dossier"]["imagery"]
+            self.assertEqual(imagery["before"]["date"], (STAMP - timedelta(days=1)).date().isoformat())
+            self.assertEqual(imagery["after"]["date"], (STAMP + timedelta(days=1)).date().isoformat())
+            self.assertEqual(len(imagery["before"]["snapshots"]), 3)
             self.assertEqual(core(old, sighting)["tier"], "sighting")
+            self.assertNotIn("imagery", core(old, sighting)["dossier"])
             self.assertEqual(core(old, archived)["id"], archived)
             files = read_json(root / old["events"]["listing"])["items"]
             home_listing = read_json(root / old["events"]["home"])
@@ -353,7 +415,11 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertNotIn(archived, {item["id"] for item in files})
             rights = read_json(root / old["rights"])
             self.assertEqual(set(rights["datasets"]["fire_events"]),
-                             {"firms", "noaa_nodd", "cdse", "worldcover", "natural_earth", "lgd", "survey_of_india"})
+                             {"firms", "noaa_nodd", "cdse", "worldcover", "natural_earth", "lgd", "survey_of_india",
+                              "nasa_gibs"})
+            gibs = next(item for item in rights["upstream"] if item["id"] == "nasa_gibs")
+            self.assertEqual(gibs["credit"], imagery["credit"])
+            self.assertNotIn("nasa_gibs", rights["datasets"]["hotspot_points"])
             for version in (root / "v").iterdir():
                 event_dir = version / "events"
                 if not event_dir.is_dir():

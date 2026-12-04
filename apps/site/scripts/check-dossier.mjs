@@ -3,6 +3,53 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { dossierIds } from "./dossier-fixture.mjs";
 
+const gibs = "https://wvs.earthdata.nasa.gov/";
+const availablePng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAIklEQVR4nGPk8zNhoAZgooopDKMGEQNGDSIMRg0iDAafQQDdaACw3ptwEgAAAABJRU5ErkJggg==", "base64");
+const blankPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAEklEQVR4nGNgGAWjYBSMgsEBAASQAAF14M13AAAAAElFTkSuQmCC", "base64");
+
+async function checkImagery(page, axe, label) {
+  const requests = [];
+  await page.route(gibs + "**", async route => {
+    const request = route.request();
+    const { searchParams } = new URL(request.url());
+    const layer = searchParams.get("LAYERS");
+    requests.push({ layer, day: searchParams.get("TIME"), referer: request.headers().referer });
+    if (layer.includes("Bands")) return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" },
+      body: layer.startsWith("MODIS") ? blankPng : availablePng });
+  });
+  const before = page.getByRole("region", { name: "Before the first detection" });
+  const after = page.getByRole("region", { name: "After the last detection" });
+  await before.scrollIntoViewIfNeeded();
+  assert.deepEqual(requests, [], "Scrolling to the imagery section starts no image requests");
+  const show = before.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" });
+  await show.press("Enter");
+  const image = before.getByRole("img", { name: /VIIRS true colour.*6 Nov 2026 UTC/ });
+  await image.waitFor();
+  assert.equal(await image.getAttribute("referrerpolicy"), "no-referrer");
+  assert.deepEqual(requests, [{ layer: "VIIRS_NOAA20_CorrectedReflectance_TrueColor", day: "2026-11-06", referer: undefined }]);
+  await before.getByText("This image shows the area. It cannot prove what burned. Clouds or smoke may hide the ground.").waitFor();
+  await page.getByText(/^We acknowledge the use of imagery provided by services from NASA/).waitFor();
+
+  await before.getByRole("button", { name: "Hide VIIRS true colour (NOAA-20)" }).press("Enter");
+  assert.equal(await image.count(), 0);
+  await show.press("Enter");
+  await image.waitFor();
+  assert.equal(requests.length, 1, "Showing the same loaded image sends no second request");
+
+  await after.getByRole("button", { name: "Show MODIS true colour (Aqua)" }).click();
+  const unavailable = after.getByRole("status").filter({ hasText: "This satellite image is unavailable." });
+  await unavailable.waitFor();
+  assert.equal(await after.getByRole("img").count(), 0, "An all-black PNG is reported as unavailable");
+  await after.getByRole("button", { name: /Show VIIRS false colour/ }).click();
+  await unavailable.nth(1).waitFor();
+  assert.deepEqual(requests.slice(1).map(({ layer, day }) => [layer, day]), [
+    ["MODIS_Aqua_CorrectedReflectance_TrueColor", "2026-11-11"],
+    ["VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1", "2026-11-11"],
+  ]);
+  await axe(page, `dossier imagery loaded and unavailable ${label}`);
+}
+
 export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice }) {
   const captures = process.env.SITE_DOSSIER_CAPTURES;
   if (captures) await mkdir(captures, { recursive: true });
@@ -15,6 +62,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
         const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
         try {
           const page = await context.newPage();
+          await page.clock.setFixedTime(new Date("2026-11-20T00:00:00Z"));
           const requests = [];
           const transfers = [];
           const errors = [];
@@ -33,6 +81,9 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           await page.getByRole("heading", { name: "History and revisions" }).waitFor();
           assert.equal(await page.getByRole("heading", { name: "Pass timeline" }).count(), name === "sighting" ? 0 : 1);
           assert.equal(await page.getByRole("heading", { name: "Apparent progression of detections" }).count(), name === "large" ? 1 : 0);
+          assert.equal(await page.getByRole("heading", { name: "Imagery", exact: true }).count(),
+            name === "tracked" || name === "large" ? 1 : 0);
+          if (name === "tracked") await page.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).first().waitFor();
           if (name === "large") {
             await page.getByText("3.2–7.4 m/s", { exact: true }).waitFor();
             assert.ok(await page.getByText("Not seen in 3 expected passes · cloud unknown", { exact: true }).first().isVisible());
@@ -45,6 +96,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.locator("canvas").count(), 0);
           assert.deepEqual(requests.filter(href => /maplibre|outline\.geojson/.test(href)), [],
             "The first view defers MapLibre and needs no separate outline request");
+          assert.ok(requests.every(href => !href.startsWith(gibs)), "The first view sends no requests to GIBS");
           assert.equal(requests.filter(href => href.endsWith("/summary.json")).length, 1);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Dossier has no page overflow");
           const wire = async () => (await Promise.all(transfers)).reduce((sum, size) =>
@@ -71,11 +123,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             await page.waitForLoadState("networkidle");
             const interactive = await wire();
             assert.ok(interactive <= 650_000, `Dossier with map transferred ${interactive} bytes`);
+            assert.ok(requests.every(href => !href.startsWith(gibs)), "Opening the map still sends no requests to GIBS");
             await axe(page, `dossier interactive map ${size} ${colorScheme}`);
             await page.getByRole("button", { name: "Show static outline" }).press("Enter");
             assert.ok(await shape.isVisible());
             assert.equal(await page.locator("canvas").count(), 0);
             console.log(`Dossier ${size} ${colorScheme}: ${initial} B initial, ${interactive} B with map`);
+            await checkImagery(page, axe, `${size} ${colorScheme}`);
           }
           assert.deepEqual(errors, []);
         } finally {
@@ -97,6 +151,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.goto(dossier + "?id=" + dossierIds.archive);
     await page.getByText("Pass details are unavailable for this revision.").waitFor();
     assert.ok(await page.getByRole("img", { name: "Combined VIIRS outline" }).isVisible());
+    await page.getByText("No satellite imagery is available for this record.").waitFor();
     await page.goto(dossier + "?id=" + dossierIds.absent);
     await page.getByText("No public record was found for this event ID.").waitFor();
     await page.goto(dossier + "?id=" + dossierIds.retired);
@@ -122,6 +177,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     const search = page.getByRole("dialog");
     await search.getByRole("status").filter({ hasText: /No places found|Place search is unavailable/ }).waitFor();
     assert.equal(await search.getByRole("option").count(), 0, "Search gives no link for a known event ID");
+
+    await page.clock.setFixedTime(new Date("2026-11-09T10:00:00Z"));
+    await page.goto(dossier + "?id=" + dossierIds.tracked);
+    const pending = page.getByRole("region", { name: "After the last detection" });
+    await pending.getByText("You can request images after this date has ended in UTC.").waitFor();
+    assert.equal(await pending.getByRole("button").count(), 0);
+    await page.clock.setFixedTime(new Date("2026-11-10T00:00:00Z"));
+    await page.reload();
+    await pending.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).waitFor();
 
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(dossier + "?id=" + dossierIds.large);

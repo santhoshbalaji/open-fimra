@@ -95,6 +95,16 @@ TERRAIN_SOURCE = {
     "use": "Elevation, slope and aspect sampled at satellite footprints",
 }
 
+GIBS_SOURCE = {
+    "id": "nasa_gibs", "dataset": "NASA Global Imagery Browse Services (GIBS)",
+    "terms": "Open with acknowledgement",
+    "url": "https://wvs.earthdata.nasa.gov/",
+    "citation_url": "https://nasa-gibs.github.io/gibs-api-docs/#data-use-guidance-and-acknowledgements",
+    "credit": ("We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse "
+               "Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS)."),
+    "use": "Direct links to NASA Worldview Snapshots in qualifying fire dossiers.",
+}
+
 
 def sentinel_credit(years):
     if not years:
@@ -141,8 +151,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None):
     upstream = [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
                 for item in UPSTREAM]
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
-    if event_sources and TERRAIN_SOURCE["id"] in event_sources:
-        upstream.append(TERRAIN_SOURCE)
+    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE) if item["id"] in (event_sources or ()))
     register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
