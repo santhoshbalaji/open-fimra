@@ -1,10 +1,11 @@
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
-import { snapshotLabel } from "../live";
+import { snapshotLabel } from "../timestamps";
 import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
 import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
   type Camera, type Cartography, type Cell, type Layer } from "./cartography";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
-  type Feed, type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
+  type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
+import { feedIcons, feedLabels, feedState, newestObservation } from "./feed-status";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 const sourceName = (source: Source) => sourceLabels[publicSources[source]] ?? source;
@@ -12,7 +13,6 @@ const shortSource: Record<Source, string> = { firms: "NASA FIRMS", noaa_nodd: "N
 const oldestHours = [6, 24, 72, 168];
 const maxRows = 60;
 const publicationStaleAfter = 2 * hour;
-const pollStaleAfter = 6 * hour;
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -68,16 +68,6 @@ function readState(params: URLSearchParams) {
 function cameraFrom(cartography: Cartography): Camera {
   const { lng, lat } = cartography.map.getCenter();
   return { lng, lat, zoom: cartography.map.getZoom() };
-}
-
-function feedStatus(feeds: Feed[], enabled: boolean | undefined) {
-  if (enabled === false) return "Not enabled";
-  const live = feeds.filter(feed => feed.kind === "poll");
-  if (!live.length) return feeds.length && enabled === undefined ? "Archive" : "No report";
-  if (live.some(feed => feed.status === "failed" || feed.last_success_at &&
-    Date.now() - Date.parse(feed.last_success_at) >= pollStaleAfter)) return "Delayed";
-  if (live.some(feed => feed.status === "succeeded")) return "Current";
-  return "No report";
 }
 
 function hotspotSymbol(point: HotspotFeature, cutoff: number) {
@@ -172,21 +162,21 @@ export function startFireMap(root: HTMLElement) {
     if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
   }
 
-  function metadata({ feeds, enabled_sources: enabled }: Freshness) {
+  function metadata(freshness?: Freshness) {
     const strip = find("[data-map-feeds]");
     strip.replaceChildren();
     let delayed = false;
     for (const source of Object.keys(publicSources) as Source[]) {
-      const rows = feeds.filter(row => row.source === source);
-      const status = feedStatus(rows, enabled?.[source]);
-      delayed ||= status === "Delayed";
-      const newest = rows.map(row => row.newest_observation_at ?? "").sort().at(-1);
+      const rows = freshness?.feeds.filter(row => row.source === source) ?? [];
+      const state = freshness ? feedState(rows, freshness.enabled_sources?.[source]) : "unavailable";
+      delayed ||= state === "delayed";
+      const newest = newestObservation(rows);
       const item = element("li");
-      item.dataset.status = status.toLowerCase();
-      const icon = element("span", ({ Current: "●", Delayed: "▲", Archive: "■", "Not enabled": "⊘", "No report": "○" })[status]);
+      item.dataset.status = state;
+      const icon = element("span", feedIcons[state]);
       icon.setAttribute("aria-hidden", "true");
-      item.append(icon, element("strong", shortSource[source]), element("span", status));
-      if (newest && status !== "Not enabled") {
+      item.append(icon, element("strong", shortSource[source]), element("span", feedLabels[state]));
+      if (newest && state !== "disabled") {
         const timestamp = time(newest);
         timestamp.title = timestamp.textContent ?? "";
         timestamp.textContent = elapsed(newest);
@@ -212,10 +202,10 @@ export function startFireMap(root: HTMLElement) {
       button.type = "button";
       button.dataset.hotspot = p.hotspot_id;
       button.setAttribute("aria-pressed", String(p.hotspot_id === state.id));
-      const text = element("span", sourceName(p.source));
       const [lng, lat] = point.geometry.coordinates;
-      text.append(element("small", snapshotLabel(p.observed_at)),
-        element("small", p.district || p.state || `${lat.toFixed(2)}° N, ${lng.toFixed(2)}° E`));
+      const place = [p.district, p.state].filter(Boolean).join(", ") || `${lat.toFixed(2)}° N, ${lng.toFixed(2)}° E`;
+      const text = element("span");
+      text.append(element("strong", place), time(p.observed_at), element("small", sourceName(p.source)));
       button.append(hotspotSymbol(point, cutoff), text);
       row.append(button);
       return row;
@@ -448,7 +438,9 @@ export function startFireMap(root: HTMLElement) {
     try {
       const publication = openPublication(root.dataset.endpoint!, location.href);
       const next = publication.version(await publication.latest(revalidate));
-      const [freshness, rights] = await Promise.all([next.freshness(), next.rights().catch(() => undefined)]);
+      const [freshness, rights] = await Promise.all([
+        next.freshness().catch(() => undefined), next.rights().catch(() => undefined),
+      ]);
       if (token !== attempt) return;
       version = next;
       const stale = Date.now() - Date.parse(next.snapshot.map_as_of) >= publicationStaleAfter;

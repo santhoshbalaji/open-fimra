@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { cellToLatLng, latLngToCell } from "h3-js";
@@ -7,12 +8,13 @@ import { join } from "node:path";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
-function buildRootSite(dist, dataUrl, hostUrl = "") {
-  const build = spawnSync(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
+async function buildRootSite(dist, dataUrl, hostUrl = "") {
+  const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl },
     stdio: "inherit",
   });
-  assert.equal(build.status, 0, "Root site build");
+  const [code] = await once(build, "close");
+  assert.equal(code, 0, "Root site build");
 }
 
 async function countHotspotPixels(canvas) {
@@ -36,7 +38,7 @@ export async function checkPagesNotice(browser) {
   let site;
   let page;
   try {
-    buildRootSite(dist, "", host);
+    await buildRootSite(dist, "", host);
     site = await serveDist({ base: "/", directory: dist });
     page = await browser.newPage();
     const published = [];
@@ -70,7 +72,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    buildRootSite(dist, dataUrl);
+    await buildRootSite(dist, dataUrl);
     const mapUrl = url + "map/";
     async function newPage(viewport = sizes.desktop, colorScheme = "light") {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
@@ -86,6 +88,59 @@ export async function checkFireMap({ browser, axe, sizes }) {
       await page.locator("[data-map-state=loading]").waitFor({ state: "hidden" });
       await page.waitForLoadState("networkidle");
     }
+
+    const summary = await newPage(sizes.phone);
+    try {
+      const { page } = summary;
+      const pointer = await (await page.request.get(dataUrl + "latest.json")).json();
+      const day = await (await page.request.get(dataUrl + pointer.points_24h)).json();
+      const freshness = await (await page.request.get(dataUrl + pointer.freshness)).json();
+      const svg = await page.request.get(url + "data/live-map.svg");
+      assert.equal(svg.status(), 200);
+      const poster = await svg.text();
+      assert.ok(poster.includes(new Date(pointer.map_as_of).toISOString()));
+      assert.match(poster, /<path /, "The seven-day SVG contains published points");
+
+      // Sentinel-3 also reports in this fixture. The map test below still checks an enabled feed with no report.
+      freshness.feeds.push({ ...freshness.feeds[0], source: "cdse" });
+      await page.route("**/freshness.json", route => route.fulfill({
+        json: freshness, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
+      }));
+      for (const path of ["", "data/", "methods/"]) {
+        await page.goto(url + path);
+        const counts = page.locator("[data-snapshot-counts]");
+        await counts.scrollIntoViewIfNeeded();
+        await counts.locator("dl").waitFor();
+        assert.equal(await counts.locator("[data-count-day]").textContent(), day.features.length.toLocaleString("en-IN"));
+        // The checked-in FlatGeobuf fixture contains 300 sampled points.
+        assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
+        assert.equal(await counts.locator("time").getAttribute("datetime"), pointer.map_as_of);
+        if (path === "methods/") continue;
+        const panel = page.locator("[data-source-freshness]");
+        for (const [source, enabled] of Object.entries(freshness.enabled_sources)) {
+          const row = panel.locator(`[data-live-source="${source}"]`);
+          await row.getByText(enabled ? "Current" : "Not enabled", { exact: true }).waitFor();
+          if (enabled) assert.doesNotMatch(await row.textContent(), /planned/i);
+        }
+        await panel.getByText("Suomi NPP", { exact: true }).waitFor();
+        await panel.getByText("Terra", { exact: true }).waitFor();
+        assert.equal(await panel.getByText("Retired", { exact: true }).count(), 2);
+      }
+      await page.route("**/freshness.json", route => route.fulfill({
+        status: 503, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
+      }));
+      await page.goto(url + "data/");
+      await page.waitForLoadState("networkidle");
+      assert.equal(await page.locator("[data-source-freshness]").getByText("Status unavailable", { exact: true }).count(), 4);
+      await page.goto(mapUrl);
+      await ready(page);
+      assert.equal(await page.getByRole("list", { name: "Source freshness" }).getByText("Status unavailable", { exact: true }).count(), 4);
+      assert.ok(await page.locator("[data-map-results] button").count(), "Map points still load without feed status");
+    } finally {
+      await summary.context.close();
+    }
+    console.log("Shared snapshot counts, live source status, outage fallback and seven-day SVG passed");
+
     for (const viewport of Object.values(sizes)) {
       for (const color of ["light", "dark"]) {
         const { page, context } = await newPage(viewport, color);
@@ -273,7 +328,9 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await page.getByText("State and district tree-cover counts in view").click();
     await page.getByText(/^Demo State ·/).waitFor();
     await page.getByText(/^Demo District ·/).waitFor();
-    await page.locator("button[data-hotspot]").getByText("Demo District", { exact: true }).first().waitFor();
+    assert.deepEqual(await first.locator("strong, time, small").allTextContents(), [
+      "Demo District, Demo State", "14 Apr 2026, 14:30 IST", "NASA FIRMS",
+    ]);
 
     await page.getByLabel("Source", { exact: true }).selectOption("lsasaf");
     await page.locator("[data-map-state=no-results]").waitFor();

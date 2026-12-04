@@ -1,20 +1,19 @@
 ---
 import Timestamp from "./Timestamp.astro";
-interface Props { source: string; state: "current" | "delayed" | "planned" | "unavailable"; datetime?: string }
-const { source, state, datetime } = Astro.props;
-const labels = { current: "Current", delayed: "Delayed", planned: "Planned", unavailable: "Unavailable" };
+import { feedIcons, feedLabels, type FeedState } from "../../lib/fire-map/feed-status";
+import type { Source } from "../../lib/fire-map/publication";
+interface Props { source: string; state: FeedState; datetime?: string; liveSource?: Source; detail?: string }
+const { source, state, datetime, liveSource, detail } = Astro.props;
 ---
-<div class:list={["freshness", state]}>
+<div class="freshness" data-feed-state={state} data-live-source={liveSource}>
   <span>{source}</span>
   <span class="state">
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
-      {state === "current" ? <path d="m3.5 8 3 3 6-6"/> :
-        state === "delayed" || state === "unavailable" ? <><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></> :
-        <path d="M3 4h10v9H3zM3 7h10M5.5 2v3m5-3v3"/>}
-    </svg>
-    {labels[state]}
+    <span data-feed-icon aria-hidden="true">{feedIcons[state]}</span>
+    <span data-feed-label>{feedLabels[state]}</span>
   </span>
   {datetime && <Timestamp {datetime} />}
+  {liveSource && <span class="mono" data-feed-observation hidden>Latest observation <time></time></span>}
+  {detail && <span class="detail">{detail}</span>}
 </div>
 
 <style>
@@ -23,7 +22,7 @@ const labels = { current: "Current", delayed: "Delayed", planned: "Planned", una
     border-block-end: var(--site-rule) solid var(--site-divider); padding-block: var(--space-8); font-size: var(--type-control-size);
   }
   .state { display: inline-flex; align-items: center; gap: var(--space-4); }
-  .current .state { color: var(--role-success-text); }
-  .delayed .state, .unavailable .state { color: var(--role-warning-text); }
-  .planned .state { color: var(--site-muted); }
+  [data-feed-state="current"] .state { color: var(--role-success-text); }
+  [data-feed-state="delayed"] .state { color: var(--role-warning-text); }
+  .detail, [data-feed-observation] { color: var(--site-secondary); }
 </style>

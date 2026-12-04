@@ -90,38 +90,24 @@ illustrations and playback use a separate archived pass, documented in
 `apps/site/dist`. `make site-dev` starts Astro's local development server.
 Both accept the repository's `PNPM` override.
 
-## Weekly update and Pages
+## Live counts, SVG exports and Pages
 
-The public NOAA-20 and NOAA-21 FIRMS South Asia CSVs use near-real-time
-processing. The refresh keeps nominal- and high-confidence records acquired in
-the preceding seven days and deduplicates within each sensor. The files omit
-the archive's fire type field. The India point-of-view polygon is downloaded
-from Natural Earth at build time, used only for clipping, and discarded.
-The latest pass timestamp represents the latest qualifying acquisition over
-India. Overpasses with no reported observation cannot be timed from these CSVs.
+Home, Data and Methods read the Fire Map publication in the browser. The
+24-hour count uses the published GeoJSON points. The seven-day count reads the
+feature count from the FlatGeobuf header using a byte range. Both counts use
+the map cutoff and cover tree-cover hotspots outside confirmed fixed heat sites.
 
-The weekly refresh uses the same native 10 m class-10 lookup as the archive.
-It groups points by 3° WorldCover tile and COG block, then samples only blocks
-that contain detections. At most twelve tiles are read concurrently. The
-27 November 2026 run finished in 77 seconds on a Mac M2 Pro, including
-downloads. It retained 1,708 detections in 435 resolution-4 H3 cells. Each cell
-publishes its aggregate count and hexagon geometry. Source coordinates and the
-country polygon are discarded. Public map colour and opacity step through a
-logarithmic scale capped at 500 detections per cell for the archive and 30 for
-the week.
-
-To refresh locally, run `uv run --python 3.12 apps/site/scripts/live.py` from
-the repository root. Both feeds and all WorldCover lookups must succeed before
-the script replaces the snapshot. The workflow runs every three hours, on
-changes to the site on main and on manual dispatch. On failure it annotates the
-run and uses the newest saved or publicly deployed snapshot, preserving its
-original time. The committed sample is the bootstrap fallback. The page shows
-the snapshot date and flags a delayed refresh even with scripting disabled.
-With scripting, the display switches to delayed when the snapshot is seven hours old.
+The build still exports `data/season-map.svg` from the archive. It produces
+`data/live-map.svg` from the published seven-day points, grouped into H3
+resolution 4 cells. The SVG records the map cutoff at build time. A build
+without access to the publication produces an SVG labelled unavailable. For a
+populated local export, build with `PUBLIC_FIRE_MAP_DATA_URL` set to an
+accessible absolute publication URL.
 
 After merging, a maintainer selects **Settings → Pages → Build and deployment →
 Source → GitHub Actions**, then runs **Public site** from the Actions tab. The
-workflow builds for https://fimra.cloud with `SITE_BASE=/` and publishes the
+workflow runs on site changes to main and on manual dispatch. It builds for
+https://fimra.cloud with `SITE_BASE=/` and publishes the
 static output to the `github-pages` environment. The custom domain is set under
 **Settings → Pages → Custom domain**. It uses GitHub's built-in Pages permissions and
 requires no API keys or configured secrets.

@@ -31,9 +31,9 @@
   background: var(--site-canvas);
   color: var(--site-ink);
   scroll-padding-block-start: var(--space-12);
-  overflow-wrap: anywhere;
 }
 body { margin: 0; }
+p, .atlas-prose li, pre { overflow-wrap: anywhere; }
 img { display: block; max-width: 100%; }
 a { color: var(--site-accent); text-underline-offset: .24em; }
 a:hover { text-decoration-thickness: 2px; }

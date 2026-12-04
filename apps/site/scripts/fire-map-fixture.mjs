@@ -76,6 +76,11 @@ export async function buildPublication(dir, mode = "live") {
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
     }
+    // Fixed heat sites can count in the H3 aggregates while being masked from the points.
+    if (mode === "live") {
+      const heatSite = [latLngToCell(30, 73, resolution), "in_tree_cover", "firms", "lt_6h"].join(",");
+      counts.set(heatSite, (counts.get(heatSite) ?? 0) + 4);
+    }
     const rows = [...counts].map(([key, value]) => [...key.split(","), value]);
     const data = JSON.stringify({ resolution, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows });
     if (resolution === 3) overviewBytes = gzipSync(data).length;

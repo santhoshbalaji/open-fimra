@@ -7,6 +7,7 @@ import Link from "../../components/ui/Link.astro";
 import PageHeading from "../../components/ui/PageHeading.astro";
 import Prose from "../../components/ui/Prose.astro";
 import SpecTable from "../../components/ui/SpecTable.astro";
+import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { asset } from "../../lib/paths";
 import { publication as snapshot, mapHost } from "../../lib/fire-map/config";
@@ -49,8 +50,8 @@ const unused = [
             <noscript><p>Find the files in the <a href={snapshot.endsWith(".json") ? snapshot : snapshot.replace(/\/$/, "") + "/latest.json"}>latest snapshot index</a>.</p></noscript>
           </div> : <p>The Fire Map host provides the live downloads, source freshness and version manifest. {mapHost && <Link href={mapHost}>Open the Fire Map</Link>}</p>}
           <p>The archive contains daily and monthly hotspot CSV and GeoParquet files, H3 summary tables and changes since the preceding version.</p>
-          <p>The weekly snapshot on the home page uses NASA FIRMS only. The time below is when the snapshot was produced, in Indian Standard Time and UTC.</p>
-          <Link href={pageHref("home") + "#live"}>View the seven-day snapshot</Link>
+          <PublishedCounts />
+          <Link href={pageHref("map")}>Explore the snapshot on the Fire Map</Link>
         </Prose>
       </GridCell>
       <GridCell tablet={4} desktop={7}><SourceFreshness /></GridCell>
@@ -101,7 +102,7 @@ const unused = [
 </AtlasPage>
 
 <script>
-  import { openPublication } from "../../lib/fire-map/publication";
+  import { pagePublication } from "../../lib/fire-map/publication";
   const panel = document.querySelector<HTMLElement>("[data-public-downloads]");
   if (panel) void (async () => {
     const status = panel.querySelector<HTMLElement>("[data-download-status]")!;
@@ -119,9 +120,7 @@ const unused = [
       return row;
     }
     try {
-      const publisher = openPublication(panel.dataset.endpoint!, location.href);
-      const latest = await publisher.latest();
-      const version = publisher.version(latest);
+      const version = await pagePublication(panel.dataset.endpoint!);
       links.replaceChildren(link("Source freshness (JSON)", version.freshnessUrl),
         link("Version manifest (JSON)", version.manifestUrl), link("Publication rights (JSON)", version.rightsUrl));
       links.hidden = false;

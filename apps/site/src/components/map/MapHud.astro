@@ -1,6 +1,7 @@
 ---
 import Freshness from "../ui/Freshness.astro";
-interface Props { coordinates: string; source: string; freshness: "current" | "delayed" | "planned"; datetime?: string }
+import type { FeedState } from "../../lib/fire-map/feed-status";
+interface Props { coordinates: string; source: string; freshness: FeedState; datetime?: string }
 const { coordinates, source, freshness, datetime } = Astro.props;
 ---
 <div class="hud">
