@@ -7,6 +7,8 @@ import math
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from functools import lru_cache
 from itertools import groupby, islice
 from pathlib import Path
 
@@ -22,14 +24,16 @@ PROJECTION = Transformer.from_crs(
 )
 STRONG = {"n", "h", "nominal", "high"}
 COARSE = {"MODIS", "SLSTR", "SEVIRI"}
-ALGORITHM = "reference-1"
+ALGORITHM = "reference-2"
+PASS_GRACE_SECONDS = 4 * 3600
+BUFFER_SECONDS = 72 * 3600
 EDGE_LIMIT = 1_000_000
 
 FEATURE_TABLE = """
 CREATE TABLE features (
     key TEXT PRIMARY KEY, observed REAL, arrival REAL, pass_key TEXT, instrument TEXT,
     longitude REAL, latitude REAL, footprint BLOB, confidence TEXT, share REAL, fixed INTEGER,
-    source TEXT, state INTEGER, district INTEGER, width REAL, pass_method TEXT
+    source TEXT, state INTEGER, district INTEGER, width REAL, pass_method TEXT, pass_end REAL
 );
 CREATE INDEX feature_pass ON features (instrument, pass_key, observed, key);
 CREATE TABLE replacements (key TEXT PRIMARY KEY, arrival REAL, footprint BLOB);
@@ -42,7 +46,8 @@ CREATE TABLE clusters (
     id INTEGER PRIMARY KEY, key TEXT UNIQUE, pass_key TEXT, observed REAL, arrival REAL,
     footprint BLOB, viirs INTEGER, eligible INTEGER, fixed INTEGER, min_x REAL, min_y REAL,
     max_x REAL, max_y REAL, longitude REAL, latitude REAL, state INTEGER, district INTEGER,
-    source TEXT, width REAL, utc_event TEXT, delivery_event TEXT
+    source TEXT, width REAL, utc_event TEXT, delivery_event TEXT, sealed_event TEXT,
+    close_at REAL, release_at REAL, member_hash TEXT
 );
 CREATE VIRTUAL TABLE search USING rtree (id, min_x, max_x, min_y, max_y, earliest, latest);
 """
@@ -109,11 +114,12 @@ def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours
                 # key. Only its final version can seal the pass.
                 replacements.append((row["key"], delivery, footprint))
                 delivery, footprint = initial, None
+            pass_end = row.get("pass_end_at")
             yield (
                 row["key"], observed, delivery, row["pass_key"], instrument, row["longitude"], row["latitude"],
                 footprint, row["confidence"], row["tree_cover_share"], row["fixed_heat"], row["source"],
                 row["state_lgd_code"], row["district_lgd_code"], max(row["scan_m"] or 0, row["track_m"] or 0),
-                row["pass_method"],
+                row["pass_method"], pass_end.timestamp() if pass_end else observed,
             )
 
     for day in manifest["days"]:
@@ -131,10 +137,10 @@ def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours
             with pq.ParquetFile(file) as parquet:
                 for batch in parquet.iter_batches(batch_size=4096, use_threads=False):
                     replacements = []
-                    db.executemany("INSERT INTO features VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    db.executemany("INSERT INTO features VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                    values(batch, replacements))
                     db.executemany("INSERT INTO replacements VALUES (?, ?, ?)", replacements)
-        if counters["exported"] - before != day["rows"]:
+        if day["rows"] is not None and counters["exported"] - before != day["rows"]:
             raise ValueError(f"Parquet row count failed for {day['day']}")
         db.commit()
     for row in db.execute("SELECT * FROM replacements ORDER BY arrival, key"):
@@ -220,7 +226,16 @@ def location(row):
             "state_lgd_code": row["state"], "district_lgd_code": row["district"]}
 
 
-def per_pass(rows, params, stats, sample):
+@lru_cache(maxsize=4096)
+def month(utc_day_number):
+    return datetime.fromtimestamp(utc_day_number * 86400, UTC).strftime("%Y-%m")
+
+
+def region_month(row):
+    return f"{month(int(row['observed'] // 86400))}/{row['state'] or 'unknown'}"
+
+
+def per_pass(rows, params, stats, sample, regional):
     shapes = from_wkb([row["footprint"] for row in rows])
     tree = STRtree(shapes)
     strong = [(row["confidence"] or "").lower() in STRONG for row in rows]
@@ -257,6 +272,7 @@ def per_pass(rows, params, stats, sample):
                 raise ValueError("A pass exceeded the adjacency edge budget. Replay a narrower range or smaller gap.")
     for i, j in bridges(graph):
         stats["dense_graph_bridges"] += 1
+        regional[region_month(rows[i])]["dense_graph_bridges"] += 1
         sample.add("dense_graph_bridge", key=rows[i]["key"], other=rows[j]["key"], **location(rows[i]))
     groups = defaultdict(list)
     for i, row in enumerate(rows):
@@ -268,8 +284,10 @@ def per_pass(rows, params, stats, sample):
             groups[candidates.pop()].append(i)
         else:
             stats["unassigned_low_or_unknown_confidence"] += 1
+            regional[region_month(row)]["unassigned_low_or_unknown_confidence"] += 1
             if len(candidates) > 1:
                 stats["low_confidence_bridges"] += 1
+                regional[region_month(row)]["low_confidence_bridges"] += 1
                 sample.add("low_confidence_bridge", key=row["key"],
                            candidate_keys=sorted(rows[c]["key"] for c in candidates), **location(row))
     for group in groups.values():
@@ -278,26 +296,34 @@ def per_pass(rows, params, stats, sample):
         yield members, anchor, union_all(shapes[group])
 
 
-def cluster(db, params, threshold, stats, sample, max_pass_rows):
+def cluster(db, params, threshold, stats, sample, max_pass_rows, regional, keep_members):
     db.executescript(CLUSTER_TABLES)
+    db.execute("DROP TABLE IF EXISTS members")
+    if keep_members:
+        db.execute("CREATE TABLE members (key TEXT PRIMARY KEY, cluster_id INTEGER NOT NULL)")
     passes = db.execute("SELECT * FROM features WHERE instrument = 'VIIRS' ORDER BY pass_key, observed, key")
     for key, items in groupby(passes, key=lambda row: row["pass_key"]):
         rows = list(islice(items, max_pass_rows + 1))
         if len(rows) > max_pass_rows:
             raise ValueError(f"Pass {key} exceeded the row budget. Replay a narrower date range.")
         pass_arrival = max(row["arrival"] for row in rows)
+        closed = max(pass_arrival, max(max(row["observed"], row["pass_end"]) for row in rows) + PASS_GRACE_SECONDS)
         stats["pass_keys"] += 1
         stats["inferred_pass_keys"] += rows[0]["pass_method"] == "time"
-        for members, anchor, shape in per_pass(rows, params, stats, sample):
+        stats["inventory_pass_keys"] += rows[0]["pass_method"] == "inventory"
+        for members, anchor, shape in per_pass(rows, params, stats, sample, regional):
             bounds = shape.bounds
             eligible = sum(row["share"] is not None and row["share"] >= threshold for row in members)
             saved = db.execute("""
                 INSERT INTO clusters (key, pass_key, observed, arrival, footprint, viirs, eligible, fixed,
-                                      min_x, min_y, max_x, max_y, longitude, latitude, state, district, source, width)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      min_x, min_y, max_x, max_y, longitude, latitude, state, district, source, width, close_at, member_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (anchor["key"], key, anchor["observed"], pass_arrival, to_wkb(shape), len(members), eligible,
                   anchor["fixed"], *bounds, anchor["longitude"], anchor["latitude"], anchor["state"], anchor["district"],
-                  anchor["source"], max(row["width"] for row in members)))
+                  anchor["source"], max(row["width"] for row in members), closed,
+                  digest(sorted(row["key"] for row in members))))
+            if keep_members:
+                db.executemany("INSERT INTO members VALUES (?, ?)", ((row["key"], saved.lastrowid) for row in members))
             x0, y0, x1, y1 = bounds
             db.execute("INSERT INTO search VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (saved.lastrowid, x0, x1, y0, y1, anchor["observed"], anchor["observed"]))
@@ -305,6 +331,20 @@ def cluster(db, params, threshold, stats, sample, max_pass_rows):
         CREATE INDEX clusters_utc ON clusters (observed, key);
         CREATE INDEX clusters_delivery ON clusters (arrival, observed, key);
     """)
+
+
+def seal_batches(db, buffer_seconds=BUFFER_SECONDS):
+    """Close one batch of ready passes at a time, using acquisition order inside each batch."""
+    db.execute("CREATE INDEX clusters_close ON clusters (close_at, pass_key)")
+    releases = []
+    deadline = None
+    for row in db.execute("SELECT DISTINCT close_at, pass_key FROM clusters ORDER BY close_at, pass_key"):
+        if deadline is None or row["close_at"] >= deadline:
+            deadline = row["close_at"] + buffer_seconds
+        releases.append((deadline, row["pass_key"]))
+    db.execute("CREATE INDEX clusters_pass ON clusters (pass_key)")
+    db.executemany("UPDATE clusters SET release_at = ? WHERE pass_key = ?", releases)
+    db.execute("CREATE INDEX clusters_release ON clusters (release_at, observed, key)")
 
 
 def search_clusters(db, shape, time, margin, seconds, label, where="", extra=()):
@@ -318,14 +358,18 @@ def search_clusters(db, shape, time, margin, seconds, label, where="", extra=())
           time - seconds, time + seconds, *extra))
 
 
-def link(db, params, label, sample):
-    order = "arrival, observed, key" if label == "delivery_event" else "observed, key"
+def link(db, params, label, sample, regional):
+    order = {
+        "utc_event": "observed, key",
+        "delivery_event": "arrival, observed, key",
+        "sealed_event": "release_at, observed, key",
+    }[label]
     window = params.maximum_gap_hours * 3600
     stats = Counter(same_pass_competitors=0, competing_events=0, near_repeat_new_events=0)
     for row in db.execute(f"SELECT * FROM clusters ORDER BY {order}"):
         shape = from_wkb(row["footprint"])
         candidates = set()
-        nearby = False
+        nearby = accepted = None
         for match in search_clusters(
             db, shape, row["observed"], params.cap_radius_m, window * 2, label,
             "AND c.pass_key <> ? AND c.fixed = ?", (row["pass_key"], row["fixed"])
@@ -337,9 +381,15 @@ def link(db, params, label, sample):
             allowance = min(params.cap_radius_m, params.geolocation_allowance_m + params.spread_m_per_hour * elapsed / 3600)
             if elapsed <= window and distance <= allowance:
                 candidates.add(match["event"])
+                neighbor = (distance, elapsed, match["key"])
+                if accepted is None or neighbor < accepted:
+                    accepted = neighbor
                 if len(candidates) > 1:
                     break
-            nearby |= distance <= params.cap_radius_m
+            if distance <= params.cap_radius_m:
+                neighbor = (distance, elapsed, match["key"])
+                if nearby is None or neighbor < nearby:
+                    nearby = neighbor
         if len(candidates) == 1:
             event = candidates.pop()
             # One cluster from this pass can continue an existing event.
@@ -348,22 +398,27 @@ def link(db, params, label, sample):
             ).fetchone()
             if used:
                 stats["same_pass_competitors"] += 1
+                regional[region_month(row)]["same_pass_competitors"] += 1
                 sample.add("same_pass_competition", key=row["key"], event=event, **location(row))
             else:
                 db.execute(f"UPDATE clusters SET {label} = ? WHERE id = ?", (event, row["id"]))
+                if label == "utc_event":
+                    sample.add("accepted_link", key=row["key"], other=accepted[2], event=event, **location(row))
                 continue
         elif candidates:
             stats["competing_events"] += 1
+            regional[region_month(row)]["competing_events"] += 1
             sample.add("competing_events", key=row["key"], candidate_events=sorted(candidates), **location(row))
         elif nearby:
             stats["near_repeat_new_events"] += 1
-            sample.add("near_repeat", key=row["key"], **location(row))
+            regional[region_month(row)]["near_repeat_new_events"] += 1
+            sample.add("near_repeat", key=row["key"], other=nearby[2], **location(row))
         event = hashlib.sha256(row["key"].encode()).hexdigest()[:32]
         db.execute(f"UPDATE clusters SET {label} = ? WHERE id = ?", (event, row["id"]))
     return dict(stats)
 
 
-def coarse_matches(db, params, label, sample):
+def coarse_matches(db, params, label, sample, regional):
     stats = Counter({"attached": 0, "ambiguous": 0, "unmatched": 0})
     query = "SELECT * FROM features WHERE instrument IN ('MODIS', 'SLSTR', 'SEVIRI') ORDER BY instrument, pass_key, observed, key"
     for row in db.execute(query):
@@ -377,24 +432,28 @@ def coarse_matches(db, params, label, sample):
                     break
         outcome = ("unmatched", "attached", "ambiguous")[len(matches)]
         stats[outcome] += 1
+        regional[region_month(row)][f"coarse_{outcome}"] += 1
         if outcome == "ambiguous":
             sample.add("coarse_ambiguity", key=row["key"], sensor=row["instrument"],
                        candidate_events=sorted(matches), **location(row))
     return dict(stats)
 
 
-def event_metrics(db, params, label, sample):
+def event_metrics(db, params, label, sample, regional):
     tiers = Counter(sighting=0, tracked=0, large=0, persistent_stationary_heat=0)
     eligible_tiers = tiers.copy()
     stationary_rows = total_viirs = singletons = confirmed_events = 0
+    assignments = hashlib.sha256()
     query = f"SELECT * FROM clusters ORDER BY {label}, observed, key"
     for event, items in groupby(db.execute(query), lambda row: row[label]):
         first = next(items)
+        assignments.update(canonical([event, first["member_hash"]]))
         box = [first[name] for name in ("min_x", "min_y", "max_x", "max_y")]
         count, viable, passes = first["viirs"], first["eligible"], 1
         latest = first["observed"]
         wide = first["width"]
         for row in items:
+            assignments.update(canonical([event, row["member_hash"]]))
             passes += 1
             count += row["viirs"]
             viable += row["eligible"]
@@ -418,6 +477,11 @@ def event_metrics(db, params, label, sample):
         public = viable >= count * params.public_min_tree_cover_share
         tiers[tier] += 1
         eligible_tiers[tier] += public
+        region = regional[region_month(first)]
+        region[f"tier_{tier}"] += 1
+        region[f"eligible_{tier}"] += public
+        region["event_start_viirs"] += count
+        region["single_pass_events"] += passes == 1
         detail = dict(event=event, key=first["key"], viirs=count, passes=passes,
                       first_utc_seconds=first["observed"], last_utc_seconds=latest, public_eligible=public,
                       source=first["source"], extent_m=round(extent, 1), **location(first))
@@ -428,6 +492,7 @@ def event_metrics(db, params, label, sample):
             sample.add("wide_footprint", **detail)
     total = sum(tiers.values())
     return {"event_counts_by_tier": dict(tiers), "public_eligible_by_tier": dict(eligible_tiers),
+            "viirs_assignment_sha256": assignments.hexdigest(),
             "viirs_assigned": total_viirs, "single_pass_events": singletons,
             "single_pass_event_share": singletons / total if total else None,
             "confirmed_fixed_heat_events": confirmed_events,
@@ -435,54 +500,88 @@ def event_metrics(db, params, label, sample):
             "stationary_heat_viirs_share": stationary_rows / total_viirs if total_viirs else None}
 
 
-def churn(db):
-    stats = dict(db.execute("""
+def churn(db, delivery_label):
+    stats = dict(db.execute(f"""
         SELECT COUNT(*) AS clusters, COALESCE(SUM(viirs), 0) AS viirs,
-               COALESCE(SUM(CASE WHEN utc_event <> delivery_event THEN viirs ELSE 0 END), 0) AS renamed_viirs
+               COALESCE(SUM(CASE WHEN utc_event <> {delivery_label} THEN viirs ELSE 0 END), 0) AS renamed_viirs
         FROM clusters
     """).fetchone())
-    for before, after, name in (("utc_event", "delivery_event", "utc_events_split"),
-                                ("delivery_event", "utc_event", "delivery_events_combining_utc_events")):
-        stats[name] = db.execute(f"""
-            SELECT count(*) FROM (
-                SELECT {before} FROM clusters GROUP BY {before} HAVING count(DISTINCT {after}) > 1
-            )
-        """).fetchone()[0]
+    groups = defaultdict(dict)
+    bucket = "strftime('%Y-%m', observed, 'unixepoch') || '/' || coalesce(state, 'unknown')"
+    for row in db.execute(f"""
+        SELECT {bucket} AS bucket, sum(viirs) AS viirs,
+               sum(CASE WHEN utc_event <> {delivery_label} THEN viirs ELSE 0 END) AS renamed_viirs
+        FROM clusters GROUP BY 1
+    """):
+        groups[row["bucket"]].update(viirs=row["viirs"], renamed_viirs=row["renamed_viirs"],
+                                     renamed_viirs_share=row["renamed_viirs"] / row["viirs"])
+    for before, after, name in (("utc_event", delivery_label, "utc_events_split"),
+                                (delivery_label, "utc_event", "delivery_events_combining_utc_events")):
+        db.execute(f"""
+            CREATE TEMP TABLE diverged AS
+            SELECT {before} AS event FROM clusters GROUP BY {before} HAVING count(DISTINCT {after}) > 1
+        """)
+        stats[name] = db.execute("SELECT count(*) FROM diverged").fetchone()[0]
+        for row in db.execute(f"""
+            SELECT {bucket} AS bucket, count(DISTINCT {before}) AS amount
+            FROM diverged JOIN clusters ON {before} = diverged.event GROUP BY 1
+        """):
+            groups[row["bucket"]][name] = row["amount"]
+        db.execute("DROP TABLE diverged")
     stats["renamed_viirs_share"] = stats["renamed_viirs"] / stats["viirs"] if stats["viirs"] else None
-    return stats
+    return stats, dict(groups)
 
 
 def replay(root, manifest, db, configs, arrival, delay_every, delay_hours,
-           replace_every, replacement_hours, max_pass_rows, sample_size):
+           replace_every, replacement_hours, max_pass_rows, sample_size, *, sealed=False, review=None, ledger=None):
     input_stats = import_features(db, root, manifest, arrival, delay_every, delay_hours, replace_every, replacement_hours)
     for config in configs:
         params = validate_config(config)
-        stats = Counter(pass_keys=0, inferred_pass_keys=0, dense_graph_bridges=0,
+        stats = Counter(pass_keys=0, inferred_pass_keys=0, inventory_pass_keys=0, dense_graph_bridges=0,
                         low_confidence_bridges=0, unassigned_low_or_unknown_confidence=0)
+        pass_regions = defaultdict(Counter)
         sample = Sample(sample_size)
         threshold = manifest["configuration"]["threshold"]["tree_cover_threshold"]
-        cluster(db, params, threshold, stats, sample, max_pass_rows)
+        cluster(db, params, threshold, stats, sample, max_pass_rows, pass_regions, review is not None or ledger is not None)
+        orders = ["utc_event"]
+        if arrival:
+            orders.append("delivery_event")
+        if sealed:
+            seal_batches(db)
+            orders.append("sealed_event")
         metrics = {}
-        for label in (("utc_event", "delivery_event") if arrival else ("utc_event",)):
+        for label in orders:
             db.execute(f"CREATE INDEX clusters_{label} ON clusters ({label}, pass_key)")
-            review = sample if label == "utc_event" else Sample(sample_size)
-            fragments = link(db, params, label, review)
+            review_sample = sample if label == "utc_event" else Sample(sample_size)
+            regional = defaultdict(Counter)
+            fragments = link(db, params, label, review_sample, regional)
             metrics[label] = {
-                **event_metrics(db, params, label, review),
+                **event_metrics(db, params, label, review_sample, regional),
                 "fragmentation": fragments,
-                "coarse_matches": coarse_matches(db, params, label, review),
-                "review_sample": review.rows(),
+                "coarse_matches": coarse_matches(db, params, label, review_sample, regional),
+                "review_sample": review_sample.rows(),
+                "by_region_month": dict(regional),
             }
             db.commit()
-        yield {
+        raw, raw_regions = churn(db, "delivery_event") if arrival else (None, None)
+        result = {
             "algorithm": ALGORITHM, "input_sha256": manifest["content_sha256"], "input": input_stats,
+            "selection": manifest.get("selection"),
             "code_sha256": source_hash(Path(__file__), Path(__file__).with_name("parameters.py")),
             "parameter_set": config, "tree_cover_threshold": manifest["configuration"]["threshold"],
-            "pass_statistics": dict(stats), "metrics": metrics,
-            "id_churn": churn(db) if arrival else None,
+            "pass_statistics": dict(stats), "pass_statistics_by_region_month": dict(pass_regions), "metrics": metrics,
+            "id_churn": raw, "id_churn_by_region_month": raw_regions,
             "delivery_scenario": {"delay_every": delay_every, "delay_hours": delay_hours,
                                   "replace_every": replace_every, "replacement_hours": replacement_hours} if arrival else None,
         }
+        if sealed:
+            result["sealed_churn"], result["sealed_churn_by_region_month"] = churn(db, "sealed_event")
+            result["seal_scenario"] = {"pass_grace_hours": PASS_GRACE_SECONDS / 3600, "buffer_hours": BUFFER_SECONDS / 3600}
+        if review:
+            review(db, result)
+        if ledger:
+            result["identity_revision"] = ledger(db, result)
+        yield result
 
 
 def load_manifest(root):
