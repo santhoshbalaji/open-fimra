@@ -121,14 +121,14 @@ class EventPublicationUnitTests(unittest.TestCase):
         row = {"history": []}
         core = summary(tier="large")
         sources = set()
-        detail = event_detail(core, row, private, public, MASK, STRtree([]), None, None, sources, set())
+        detail = event_detail(core, row, private, public, MASK, STRtree([]), None, None, sources, set(), 2026)
         shot = detail["imagery"]["before"]["snapshots"][0]
         self.assertEqual(parse_qs(urlparse(shot["url"]).query)["BBOX"], ["20.980,71.980,21.040,72.050"])
         self.assertIn("nasa_gibs", sources)
         for footprint, passes in ((box(72, 21, 72.005, 21.005), 2), (public, 1)):
             core["pass_count_by_sensor"]["VIIRS"] = passes
             sources = set()
-            detail = event_detail(core, row, private, footprint, MASK, STRtree([]), None, None, sources, set())
+            detail = event_detail(core, row, private, footprint, MASK, STRtree([]), None, None, sources, set(), 2026)
             self.assertNotIn("imagery", detail)
             self.assertNotIn("nasa_gibs", sources)
 
