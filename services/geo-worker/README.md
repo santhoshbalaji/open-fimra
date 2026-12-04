@@ -759,7 +759,7 @@ with the UTC publication year. The Fire Map exposes LSA SAF freshness and
 the large-fire series. The general hotspot and area products continue to use
 their polar sensors.
 
-#### Enable on the public data host
+#### Enable the pilot on the public data host
 
 Use the existing public data host with the event and publisher roles already
 set up. Obtain the operator's LSA SAF account through the
