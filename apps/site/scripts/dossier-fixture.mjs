@@ -30,6 +30,19 @@ export async function buildDossiers(dir) {
     [78.352 + offset, 22.457]]] });
   const pass = (day, i) => ({ observed_at: date(day), satellite: ["NOAA-20", "NOAA-21"][i % 2],
     viirs_count: i + 3, outline: outline(i * .018) });
+  const imageryDay = day => ({
+    date: date(day).slice(0, 10),
+    snapshots: [
+      "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
+      "MODIS_Aqua_CorrectedReflectance_TrueColor",
+      "VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1",
+    ].map(layer => {
+      const params = new URLSearchParams({ REQUEST: "GetSnapshot", TIME: date(day).slice(0, 10),
+        BBOX: "22.420,78.310,22.488,78.448", CRS: "EPSG:4326", FORMAT: "image/png",
+        WIDTH: "480", HEIGHT: "256", LAYERS: layer });
+      return { layer, url: `https://wvs.earthdata.nasa.gov/api/v1/snapshot?${params}` };
+    }),
+  });
   const meteosatRows = Array.from({ length: 48 }, (_, i) => ({
     observed_at: new Date(Date.UTC(2026, 10, 10, 8, 15 * i)).toISOString(),
     pixel_count: 2, sum_mw: i === 0 ? 49 : i + 64.9, missing_frp_count: i % 4 === 1 ? 1 : 0,
@@ -97,6 +110,10 @@ export async function buildDossiers(dir) {
         },
         fixed_heat: tier === "large" ? { band: "2_to_5_km", version: "synthetic-v1" } : undefined,
         weather_file: tier === "large" ? "weather.json" : undefined,
+        imagery: tier === "large" || tier === "tracked" ? {
+          before: imageryDay(6), after: imageryDay(days[count - 1] + 1),
+          credit: "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS).",
+        } : undefined,
         history: [
           { revision: 3, reason: "coverage", recorded_at: date(19) },
           { revision: 2, reason: "late_data", recorded_at: date(16) },

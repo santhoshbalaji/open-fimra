@@ -22,7 +22,8 @@ from publication_dossier import (
     label, number, products_detail, read_context,
 )
 from publication_files import digest, read_json, sync, sync_tree
-from publication_rights import event_credits
+from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
+from publication_rights import GIBS_SOURCE, event_credits
 from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
@@ -300,7 +301,7 @@ def pass_series(rows, total, mask, fixed):
     return {"rows": list(reversed(passes)), "partial": partial}
 
 
-def event_detail(core, row, shape, mask, fixed, catalog, context, sources, years, publication_year):
+def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year):
     detail = {"version": DETAIL_VERSION, "history": [
         {"revision": revision, "reason": reason, "recorded_at": utc_text(datetime.fromisoformat(when))}
         for revision, reason, when in row["history"]
@@ -325,9 +326,16 @@ def event_detail(core, row, shape, mask, fixed, catalog, context, sources, years
                 detail["fixed_heat"] = {"band": distance_band(near["fixed_heat_distance_m"]),
                                         "version": label(near["fixed_heat_detector_version"])}
     if not detail.get("passes") and core["tier"] != "sighting":
-        data, partial = outline(scoped_footprint(shape.wkb, mask, fixed), 4000)
+        data, partial = outline(public_shape, 4000)
         if data:
             detail.update(overview=json.loads(data), overview_partial=partial)
+    if core["tier"] in {"tracked", "large"} and (core["pass_count_by_sensor"].get("VIIRS") or 0) >= 2:
+        area = transform(public_shape, GRID_FROM_WGS84.transform, interleaved=False).area
+        if area >= 1_000_000:
+            imagery = imagery_snapshots(public_shape.bounds, core["first_seen"], core["last_seen"])
+            if imagery:
+                detail["imagery"] = imagery
+                sources.add(GIBS_SOURCE["id"])
     detail["credits"] = event_credits(sources, years, publication_year)
     return detail
 
@@ -400,8 +408,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     core["footprint"] = {"file": "outline.geojson", "partial": partial} if data else None
                     if data:
                         files[f"{event_id}/outline.geojson"] = data
-                    core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), mask, fixed, catalog,
-                                                    contexts.get(event_id), used, years, publication_year)
+                    core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
+                                                    catalog, contexts.get(event_id), used, years, publication_year)
                     files[f"{event_id}/summary.json"] = bounded_summary(core)
                     key = objects.add(files)
 
@@ -431,7 +439,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
-    policy = digest([SCHEMA, DETAIL_VERSION, policy, context_version, catalog.digest.hex()])
+    policy = digest([SCHEMA, DETAIL_VERSION, IMAGERY_POLICY_VERSION, policy, context_version, catalog.digest.hex()])
     cache = {}
     if previous:
         state = read_json(versions / previous / "events/.refs.json")

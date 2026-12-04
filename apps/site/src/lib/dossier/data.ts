@@ -44,6 +44,15 @@ export interface Weather {
   rain_72h_mm?: number | null;
   rain_end_at?: string | null;
 }
+export interface ImageryDay {
+  date: string;
+  snapshots: { layer: string; url: string }[];
+}
+export interface Imagery {
+  credit: string;
+  before?: ImageryDay;
+  after?: ImageryDay;
+}
 export interface Meteosat {
   slot_minutes: 15;
   pixel_count: number;
@@ -83,6 +92,7 @@ export interface Detail {
   fixed_heat?: { band: Band; version: string | null };
   weather?: Weather;
   weather_file?: string;
+  imagery?: Imagery;
   history: { revision: number; reason: Revision; recorded_at: string }[];
   credits: Credit[];
 }
