@@ -25,7 +25,8 @@ from publication_dossier import (
     MAX_FRP_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES, footprint_context, products_detail,
 )
 from publication_events import (
-    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, event_core, event_prefix, id_shards, json_bytes, outline, pass_series,
+    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_prefix, id_shards, json_bytes,
+    outline, pass_series,
 )
 from publication_files import digest, read_json, sha256
 from publish_fire_map import publish
@@ -116,6 +117,19 @@ class EventPublicationUnitTests(unittest.TestCase):
         self.assertEqual(len(result["rows"]), MAX_PASSES)
         self.assertLessEqual(sum(len(json_bytes(r["outline"])) for r in result["rows"] if "outline" in r), PASS_BYTES)
         self.assertEqual(pass_series(rows, MAX_PASSES, MASK, STRtree([polygon]))["rows"], [])
+
+    def test_summary_cap_preserves_recent_geometry_and_pass_times(self):
+        geometry = json.loads(outline(box(77, 22, 77.01, 22.01))[0])
+        older = (STAMP - timedelta(days=1)).isoformat()
+        recent = STAMP.isoformat()
+        core = {"dossier": {"passes": {"rows": [
+            {"observed_at": older, "outline": geometry},
+            {"observed_at": recent, "outline": geometry},
+        ], "partial": False}}}
+        with patch("publication_events.SUMMARY_BYTES", len(json_bytes(core)) - 25):
+            rows = json.loads(bounded_summary(core))["dossier"]["passes"]
+        self.assertTrue(rows["partial"])
+        self.assertEqual(rows["rows"], [{"observed_at": older}, {"observed_at": recent, "outline": geometry}])
 
     def test_footprint_context_preserves_weighted_shares_and_wraparound_aspect(self):
         first = dict(elevation_min_m=410, elevation_max_m=600, slope_mean_deg=3.5, slope_max_deg=24.1,

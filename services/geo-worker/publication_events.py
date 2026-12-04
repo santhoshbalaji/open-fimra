@@ -330,6 +330,21 @@ def event_detail(core, row, shape, mask, fixed, catalog, context, sources, years
     return detail
 
 
+def bounded_summary(core):
+    data = json_bytes(core)
+    if len(data) <= SUMMARY_BYTES:
+        return data
+    passes = core["dossier"].get("passes")
+    if passes:
+        passes["partial"] = True
+        for row in passes["rows"]:
+            if row.pop("outline", None) is not None:
+                data = json_bytes(core)
+                if len(data) <= SUMMARY_BYTES:
+                    return data
+    raise ValueError("Fire Map event summary metadata exceeds the dossier byte limit")
+
+
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version):
     public, cached, merged, aliases = {}, {}, {}, {}
     recent, sources, sentinel_years = [], set(), set()
@@ -383,10 +398,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                         files[f"{event_id}/outline.geojson"] = data
                     core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), mask, fixed, catalog,
                                                     contexts.get(event_id), used, years)
-                    summary = json_bytes(core)
-                    if len(summary) > SUMMARY_BYTES:
-                        raise ValueError("Fire Map event summary exceeds the dossier byte limit")
-                    files[f"{event_id}/summary.json"] = summary
+                    files[f"{event_id}/summary.json"] = bounded_summary(core)
                     key = objects.add(files)
 
                 public[event_id] = key
