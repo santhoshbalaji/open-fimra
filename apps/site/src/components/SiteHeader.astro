@@ -1,5 +1,7 @@
 ---
 import Brand from "./Brand.astro";
+import GlobalSearch from "./GlobalSearch.astro";
+import NonOfficialStrip from "./NonOfficialStrip.astro";
 import { pageHref, pages, primaryPages, type Page } from "../lib/pages";
 
 interface Props { current: Page }
@@ -7,11 +9,13 @@ const { current } = Astro.props;
 const agencyGuide = current === "deploy" || current === "integrate";
 const links = primaryPages.map(key => ({
   ...pages[key],
+  label: key === "agency" ? "Agency" : pages[key].label,
   href: pageHref(key),
   active: key === current,
   parent: key === "agency" && agencyGuide,
 }));
 ---
+<NonOfficialStrip />
 <header class="site-header">
   <div class="wrap header-inner">
     <Brand href={pageHref("home")} />
@@ -19,14 +23,16 @@ const links = primaryPages.map(key => ({
       {links.map(({ href, label, active, parent }) =>
         <a href={href} aria-current={active ? "page" : parent ? "location" : undefined}>{label}</a>)}
     </nav>
+    <details class="mobile-menu">
+      <summary>Menu</summary>
+      <nav aria-label="Main">
+        {links.map(({ href, label, active, parent }) =>
+          <a href={href} aria-current={active ? "page" : parent ? "location" : undefined}>{label}</a>)}
+      </nav>
+    </details>
+    <GlobalSearch />
     <div class="header-actions">
-      <details class="mobile-menu">
-        <summary>Menu</summary>
-        <nav aria-label="Main">
-          {links.map(({ href, label, active, parent }) =>
-            <a href={href} aria-current={active ? "page" : parent ? "location" : undefined}>{label}</a>)}
-        </nav>
-      </details>
+      <span class="language" title="Hindi translation is coming">Hindi<span class="sr-only"> translation is coming</span></span>
       <label class="theme-selector" hidden>
         <span class="sr-only">Colour theme</span>
         <select data-theme-picker><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
@@ -59,21 +65,23 @@ const links = primaryPages.map(key => ({
 </script>
 
 <style>
-  .site-header { position: relative; }
+  .site-header { position: sticky; inset-block-start: 0; }
   .header-inner {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
     align-items: center;
-    justify-content: space-between;
-    min-block-size: var(--space-48);
-    gap: var(--space-8);
-    padding-block: 0;
+    min-block-size: 3.625rem;
+    gap: 0 var(--space-16);
+    padding-block: var(--space-4);
   }
+  .header-inner > :global(.site-search) { grid-column: 3; grid-row: 1; }
+  .header-actions { grid-column: 4; justify-content: end; }
   .header-actions, .primary-nav {
     display: flex;
     align-items: center;
     gap: var(--space-12);
   }
-  .primary-nav { gap: var(--space-24); }
+  .primary-nav { gap: 0 var(--space-4); flex-wrap: wrap; }
   .mobile-menu { position: relative; }
   .mobile-menu nav {
     position: absolute;
@@ -83,6 +91,7 @@ const links = primaryPages.map(key => ({
     background: var(--site-raised);
     border: var(--site-rule) solid var(--site-divider);
     box-shadow: var(--site-shadow-float);
+    z-index: 1;
   }
   .mobile-menu nav a { display: flex; }
   nav a, summary {
@@ -93,19 +102,31 @@ const links = primaryPages.map(key => ({
     min-block-size: var(--site-touch);
   }
   nav a { display: inline-flex; align-items: center; }
+  .primary-nav a { border-radius: var(--site-radius-control); padding-inline: var(--space-8); }
   nav a:hover, nav a[aria-current] {
-    color: var(--site-ink);
-    text-decoration: underline;
+    color: var(--site-accent);
+    background: var(--site-selected);
   }
+  nav a[aria-current] { text-decoration: underline; }
   summary {
     align-content: center;
     cursor: pointer;
     padding-inline: var(--space-4);
   }
-  .theme-selector select { padding-inline: var(--space-4); }
+  .language { color: var(--site-secondary); font-size: var(--type-control-size); }
+  .theme-selector select { padding-inline: var(--space-4); max-inline-size: 100%; }
   .theme-selector select:hover { background: var(--role-surface-hover); }
 
-  @media (width < 768px) { .primary-nav { display: none; } }
-  @media (width >= 768px) { .mobile-menu { display: none; } }
-  @media (width < 360px) { .header-inner > :global(.brand) { flex-shrink: 1; } }
+  @media (width < 1120px) {
+    .primary-nav { display: none; }
+    .header-inner { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 0 var(--space-8); }
+    .header-actions { grid-area: 2 / 2; gap: var(--space-8); flex-wrap: wrap; }
+    .mobile-menu { grid-area: 1 / 2; justify-self: end; }
+    .header-inner > :global(.site-search) { grid-area: 2 / 1; }
+  }
+  @media (width >= 1120px) {
+    .mobile-menu { display: none; }
+    .header-actions { grid-row: 1; }
+  }
+  @media (max-height: 480px) { .site-header { position: relative; } }
 </style>

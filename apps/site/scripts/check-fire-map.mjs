@@ -8,6 +8,14 @@ import { join } from "node:path";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
+export async function checkPublicNotice(page) {
+  const notice = page.locator("[data-public-notice]");
+  assert.ok(await notice.isVisible());
+  assert.match(await notice.innerText(), /Not an official government service\./);
+  assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
+  assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
+}
+
 async function buildRootSite(dist, dataUrl, hostUrl = "") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl },
@@ -44,6 +52,7 @@ export async function checkPagesNotice(browser) {
     const published = [];
     page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/published/")) published.push(request.url()); });
     await page.goto(site.url + "map/");
+    await checkPublicNotice(page);
     assert.ok(await page.getByText("The live map runs on the Fire Map host.").isVisible());
     assert.equal(await page.getByRole("link", { name: "Open the live Fire Map" }).getAttribute("href"), host);
     assert.equal(await page.locator("canvas").count(), 0);
@@ -106,8 +115,9 @@ export async function checkFireMap({ browser, axe, sizes }) {
       await page.route("**/freshness.json", route => route.fulfill({
         json: freshness, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
       }));
-      for (const path of ["", "data/", "methods/"]) {
+      for (const path of ["", "data/", "methods/", "places/", "season/"]) {
         await page.goto(url + path);
+        await checkPublicNotice(page);
         const counts = page.locator("[data-snapshot-counts]");
         await counts.scrollIntoViewIfNeeded();
         await counts.locator("dl").waitFor();
@@ -115,7 +125,15 @@ export async function checkFireMap({ browser, axe, sizes }) {
         // The checked-in FlatGeobuf fixture contains 300 sampled points.
         assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
         assert.equal(await counts.locator("time").getAttribute("datetime"), pointer.map_as_of);
-        if (path === "methods/") continue;
+        assert.match(await counts.locator("time").textContent(), /IST · .*UTC/);
+        if (path === "places/" || path === "season/") {
+          const bytes = await page.evaluate(() => [
+            ...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource"),
+          ].reduce((total, entry) => total + entry.transferSize, 0));
+          assert.ok(bytes > 0 && bytes <= 250_000, `${path} with published snapshot: ${bytes} bytes`);
+          console.log(`${path} phone with published snapshot: ${bytes} bytes`);
+        }
+        if (path !== "" && path !== "data/") continue;
         const panel = page.locator("[data-source-freshness]");
         for (const [source, enabled] of Object.entries(freshness.enabled_sources)) {
           const row = panel.locator(`[data-live-source="${source}"]`);
@@ -159,6 +177,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
         page.on("requestfinished", request => finished.push(request.sizes()));
         await page.goto(mapUrl);
         await ready(page);
+        await checkPublicNotice(page);
         assert.match(await page.locator("[data-map-notice]").textContent(),
           /^In an emergency in India, call 112\. To report a fire, contact the local forest department\./);
         assert.ok(await page.getByText("A blank area doesn't mean there's no fire.", { exact: false }).isVisible());
@@ -330,7 +349,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
     await page.getByText(/^Demo State ·/).waitFor();
     await page.getByText(/^Demo District ·/).waitFor();
     assert.deepEqual(await first.locator("strong, time, small").allTextContents(), [
-      "Demo District, Demo State", "14 Apr 2026, 14:30 IST", "NASA FIRMS",
+      "Demo District, Demo State", "14 Apr 2026, 14:30 IST · 09:00 UTC", "NASA FIRMS",
     ]);
 
     await page.getByLabel("Source", { exact: true }).selectOption("lsasaf");

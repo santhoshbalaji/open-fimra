@@ -30,7 +30,8 @@
   font: var(--type-prose-size)/var(--type-prose-line-height) var(--type-family);
   background: var(--site-canvas);
   color: var(--site-ink);
-  scroll-padding-block-start: var(--space-12);
+  --cloud-unknown-texture: repeating-linear-gradient(-45deg, var(--site-canvas) 0 4px, var(--site-subtle) 4px 8px);
+  scroll-padding-block-start: 7.5rem;
 }
 body { margin: 0; }
 p, h1, h2, h3, nav a, .atlas-prose li, pre { overflow-wrap: anywhere; }
@@ -42,9 +43,10 @@ button { cursor: pointer; }
 button:disabled { cursor: default; }
 [hidden] { display: none !important; }
 :focus-visible { outline: var(--focus-width) solid var(--site-focus); outline-offset: var(--focus-offset); }
-:lang(hi) { font-family: "Noto Sans Devanagari", system-ui, sans-serif; letter-spacing: normal; line-height: 1.5; }
+:lang(hi) { font-family: var(--type-devanagari); letter-spacing: normal; line-height: var(--type-devanagari-line-height); }
 .wrap { width: min(var(--grid-max), calc(100% - 2 * var(--grid-margin))); margin-inline: auto; }
 .mono { font: var(--type-telemetry-weight) var(--type-telemetry-size)/var(--type-telemetry-line-height) var(--type-mono); font-variant-numeric: var(--type-numeric); }
+time { font-variant-numeric: var(--type-numeric); }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; z-index: 20; inset: var(--space-8) auto auto var(--space-8); background: var(--site-surface); padding: var(--space-12) var(--space-16); }
 h1, h2, h3, p, figure { margin: 0; }
@@ -75,6 +77,9 @@ h3 { font-size: var(--type-subhead-size); line-height: var(--type-subhead-line-h
 h2 { font-size: var(--type-heading-size); line-height: var(--type-heading-line-height); font-weight: var(--type-heading-weight); letter-spacing: var(--type-heading-tracking-em); margin-block: var(--space-16); }
 
 .page-content { padding-block-start: var(--space-32); }
+h1:lang(hi), h2:lang(hi), h3:lang(hi) { font-family: var(--type-devanagari); line-height: var(--type-devanagari-line-height); letter-spacing: normal; }
+.preview-page { padding-block-end: var(--space-48); }
+.preview-page > p { margin-block-start: var(--space-16); color: var(--site-secondary); }
 .page-actions {
   display: flex;
   flex-wrap: wrap;
@@ -110,3 +115,4 @@ footer .brand { margin-block-end: var(--space-8); }
   .header-inner .brand img { width: 132px; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-height: 480px) { :root { scroll-padding-block-start: var(--space-12); } }

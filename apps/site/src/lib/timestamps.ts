@@ -1,5 +1,20 @@
-const ist = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short", hourCycle: "h23",
-});
+const zones = { IST: "Asia/Kolkata", UTC: "UTC" } as const;
+export type Zone = keyof typeof zones;
 
-export const snapshotLabel = (date: string) => ist.format(new Date(date)) + " IST";
+const calendar = (timeZone: string) => new Intl.DateTimeFormat("en-IN", { timeZone, dateStyle: "medium" });
+const clock = (timeZone: string) => new Intl.DateTimeFormat("en-IN", { timeZone, timeStyle: "short", hourCycle: "h23" });
+const calendars = { IST: calendar(zones.IST), UTC: calendar(zones.UTC) };
+const clocks = { IST: clock(zones.IST), UTC: clock(zones.UTC) };
+
+export function timeLabel(date: string, zone: Zone = "IST") {
+  const instant = new Date(date);
+  return `${calendars[zone].format(instant)}, ${clocks[zone].format(instant)} ${zone}`;
+}
+
+export function snapshotLabel(date: string) {
+  const instant = new Date(date);
+  const utc = calendars.IST.format(instant) === calendars.UTC.format(instant)
+    ? clocks.UTC.format(instant) + " UTC"
+    : timeLabel(date, "UTC");
+  return `${timeLabel(date)} · ${utc}`;
+}

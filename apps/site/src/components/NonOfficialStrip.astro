@@ -1,0 +1,17 @@
+---
+import { shortIndependence } from "../lib/credits";
+---
+<aside class="official-strip" aria-label="Public safety notice" data-public-notice>
+  <p class="wrap"><span>{shortIndependence}</span> <span>In an emergency in India, call <a href="tel:112">112</a>.</span></p>
+</aside>
+
+<style>
+  .official-strip {
+    background: var(--role-surface-subtle);
+    color: var(--site-secondary);
+    border-block-end: var(--site-rule) solid var(--site-divider);
+    font-size: var(--type-meta-size);
+  }
+  p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-12); padding-block: var(--space-4); }
+  a { display: inline-flex; align-items: center; min-block-size: var(--space-24); font-weight: 700; }
+</style>

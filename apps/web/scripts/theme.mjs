@@ -160,6 +160,8 @@ function siteCss() {
         ...step, trackingEm: `${step.trackingEm}em`,
       })),
       ['type-editorial', primitives.font.editorial],
+      ['type-devanagari', primitives.font.devanagari],
+      ['type-devanagari-line-height', primitives.font.devanagariLineHeight],
       ['site-touch', px(density.touchTargetMinPx.web)],
       ['grid-max', px(primitives.grid.maxPx)],
       ...grid(primitives.grid.phone),

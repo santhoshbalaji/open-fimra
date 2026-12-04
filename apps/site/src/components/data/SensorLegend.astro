@@ -1,0 +1,16 @@
+---
+import { sensors, sensorLabels } from "../../lib/sensors";
+import SensorMark from "./SensorMark.astro";
+import "./charts.css";
+---
+<ul class="chart-key" aria-label="Sensor symbols">
+  {sensors.map(sensor => <li>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><SensorMark {sensor} /></svg>
+    {sensorLabels[sensor]}
+  </li>)}
+</ul>
+
+<style>
+  ul { padding: 0; list-style: none; }
+  li { display: inline-flex; align-items: center; gap: var(--space-4); }
+</style>

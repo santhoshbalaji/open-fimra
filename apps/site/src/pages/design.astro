@@ -25,6 +25,7 @@ import Stat from "../components/ui/Stat.astro";
 import Tabs from "../components/ui/Tabs.astro";
 import Timestamp from "../components/ui/Timestamp.astro";
 import Toggle from "../components/ui/Toggle.astro";
+import DataSpecimen from "../components/design/DataSpecimen.astro";
 import IllustrationSpecimen from "../components/design/IllustrationSpecimen.astro";
 import MapSpecimen from "../components/design/MapSpecimen.astro";
 import MapStateSpecimen from "../components/design/MapStateSpecimen.astro";
@@ -154,7 +155,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
         </Grid>
         <div class="measure-table">
           <SpecTable caption="Control anatomy and states" columns={["Component", "Measurements and interaction"]} rows={[
-            ["Header and skip link", "The first Tab reveals the skip link. The header pairs the 144 px lockup with navigation and a 44 px system, light or dark selector."],
+            ["Header and skip link", "The first Tab reveals the skip link. The header stays visible as you scroll. Use /, Command+K or Control+K to open search."],
             ["Buttons", "44 px target, 8 × 12 px padding and 4 px radius. Primary fills, secondary outlines and quiet text. Hover and press change the surface. Loading replaces the label and disables repeat activation."],
             ["Links", "Underlined in prose. External links include an outward arrow and open in the same tab."],
             ["Search and select", "A visible label sits 4 px above the 44 px field. An error uses a coloured boundary and text linked to the input. Disabled fields use a subdued surface."],
@@ -185,6 +186,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             </Figure>
           </GridCell>
         </Grid>
+        <DataSpecimen />
         <div class="measure-table">
           <SpecTable caption="Editorial anatomy" columns={["Component", "Measurements and treatment"]} rows={[
             ["Page and section headings", "Newsreader display and heading roles. Section titles sit below a 1 px rule with 16 px padding. Use an index only in an ordered reference."],
@@ -206,7 +208,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             <GridCell tablet={5} desktop={8}>
               <SpecTable caption="Map anatomy and behaviour" columns={["Component", "Measurements and interaction"]} rows={[
                 ["Frame and HUD", "The 1 px frame separates the map and attribution. The HUD lists coordinates and feed freshness in the telemetry and control scales."],
-                ["Layers and legend", "44 px disclosure and toggle rows. Shape identifies source. Fill and ring identify confidence. Age and density both have labelled steps. A double outline marks selection."],
+                ["Layers and legend", "44 px disclosure and toggle rows. Shape identifies the sensor where the feed gives it. The cross marks the mixed NASA FIRMS feed. Fill and ring identify confidence. Age and density have labelled steps. A double outline marks selection."],
                 ["Scrubber", "48 px range target. Left and Right step through hours. The 24 h and 7 d segments set the range. Play advances in discrete steps and pauses on manual input."],
                 ["Tooltip", "Hover or focus a marker for source, age, power and tree cover. Move the pointer onto the tooltip to keep it open. Escape dismisses it."],
                 ["List and details", "48 px minimum row with 8 × 12 px padding and a 3 px selection rule. Up and Down move through rows. Enter selects the matching marker and linked source record. Escape clears selection."],

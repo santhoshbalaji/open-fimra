@@ -112,9 +112,11 @@ test('map ramps retain distinct steps with simulated colour-vision deficiencies'
               const distance = Math.hypot(...step.map((channel, j) => channel - next[j]));
               assert.ok(distance >= 9, `${theme} ${model} ${name}: ΔE76 ${distance.toFixed(1)}`);
             }
-            if (name === 'density' && i > 0) {
-              assert.ok((step[0] - ramp[i - 1][0]) * (theme === 'light' ? -1 : 1) >= 10,
-                `${theme} ${model} density: successive lightness steps`);
+            if (i > 0) {
+              const direction = (name === 'age' ? theme === 'light' : theme === 'dark') ? 1 : -1;
+              const minimum = name === 'age' ? 4 : 10;
+              assert.ok((step[0] - ramp[i - 1][0]) * direction >= minimum,
+                `${theme} ${model} ${name}: successive lightness steps`);
             }
           }
         }

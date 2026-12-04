@@ -1,0 +1,53 @@
+---
+import ChartTable from "./ChartTable.astro";
+import SensorMark from "./SensorMark.astro";
+import { sensors, sensorLabels, type Sensor } from "../../lib/sensors";
+import { formatMeasurement } from "../../lib/numbers";
+import { snapshotLabel } from "../../lib/timestamps";
+
+interface Sample { timestamp: string; mw: number }
+interface Props { samples: Partial<Record<Sensor, readonly Sample[]>> }
+const { samples } = Astro.props;
+const panels = sensors.flatMap(sensor => samples[sensor]?.length ? [{ sensor, points: samples[sensor]! }] : []);
+const all = panels.flatMap(({ points }) => points);
+const times = all.map(point => Date.parse(point.timestamp));
+const start = Math.min(...times);
+const end = Math.max(...times);
+const maxMw = Math.max(1, Math.ceil(Math.max(...all.map(sample => sample.mw))));
+const x = (timestamp: string) => end === start ? 139 : 32 + 214 * (Date.parse(timestamp) - start) / (end - start);
+const y = (mw: number) => 91 - mw / maxMw * 76;
+const ticks = [0, maxMw];
+---
+<figure class="data-card">
+  <figcaption class="chart-title">Fire radiative power by sensor</figcaption>
+  <p class="chart-note">Individual observations in megawatts (MW). Panels share the same time and power scales.</p>
+  {all.length ? <>
+    <p class="chart-note range">From {snapshotLabel(new Date(start).toISOString())} to {snapshotLabel(new Date(end).toISOString())}</p>
+    <div class="frp-grid">
+      {panels.map(({ sensor, points }) => <div>
+        <p class="sensor-label">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><SensorMark {sensor} /></svg>
+          {sensorLabels[sensor]}
+        </p>
+        <svg viewBox="0 0 256 103" width="256" height="103" aria-hidden="true">
+          {ticks.map(tick => <g>
+            <line class="chart-gridline" x1="32" x2="246" y1={y(tick)} y2={y(tick)} />
+            <text x="28" y={y(tick) + 4} text-anchor="end" class="chart-axis">{formatMeasurement(tick)}</text>
+          </g>)}
+          {points.map(point => <g transform={`translate(${x(point.timestamp) - 8} ${y(point.mw) - 8})`}><SensorMark {sensor} /></g>)}
+        </svg>
+      </div>)}
+    </div>
+    <ChartTable caption="Fire radiative power by sensor" columns={["Sensor", "Observation time", "MW"]}
+      rows={panels.flatMap(({ sensor, points }) =>
+        points.map(({ timestamp, mw }) => [sensorLabels[sensor], snapshotLabel(timestamp), formatMeasurement(mw)]))} />
+  </> : <p>No FRP observations.</p>}
+</figure>
+
+<style>
+  .frp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
+  .frp-grid > div { border-block-start: var(--site-rule) solid var(--site-divider); padding-block-start: var(--space-8); }
+  .frp-grid > div > svg { display: block; width: 100%; height: auto; }
+  .sensor-label { display: flex; align-items: center; gap: var(--space-4); font-size: var(--type-control-size); }
+  .range { margin-block-start: var(--space-4); font-variant-numeric: var(--type-numeric); }
+</style>

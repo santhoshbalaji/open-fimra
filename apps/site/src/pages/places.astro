@@ -1,0 +1,21 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import NationalSnapshot from "../components/data/NationalSnapshot.astro";
+import PageHeading from "../components/ui/PageHeading.astro";
+
+const description = "State and district pages are coming soon.";
+---
+<AtlasPage page="places" title="Places" {description} mainClass="wrap preview-page">
+  <PageHeading title="Places" />
+  <NationalSnapshot />
+  <p data-place-coming>{description}</p>
+</AtlasPage>
+
+<script>
+  import { stateNames } from "../lib/place-search";
+
+  const selected = new URLSearchParams(location.search).get("state");
+  const state = stateNames.find(name => name === selected);
+  const note = document.querySelector("[data-place-coming]");
+  if (state && note) note.textContent = `${state}’s place page is coming soon.`;
+</script>

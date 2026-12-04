@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
-import { checkFireMap, checkPagesNotice } from "./check-fire-map.mjs";
+import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
@@ -14,6 +14,7 @@ const illustrationCaptures = process.env.SITE_ILLUSTRATION_CAPTURES;
 const routes = {
   home: "", map: "map/", agency: "agency/", "agency-deploy": "agency/deploy/",
   "agency-integrate": "agency/integrate/", methods: "methods/", data: "data/", design: "design/",
+  places: "places/", season: "season/",
   privacy: "privacy/", terms: "terms/",
 };
 const legacyAnchors = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
@@ -189,6 +190,15 @@ async function checkSatellitePlayback() {
 }
 
 async function checkDesign(page, size, colorScheme) {
+  const charts = page.locator(".data-specimen");
+  assert.ok(await charts.getByText("1,90,010", { exact: true }).isVisible());
+  assert.ok(await charts.getByText("Season comparison since 2024", { exact: true }).isVisible());
+  const tables = charts.getByText("View data table", { exact: true });
+  assert.equal(await tables.count(), 5);
+  for (const summary of await tables.all()) await summary.press("Enter");
+  assert.equal(await charts.getByRole("table").count(), 5);
+  await axe(page, `chart tables ${size} ${colorScheme}`, ".data-specimen");
+  for (const summary of await tables.all()) await summary.press("Enter");
   await checkIllustrations(page, size, colorScheme);
   const tabs = page.getByRole("tablist", { name: "Observation format" });
   await tabs.getByRole("tab", { name: "Summary" }).focus();
@@ -328,7 +338,7 @@ async function checkHeader(page, size, colorScheme) {
     await page.keyboard.press("Enter");
     assert.equal(await menu.getAttribute("open"), "");
   }
-  for (const label of ["Fire Map", "Agency edition", "Methods", "Data"]) {
+  for (const label of ["Overview", "Live map", "Places", "Season", "Data", "Methods", "Agency"]) {
     await page.keyboard.press("Tab");
     assert.equal(await focus.textContent(), label);
   }
@@ -337,6 +347,8 @@ async function checkHeader(page, size, colorScheme) {
     assert.equal(await menu.getAttribute("open"), null);
     assert.equal(await focus.textContent(), "Menu");
   }
+  await page.keyboard.press("Tab");
+  assert.equal(await focus.getAttribute("aria-haspopup"), "dialog");
   await page.keyboard.press("Tab");
   const theme = page.getByRole("combobox", { name: "Colour theme" });
   assert.ok(await theme.evaluate(select => select === document.activeElement));
@@ -351,6 +363,53 @@ async function checkHeader(page, size, colorScheme) {
   assert.equal(await theme.inputValue(), "system");
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
   await theme.blur();
+}
+
+async function checkSearch(page) {
+  const focus = page.locator(":focus");
+  const opener = page.getByRole("searchbox", { name: "Open site search" });
+  const dialog = page.getByRole("dialog", { name: "Search Open FIMRA" });
+  const input = dialog.getByRole("combobox", { name: "Place name or fire ID" });
+  const requests = [];
+  const record = request => requests.push(request.url());
+  page.on("request", record);
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await input.evaluate(field => field === document.activeElement), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await focus.innerText(), "Close");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await input.evaluate(field => field === document.activeElement), true);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-haspopup") === "dialog");
+  await page.keyboard.press("Control+k");
+  await input.fill("IN-2026-CG-0418");
+  await dialog.getByText("Fire pages are coming", { exact: true }).waitFor();
+  await input.fill("not a place");
+  await dialog.getByText("No places found.", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-haspopup") === "dialog");
+  await page.locator("#main").focus();
+  await page.keyboard.press("/");
+  await input.fill("pradesh");
+  await dialog.getByRole("option").first().waitFor();
+  await axe(page, "search dialog", "#site-search-dialog");
+  await page.keyboard.press("ArrowUp");
+  assert.match(await dialog.getByRole("option", { selected: true }).innerText(), /^Uttar Pradesh/);
+  await page.keyboard.press("ArrowDown");
+  assert.match(await dialog.getByRole("option", { selected: true }).innerText(), /^Andhra Pradesh/);
+  await input.fill("kerala");
+  const match = dialog.getByRole("option", { name: "Kerala State" });
+  await match.waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await input.getAttribute("aria-activedescendant"), await match.getAttribute("id"));
+  page.off("request", record);
+  assert.deepEqual(requests, [], "Search never calls a network endpoint");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(url + "places/?state=Kerala");
+  await page.getByText("Kerala’s place page is coming soon.", { exact: true }).waitFor();
 }
 
 async function capturePage(page, filename) {
@@ -428,6 +487,7 @@ try {
         const label = `${route} ${viewport.width} ${colorScheme}`;
         await load(page, url + path);
         await page.waitForLoadState("networkidle");
+        await checkPublicNotice(page);
         const initial = await transfers(page);
         if (size === "phone") assert.ok(initial <= 250_000, `${label} uses ${initial} bytes`);
         assert.deepEqual(await sceneTransfers(page), [], `${label} defers Three.js and live textures`);
@@ -440,6 +500,7 @@ try {
         await axe(page, label);
         await checkHeader(page, size, colorScheme);
         if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);
+        if (route === "home" && size === "phone") await checkSearch(page);
         if (route === "design") await checkDesign(page, size, colorScheme);
         if (route === "map") {
           assert.ok(await page.getByText("The live map runs on the Fire Map host.").isVisible());

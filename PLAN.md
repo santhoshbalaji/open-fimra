@@ -191,7 +191,7 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 | `/data` | Downloads, freshness, licences and credits |
 | `/design` | Design system and component examples |
 
-Use one design system and one token source for the public site, agency app, map styles and charts. Build world-class, well-crafted pages and components. Use illustrations and animations to explain concepts and workflows. Prefer 3D illustrations where applicable. Provide still and reduced-motion fallbacks and text descriptions.
+Use one design system and one token source for the public site, agency app, map styles and charts. Lead every public page with live data. Use illustration only to explain a method, and only on /methods. Provide still and reduced-motion fallbacks and text descriptions.
 
 Meet WCAG 2.2 AA in light and dark themes. On a phone, the first load is at most 250 KB for the page frame and 650 KB in total for the map page.
 

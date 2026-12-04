@@ -1,17 +1,6 @@
 ---
-interface Props { datetime: string; zone?: "IST" | "UTC" | "both" }
+import { snapshotLabel, timeLabel, type Zone } from "../../lib/timestamps";
+interface Props { datetime: string; zone?: Zone | "both" }
 const { datetime, zone = "both" } = Astro.props;
-const time = new Date(datetime);
-const zones = zone === "both" ? ["IST", "UTC"] : [zone];
-const format = (label: string) => new Intl.DateTimeFormat("en-IN", {
-  timeZone: label === "IST" ? "Asia/Kolkata" : "UTC",
-  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-}).format(time);
 ---
-<time class="mono" datetime={time.toISOString()}>
-  {zones.map(label => <span>{format(label)} {label}</span>)}
-</time>
-
-<style>
-  time { display: inline-flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); }
-</style>
+<time class="mono" datetime={new Date(datetime).toISOString()}>{zone === "both" ? snapshotLabel(datetime) : timeLabel(datetime, zone)}</time>
