@@ -3,6 +3,7 @@ import { asset } from "./paths";
 export const pages = {
   home: { label: "Overview", path: "" },
   map: { label: "Live map", path: "map/" },
+  dossier: { label: "Fire dossier", path: "fires/" },
   places: { label: "Places", path: "places/" },
   season: { label: "Season", path: "season/" },
   agency: { label: "Agency edition", path: "agency/" },

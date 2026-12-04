@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
+import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -711,7 +712,7 @@ try {
 
   await checkSatellitePlayback();
   await checkPagesNotice(browser);
-  await checkFireMap({ browser, axe, sizes, checkPortal });
+  await checkFireMap({ browser, axe, sizes, checkPortal, checkDossier });
 
   const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
   const issues = collectProblems(tour);

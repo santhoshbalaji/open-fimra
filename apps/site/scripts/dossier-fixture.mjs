@@ -1,0 +1,112 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+export const dossierIds = {
+  sighting: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAA",
+  tracked: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE",
+  large: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAI",
+  heat: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAM",
+  alias: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAQ",
+  secondAlias: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAU",
+  retired: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAY",
+  absent: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAA4",
+  archive: "IN-2025-AAAAAAAAAAAAAAAAAAAAAAAAAA",
+};
+
+async function write(dir, path, data) {
+  const file = join(dir, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(data));
+}
+
+export async function buildDossiers(dir) {
+  const days = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+  const date = day => `2026-11-${String(day).padStart(2, "0")}T08:23:00Z`;
+  const outline = offset => ({ type: "Polygon", coordinates: [[
+    [78.330 + offset, 22.440], [78.349 + offset, 22.442], [78.356 + offset, 22.453],
+    [78.374 + offset, 22.457], [78.370 + offset, 22.468], [78.351 + offset, 22.464],
+    [78.345 + offset, 22.454], [78.330 + offset, 22.440],
+  ], [[78.352 + offset, 22.457], [78.359 + offset, 22.459], [78.357 + offset, 22.461],
+    [78.352 + offset, 22.457]]] });
+  const pass = (day, i) => ({ observed_at: date(day), satellite: ["NOAA-20", "NOAA-21"][i % 2],
+    viirs_count: i + 3, outline: outline(i * .018) });
+  const records = {};
+  for (const [name, id] of Object.entries(dossierIds)) {
+    if (name === "absent") continue;
+    const count = { sighting: 1, tracked: 2, large: 4, heat: 12, archive: 2 }[name];
+    const tier = name === "heat" ? "persistent_stationary_heat" : name === "archive" ? "tracked" : name;
+    const key = (Object.keys(records).length + 16).toString(16).padStart(64, "0");
+    const path = `v/${key}/events/${id}/`;
+    records[id] = key;
+    if (name === "retired") continue;
+    if (name === "alias" || name === "secondAlias") {
+      const survivor = name === "alias" ? dossierIds.secondAlias : dossierIds.large;
+      await write(dir, path + "summary.json", { schema_version: 1, id, kind: "merged", survivor, revision: 2 });
+      continue;
+    }
+    const passes = days.slice(0, count).map(pass);
+    if (name === "heat") passes.forEach(row => { row.outline = outline(0); });
+    const readings = passes.map((p, i) => ({
+      instrument: "VIIRS", satellite: p.satellite, source: "noaa_nodd", product: "VIIRS_NOAA20_EFIRE",
+      observed_at: p.observed_at, median_mw: i + 3.5, max_mw: i + 4.8, sum_mw: i + 11.2,
+      valid_count: p.viirs_count - 1, missing_count: 1,
+    }));
+    if (tier === "large") readings.push({
+      instrument: "SEVIRI", satellite: "Meteosat-9", source: "lsasaf", product: "FRP_PIXEL",
+      observed_at: date(10), median_mw: 21, max_mw: 28, sum_mw: 49, valid_count: 2, missing_count: 0,
+    });
+    const summary = {
+      schema_version: 1, kind: "event", id, revision: 3, revision_reason: "coverage", tier,
+      tracking_version: "synthetic-v1", first_seen: passes[0].observed_at, last_seen: passes.at(-1).observed_at,
+      district_name: "Example", district_lgd_code: 9123, state_name: "Demo State", state_lgd_code: 9001,
+      viirs_count: passes.reduce((sum, row) => sum + row.viirs_count, 0),
+      tree_cover_share: .75, pass_count_by_sensor: { VIIRS: count }, frp_by_sensor: {},
+      status: tier === "large" ? { key: "firePass.notSeen.other", count: 3 } :
+        tier === "tracked" ? { key: "firePass.noData.one", count: 1 } : { key: "fireEvent.seenLastPass", count: 0 },
+      footprint: { file: "outline.geojson", partial: false },
+      dossier: {
+        version: 1,
+        passes: tier !== "sighting" ? { rows: passes, partial: false } : undefined,
+        frp: { rows: readings, partial: false },
+        coverage: { cloud: "unknown", delivered_no_detection: tier === "large" ? 3 : 0, missed_or_not_delivered: 1 },
+        progression: tier === "large" ? { steps: [
+          { from_at: date(7), to_at: date(8), sector: "E", bearing_deg: [64, 109],
+            distance_km: [1.7, 2.56], rate_km_per_day: [1.7, 2.56] },
+          { from_at: date(8), to_at: date(9), sector: "E", bearing_deg: [71, 114],
+            distance_km: [.82, 1.4], rate_km_per_day: [.82, 1.4] },
+        ] } : undefined,
+        context: name === "tracked" ? undefined : {
+          sampling_version: "synthetic-v1", sampled_footprints: 3,
+          terrain: { elevation_m: [422, 768], slope_deg: [5.3, 27.3], aspect_deg: [348, 73] },
+          land_cover_shares: { 10: .731, 20: .12, 30: .05, 40: .04, 50: 0, 60: .019,
+            70: 0, 80: 0, 90: 0, 95: 0, 100: 0, unmapped: .04 },
+        },
+        fixed_heat: tier === "large" ? { band: "2_to_5_km", version: "synthetic-v1" } : undefined,
+        weather_file: tier === "large" ? "weather.json" : undefined,
+        history: [
+          { revision: 3, reason: "coverage", recorded_at: date(19) },
+          { revision: 2, reason: "late_data", recorded_at: date(16) },
+          { revision: 1, reason: "initial", recorded_at: date(7) },
+        ],
+        credits: [{ dataset: "NOAA JPSS VIIRS Enterprise Active Fire", credit: "NOAA/NESDIS via NOAA Open Data Dissemination (NODD)." }],
+      },
+    };
+    if (name === "archive") {
+      delete summary.dossier;
+      summary.first_seen = "2025-01-07T08:23:00Z";
+      summary.last_seen = "2025-01-08T08:23:00Z";
+    }
+    await write(dir, path + "summary.json", summary);
+    await write(dir, path + "outline.geojson", outline(.06));
+    if (tier === "large") await write(dir, path + "weather.json", {
+      sample_count: 4, wind_speed_min_m_s: 3.2, wind_speed_max_m_s: 7.4,
+      wind_from: { start_deg: 27, clockwise_span_deg: 24 }, rh_min_pct: 39,
+      temperature_max_c: 34, rain_24h_mm: 0, rain_72h_mm: 1.5,
+      rain_end_at: date(10),
+    });
+  }
+  const index = `v/${"f".repeat(64)}/events/id/`;
+  await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
+  await write(dir, index + "00.json", { split: true });
+  await write(dir, index + "0000.json", { ids: records });
+}

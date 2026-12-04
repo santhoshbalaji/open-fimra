@@ -14,15 +14,18 @@ from uuid import uuid4
 
 from psycopg.sql import Identifier, SQL
 from psycopg.types.json import Jsonb
-from shapely import Point, Polygon, box
+from shapely import Point, Polygon, STRtree, box
 from shapely.geometry import shape
 
 import publish_fire_map as publisher
 import test_publish_fire_map as base
 from fire_clusters import VERSION
 from fire_event_state import allocation
+from publication_dossier import (
+    MAX_FRP_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES, footprint_context, products_detail,
+)
 from publication_events import (
-    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, event_core, event_prefix, id_shards, outline,
+    HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, event_core, event_prefix, id_shards, json_bytes, outline, pass_series,
 )
 from publication_files import digest, read_json, sha256
 from publish_fire_map import publish
@@ -71,6 +74,61 @@ def resolve(root, pointer, event_id):
 
 
 class EventPublicationUnitTests(unittest.TestCase):
+    def test_dossier_products_have_typed_fields_and_caps(self):
+        earlier, later = (STAMP - timedelta(days=1)).isoformat(), STAMP.isoformat()
+        sample = dict(observed_at=later, max_mw=42, median_mw=31.5, sum_mw=88, valid_count=4,
+                      missing_count=1, pass_key=PRIVATE_TOKEN)
+        by_sensor = [dict(instrument=instrument, satellite=satellite, source=source, product=product,
+                          sum_method=method, passes=[sample], private=PRIVATE_TOKEN)
+                     for instrument, satellite, source, product, method in (
+                         ("VIIRS", "NOAA-20", "noaa_nodd", "VIIRS_NOAA20_EFIRE", "observed_pixel_sum"),
+                         ("MODIS", "Terra", "firms", "MODIS_NRT", None),
+                         ("private", "Terra", "firms", "MODIS_NRT", "observed_pixel_sum"),
+                     )]
+        step = dict(from_at=earlier, to_at=later, sector="NE", bearing_start_deg=18, bearing_end_deg=68,
+                    apparent_rate_min_km_per_day=1.5, apparent_rate_max_km_per_day=2.5, private=PRIVATE_TOKEN)
+        raw = dict(frp_by_sensor=[dict(by_sensor[0], passes=[sample] * (MAX_FRP_ROWS + 2))],
+                   progression={"steps": [step] * (MAX_STEPS + 2)},
+                   coverage=dict(delivered_no_detection=3, missed_or_not_delivered=1, cloud="clear", private=PRIVATE_TOKEN))
+        output = products_detail(raw, "large")
+        self.assertNotIn(PRIVATE_TOKEN, str(output))
+        self.assertEqual(output["coverage"]["cloud"], "unknown")
+        self.assertEqual(output["coverage"]["not_seen"], "Not seen in 3 expected passes · cloud unknown")
+        self.assertEqual(output["coverage"]["no_data"], "No data received for 1 pass")
+        self.assertEqual(len(output["frp"]["rows"]), MAX_FRP_ROWS)
+        self.assertTrue(output["frp"]["partial"])
+        self.assertEqual(output["frp"]["rows"][0]["sum_mw"], 88)
+        self.assertEqual(len(output["progression"]["steps"]), MAX_STEPS)
+        self.assertEqual(output["progression"]["steps"][0]["distance_km"], [1.5, 2.5])
+        raw["frp_by_sensor"] = by_sensor
+        raw["progression"] = {"reason": "too_few_passes", "steps": [step]}
+        output = products_detail(raw, "large")
+        self.assertEqual([row["instrument"] for row in output["frp"]["rows"]], ["VIIRS", "MODIS"])
+        self.assertNotIn("sum_mw", output["frp"]["rows"][1])
+        self.assertEqual(output["progression"], {"reason": "too_few_passes"})
+        self.assertEqual(products_detail(dict(frp_by_sensor=[], progression={}, coverage={}), "sighting"), {})
+
+    def test_pass_geometry_stays_in_budget_and_in_scope(self):
+        polygon = Point(78, 23).buffer(.1, quad_segs=100)
+        rows = [(STAMP.isoformat(), "NOAA-21", 30, polygon.wkb_hex)] * MAX_PASSES
+        result = pass_series(rows, MAX_PASSES + 1, MASK, STRtree([]))
+        self.assertTrue(result["partial"])
+        self.assertEqual(len(result["rows"]), MAX_PASSES)
+        self.assertLessEqual(sum(len(json_bytes(r["outline"])) for r in result["rows"] if "outline" in r), PASS_BYTES)
+        self.assertEqual(pass_series(rows, MAX_PASSES, MASK, STRtree([polygon]))["rows"], [])
+
+    def test_footprint_context_preserves_weighted_shares_and_wraparound_aspect(self):
+        first = dict(elevation_min_m=410, elevation_max_m=600, slope_mean_deg=3.5, slope_max_deg=24.1,
+                     aspect_deg=355, land_cover_shares={"10": .9, "unmapped": .1, PRIVATE_TOKEN: 1}, area=100)
+        second = dict(first, aspect_deg=12, elevation_max_m=650, land_cover_shares={"20": 1}, area=200)
+        context = footprint_context([first, second], "synthetic-v1")
+        self.assertEqual(context["terrain"], {"elevation_m": [410, 650], "slope_deg": [3.5, 24.1],
+                                              "aspect_deg": [355, 17]})
+        self.assertEqual(context["land_cover_shares"]["10"], .3)
+        self.assertEqual(context["land_cover_shares"]["20"], .666667)
+        self.assertEqual(len(context["land_cover_shares"]), 12)
+        self.assertNotIn(PRIVATE_TOKEN, str(context))
+
     def test_typed_allowlist_and_null_frp(self):
         core = event_core(dict(event_id=identity(1)[0], revision=1, reason="initial", parameter_version=VERSION,
                                summary=summary(state_name={"text": PRIVATE_TOKEN})))
@@ -139,7 +197,8 @@ def seed_events(db):
         END, %s, ARRAY['initial'], 'initial', %s
         FROM unnest(%s::text[]) WITH ORDINALITY AS fixture(id, n)
     """, (Jsonb(summary(tree_cover_count=2, public_eligible=True)),
-          Jsonb(summary(stationary_heat=True)), Jsonb(summary(tier="persistent_stationary_heat")),
+          Jsonb(summary(stationary_heat=True)), Jsonb(summary(tier="persistent_stationary_heat",
+                                                             stationary_heat=True, pass_count_by_sensor={"VIIRS": 12})),
           Jsonb(summary(tier="sighting", last_seen=(STAMP + timedelta(hours=1)).isoformat())),
           Jsonb(summary(last_seen=(STAMP - timedelta(days=10)).isoformat(),
                                                         first_seen=(STAMP - timedelta(days=10)).isoformat())),
@@ -171,6 +230,29 @@ def merge(db, old, target):
             VALUES (%s, 2, '{"lineage_state":"merged"}', ARRAY['lineage'], 'merge', '{}')
         """, (old,))
         db.execute("UPDATE fire_events SET merged_into = %s, current_revision = 2 WHERE event_id = %s", (target, old))
+
+
+def seed_dossier_inputs(db, event_id):
+    db.execute("""
+        INSERT INTO fire_event_products VALUES (%s, 1, %s, '{}', '[]', %s)
+    """, (event_id, "a" * 64, Jsonb({"delivered_no_detection": 3, "missed_or_not_delivered": 1})))
+    db.execute("""
+        INSERT INTO fire_event_pass_metrics
+            (event_id, revision, pass_key, observed_at, satellite, viirs_count, footprint_methods, footprint)
+        SELECT %s, 1, n::text, %s::timestamptz + n * interval '1 hour', 'NOAA-21', 3, ARRAY['synthetic'],
+               ST_Multi(ST_MakeEnvelope(77.115, 22.124, 77.123, 22.131, 4326))
+        FROM generate_series(0, 1) n
+    """, (event_id, STAMP))
+    member = base.insert(db, "dossier-synthetic", STAMP, 77.119, 22.127, 75)
+    db.execute("""
+        UPDATE detection_enrichment
+        SET generated_footprint = ST_Multi(ST_MakeEnvelope(77.115, 22.124, 77.123, 22.131, 4326)),
+            footprint_version = 'synthetic', footprint_method = 'synthetic'
+        WHERE (detection_id, observed_at) = (%s, %s)
+    """, (member, STAMP))
+    db.execute("""
+        INSERT INTO fire_event_members VALUES (%s, %s, %s, %s, %s, %s)
+    """, (VERSION, member, STAMP, member, STAMP, event_id))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
@@ -240,8 +322,11 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             sizes(old)
             sighting, archived, first, second, survivor = ids[3], ids[4], *ids[6:9]
             old_revision = resolve(root, old, first)
-            for index in (0, 1, 2, 5):
+            for index in (0, 1, 5):
                 self.assertIsNone(resolve(root, old, ids[index]))
+            self.assertEqual(core(old, ids[2])["tier"], "persistent_stationary_heat")
+            self.assertNotIn("context", core(old, survivor)["dossier"])
+            self.assertNotIn("passes", core(old, survivor)["dossier"])
             self.assertEqual(core(old, sighting)["tier"], "sighting")
             self.assertEqual(core(old, archived)["id"], archived)
             files = read_json(root / old["events"]["listing"])["items"]
@@ -250,6 +335,7 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertTrue(0 < len(home) <= 24 and home_listing["truncated"])
             self.assertTrue(all(item["tier"] != "sighting" for item in home))
             self.assertEqual(files[0]["id"], sighting)
+            self.assertNotIn(ids[2], {item["id"] for item in files})
             self.assertNotIn(archived, {item["id"] for item in files})
             rights = read_json(root / old["rights"])
             self.assertEqual(set(rights["datasets"]["fire_events"]),
@@ -270,6 +356,8 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertEqual(summary_file.parts[-4], digest([
                 ["%s/%s" % (survivor, file.name), sha256(file)] for file in (geometry, summary_file)
             ]))
+            self.assertTrue(all(file.stat().st_size <= SUMMARY_BYTES for file in
+                                (root / "v").glob("*/events/IN-*/summary.json")))
 
             merge(db, first, second)
             merge(db, second, survivor)
@@ -320,3 +408,31 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertEqual(resolve(root, pointer(), survivor), summary_file)
             run(later + timedelta(minutes=10), publish_events=False)
             self.assertFalse((root / "events/latest.json").exists())
+
+            previous_file = resolve(root, new, survivor)
+            with db.transaction():
+                seed_dossier_inputs(db, survivor)
+            with patch.dict(os.environ, {"FIMRA_CONTEXT_REFERENCE_VERSION": "synthetic-context"}):
+                run(later + timedelta(minutes=15), publish_events=True)
+                detail = core(pointer(), survivor)["dossier"]
+                self.assertEqual(len(detail["passes"]["rows"]), 2)
+                self.assertIn("outline", detail["passes"]["rows"][0])
+                self.assertEqual(detail["coverage"]["not_seen"], "Not seen in 3 expected passes · cloud unknown")
+                self.assertEqual(detail["fixed_heat"]["band"], "5_km_or_more")
+                self.assertNotIn("context", detail)
+                self.assertNotEqual(resolve(root, pointer(), survivor), previous_file)
+                db.execute("""
+                    INSERT INTO detection_footprint_context (
+                        detection_id, observed_at, reference_version, footprint_version, elevation_min_m, elevation_max_m,
+                        slope_mean_deg, slope_max_deg, aspect_deg, flat, elevation_coverage, slope_coverage,
+                        land_cover_shares, fixed_heat_catalog_sha256)
+                    SELECT id, observed_at, 'synthetic-context', 'synthetic', 410, 640, 1.5, 18, 30, false, 1, 1,
+                           '{"10":0.7,"40":0.3}', decode(repeat('aa', 32), 'hex')
+                    FROM detections WHERE source_key = 'dossier-synthetic'
+                """)
+                run(later + timedelta(minutes=15), publish_events=True)
+                updated = core(pointer(), survivor)
+                self.assertEqual(updated["revision"], 1)
+                self.assertEqual(updated["dossier"]["context"]["terrain"]["elevation_m"], [410, 640])
+                self.assertEqual(updated["dossier"]["context"]["land_cover_shares"]["40"], .3)
+                self.assertIn("glo90", read_json(root / pointer()["rights"])["datasets"]["fire_events"])

@@ -6,3 +6,5 @@ GRANT SELECT (event_id, revision, sequence, reason, summary, footprint_key, reco
 GRANT SELECT (footprint_key, footprint) ON fire_event_footprints TO fimra_public_publisher;
 GRANT SELECT (predecessor_id, predecessor_revision, successor_id, relation)
     ON fire_event_lineage TO fimra_public_publisher;
+GRANT SELECT (event_id, detection_id, observed_at) ON fire_event_members TO fimra_public_publisher;
+GRANT SELECT ON fire_event_products, fire_event_pass_metrics TO fimra_public_publisher;

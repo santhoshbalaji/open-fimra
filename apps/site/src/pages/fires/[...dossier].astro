@@ -1,0 +1,23 @@
+---
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import { dossierCopy as copy } from "../../lib/dossier/copy";
+import "../../lib/portal/portal.css";
+import "../../lib/dossier/dossier.css";
+
+export function getStaticPaths() {
+  return import.meta.env.PUBLIC_FIRE_DOSSIER === "1" ? [{ params: { dossier: undefined } }] : [];
+}
+---
+<AtlasPage page="dossier" title={copy.pageTitle} description={copy.description} mainClass="wrap portal dossier" noindex>
+  <div data-dossier>
+    <h1>{copy.pageTitle}</h1>
+    <p role="status" data-dossier-status></p>
+    <noscript><p>{copy.noScript}</p></noscript>
+  </div>
+</AtlasPage>
+
+<script>
+  import { showDossier } from "../../lib/dossier/render";
+  const root = document.querySelector<HTMLElement>("[data-dossier]");
+  if (root) void showDossier(root);
+</script>

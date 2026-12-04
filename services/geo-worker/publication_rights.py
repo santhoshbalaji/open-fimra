@@ -82,6 +82,19 @@ UPSTREAM = [
     },
 ]
 
+TERRAIN_SOURCE = {
+    "id": "glo90", "dataset": "Copernicus DEM GLO-90",
+    "terms": "Copernicus DEM GLO-30/GLO-90 licence",
+    "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
+    "license_url": ("https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/"
+                    "copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19"),
+    "credit": ("Derived terrain produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and "
+               "© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union "
+               "and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law "
+               "or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90."),
+    "use": "Elevation, slope and aspect sampled at satellite footprints",
+}
+
 
 def sentinel_credit(years):
     if not years:
@@ -89,6 +102,12 @@ def sentinel_credit(years):
     first, last = min(years), max(years)
     period = str(first) if first == last else f"{first}–{last}"
     return f"Contains modified Copernicus Sentinel data {period}."
+
+
+def event_credits(sources, sentinel_years):
+    return [{"dataset": item["dataset"], "credit": (
+        sentinel_credit(sentinel_years) if item["id"] == "cdse" else item["credit"]
+    )} for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE] if item["id"] in sources]
 
 
 def download_readme(sentinel_years, admin_version=None):
@@ -122,6 +141,8 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None):
     upstream = [dict(item, credit=sentinel_credit(sentinel_years)) if item["id"] == "cdse" else item
                 for item in UPSTREAM]
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
+    if event_sources and TERRAIN_SOURCE["id"] in event_sources:
+        upstream.append(TERRAIN_SOURCE)
     register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},

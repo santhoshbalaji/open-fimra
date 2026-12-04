@@ -1,0 +1,286 @@
+import { formatCount, formatMeasurement } from "../numbers";
+import { pageHref } from "../pages";
+import { element, link, table } from "../portal/dom";
+import { snapshotLabel } from "../timestamps";
+import { dossierCopy as c } from "./copy";
+import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Range, type Sensor, type Weather } from "./data";
+import { outlinePanel } from "./outline";
+
+const value = (number?: number | null) => number == null ? c.unavailableValue : formatMeasurement(number);
+const units = (number: number | null | undefined, unit: string) => number == null ? c.unavailableValue : `${value(number)} ${unit}`;
+const range = ([first, last]: Range, unit: string) =>
+  first === last ? units(first, unit) : `${value(first)}–${value(last)} ${unit}`;
+const percent = (share: number) => units(share * 100, "%");
+const when = (date: string) => Object.assign(element("time", snapshotLabel(date)), { dateTime: date });
+const bearing = ([start, span]: Range) =>
+  span ? c.aspectRange(value(start), value((start + span) % 360)) : units(start, "°");
+
+const instruments: Record<Sensor, string> = { VIIRS: "VIIRS", MODIS: "MODIS", SLSTR: "Sentinel-3 SLSTR", SEVIRI: "Meteosat SEVIRI" };
+const sources: Record<string, string> = { firms: "NASA FIRMS", noaa_nodd: "NOAA NODD", cdse: "Copernicus", lsasaf: "EUMETSAT LSA SAF" };
+
+function facts(rows: [string, string | HTMLElement][], className = "dossier-facts") {
+  const list = element("dl", "", className);
+  for (const [label, content] of rows) {
+    const item = element("div");
+    const data = element("dd");
+    data.append(content);
+    item.append(element("dt", label), data);
+    list.append(item);
+  }
+  return list;
+}
+
+function section(title: string, ...nodes: HTMLElement[]) {
+  const panel = element("section", "", "dossier-panel");
+  panel.append(element("h2", title), ...nodes);
+  return panel;
+}
+
+function badge(icon: string, text: string, className = "") {
+  const label = element("span", "", `dossier-badge ${className}`);
+  const mark = element("span", icon);
+  mark.setAttribute("aria-hidden", "true");
+  label.append(mark, element("span", text));
+  return label;
+}
+
+const isHeat = (event: EventSummary) => event.tier === "persistent_stationary_heat";
+
+function header(event: EventSummary, title: string, merged: boolean) {
+  const sighting = event.tier === "sighting";
+  const block = element("header", "", "dossier-header");
+  const badges = element("div", "", "dossier-badges");
+  const { key, count } = event.status;
+  const status = key === "fireEvent.seenLastPass" ? badge("●", c.seen)
+    : key.startsWith("firePass.notSeen.") ? badge("▧", c.notSeen(formatCount(count), count === 1), "dossier-unknown")
+    : key.startsWith("firePass.noData.") ? badge("○", c.noData(formatCount(count), count === 1), "dossier-unknown")
+    : badge("○", c.statusUnknown);
+  const tierIcons = { sighting: "◉", tracked: "◈", large: "◆", persistent_stationary_heat: "▣" };
+  badges.append(badge(tierIcons[event.tier], c.tier[event.tier]), status);
+  const place = [event.state_name, event.district_name ? null : c.districtUnknown,
+    event.district_lgd_code && `${c.lgdCode} ${event.district_lgd_code}`].filter(Boolean).join(" · ");
+  const hours = (Date.parse(event.last_seen) - Date.parse(event.first_seen)) / 3_600_000;
+  const measures: [string, string | HTMLElement][] = [[c.first, when(event.first_seen)]];
+  if (!sighting) measures.push([c.last, when(event.last_seen)], [c.span, c.hours(formatMeasurement(Math.max(0, hours)))]);
+  measures.push([c.detections, formatCount(event.viirs_count)],
+    [c.passCount, event.pass_count_by_sensor.VIIRS == null ? c.unavailableValue : formatCount(event.pass_count_by_sensor.VIIRS)]);
+  if (merged) block.append(element("p", c.merged, "dossier-note"));
+  const heading = element("h1", title.slice(0, title.lastIndexOf(" · ")));
+  heading.append(" ", element("span", `· ${event.id}`, "dossier-id"));
+  block.append(badges, heading);
+  if (place) block.append(element("p", place, "dossier-muted"));
+  block.append(facts(measures, "dossier-measures"));
+  if (sighting || isHeat(event)) block.append(element("p", sighting ? c.sighting : c.heat));
+  return block;
+}
+
+function sensor(name: Sensor) {
+  const label = element("span", instruments[name], "dossier-sensor");
+  const icon = element("span");
+  icon.dataset.sensor = name;
+  icon.setAttribute("aria-hidden", "true");
+  label.prepend(icon);
+  return label;
+}
+
+function timeline(event: EventSummary) {
+  const detail = event.dossier;
+  const panel = section(c.passes);
+  if (detail?.passes?.rows.length) {
+    const rows = detail.passes.rows.map(pass =>
+      [when(pass.observed_at), pass.satellite ?? c.unavailableValue, formatCount(pass.viirs_count)]);
+    panel.append(table(c.passes, [c.pass, c.satellite, c.detections], rows));
+    if (detail.passes.partial) panel.append(element("p", c.recentPasses, "dossier-muted"));
+  } else {
+    panel.append(element("p", c.passesUnavailable));
+  }
+  const coverage = detail?.coverage;
+  const notSeen = coverage?.delivered_no_detection ?? 0;
+  const noData = coverage?.missed_or_not_delivered ?? 0;
+  if (notSeen) panel.append(element("p", c.notSeen(formatCount(notSeen), notSeen === 1), "dossier-note dossier-unknown"));
+  if (noData) panel.append(element("p", c.noData(formatCount(noData), noData === 1), "dossier-note dossier-unknown"));
+  panel.append(element("p", c.coverageLimit, "dossier-muted"));
+  return panel;
+}
+
+function progression(event: EventSummary) {
+  const movement = event.dossier?.progression;
+  const panel = section(c.progression);
+  if (movement?.steps?.length) {
+    const rows = movement.steps.map(step => {
+      const interval = element("span", "", "dossier-interval");
+      interval.append(when(step.from_at), when(step.to_at));
+      return [interval, step.sector, `${value(step.bearing_deg[0])}°–${value(step.bearing_deg[1])}°`,
+        range(step.distance_km, "km"), range(step.rate_km_per_day, "km/day")];
+    });
+    panel.append(table(c.progression, [c.interval, c.sector, c.bearing, c.distance, c.rate], rows));
+    if (movement.partial) panel.append(element("p", c.recentProgression, "dossier-muted"));
+  } else {
+    panel.append(element("p", c.progressionUnavailable));
+    if (movement?.reason && Object.hasOwn(c.progressionReasons, movement.reason)) {
+      panel.append(element("p", c.progressionReasons[movement.reason]));
+    }
+  }
+  panel.append(element("p", c.progressionLimit, "dossier-muted"));
+  return panel;
+}
+
+function frp(event: EventSummary) {
+  const title = isHeat(event) ? c.heatFrp : c.frp;
+  const panel = section(title);
+  const detail = event.dossier?.frp;
+  if (detail?.rows.length) {
+    const includeSum = detail.rows.some(row => row.sum_mw != null);
+    const rows = detail.rows.map(row => [when(row.observed_at), sensor(row.instrument), row.satellite, row.product,
+      sources[row.source] ?? c.unavailableValue, value(row.median_mw), value(row.max_mw),
+      ...(includeSum ? [value(row.sum_mw)] : []), formatCount(row.valid_count), formatCount(row.missing_count)]);
+    panel.append(table(title, [c.pass, c.sensor, c.satellite, c.product, c.source, c.median, c.max,
+      ...(includeSum ? [c.sum] : []), c.readings, c.missingReadings], rows));
+    if (detail.partial) panel.append(element("p", c.recentFrp, "dossier-muted"));
+  } else {
+    const rows = (Object.keys(instruments) as Sensor[]).flatMap(instrument =>
+      (event.frp_by_sensor[instrument] ?? []).map(row => [sensor(instrument), row.satellite ?? c.unavailableValue,
+        row.product ?? c.unavailableValue, sources[row.source] ?? c.unavailableValue, value(row.max), formatCount(row.count)]));
+    if (rows.length) panel.append(table(c.summaryFrp, [c.sensor, c.satellite, c.product, c.source, c.max, c.readings], rows));
+    else panel.append(element("p", c.frpUnavailable));
+  }
+  panel.append(element("p", c.frpLimit, "dossier-muted"));
+  return panel;
+}
+
+function setting(event: EventSummary) {
+  const panel = section(c.setting);
+  const terrain = event.dossier?.context?.terrain;
+  const cover = event.dossier?.context?.land_cover_shares;
+  const grid = element("div", "", "dossier-setting");
+  const terrainBlock = element("div");
+  terrainBlock.append(element("h3", c.terrain));
+  if (terrain) {
+    terrainBlock.append(facts([
+      [c.elevation, terrain.elevation_m ? range(terrain.elevation_m, "m") : c.unavailableValue],
+      [c.slope, terrain.slope_deg ? range(terrain.slope_deg, "°") : c.unavailableValue],
+      [c.aspect, terrain.aspect_deg ? bearing(terrain.aspect_deg) : c.unavailableValue],
+    ]), element("p", c.terrainSource, "dossier-muted"));
+  } else terrainBlock.append(element("p", c.terrainUnavailable));
+  const land = element("div");
+  land.append(element("h3", c.landCover));
+  if (cover) {
+    const list = facts(Object.entries(c.landClasses).map(([code, name]) =>
+      [name, typeof cover[code] === "number" ? percent(cover[code]) : c.unavailableValue]));
+    land.append(list, element("p", c.landCoverSource, "dossier-muted"));
+  } else {
+    land.append(facts([[c.treeShare, percent(event.tree_cover_share)]]), element("p", c.landCoverUnavailable, "dossier-muted"));
+  }
+  grid.append(terrainBlock, land);
+  panel.append(grid);
+  return panel;
+}
+
+function showWeather(block: HTMLElement, weather?: Weather | null) {
+  const heading = element("h3", c.weather);
+  if (!weather?.sample_count) {
+    block.replaceChildren(heading, element("p", c.weatherUnavailable));
+    return;
+  }
+  const { wind_speed_min_m_s: min, wind_speed_max_m_s: max, wind_from: from } = weather;
+  const label = min == null || max == null ? c.unavailableValue : range([min, max], "m/s");
+  const rows: [string, string | HTMLElement][] = [[c.wind, label],
+    [c.windFrom, from ? bearing([from.start_deg, from.clockwise_span_deg]) : c.unavailableValue],
+    [c.humidity, units(weather.rh_min_pct, "%")], [c.temperature, units(weather.temperature_max_c, "°C")],
+    [c.rain24, units(weather.rain_24h_mm, "mm")], [c.rain72, units(weather.rain_72h_mm, "mm")]];
+  if (weather.rain_end_at) rows.push([c.rainEnding, when(weather.rain_end_at)]);
+  block.replaceChildren(heading, facts(rows), element("p", c.weatherSource, "dossier-muted"));
+}
+
+function context(event: EventSummary) {
+  const panel = section(isHeat(event) ? c.heatContext : c.context, element("p", c.contextLimit));
+  const nearby = event.dossier?.fixed_heat;
+  const tree = event.dossier?.context?.land_cover_shares?.["10"];
+  const factsList = element("ul", "", "dossier-checklist");
+  const rows = [[c.landCover, tree == null ? c.landCoverUnavailable : c.contextTreeCover(percent(tree))],
+    [c.localCalendar, c.comparisonUnavailable],
+    [c.nearby, c.comparisonUnavailable], [c.earlier, c.comparisonUnavailable],
+    [c.fixedHeat, nearby ? `${c.fixedHeatBands[nearby.band]}. ${c.fixedHeatSource}` : c.fixedHeatUnavailable]];
+  for (const [heading, body] of rows) {
+    const item = element("li");
+    item.append(element("strong", heading), element("p", body));
+    factsList.append(item);
+  }
+  const slot = element("div", "", "dossier-ground");
+  slot.append(element("h3", c.groundReport), element("p", c.groundReportEmpty));
+  panel.append(factsList, slot);
+  return panel;
+}
+
+function history(event: EventSummary, path: string) {
+  const panel = section(c.history, facts([[c.tracking, event.tracking_version]]));
+  const rows = event.dossier?.history.map(row =>
+    [formatCount(row.revision), c.revisions[row.reason] ?? c.unavailableValue, when(row.recorded_at)]);
+  if (rows?.length) panel.append(table(c.history, [c.revision, c.reason, c.recorded], rows));
+  else panel.append(facts([[c.revision, formatCount(event.revision)],
+    [c.reason, c.revisions[event.revision_reason] ?? c.unavailableValue]]));
+  const downloads = element("div", "", "dossier-links");
+  downloads.append(link(c.publishedRecord, path + "summary.json"));
+  if (event.footprint?.file === "outline.geojson") downloads.append(link(c.publishedOutline, path + "outline.geojson"));
+  panel.append(downloads);
+  return panel;
+}
+
+function credits(event: EventSummary) {
+  const panel = section(c.credits, element("p", c.openFIMRA));
+  for (const item of event.dossier?.credits ?? []) {
+    const group = element("div");
+    group.append(element("h3", item.dataset), element("p", item.credit));
+    panel.append(group);
+  }
+  panel.append(link(c.rights, pageHref("data") + "#rights"));
+  if (!isHeat(event)) panel.append(element("p", c.report));
+  return panel;
+}
+
+export async function showDossier(root: HTMLElement) {
+  const status = root.querySelector<HTMLElement>("[data-dossier-status]")!;
+  const requested = new URLSearchParams(location.search).get("id");
+  if (!validId(requested)) {
+    status.textContent = requested === null ? c.missingId : c.invalidId;
+    return;
+  }
+  status.textContent = c.loading;
+  try {
+    const record = await findEvent(requested);
+    if (!record) {
+      status.textContent = c.missing;
+      return;
+    }
+    const { event, path, objectUrl } = record;
+    const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name, event.id);
+    const headerBlock = header(event, title, requested !== event.id);
+    const panels = element("div", "", "dossier-panels");
+    const evidence = element("div", "", "dossier-column");
+    const contextColumn = element("div", "", "dossier-column");
+    if (event.tier !== "sighting") {
+      const legacy = event.dossier ? null : await readLegacyOutline(path, event)?.catch(() => null);
+      evidence.append(section(c.outlines, outlinePanel(event, legacy)), timeline(event));
+    }
+    if (event.tier === "large") evidence.append(progression(event));
+    evidence.append(frp(event));
+    const settingPanel = setting(event);
+    const weather = element("div", "", "dossier-weather");
+    showWeather(weather, event.dossier?.weather);
+    if (!event.dossier?.weather) {
+      void readWeather(path, event.dossier)?.then(data => showWeather(weather, data)).catch(() => {});
+    }
+    settingPanel.append(weather);
+    contextColumn.append(settingPanel, context(event));
+    panels.append(evidence, contextColumn);
+    root.replaceChildren(headerBlock, panels, history(event, objectUrl), credits(event));
+    document.title = `${title} | Open FIMRA`;
+    if (requested !== event.id) {
+      const location = new URL(window.location.href);
+      location.searchParams.set("id", event.id);
+      window.history.replaceState(null, "", location);
+    }
+  } catch {
+    status.textContent = c.unavailable;
+  }
+}

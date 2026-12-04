@@ -1345,11 +1345,21 @@ Keep one checkpoint throughout a lookup.
    product. The published tree-cover share is the fraction of canonical VIIRS
    detections at or above the calibrated threshold. Unknowns count in the
    denominator. The optional `footprint.file` resolves beside the summary.
+   The versioned `dossier` object carries up to 24 recent VIIRS passes and
+   23 KB of inline outlines, 48 pass FRP rows, 12 progression comparisons and
+   six revisions. The summary is capped at 60 KB before compression. Context
+   uses the configured raster version and weights WorldCover fractions by
+   footprint area, including footprints sampled again on later passes. A
+   missing optional field means the publisher had no in-scope data for it.
+   First-pass distance to a reviewed heat site is published as a band. A
+   weather publisher can advertise a bounded sibling `weather.json` with
+   `dossier.weather_file`.
 
 The public event catalogue requires at least half of an event's VIIRS
-detections to meet the threshold. Persistent stationary heat and footprints
-touching confirmed fixed-heat cells are excluded. The existing hotspot
-aggregates retain their own counting rules. Event outlines use the ledger's
+detections to meet the threshold. Footprints touching confirmed fixed-heat
+cells are excluded. Other eligible stationary-heat records have their own
+tier, available by ID only. The hotspot aggregates retain their own counting
+rules. Event outlines use the ledger's
 VIIRS footprints, clipped to the same Natural Earth country mask as the
 hotspot publisher. They are simplified in metres, rounded to five decimal
 places and capped at 35 KB before compression. Very fragmented outlines can
@@ -1396,7 +1406,9 @@ public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
 public_compose build public-publisher
 ```
 
-Set `FIMRA_PUBLISH_EVENTS=1` in the host's private `.env.public`. Stop the
+Set `FIMRA_PUBLISH_EVENTS=1` in the host's private `.env.public`. For terrain and
+land cover, use the version already sampled in `FIMRA_CONTEXT_REFERENCE_VERSION`
+and apply the existing `admin-runtime-grants.sql` if its context grant is missing. Stop the
 continuous publisher before running a one-shot publication.
 
 ```sh
@@ -1412,8 +1424,9 @@ map_listing=$(printf '%s\n' "$event_checkpoint" | jq -er '.events.listing')
 curl -fsS "$data/$map_listing" | jq -e '.items | length'
 ```
 
-Get the owner's D5 legal approval for the dossier wording before adding any
-links on the public site. To turn off catalogue publication, set
+Get the owner's D5 legal approval for the dossier wording before enabling
+the [site build flag](../../apps/site/README.md#configuration).
+To turn off catalogue publication, set
 `FIMRA_PUBLISH_EVENTS=0` and recreate `public-publisher`. The next successful
 cycle removes the event checkpoint path. Retained versions age out on the
 normal schedule.
