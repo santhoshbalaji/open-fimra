@@ -3,6 +3,7 @@
 import os
 import unittest
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from psycopg.types.json import Jsonb
 
 from fire_clusters import VERSION
 from fire_event_state import event_status, identity_claims, sensor_metrics
-from fire_events import drain_batch, enqueue_day
+from fire_events import drain_batch, enqueue_day, enqueue_products_day
 from fire_link_geometry import group_attributes
 from fire_links import parameters_for, save_groups
 from fire_pass_evidence import PassEvidence
@@ -202,6 +203,38 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertEqual(after["footprint"], before["footprint"])
         self.assertEqual(after["summary"]["pass_count_by_sensor"], {"VIIRS": 1, "MODIS": 1})
         self.assertEqual(after["summary"]["frp_by_sensor"]["MODIS"][0]["peak_pass_mw"], 42)
+        products = self.db.execute("""
+            SELECT revision, footprint, area_m2 FROM fire_event_pass_metrics WHERE event_id = %s ORDER BY revision
+        """, (after["event_id"],)).fetchall()
+        self.assertEqual([row["revision"] for row in products], [1, 2])
+        self.assertEqual(products[0]["footprint"], after["footprint"])
+        self.assertEqual(products[1]["footprint"], products[0]["footprint"])
+        self.assertGreater(products[1]["area_m2"], 40_000)
+        frp = self.db.execute("""
+            SELECT frp_by_sensor FROM fire_event_products WHERE (event_id, revision) = (%s, 2)
+        """, (after["event_id"],)).fetchone()["frp_by_sensor"]
+        self.assertEqual({row["instrument"]: row["passes"][0]["sum_mw"] for row in frp}, {"MODIS": 42, "VIIRS": 2})
+
+    def test_products_backfill_current_revision_and_repeat_is_idempotent(self):
+        key = self.cluster(1, 0, shares=(True, True))
+        self.link({key: [key]})
+        self.assertEqual(self.drain(), 1)
+        event = self.current(key)
+        event_id = event["event_id"]
+        self.db.execute("DELETE FROM fire_event_pass_metrics WHERE event_id = %s", (event_id,))
+        self.db.execute("DELETE FROM fire_event_products WHERE event_id = %s", (event_id,))
+        self.assertEqual(enqueue_products_day(self.db, VERSION, ZERO.date()), 1)
+        self.assertEqual(self.drain(), 0)
+        self.assertEqual(enqueue_products_day(self.db, VERSION, ZERO.date()), 0)
+        self.assertIs(self.drain(), False)
+        self.link({key: [key]})
+        self.assertEqual(self.drain(), 0)
+        rows = self.db.execute("""
+            SELECT revision, viirs_count, ST_IsValid(footprint) AS valid
+            FROM fire_event_pass_metrics WHERE event_id = %s
+        """, (event_id,)).fetchall()
+        self.assertEqual(rows, [{"revision": 1, "viirs_count": 2, "valid": True}])
+        self.assertEqual(self.current(key)["revision"], 1)
 
     def test_archive_delivery_refresh_keeps_id_and_revises_status(self):
         key = self.cluster(1, 0)
@@ -218,13 +251,26 @@ class FireEventDatabaseTest(unittest.TestCase):
         before = self.current(key)
         self.assertEqual(before["summary"]["status"]["text"], "No data received for 1 pass")
         self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 0)
+        earlier = replace(received, pass_id="earlier-pass", starts_at=begins - timedelta(hours=1),
+                          ends_at=ends - timedelta(hours=1), due_at=due - timedelta(hours=1))
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
+        with patch("fire_events.expected_passes", return_value=[earlier, missed]):
+            self.assertEqual(self.drain(), 1)
+        mixed = self.current(key)
+        self.assertEqual(mixed["summary"]["status"], before["summary"]["status"])
+        self.assertEqual(mixed["revision"], before["revision"] + 1)
         self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
         with patch("fire_events.expected_passes", return_value=[received]):
             self.assertEqual(self.drain(), 1)
         after = self.current(key)
         self.assertEqual(after["event_id"], before["event_id"])
-        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertEqual(after["revision"], before["revision"] + 2)
         self.assertEqual(after["summary"]["status"]["text"], "Not seen in 1 expected pass · cloud unknown")
+        counts = self.db.execute("""
+            SELECT coverage FROM fire_event_products WHERE event_id = %s ORDER BY revision
+        """, (after["event_id"],)).fetchall()
+        self.assertEqual([row["coverage"]["missed_or_not_delivered"] for row in counts], [1, 1, 0])
+        self.assertEqual([row["coverage"]["delivered_no_detection"] for row in counts], [0, 1, 1])
 
     def test_merge_split_remerge_and_tombstone_chain(self):
         a, extra, b, older = (self.cluster(i, hour, longitude=78.0 + i * .002)

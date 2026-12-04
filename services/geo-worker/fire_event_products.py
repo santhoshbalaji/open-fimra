@@ -1,0 +1,246 @@
+"""Revision-bound VIIRS footprints, apparent progression and FRP samples."""
+
+import math
+from collections import defaultdict
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
+from statistics import median
+
+from psycopg.types.json import Jsonb
+from pyproj import Geod
+from shapely import (MultiPolygon, get_coordinates, length, normalize, points, set_precision,
+                     shortest_line, unary_union)
+from shapely.geometry.base import BaseGeometry
+
+from fire_clusters import geometry_hex
+from fire_event_state import digest
+from fire_pass_evidence import coverage_wording
+from tracking_geometry import inverse, projected
+
+MIN_NEW_AREA_M2 = 4 * 375**2
+MAX_PIXEL_M = 600
+MAX_DIRECTION_SPAN = 90
+MAX_DAILY_GAP = timedelta(hours=36)
+COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+GEOD = Geod(ellps="WGS84")
+
+
+@dataclass(frozen=True)
+class Outline:
+    pass_key: str
+    observed_at: datetime
+    satellite: str
+    viirs_count: int
+    footprint_methods: tuple[str, ...]
+    shape: BaseGeometry
+    daytime: bool
+    pixel_m: float | None
+    scan_edge: bool
+
+
+def outlines(clusters, members):
+    by_pass = defaultdict(list)
+    for row in members:
+        by_pass[row["pass_key"]].append(row)
+    shapes = defaultdict(list)
+    for row in clusters:
+        shapes[row["pass_key"]].append(row)
+
+    for key, components in shapes.items():
+        observations = by_pass[key]
+        first = min(components, key=lambda row: row["link_at"])
+        footprint = unary_union([row["shape"] for row in components])
+        if footprint.geom_type == "Polygon":
+            footprint = MultiPolygon([footprint])
+        methods = tuple(sorted({method for row in components for method in row["footprint_methods"]}))
+        dimensions = [row[column] for row in observations for column in ("scan_m", "track_m")]
+        known = [size for size in dimensions if size is not None and math.isfinite(size) and size > 0]
+        widest = max(known, default=0)
+        yield Outline(key, first["link_at"], first["satellite"], len(observations), methods,
+                      normalize(footprint), all(row["day_night"] == "D" for row in observations),
+                      widest if len(known) == len(dimensions) else None, widest > MAX_PIXEL_M)
+
+
+def afternoon(instant, longitude):
+    """Use local mean solar time to identify the comparable afternoon look."""
+    local = instant.astimezone(UTC) + timedelta(hours=longitude / 15)
+    return 12 <= local.hour < 18
+
+
+def bearing_arc(bearings):
+    """Find the shortest clockwise arc containing the given true bearings."""
+    angles = sorted(angle % 360 for angle in bearings)
+    gaps = [b - a for a, b in zip(angles, angles[1:] + [angles[0] + 360])]
+    largest = max(range(len(gaps)), key=gaps.__getitem__)
+    return angles[(largest + 1) % len(angles)], 360 - gaps[largest]
+
+
+def edge_estimate(prior, new, pixel_m):
+    # Measure from the nearest earlier boundary to outward vertices. Use the
+    # outer quarter of those distances to test the whole advancing edge.
+    vertices = points(get_coordinates(new.boundary))
+    rays = shortest_line(prior, vertices)
+    distances = length(rays)
+    farthest = max(distances)
+    if farthest <= pixel_m:
+        return "displacement_below_pixel", None
+
+    starts, ends = get_coordinates(rays[distances >= .75 * farthest]).reshape(-1, 2, 2).transpose(1, 0, 2)
+    bearings, _, metres = GEOD.inv(*inverse(*starts.T), *inverse(*ends.T))
+    first, span = bearing_arc(bearings)
+    if span > MAX_DIRECTION_SPAN:
+        return "conflicting_directions", None
+    bearing = (first + span / 2) % 360
+    distance = float(max(metres))
+    uncertainty = math.degrees(math.atan2(pixel_m, float(min(metres))))
+    return None, (bearing, first - uncertainty, first + span + uncertainty, distance)
+
+
+def progression(tier, passes, has_gap):
+    def suppressed(reason):
+        return {"reason": reason, "steps": []}
+
+    if tier != "large":
+        return suppressed("not_large")
+    # Each comparison is assigned to its later pass's UTC date, with the
+    # earliest afternoon look chosen deterministically on each date.
+    daily = {}
+    for outline in passes:
+        if outline.daytime and afternoon(outline.observed_at, outline.shape.representative_point().x):
+            daily.setdefault(outline.observed_at.astimezone(UTC).date(), outline.pass_key)
+    if len(daily) < 3:
+        return suppressed("too_few_passes")
+
+    selected = set(daily.values())
+    last_key = next(reversed(daily.values()))
+    prior = MultiPolygon()
+    previous = None
+    steps, bearings = [], []
+    for outline in passes:
+        shape = projected(outline.shape.wkb)
+        if shape is None:
+            return suppressed("unusable_footprint")
+        shape = set_precision(shape, .01)
+        if outline.pass_key in selected:
+            if previous is not None:
+                elapsed = outline.observed_at - previous.observed_at
+                utc_days = (outline.observed_at.astimezone(UTC).date()
+                            - previous.observed_at.astimezone(UTC).date()).days
+                if utc_days != 1 or elapsed > MAX_DAILY_GAP or has_gap(previous, outline):
+                    return suppressed("expected_pass_gap")
+                if previous.scan_edge or outline.scan_edge:
+                    return suppressed("scan_edge_pixels")
+                if previous.pixel_m is None or outline.pixel_m is None:
+                    return suppressed("scan_geometry_unknown")
+                new = shape.difference(prior)
+                if new.area < MIN_NEW_AREA_M2:
+                    return suppressed("too_small_new_area")
+                pixel_m = max(previous.pixel_m, outline.pixel_m)
+                reason, estimate = edge_estimate(prior, new, pixel_m)
+                if reason:
+                    return suppressed(reason)
+                bearing, low, high, metres = estimate
+                bearings.append(bearing)
+                km_per_day = timedelta(days=1) / elapsed / 1000
+                steps.append({
+                    "from_pass_key": previous.pass_key,
+                    "to_pass_key": outline.pass_key,
+                    "from_at": previous.observed_at.isoformat(),
+                    "to_at": outline.observed_at.isoformat(),
+                    "new_area_m2": round(new.area),
+                    "sector": COMPASS[int((bearing + 22.5) / 45) % len(COMPASS)],
+                    "bearing_start_deg": math.floor(low) % 360,
+                    "bearing_end_deg": math.ceil(high) % 360,
+                    "apparent_rate_min_km_per_day": round(max(0, metres - pixel_m) * km_per_day, 2),
+                    "apparent_rate_max_km_per_day": round((metres + pixel_m) * km_per_day, 2),
+                })
+            previous = outline
+            if outline.pass_key == last_key:
+                break
+        prior = prior.union(shape)
+    if bearing_arc(bearings)[1] > MAX_DIRECTION_SPAN:
+        return suppressed("conflicting_directions")
+    return {"reason": None, "steps": steps}
+
+
+def valid_frp(row):
+    value = row["frp_mw"]
+    # VIIRS can report zero for saturation or a failed retrieval.
+    if value is None or not math.isfinite(value) or value < 0 or (row["instrument"] == "VIIRS" and value == 0):
+        return None
+    return value
+
+
+def frp_sample(values):
+    numeric = [value for value in values if value is not None]
+    return {"max_mw": max(numeric, default=None), "median_mw": median(numeric) if numeric else None,
+            "valid_count": len(numeric), "missing_count": len(values) - len(numeric)}
+
+
+def frp_metrics(observations):
+    # The tracker selects one canonical physical observation, and source_key
+    # identifies its provider-native row across retries. VIIRS M13 FRP is
+    # already apportioned across I-band pixels in the audited products.
+    series = defaultdict(dict)
+    for row in sorted(observations, key=lambda r: (r["observed_at"], r["pass_key"])):
+        key = (row["instrument"], row["satellite"], row["source"], row["product"])
+        values = series[key]
+        retrieval = row["source_key"]
+        power = valid_frp(row)
+        if retrieval not in values or (values[retrieval][2] is None and power is not None):
+            values[retrieval] = (row["pass_key"], row["observed_at"], power)
+
+    result = []
+    for (instrument, satellite, source, product), values in sorted(series.items()):
+        by_pass = defaultdict(list)
+        for key, when, power in values.values():
+            by_pass[key].append((when, power))
+        can_sum = (
+            (instrument == "VIIRS" and source == "firms" and product.startswith("VIIRS_"))
+            or (instrument == "VIIRS" and source == "noaa_nodd" and product.endswith("_EFIRE"))
+            or (instrument, source) in {("MODIS", "firms"), ("SLSTR", "cdse"), ("SEVIRI", "lsasaf")}
+        )
+        passes = []
+        for key, rows in by_pass.items():
+            when = min(when for when, _ in rows)
+            sample = [power for _, power in rows]
+            numeric = [power for power in sample if power is not None]
+            passes.append({"pass_key": key, "observed_at": when.isoformat(), **frp_sample(sample),
+                           "sum_mw": math.fsum(numeric) if can_sum and numeric else None})
+        result.append({
+            "instrument": instrument, "satellite": satellite, "source": source, "product": product,
+            "sum_method": "observed_pixel_sum" if can_sum else None,
+            **frp_sample([power for _, _, power in values.values()]),
+            "passes": sorted(passes, key=lambda p: (p["observed_at"], p["pass_key"])),
+        })
+    return result
+
+
+def coverage_metrics(passes, as_of):
+    wording = {item.key.split(".")[1]: asdict(item) for item in coverage_wording(passes, as_of)}
+    return {"cloud": "unknown", "delivered_no_detection": wording.get("notSeen", {}).get("count", 0),
+            "missed_or_not_delivered": wording.get("noData", {}).get("count", 0),
+            "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
+
+
+def derive_products(tier, clusters, viirs, coarse, coverage, has_gap):
+    passes = sorted(outlines(clusters, viirs), key=lambda row: (row.observed_at, row.pass_key))
+    rows = [(p.pass_key, p.observed_at, p.satellite, p.viirs_count, list(p.footprint_methods), geometry_hex(p.shape))
+            for p in passes]
+    movement = progression(tier, passes, has_gap)
+    frp = frp_metrics([*viirs, *coarse])
+    return digest([rows, movement, frp, coverage]), movement, frp, coverage, rows
+
+
+def save_products(db, event_id, revision, products):
+    token, movement, frp, coverage, rows = products
+    db.execute("""
+        INSERT INTO fire_event_products (event_id, revision, input_digest, progression, frp_by_sensor, coverage)
+        VALUES (%s, %s, %s, %s, %s, %s)
+    """, (event_id, revision, token, Jsonb(movement), Jsonb(frp), Jsonb(coverage)))
+    with db.cursor() as cursor:
+        cursor.executemany("""
+            INSERT INTO fire_event_pass_metrics (event_id, revision, pass_key, observed_at, satellite, viirs_count,
+                                                 footprint_methods, footprint)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, ST_GeomFromEWKB(decode(%s, 'hex')))
+        """, [(event_id, revision, *row) for row in rows])

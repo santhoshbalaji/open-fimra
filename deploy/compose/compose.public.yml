@@ -161,6 +161,7 @@ services:
     restart: unless-stopped
 
   public-fire-events:
+    # Commit event revisions and their pass products in one worker transaction.
     profiles: [events]
     build: *public-geo-build
     depends_on:
