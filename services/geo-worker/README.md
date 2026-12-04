@@ -464,6 +464,117 @@ the rectangular coverage edge. Lossless WebP preserves alpha at the
 coastline and keeps tree cover and relief in separate PMTiles archives.
 See the [data host installation steps](../../deploy/README.md#fire-map-terrain).
 
+## Polar overpass inventory
+
+The `overpasses` Compose profile runs `public-overpasses` on the public
+data host. It stores GP elements and predicted passes in PostGIS. The worker
+recomputes the interval from ten days ago through two days ahead every 30
+minutes. It requests each live catalog entry at most once every two hours.
+The database cache survives worker restarts. A failed request pauses polling
+for at least two hours and honors a longer `Retry-After` window. Cached
+elements remain available.
+
+From the public deployment checkout after updating to the release, run the
+following with the existing private environment file. Compose applies
+migration 00053 before starting the worker. The profile enables the job.
+It needs no new credentials or environment variables.
+
+```sh
+docker compose -p open-fimra-public --env-file .env.public \
+  -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+  --profile overpasses up -d --build --wait public-overpasses
+
+docker compose -p open-fimra-public --env-file .env.public \
+  -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+  --profile overpasses logs --tail=30 public-overpasses
+```
+
+### Archive elements
+
+Live polling collects NOAA-20 (43013), NOAA-21 (54234), Aqua (27424),
+Sentinel-3A (41335) and Sentinel-3B (43437). To fill gaps since 2024, use the
+[CelesTrak GP historical request form](https://celestrak.org/NORAD/archives/request.php)
+and request CSV or JSON attachments for the missing intervals, with up to
+seven extra days on each side for elements near the interval boundaries.
+The form allows up to 10 requests per 24 hours and 20,000 records per request.
+Request smaller date ranges if needed. Import the attachments from private
+storage. Suomi NPP (37849) and Terra (25994) use archive imports only. The
+predictor stops at the reported end of science acquisition for each mission.
+Terra uses the end of December 1 UTC because NASA reports the date without a
+UTC stop time.
+[NASA Suomi NPP notice](https://forum.earthdata.nasa.gov/viewtopic.php?t=8367) ·
+[NASA Terra notice](https://www.earthdata.nasa.gov/data/alerts-outages/new-terra-observations-ended-december-1-2026)
+
+```sh
+docker compose -p open-fimra-public --env-file .env.public \
+  -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+  --profile overpasses run --rm --no-deps -T \
+  -v /absolute/private/archive.csv:/input.csv:ro \
+  public-overpasses python fire_passes.py import-gp /input.csv
+```
+
+Use the same `docker compose … run --rm --no-deps -T public-overpasses`
+prefix with these commands. Use intervals of up to 31 days for archive runs.
+
+| Command | Result |
+| --- | --- |
+| `python fire_passes.py refresh --from 2024-01-01 --to 2024-01-08` | Fill the inventory for an archive interval using stored GP. |
+| `python fire_passes.py predict --from 2024-01-01 --to 2024-01-02 --point 81.335 20.455` | Predict scan windows at a WGS 84 point given as longitude then latitude. Use `--h3 CELL` for an H3 cell centre. |
+| `python fire_passes.py validate --from 2024-01-01 --to 2024-01-02 --limit-per-source 5000` | Report match rates and time offsets for sampled installation FIRMS and NOAA NODD detections. |
+
+The current endpoint serves the latest GP set. The nearest stored epoch
+drives each predicted orbit. Elements within three days of the scan time
+are fresh. Predictions from elements three to seven days away are stale.
+Intervals beyond seven days are missing. Stale and missing intervals
+represent unavailable evidence for expected-pass counts. Importing a newer
+set improves predictions for nearby times and leaves distant archive gaps
+missing. Archived passes outside the rolling interval remain available
+for cluster references.
+
+### Pass keys and prediction limits
+
+Pass IDs follow the calibration key shape
+`satellite|instrument|orbit|revolution`, using the GP revolution number
+at the ascending node with wraps resolved. One orbit keeps its ID across
+UTC midnight and GP updates. Calibration's granule and time bucket keys
+remain usable for replay of observations with incomplete element history.
+The inventory stores provenance, UTC entry and exit rounded outwards to
+the 20-second sampling grid, and a bounding rectangle of the swath over the
+India ingest envelope (66°E–100°E, 5°N–39°N). This rectangle is a coarse
+spatial filter. Refine at the location using the stored GP and local scan
+model. A recalculated pass whose swath moved outside the envelope is kept
+with `in_region = false` so its ID remains available.
+
+Predictions use SGP4 with WGS 72 gravity and a rotating WGS 84 ground track
+with mean sidereal time. Across-track distances use a spherical Earth
+approximation. Nominal swaths are ±1,520 km for VIIRS, ±1,165 km for MODIS,
+and 500 km on the left and 900 km on the right in the direction of flight
+for SLSTR's asymmetric nadir swath. Pixel sizes estimate geometric growth
+from nadir, including VIIRS across-scan aggregation. Day or night
+comes from the Sun's estimated elevation at the predicted point and time.
+Offset, swath-edge position and a nominal one-scan window are model
+estimates. Count an expected pass only when the location and time match a
+fresh prediction. Feed operation, eligible coverage and cloud state are
+separate evidence.
+[NOAA VIIRS](https://www.star.nesdis.noaa.gov/atmospheric-composition-training/satellite_data_viirs_granules.php) ·
+[NASA MODIS](https://modis.gsfc.nasa.gov/about/design.php) ·
+[Copernicus SLSTR](https://sentiwiki.copernicus.eu/web/s3-mission) ·
+[SLSTR geolocation ATBD §5.5.3](https://sentinels.copernicus.eu/documents/247904/349589/SLSTR_Level-1_ATBD.pdf#page=138)
+
+Validation treats FIRMS acquisition times as minute-wide intervals and uses
+the recorded start and end for NOAA NODD granules. It compares them with
+the predicted local scan time using a two-minute tolerance outside the
+recorded interval. Offsets are signed seconds from the reported start. The
+interval residual measures how far the prediction lies outside the reported
+interval. Rates are per detection, grouped by source and satellite, and
+include a separate count of missing elements. A dense hotspot granule can
+contribute many detections. The command reads the earliest detections in
+the interval up to the configured limit per source.
+
+For local tests on the migrated worktree database, run `make pass-inventory-test`
+with `PASS_PYTHON` set to a Python environment with the pinned `sgp4`, `h3`,
+`shapely` and `psycopg[binary]` versions from `requirements.lock`.
+
 ## Publishing
 
 The public publisher runs as a separate geo-worker command. It uses the worker's

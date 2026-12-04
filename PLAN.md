@@ -353,6 +353,7 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 | NASA FIRMS | Open, with citation | Detections and derived products with the required citation |
 | NOAA VIIRS via NOAA Open Data Dissemination (NODD) | Public domain | Detections and derived products with source credit |
 | Copernicus Sentinel | Free to use with attribution | Modified output with the credit “Contains modified Copernicus Sentinel data” |
+| CelesTrak General Perturbations (GP) | [CelesTrak Usage Policy](https://celestrak.org/usage-policy.php). Request compressed CSV for current GP, cache it locally and allow at least two hours between requests for the same data. Use the [historical request form](https://celestrak.org/NORAD/archives/request.php) for archive imports. | Store elements with provenance and derive private pass predictions. Keep raw elements and predictions out of public outputs in this slice. |
 | EUMETSAT LSA SAF | CC BY 4.0 | Permitted products and derivatives with attribution. Add Meteosat after the initial setup. |
 | ESA WorldCover | CC BY 4.0 | Tree-cover fractions and derived products with attribution |
 | Natural Earth physical vectors | Public domain | Land, coastline, water features and physical labels |

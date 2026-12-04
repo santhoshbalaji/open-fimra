@@ -540,6 +540,19 @@ detection-enrichment-test:
 	@exit 2
 endif
 
+.PHONY: pass-inventory-test
+PASS_PYTHON ?= python3
+ifeq ($(FIMRA_SHARED),1)
+pass-inventory-test: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
+endif
+pass-inventory-test: ## Test polar pass prediction on a migrated worktree database
+ifeq ($(FIMRA_SHARED),1)
+	@FIMRA_PASS_INVENTORY_TEST=1 "$(PASS_PYTHON)" -m unittest discover -s services/geo-worker -p test_fire_passes.py -v
+else
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
 .PHONY: publisher-test publisher-benchmark geo-lint
 
 EVENT_PYTHON ?= python3
