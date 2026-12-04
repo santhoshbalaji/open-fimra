@@ -432,13 +432,14 @@ async function checkReferencePages(portalUrl, pointer) {
     for (const [size, viewport] of Object.entries(sizes)) {
       if (size === "desktop" && !referenceCaptures) continue;
       for (const colorScheme of ["light", "dark"]) {
-        const page = await browser.newPage({ viewport, colorScheme, reducedMotion: "reduce" });
+        const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
+        const page = await context.newPage();
         const errors = [];
         const requests = [];
-        const sizes = [];
+        const transferSizes = [];
         page.on("pageerror", error => errors.push(error.message));
         page.on("request", request => requests.push(request));
-        page.on("requestfinished", request => sizes.push(request.sizes()));
+        page.on("requestfinished", request => transferSizes.push(request.sizes()));
         await page.clock.setFixedTime(new Date(pointer.generated_at));
         await load(page, portalUrl + route + "/");
         await page.getByText(ready, { exact: true }).waitFor();
@@ -446,7 +447,7 @@ async function checkReferencePages(portalUrl, pointer) {
         await checkPublicNotice(page);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${route} reflows`);
         assert.ok(!requests.some(request => request.url().endsWith("/manifest.json")), `${route} defers the full manifest`);
-        const bytes = (await Promise.all(sizes)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
+        const bytes = (await Promise.all(transferSizes)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
         if (size === "phone") assert.ok(bytes > 0 && bytes <= 250_000, `${route} phone with live files uses ${bytes} bytes`);
         console.log(`${route} ${viewport.width} with published files, ${colorScheme}: ${bytes} bytes`);
         await axe(page, `${route} with published files, ${colorScheme}`);
@@ -497,7 +498,7 @@ async function checkReferencePages(portalUrl, pointer) {
           await axe(page, "Feed and footprint tables");
         }
         assert.deepEqual(errors, []);
-        await page.close();
+        await context.close();
       }
     }
   }
