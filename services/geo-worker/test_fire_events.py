@@ -76,7 +76,7 @@ class FireEventRulesTest(unittest.TestCase):
 @unittest.skipUnless(os.getenv("FIMRA_EVENT_LEDGER_TEST") == "1", "requires a migrated test database")
 class FireEventDatabaseTest(unittest.TestCase):
     def setUp(self):
-        self.db = psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row, autocommit=True)
+        self.db = psycopg.connect(os.environ.get("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True)
         self.addCleanup(self.db.close)
         self.enterContext(self.db.transaction(force_rollback=True))
         self.db.execute("SET LOCAL TIME ZONE 'UTC'")
