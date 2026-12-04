@@ -13,15 +13,13 @@ from itertools import groupby, islice
 from pathlib import Path
 
 import pyarrow.parquet as pq
-from pyproj import Transformer
-from shapely import STRtree, from_wkb, make_valid, to_wkb, transform, union_all
+from shapely import STRtree, from_wkb, to_wkb, union_all
 
 from feature_export import file_hash
 from parameters import FORMAT_VERSION, canonical, digest, read_json, source_hash, validate_config
 
-PROJECTION = Transformer.from_crs(
-    "EPSG:4326", "+proj=lcc +lat_1=12 +lat_2=32 +lat_0=22 +lon_0=80 +datum=WGS84 +units=m", always_xy=True
-)
+from tracking_geometry import projected
+
 STRONG = {"n", "h", "nominal", "high"}
 COARSE = {"MODIS", "SLSTR", "SEVIRI"}
 ALGORITHM = "reference-2"
@@ -64,20 +62,6 @@ def database(path):
         PRAGMA synchronous = OFF;
     """)
     return db
-
-
-def projected(wkb):
-    if wkb is None:
-        return None
-    shape = from_wkb(wkb)
-    if not shape.is_valid:
-        shape = make_valid(shape)
-    if shape.is_empty or shape.geom_type not in {"Polygon", "MultiPolygon"}:
-        return None
-    shape = transform(shape, PROJECTION.transform, interleaved=False)
-    if not shape.is_valid or shape.is_empty or not all(map(math.isfinite, shape.bounds)):
-        return None
-    return shape
 
 
 def import_features(db, root, manifest, arrival_replay, delay_every, delay_hours, replace_every, replacement_hours,
@@ -579,7 +563,8 @@ def replay(root, manifest, db, configs, arrival, delay_every, delay_hours,
         result = {
             "algorithm": ALGORITHM, "input_sha256": manifest["content_sha256"], "input": input_stats,
             "selection": manifest.get("selection"),
-            "code_sha256": source_hash(Path(__file__), Path(__file__).with_name("parameters.py")),
+            "code_sha256": source_hash(Path(__file__), Path(__file__).with_name("parameters.py"),
+                                       Path(__file__).resolve().parents[2] / "services/geo-worker/tracking_geometry.py"),
             "parameter_set": config, "tree_cover_threshold": manifest["configuration"]["threshold"],
             "pass_statistics": dict(stats), "pass_statistics_by_region_month": dict(pass_regions), "metrics": metrics,
             "id_churn": raw, "id_churn_by_region_month": raw_regions,

@@ -607,6 +607,92 @@ uses the last live product's grace. Cloud is unknown. The wording helpers
 count fresh passes after the live deadline and supply plural keys for a
 future Hindi translation.
 
+## VIIRS pass clusters
+
+The public data stack's `events` profile runs `public-pass-clusters` under
+a dedicated database role. It uses `calibration-v1` from the parameter registry.
+A fresh inventory window must uniquely contain the canonical observation in
+time and space. Other observations use their native granule key when available
+or the calibration's UTC 15-minute slot. Each pass uses the union of its
+calibrated VIIRS member footprints. The stored primary area comes from the
+earliest representative's canonical assignment. FRP stays in a VIIRS series
+for that pass and satellite. Fixed-heat observations form separate components.
+
+The live worker checks the current and previous three UTC dates every minute. It reads
+one UTC day at a time with a time halo that includes midnight-spanning passes.
+It rebuilds affected passes when observation, enrichment, admin or inventory
+inputs change. Cluster rows, member assignments and the day checkpoint commit
+together. A day with the same inputs and seal state is skipped on restart.
+The pass seals after exit once the configured live deliveries have arrived or
+their grace has expired. An inferred pass waits four hours after its latest
+acquisition. A standard-processing delivery can still correct a sealed pass.
+
+### Public data host
+
+From the deployment checkout, define a shortcut using the host's existing
+private env file. Apply migration 00056 before provisioning the worker.
+
+```sh
+public_compose() {
+  docker compose -p open-fimra-public --env-file .env.public \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    --profile overpasses --profile events "$@"
+}
+public_compose run --rm --build -T public-migrate
+public_compose exec public-db psql -X -U fimra_public -d fimra_public
+```
+
+In the database shell create the role once and set a dedicated password
+interactively. A URL-safe password can be placed directly in the DSN.
+
+```sql
+CREATE ROLE fimra_public_clusters LOGIN;
+\password fimra_public_clusters
+\q
+```
+
+```sh
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/events-runtime-grants.sql
+```
+
+Add `FIMRA_PUBLIC_CLUSTERS_DATABASE_URL` to the host's private env file
+using `postgres://fimra_public_clusters:PASSWORD@public-db:5432/fimra_public?sslmode=disable`.
+Use the same `FIMRA_ADMIN_SOURCE_VERSION` as the publisher. The cluster
+worker defaults to `FIMRA_FIRE_TRACKING_VERSION=calibration-v1` and picks
+up the public API's FIRMS and NODD configuration for sealing.
+
+```sh
+public_compose up -d --build --wait public-overpasses public-pass-clusters
+public_compose run --rm --no-deps -T public-pass-clusters \
+  python fire_clusters.py backfill --from 2024-01-01 --to "$(date -u +%F)"
+```
+
+Use the first UTC day of the installed archive in `--from`. The `--to`
+day is exclusive. Repeat the same command after interruption or for older
+input corrections. For 6.5–7 million observations, the calibration rates
+of 1,065 observations/s for export and 410 observations/s for replay imply
+roughly **6.1–6.6 hours** of serial work. Budget **8–14 hours** for the
+initial run with the time halos, PostGIS writes, CPU limit and the two-second
+pause between changed days. This is a planning estimate from calibration
+throughput. Measure elapsed time on the host as it runs.
+
+### Compare production and calibration
+
+Run the reference against a processed database from the same worker image.
+The command reads current inputs and stored clusters in the same snapshot
+for each UTC day. It compares member keys, geographic union and centroid
+bytes, aggregate values, provenance and seal state.
+
+```sh
+public_compose run --rm --no-deps -T \
+  -v "$PWD/tools/fire-event-calibration:/work/tools/fire-event-calibration:ro" public-pass-clusters \
+  python /work/tools/fire-event-calibration/validate_pass_clusters.py --fixture
+public_compose run --rm --no-deps -T \
+  -v "$PWD/tools/fire-event-calibration:/work/tools/fire-event-calibration:ro" public-pass-clusters \
+  python /work/tools/fire-event-calibration/validate_pass_clusters.py --from 2026-03-01 --to 2026-03-03
+```
+
 ## Publishing
 
 The public publisher runs as a separate geo-worker command. It uses the worker's
