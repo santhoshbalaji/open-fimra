@@ -6,88 +6,25 @@ import shutil
 import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from itertools import groupby
 from pathlib import Path
 
 import psycopg
 import pyarrow as pa
 import pyarrow.parquet as pq
 from psycopg.rows import dict_row
-from shapely import Point, from_wkb
 
 from parameters import FORMAT_VERSION, REPO, canonical, config_for, digest, read_json, source_hash, write_json
 
 sys.path.insert(0, str(REPO / "services/geo-worker"))
-from publication_rows import SOURCES, representative_rank, satellite_name, settings
+from publication_rows import SOURCES, settings
 
-# The keyset walks UTC day ranges on the partitioned input. Limit roots before
-# expanding aliases. Follow each alias by its full partitioned detection key.
-PAGE = """
-WITH roots AS MATERIALIZED (
-    SELECT d.id, d.observed_at
-    FROM detections d
-    WHERE d.observed_at >= %(start)s AND d.observed_at < %(end)s
-      AND d.observed_at >= %(after_time)s
-      AND (d.observed_at, d.id) > (%(after_time)s, %(after_id)s)
-      AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s)
-      AND d.ingested_at <= %(cutoff)s
-      AND d.id <= %(high_id)s AND NOT d.xmin::text = ANY(%(in_flight)s)
-      AND NOT EXISTS (
-          SELECT FROM detection_links l
-          JOIN LATERAL (
-              SELECT 1 FROM detections p
-              WHERE (p.id, p.observed_at) = (l.primary_id, l.primary_observed_at)
-                AND p.ingested_at <= %(cutoff)s AND p.id <= %(high_id)s
-                AND NOT p.xmin::text = ANY(%(in_flight)s)
-                AND p.workspace_id IS NULL AND p.source = ANY(%(sources)s)
-              LIMIT 1
-          ) primary_detection ON true
-          WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at)
-            AND l.linked_at <= %(cutoff)s AND NOT l.xmin::text = ANY(%(in_flight)s)
-          OFFSET 0
-      )
-    ORDER BY d.observed_at, d.id
-    LIMIT %(page_size)s
-), members AS (
-    SELECT r.id root_id, r.observed_at root_time, r.id, r.observed_at FROM roots r
-    UNION ALL
-    SELECT r.id, r.observed_at, l.detection_id, l.observed_at
-    FROM roots r
-    JOIN LATERAL (
-        SELECT l.detection_id, l.observed_at FROM detection_links l
-        WHERE (l.primary_id, l.primary_observed_at) = (r.id, r.observed_at)
-          AND l.linked_at <= %(cutoff)s AND NOT l.xmin::text = ANY(%(in_flight)s)
-        OFFSET 0
-    ) l ON true
+from tracking_observations import INVENTORY, TRACKING_ROWS, Inventory, observation, observation_pages
+
+PAGE = TRACKING_ROWS.format(
+    root_filter="", footprint="COALESCE(e.generated_footprint, ST_Multi(f.footprint))",
+    native_join="""LEFT JOIN lsasaf_footprints f
+                   ON d.source = 'lsasaf' AND (f.detection_id, f.slot) = (m.id, m.observed_at)""",
 )
-SELECT m.root_id, m.root_time, d.id, d.observed_at, d.source, d.source_key, d.product, d.satellite,
-       d.instrument, d.frp_mw, d.confidence, d.scan_m, d.track_m, d.ingested_at,
-       COALESCE(d.raw->>'granule_id', d.raw->>'granule') AS granule,
-       COALESCE(d.raw->>'published_at', d.raw->>'object_last_modified') AS provider_time,
-       ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude,
-       ST_AsBinary(COALESCE(e.generated_footprint, ST_Multi(f.footprint)), 'NDR') AS footprint,
-       e.footprint_method, e.footprint_version,
-       CASE WHEN (e.reference_version, e.share_method_version) = (%(reference_version)s, %(share_method_version)s)
-            THEN e.tree_cover_share END AS tree_cover_share,
-       CASE WHEN (e.threshold_version, e.reference_version, e.share_method_version)
-                 = (%(version)s, %(reference_version)s, %(share_method_version)s)
-            THEN e.in_tree_cover END AS in_tree_cover,
-       CASE WHEN %(fixed)s THEN fixed_heat_cell(d.geom) END AS heat_cell,
-       a.state_lgd_code, a.district_lgd_code
-FROM members m
-JOIN LATERAL (
-    SELECT d.* FROM detections d
-    WHERE (d.id, d.observed_at) = (m.id, m.observed_at)
-      AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s) AND d.ingested_at <= %(cutoff)s
-      AND d.id <= %(high_id)s AND NOT d.xmin::text = ANY(%(in_flight)s)
-    LIMIT 1
-) d ON true
-LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.id, m.observed_at)
-LEFT JOIN lsasaf_footprints f ON d.source = 'lsasaf' AND (f.detection_id, f.slot) = (m.id, m.observed_at)
-LEFT JOIN fire_map_admin_assignments a ON (a.detection_id, a.observed_at, a.source_version)
-    = (m.root_id, m.root_time, %(admin)s)
-ORDER BY m.root_time, m.root_id, m.id
-"""
 
 TIMESTAMP = pa.timestamp("us", tz="UTC")
 SCHEMA = pa.schema([
@@ -146,10 +83,6 @@ def revisions(db, day, admin):
     return {"publication": publish, "admin": admin_revision}
 
 
-def observation_key(row):
-    return digest([row["source"], row["source_key"], row["observed_at"]])
-
-
 def delivery(row):
     if row["provider_time"]:
         try:
@@ -159,30 +92,6 @@ def delivery(row):
         except ValueError:
             pass
     return max(row["ingested_at"], row["observed_at"])
-
-
-class Inventory:
-    """Use a unique, fresh pass window containing the canonical observation."""
-
-    def __init__(self, records):
-        self.by_day = defaultdict(list)
-        for record in records:
-            start = datetime.fromisoformat(record["pass_start"])
-            end = datetime.fromisoformat(record["pass_end"])
-            bounds = from_wkb(bytes.fromhex(record["bounds"]))
-            day = start.date()
-            while day <= end.date():
-                self.by_day[(day, record["satellite"], record["instrument"])].append((record["id"], start, end, bounds))
-                day += timedelta(days=1)
-
-    def match(self, satellite, instrument, instant, longitude, latitude):
-        hits = []
-        for key, start, end, bounds in self.by_day.get((instant.date(), satellite, instrument), ()):
-            if start <= instant < end and bounds.covers(Point(longitude, latitude)):
-                hits.append((key, end))
-                if len(hits) == 2:
-                    return None
-        return hits[0] if hits else None
 
 
 def pass_inventory(db, root, start, end):
@@ -195,14 +104,7 @@ def pass_inventory(db, root, start, end):
     else:
         if (root / "export.json").exists():
             raise ValueError("Start a new export directory to include pass inventory")
-        rows = db.execute("""
-            SELECT id, satellite, instrument, pass_start, pass_end, ST_AsBinary(bounds, 'NDR') AS bounds,
-                   element_digest, model
-            FROM fire_passes
-            WHERE in_region AND confidence = 'fresh'
-              AND tstzrange(pass_start, pass_end, '[)') && tstzrange(%s, %s, '[)')
-            ORDER BY id
-        """, (day_start(start), day_start(end)))
+        rows = db.execute(INVENTORY, (day_start(start), day_start(end)))
         records = [dict(row, pass_start=row["pass_start"].isoformat(), pass_end=row["pass_end"].isoformat(),
                         bounds=row["bounds"].hex()) for row in rows]
         snapshot = dict(limits, records=records)
@@ -211,55 +113,17 @@ def pass_inventory(db, root, start, end):
 
 
 def feature(root, members, fixed, inventory=None):
-    best = min(members, key=lambda row: (row["footprint"] is None, *representative_rank(row)))
-    pass_record = min(members, key=lambda row: (not bool(row["granule"]), row["id"]))
-    satellite = satellite_name((best["satellite"] or "Unknown").strip())
-    instrument = (best["instrument"] or best["product"].split("_", 1)[0]).upper()
-    granule = pass_record["granule"]
-    instant = root["observed_at"].astimezone(UTC)
-    pass_time = instant.replace(minute=instant.minute // 15 * 15, second=0, microsecond=0)
-    pass_method = "granule" if granule else "time"
-    pass_key = f"{satellite}|{instrument}|{pass_method}|{granule or pass_time.isoformat()}"
-    matched = inventory.match(satellite, instrument, instant, root["longitude"], root["latitude"]) if inventory else None
-    pass_end = None
-    if matched:
-        pass_key, pass_end = matched
-        pass_method = "inventory"
+    best = observation(root, members, fixed, inventory)
     row = {name: best[name] for name in SCHEMA.names if name in best}
-    for name in ("scan_m", "track_m", "frp_mw"):
-        if row[name] is not None and not math.isfinite(row[name]):
-            row[name] = None
-    row.update(
-        key=observation_key(root), representative_key=observation_key(best),
-        anchor_at=instant, delivered_at=delivery(best), initial_delivery_at=min(map(delivery, members)),
-        satellite=satellite, instrument=instrument, pass_method=pass_method,
-        pass_key=pass_key, pass_end_at=pass_end,
-        fixed_heat=any(tuple(member["heat_cell"] or ()) in fixed for member in members),
-    )
+    row.update(delivered_at=delivery(best), initial_delivery_at=min(map(delivery, members)))
     return row
 
 
 def pages(db, day, cutoff, mark, sources, threshold, fixed, admin, size, inventory):
     start = day_start(day)
     end = start + timedelta(days=1)
-    params = dict(threshold, start=start, end=end, cutoff=cutoff, admin=admin, sources=sources,
-                  fixed=bool(fixed), page_size=size, **mark)
-    after = (start, 0)
-    while True:
-        params["after_time"], params["after_id"] = after
-        page = []
-        with db.cursor("calibration_export_page") as cursor:
-            cursor.itersize = min(size, 1024)
-            cursor.execute(PAGE, params)
-            for after, rows in groupby(cursor, key=lambda item: (item["root_time"], item["root_id"])):
-                members = list(rows)
-                root = next(row for row in members if (row["observed_at"], row["id"]) == after)
-                page.append(feature(root, members, fixed, inventory))
-        if not page:
-            break
-        yield page
-        if len(page) < size:
-            break
+    for page in observation_pages(db, PAGE, start, end, cutoff, mark, sources, threshold, fixed, admin, size):
+        yield [feature(root, members, fixed, inventory) for root, members in page]
 
 
 def file_hash(path):
@@ -318,7 +182,8 @@ def export_features(url, root, start, end, version, admin, page_size, before=Non
         identity = {"format": FORMAT_VERSION, "start": start.isoformat(), "end": end.isoformat(),
                     "configuration": config, "page_size": page_size,
                     "code_sha256": source_hash(Path(__file__), Path(__file__).with_name("parameters.py"),
-                                               REPO / "services/geo-worker/publication_rows.py"),
+                                               REPO / "services/geo-worker/publication_rows.py",
+                                               REPO / "services/geo-worker/tracking_observations.py"),
                     "database_sha256": digest([db.info.host, db.info.port, db.info.dbname]),
                     "requested_watermark": before.isoformat() if before else None,
                     "pass_inventory_sha256": inventory_hash}

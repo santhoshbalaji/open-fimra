@@ -1,4 +1,5 @@
 # The base image supplies GDAL and its Python bindings at version 3.11.5.
+certifi==2026.11.20
 charset-normalizer==3.5.2
 defusedxml==0.7.1
 et-xmlfile==2.0.0
@@ -10,6 +11,7 @@ psycopg==3.2.12
 psycopg-binary==3.2.12
 pyarrow==22.0.0
 pypdf==6.21.4
+pyproj==3.7.2
 reportlab==5.1.0
 sgp4==2.27
 shapely==2.1.2

@@ -1,0 +1,199 @@
+"""Synthetic parity, delivery and restart checks on the shared worktree database."""
+
+import os
+import unittest
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from validate_pass_clusters import validate_day, validate_fixture
+from fire_clusters import VERSION, backfill, process_day, save_clusters
+
+MIDNIGHT = datetime(2023, 3, 1, tzinfo=UTC)
+START = (MIDNIGHT - timedelta(days=1)).date()
+END = (MIDNIGHT + timedelta(days=1)).date()
+EARLY = MIDNIGHT + timedelta(hours=1)
+LATE = MIDNIGHT + timedelta(hours=5)
+ADMIN = "cluster-fixture"
+SOURCES = frozenset(("firms", "noaa_nodd"))
+PASS = "NOAA-20|VIIRS|orbit|2200"
+
+
+class PassClusterGeometryTest(unittest.TestCase):
+    def test_reference_parity_and_expected_members_at_spatial_edges(self):
+        self.assertEqual(validate_fixture(), 5)
+
+
+class PassClusterDatabaseTest(unittest.TestCase):
+    def setUp(self):
+        self.db = psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row, autocommit=True)
+        self.addCleanup(self.db.close)
+        with self.db.transaction():
+            self.db.execute("SELECT ensure_detection_partition('2023-02-01'), ensure_detection_partition('2023-03-01')")
+            self.db.execute("""
+                INSERT INTO fire_map_thresholds VALUES ('cluster-fixture', 'synthetic', 'synthetic', 50)
+                ON CONFLICT DO NOTHING
+            """)
+            self.db.execute("""
+                INSERT INTO fire_map_threshold_setting VALUES (true, 'cluster-fixture')
+                ON CONFLICT (singleton) DO UPDATE SET version = excluded.version
+            """)
+            self.db.execute("INSERT INTO fire_map_admin_versions VALUES (%s, true) ON CONFLICT DO NOTHING", (ADMIN,))
+            self.db.execute("DELETE FROM fire_cluster_days WHERE day >= %s AND day < %s", (START, END))
+            self.db.execute("DELETE FROM fire_pass_clusters WHERE input_window && tstzrange(%s, %s, '[)')",
+                            (START, END))
+            self.db.execute("DELETE FROM fire_passes WHERE id = %s", (PASS,))
+            self.db.execute("""
+                DELETE FROM detections WHERE observed_at >= %s AND observed_at < %s AND source_key LIKE 'clusters-%%'
+            """, (START, END))
+            self.db.execute("""
+                INSERT INTO fire_orbit_elements (norad_id, epoch, digest, omm, source)
+                VALUES (43013, %s, repeat('a', 64), '{}', 'celestrak-archive') ON CONFLICT DO NOTHING
+            """, (MIDNIGHT,))
+            self.db.execute("""
+                INSERT INTO fire_passes (id, norad_id, satellite, instrument, orbit_number, ascending_node,
+                    pass_start, pass_end, bounds, element_epoch, element_digest, element_age_hours, confidence, model)
+                VALUES (%s, 43013, 'NOAA-20', 'VIIRS', 2200, %s - interval '12 minutes',
+                        %s - interval '5 minutes', %s + interval '5 minutes', ST_MakeEnvelope(77, 20, 79, 22, 4326),
+                        %s, repeat('a', 64), 0, 'fresh', 'synthetic')
+            """, (PASS, MIDNIGHT, MIDNIGHT, MIDNIGHT, MIDNIGHT))
+            self.db.execute("""
+                INSERT INTO fire_pass_deliveries (pass_id, source, product, due_at, state)
+                VALUES (%s, 'firms', 'VIIRS_NOAA20_NRT', %s + interval '4 hours 5 minutes', 'pending'),
+                       (%s, 'noaa_nodd', 'VIIRS_NOAA20_EFIRE', %s + interval '2 hours 5 minutes', 'pending'),
+                       (%s, 'firms', 'VIIRS_NOAA20_SP', %s + interval '180 days', 'pending')
+            """, (PASS, MIDNIGHT, PASS, MIDNIGHT, PASS, MIDNIGHT))
+
+            self.root = self.pixel("firm", -30, 78.0, ready=False, frp=7)
+            self.alias = self.pixel("nodd", 15, 78.0, source="noaa_nodd", product="VIIRS_NOAA20_EFIRE", frp=4)
+            self.neighbor = self.pixel("neighbor", 40, 78.0004, frp=5, share=25)
+            self.inferred = self.pixel("inferred", 60, 80.0, frp=None, share=None)
+            self.db.execute("""
+                INSERT INTO detection_links (detection_id, observed_at, primary_id, primary_observed_at,
+                    reason, distance_m, linked_at)
+                VALUES (%s, %s, %s, %s, 'same_observation', 0, %s)
+            """, (*self.alias, *self.root, MIDNIGHT + timedelta(minutes=15)))
+            self.db.execute("""
+                INSERT INTO fire_map_admin_assignments
+                    (detection_id, observed_at, source_version, state_lgd_code, state_name,
+                     district_lgd_code, district_name)
+                VALUES (%s, %s, %s, 1, 'Fixture State', 2, 'Fixture District')
+            """, (*self.root, ADMIN))
+
+    def pixel(self, name, seconds, longitude, *, source="firms", product="VIIRS_NOAA20_NRT",
+              ready=True, share=75, frp=5):
+        row = self.db.execute("""
+            INSERT INTO detections (source, source_key, product, satellite, instrument, observed_at, geom,
+                                    ingested_at, scan_m, track_m, frp_mw, confidence, raw)
+            VALUES (%s, %s, %s, 'N20', 'VIIRS', %s, ST_SetSRID(ST_MakePoint(%s, 21), 4326),
+                    %s, 375, 375, %s, 'n', %s)
+            RETURNING id, observed_at
+        """, (source, "clusters-" + name, product, MIDNIGHT + timedelta(seconds=seconds), longitude, MIDNIGHT,
+              frp, Jsonb({"granule_id": "fixture-granule"} if source == "noaa_nodd" else {}))).fetchone()
+        key = row["id"], row["observed_at"]
+        if ready:
+            self.enrich(key, longitude, share)
+        return key
+
+    def enrich(self, key, longitude, share):
+        self.db.execute("""
+            UPDATE detection_enrichment SET generated_footprint = ST_Multi(ST_MakeEnvelope(%s, 20.9998, %s, 21.0002, 4326)),
+                footprint_version = 'synthetic', footprint_method = 'synthetic', tree_cover_share = %s,
+                reference_version = 'synthetic', share_method_version = 'synthetic',
+                threshold_version = 'cluster-fixture', in_tree_cover = %s
+            WHERE (detection_id, observed_at) = (%s, %s)
+        """, (longitude - .0003, longitude + .0003, share, share >= 50 if share is not None else None, *key))
+
+    def run_day(self, day=START, as_of=EARLY):
+        return process_day(self.db, day, VERSION, ADMIN, SOURCES, as_of=as_of)
+
+    def clusters(self):
+        return {row["pass_key"]: row for row in self.db.execute("""
+            SELECT *, xmin::text AS generation, ST_IsValid(footprint) AS valid, ST_NPoints(centroid) AS center_count
+            FROM fire_pass_clusters WHERE input_window && tstzrange(%s, %s, '[)')
+        """, (START, END))}
+
+    def member(self, key):
+        return self.db.execute("""
+            SELECT detection_id, observed_at FROM fire_cluster_members
+            WHERE (root_id, root_observed_at) = (%s, %s)
+        """, key).fetchone()
+
+    def test_midnight_halo_provider_swap_delivery_and_exact_parity(self):
+        self.assertEqual(self.run_day(), 1)
+        cluster = self.clusters()[PASS]
+        self.assertEqual(cluster["pass_id"], PASS)
+        self.assertEqual(cluster["viirs_count"], 2)
+        self.assertEqual(cluster["frp_by_sensor"]["VIIRS"], {"count": 2, "sum_mw": 9, "min": 4, "max": 5, "mean": 4.5})
+        self.assertEqual(cluster["tree_cover"], {"count": 2, "min": 25, "max": 75, "mean": 50, "at_or_above_threshold": 1})
+        self.assertEqual(cluster["district_lgd_code"], 2)
+        self.assertEqual(cluster["district_name"], "Fixture District")
+        self.assertTrue(cluster["valid"])
+        self.assertEqual(cluster["center_count"], 1)
+        self.assertFalse(cluster["sealed"])
+        self.assertEqual(tuple(self.member(self.root).values()), self.alias)
+        self.assertIsNone(self.member(self.alias))
+        self.assertEqual(validate_day(self.db, START, VERSION, ADMIN, SOURCES, as_of=EARLY), 1)
+        self.assertIs(self.run_day(), False)
+        self.assertEqual(self.clusters()[PASS]["generation"], cluster["generation"])
+
+        self.enrich(self.root, 78, 75)
+        self.run_day(MIDNIGHT.date())
+        self.assertEqual(tuple(self.member(self.root).values()), self.root)
+        swapped = self.clusters()[PASS]
+        self.assertEqual(swapped["cluster_key"], cluster["cluster_key"])
+        self.assertEqual(swapped["viirs_count"], 2)
+        self.assertEqual(swapped["frp_by_sensor"]["VIIRS"]["sum_mw"], 12)
+        inferred = next(row for row in self.clusters().values() if row["pass_method"] == "time")
+        self.assertIsNone(inferred["pass_id"])
+        self.assertFalse(inferred["sealed"])
+
+        self.db.execute("""
+            UPDATE fire_pass_deliveries SET state = 'received_with_fire', evidence_kind = 'granule',
+                evidence_key = 'fixture', received_at = %s + interval '15 minutes'
+            WHERE pass_id = %s AND right(product, 3) <> '_SP'
+        """, (MIDNIGHT, PASS))
+        self.run_day(MIDNIGHT.date())
+        self.assertTrue(self.clusters()[PASS]["sealed"])
+        self.assertEqual(validate_day(self.db, MIDNIGHT.date(), VERSION, ADMIN, SOURCES, as_of=EARLY), 2)
+
+        self.run_day(MIDNIGHT.date(), LATE)
+        self.assertTrue(all(row["sealed"] for row in self.clusters().values()))
+        self.assertEqual(validate_day(self.db, MIDNIGHT.date(), VERSION, ADMIN, SOURCES, as_of=LATE), 2)
+
+    def test_inventory_change_replaces_saved_inferred_pass_atomically(self):
+        self.db.execute("UPDATE fire_passes SET confidence = 'stale' WHERE id = %s", (PASS,))
+        self.run_day()
+        self.assertIn("NOAA-20|VIIRS|granule|fixture-granule", self.clusters())
+        self.db.execute("UPDATE fire_passes SET confidence = 'fresh' WHERE id = %s", (PASS,))
+        self.run_day(MIDNIGHT.date())
+        self.assertNotIn("NOAA-20|VIIRS|granule|fixture-granule", self.clusters())
+        self.assertEqual(self.clusters()[PASS]["viirs_count"], 2)
+
+    def test_crash_before_checkpoint_rolls_back_and_backfill_resumes(self):
+        self.run_day(as_of=LATE)
+        first = self.clusters()[PASS]
+
+        def crash(db, ctx, work):
+            save_clusters(db, ctx, work)
+            raise RuntimeError("simulated failure before checkpoint")
+
+        with patch("fire_clusters.save_clusters", side_effect=crash), self.assertRaises(RuntimeError):
+            self.run_day(MIDNIGHT.date(), LATE)
+        self.assertEqual(self.clusters()[PASS]["generation"], first["generation"])
+        reached = self.db.execute("SELECT day FROM fire_cluster_days WHERE day >= %s AND day < %s ORDER BY day",
+                                  (START, END)).fetchall()
+        self.assertEqual(reached, [{"day": START}])
+        with patch("fire_clusters.time.sleep"):
+            backfill(self.db, START, END, VERSION, ADMIN, SOURCES, 2)
+        self.assertEqual(validate_day(self.db, MIDNIGHT.date(), VERSION, ADMIN, SOURCES), 2)
+        self.assertIs(self.run_day(MIDNIGHT.date(), LATE), False)
+
+    def test_pending_streams_seal_at_their_grace_deadline(self):
+        self.run_day()
+        self.assertFalse(self.clusters()[PASS]["sealed"])
+        self.run_day(as_of=LATE)
+        self.assertTrue(self.clusters()[PASS]["sealed"])
