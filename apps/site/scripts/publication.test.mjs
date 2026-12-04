@@ -40,6 +40,25 @@ test("keeps immutable requests in the pinned publication root", async () => {
     "https://data.test/files/v/first/monthly/2026-04/aggregates.parquet");
 });
 
+test("resolves the area alias and pins all area files to the same version", async () => {
+  const calls = [];
+  const latest = { ...snapshot, areas: "v/first/areas/index.json" };
+  const source = openPublication("/published/areas/latest.json", page, async url => {
+    calls.push(url);
+    return Response.json(url.endsWith("/latest.json") ? latest : { schema_version: 1 });
+  });
+  const files = await source.version(await source.latest()).areas();
+  assert.deepEqual(files.index, { schema_version: 1 });
+  await files.read("areas/india/summary.json");
+  assert.throws(() => files.href("../second/areas/index.json"), /outside the current version/);
+  await assert.rejects(source.version({ ...latest, areas: "v/second/areas/index.json" }).areas(), /outside the current version/);
+  assert.deepEqual(calls, [
+    "https://site.test/published/areas/latest.json",
+    "https://site.test/published/v/first/areas/index.json",
+    "https://site.test/published/v/first/areas/india/summary.json",
+  ]);
+});
+
 test("retries failed immutable reads and caches successful results by version", async () => {
   let cellRequests = 0;
   const source = openPublication("/published/", page, async () => {

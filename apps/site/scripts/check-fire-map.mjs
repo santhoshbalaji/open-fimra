@@ -65,7 +65,7 @@ export async function checkPagesNotice(browser) {
   }
 }
 
-export async function checkFireMap({ browser, axe, sizes }) {
+export async function checkFireMap({ browser, axe, sizes, checkPortal }) {
   const root = await mkdtemp(join(tmpdir(), "fire-map-browser-"));
   const captures = process.env.SITE_FIRE_MAP_CAPTURES;
   const dist = join(root, "dist");
@@ -82,6 +82,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
     await buildRootSite(dist, dataUrl);
+    await checkPortal?.({ url, dataUrl });
     const mapUrl = url + "map/";
     async function newPage(viewport = sizes.desktop, colorScheme = "light") {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
@@ -101,8 +102,6 @@ export async function checkFireMap({ browser, axe, sizes }) {
     const summary = await newPage(sizes.phone);
     try {
       const { page } = summary;
-      const finished = [];
-      page.on("requestfinished", request => finished.push(request.sizes()));
       const pointer = await (await page.request.get(dataUrl + "latest.json")).json();
       const day = await (await page.request.get(dataUrl + pointer.points_24h)).json();
       const freshness = await (await page.request.get(dataUrl + pointer.freshness)).json();
@@ -117,8 +116,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
       await page.route("**/freshness.json", route => route.fulfill({
         json: freshness, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
       }));
-      for (const path of ["", "data/", "methods/", "places/", "season/"]) {
-        finished.length = 0;
+      for (const path of ["data/", "methods/"]) {
         await page.goto(url + path);
         await checkPublicNotice(page);
         const counts = page.locator("[data-snapshot-counts]");
@@ -130,13 +128,7 @@ export async function checkFireMap({ browser, axe, sizes }) {
         assert.equal(await counts.locator("time").getAttribute("datetime"), pointer.map_as_of);
         assert.match(await counts.locator("time").textContent(), /IST · .*UTC/);
         await page.waitForLoadState("networkidle");
-        if (path === "places/" || path === "season/") {
-          const bytes = (await Promise.all(finished)).reduce((total, size) =>
-            total + size.responseHeadersSize + size.responseBodySize, 0);
-          assert.ok(bytes > 0 && bytes <= 250_000, `${path} with published snapshot: ${bytes} bytes`);
-          console.log(`${path} phone with published snapshot: ${bytes} bytes`);
-        }
-        if (path !== "" && path !== "data/") continue;
+        if (path !== "data/") continue;
         const panel = page.locator("[data-source-freshness]");
         for (const [source, enabled] of Object.entries(freshness.enabled_sources)) {
           const row = panel.locator(`[data-live-source="${source}"]`);

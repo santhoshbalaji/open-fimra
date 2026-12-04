@@ -1,0 +1,20 @@
+---
+import AtlasPage from "../layouts/AtlasPage.astro";
+import { pageHref } from "../lib/pages";
+
+const places = pageHref("places");
+---
+<AtlasPage page="places" title="Page unavailable" description="Find a place on Open FIMRA.">
+  <h1>Page unavailable</h1>
+  <p><a data-place-directory href={places}>Browse places</a></p>
+</AtlasPage>
+
+<script>
+  import { pageHref } from "../lib/pages";
+  const base = pageHref("places");
+  const path = location.pathname;
+  const place = path.slice(base.length).replace(/\/$/, "");
+  if (path.startsWith(base) && /^[a-z0-9-]+-\d+(\/[a-z0-9-]+-\d+)?$/.test(place)) {
+    location.replace(base + "?" + new URLSearchParams({ place }) + location.hash);
+  }
+</script>
