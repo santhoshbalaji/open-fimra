@@ -104,8 +104,8 @@ small build, pass `--bounds west,south,east,north` and use a separate version.
 
 Allow 24 GiB of free disk for the first full build including the source
 cache, final rasters and temporary files. The container is capped at 2 GiB
-RAM and GDAL uses one thread. Plan for 90–120 minutes on the Mac with a
-typical connection to the public buckets. The WorldCover input accounts
+RAM and GDAL uses one thread. Allow 2–3 hours for the first full build on
+the Mac, including downloads from the public buckets. The WorldCover input accounts
 for roughly 8.4 GB of downloads, and the DEM adds about 4 GB. The build
 records elapsed time and output sizes.
 

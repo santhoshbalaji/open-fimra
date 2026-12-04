@@ -1,4 +1,5 @@
 psycopg[binary]==3.2.12
 pyarrow==22.0.0
 pyproj==3.7.2
+sgp4==2.27
 shapely==2.1.2
