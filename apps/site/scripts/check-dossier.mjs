@@ -105,8 +105,9 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.getByText("This event ID is invalid.").waitFor();
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox", { name: "Place name or fire ID" }).fill(dossierIds.large);
-    await page.getByText("Fire pages are coming", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("dialog").getByRole("option").count(), 0, "Search gives no link for a known event ID");
+    const search = page.getByRole("dialog");
+    await search.getByRole("status").filter({ hasText: /No places found|Place search is unavailable/ }).waitFor();
+    assert.equal(await search.getByRole("option").count(), 0, "Search gives no link for a known event ID");
   } finally {
     await page.close();
   }
