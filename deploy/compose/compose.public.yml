@@ -112,6 +112,18 @@ services:
     read_only: true
     restart: unless-stopped
 
+  public-overpasses:
+    profiles: [overpasses]
+    build: *public-geo-build
+    depends_on:
+      public-migrate:
+        condition: service_completed_successfully
+    environment: *public-database
+    command: ["python", "fire_passes.py", "watch"]
+    mem_limit: 256m
+    read_only: true
+    restart: unless-stopped
+
   public-publisher:
     profiles: [publishing]
     build: *public-geo-build
