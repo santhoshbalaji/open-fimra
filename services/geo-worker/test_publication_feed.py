@@ -1,0 +1,265 @@
+"""Synthetic delivery, retention and Atom coverage for the event feed."""
+
+import gzip
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+from psycopg.types.json import Jsonb
+
+from fire_clusters import VERSION
+from publication_feed_atom import ATOM, NOTICE, PATH as ATOM_PATH
+from publication_files import read_json, sha256
+from publish_fire_map import publish
+from test_publication_events import confirm_heat_site, identity, resolve, summary
+from test_publish_fire_map import MASK, NOW, POLICY, PRIVATE_TOKEN, database, threshold
+
+POINTER = "events/changes/latest.json"
+FOOTPRINT = "a" * 64
+FIXED = "b" * 64
+FIELDS = {
+    "schema_version", "sequence", "id", "revision", "reason", "recorded_at", "tracking_version",
+    "algorithm_version", "sources", "merged_into", "successors", "tombstone", "summary", "detail",
+}
+
+
+def add_event(db, number, stamp, **values):
+    event_id, key = identity(number)
+    with db.transaction():
+        db.execute("""
+            INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
+            VALUES (%s, %s, %s, 1)
+        """, (event_id, VERSION, key))
+        add_revision(db, event_id, 1, stamp, "initial", **values)
+    return event_id
+
+
+def add_revision(db, event_id, revision, stamp, reason, *, footprint=FOOTPRINT, redirect=None, data=None):
+    with db.transaction():
+        sequence = db.execute("""
+            INSERT INTO fire_event_revisions
+                (event_id, revision, recorded_at, summary, footprint_key, changed_fields, reason, input_watermark)
+            VALUES (%s, %s, %s, %s, %s, ARRAY['synthetic'], %s, %s)
+            RETURNING sequence
+        """, (event_id, revision, stamp, Jsonb(summary() if data is None else data), footprint, reason,
+              Jsonb({"algorithm": "fire-event-v1", "private": PRIVATE_TOKEN}))).fetchone()["sequence"]
+        db.execute("UPDATE fire_events SET current_revision = %s, merged_into = %s WHERE event_id = %s",
+                   (revision, redirect, event_id))
+    return sequence
+
+
+def replay(root, pointer, cursor):
+    """Read only public files, using the cursor protocol in the worker guide."""
+    assert pointer["epoch"] == cursor["epoch"] and int(cursor["cursor"]) >= int(pointer["floor"])
+    after = int(cursor["cursor"])
+    batches, paths = [], []
+    next_file = pointer["head"]
+    while next_file:
+        path = root / next_file
+        batch = read_json(path)
+        assert batch["epoch"] == pointer["epoch"] and batch["schema_version"] == 1
+        if int(batch["through"]) <= after:
+            break
+        files = path, path.with_name(batch["data"])
+        entries = [json.loads(line) for line in gzip.decompress(files[1].read_bytes()).splitlines()]
+        assert len(entries) == batch["records"] and int(entries[-1]["sequence"]) == int(batch["through"])
+        batches.append([row for row in entries if int(row["sequence"]) > after])
+        paths.extend(files)
+        if int(batch["after"]) <= after:
+            break
+        next_file = batch["previous"]
+    return [row for batch in reversed(batches) for row in batch], paths
+
+
+def report_size(name, file):
+    data = file.read_bytes()
+    raw = gzip.decompress(data) if file.suffix == ".gz" else data
+    compressed = data if file.suffix == ".gz" else gzip.compress(data, compresslevel=5, mtime=0)
+    print(f"event feed {name}: {len(raw)}/{len(compressed)} B raw/gzip")
+
+
+@unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
+class FeedPublicationTests(unittest.TestCase):
+    def test_feed_cursor_checkpoint_and_atom(self):
+        with tempfile.TemporaryDirectory() as temp, database() as db:
+            root = Path(temp)
+            threshold(db, "feed-test-threshold")
+            if not db.execute("SELECT EXISTS (SELECT FROM fixed_heat_sites WHERE review_status = 'confirmed') AS yes"
+                              ).fetchone()["yes"]:
+                confirm_heat_site(db)
+            db.execute("""
+                INSERT INTO fire_event_footprints VALUES
+                    (%s, ST_Multi(ST_MakeEnvelope(77.1, 22.1, 77.2, 22.2, 4326))),
+                    (%s, ST_Multi(ST_MakeEnvelope(76.99, 22.99, 77.01, 23.01, 4326)))
+            """, (FOOTPRINT, FIXED))
+            base = NOW + timedelta(days=1)
+            seen = {"last_seen": (base - timedelta(hours=1)).isoformat(),
+                    "first_seen": (base - timedelta(hours=1)).isoformat()}
+            notable = summary(**seen, district_name="Demo & Hill")
+            large = summary(**seen, tier="large")
+            plain = summary(**seen, tier="sighting")
+            start = base - timedelta(minutes=20)
+
+            def run(stamp=base, *, enabled=True, mask_version=POLICY):
+                # Each cycle uses a new connection, as after a publisher restart.
+                with database() as worker:
+                    return publish(worker, root, stamp, MASK, mask_version, keep=2, day_count=1, month_count=1,
+                                   publish_events=enabled)
+
+            def pointer():
+                return read_json(root / POINTER)
+
+            def checkpoint(published):
+                return read_json(root / published["checkpoints"][-1]["file"])
+
+            def atom():
+                return ET.parse(root / ATOM_PATH).getroot()
+
+            def entry_ids(feed):
+                return {entry.findtext(f"{{{ATOM}}}id").split("?id=")[1]: entry
+                        for entry in feed.findall(f"{{{ATOM}}}entry")}
+
+            flag_off = run(enabled=False)
+            before = {file.relative_to(root): sha256(file) for file in root.rglob("*")
+                      if file.is_file() and ".publisher" not in file.parts}
+            fire = add_event(db, 4001, start, data=notable)
+            alias = add_event(db, 4002, start, data=plain)
+            withdrawn = add_event(db, 4003, start, data=plain)
+            fixed_heat = add_event(db, 4004, start, data=large, footprint=FIXED)
+            stationary = add_event(db, 4005, start, data={**large, "stationary_heat": True})
+            low_cover = add_event(db, 4006, start, data={**large, "tree_cover_count": 2})
+            self.assertEqual(run(enabled=False), flag_off)
+            self.assertEqual({file.relative_to(root): sha256(file) for file in root.rglob("*")
+                              if file.is_file() and ".publisher" not in file.parts}, before)
+            self.assertFalse((root / POINTER).exists())
+            self.assertFalse((root / ATOM_PATH).exists())
+
+            run()
+            first, atom_first = pointer(), atom()
+            self.assertEqual(first["cursor"], first["floor"])
+            self.assertIsNone(first["head"])
+            self.assertEqual(checkpoint(first)["cursor"], first["cursor"])
+            self.assertEqual(atom_first.tag, f"{{{ATOM}}}feed")
+            self.assertEqual(set(entry_ids(atom_first)), {fire})
+            self.assertEqual(entry_ids(atom_first)[fire].findtext(f"{{{ATOM}}}title"),
+                             "New tracked fire in Demo & Hill district")
+            for element in ("id", "title", "updated", "author", "link"):
+                self.assertIsNotNone(atom_first.find(f"{{{ATOM}}}{element}"))
+            self.assertIn(NOTICE, atom_first.findtext(f"{{{ATOM}}}subtitle"))
+
+            later = base + timedelta(minutes=5)
+            correction = add_revision(db, fire, 2, later, "correction", data=notable)
+            coverage = add_revision(db, fire, 3, later, "coverage", data=notable)
+            merge = add_revision(db, alias, 2, later, "merge", footprint=None, redirect=fire,
+                                 data={"lineage_state": "merged", "merged_into": fire})
+            remove = add_revision(db, withdrawn, 2, later, "correction", footprint=None,
+                                  data={"lineage_state": "withdrawn"})
+            headline = add_event(db, 4007, later, data=large)
+            suppressed = add_event(db, 4008, later, footprint=FIXED, data=large)
+            with patch("publication_feed.BATCH_ROWS", 2):
+                original_replace = Path.replace
+
+                def stop_before_cutover(path, target):
+                    if target == root / ".publisher/event-feed":
+                        raise OSError("synthetic feed cutover interruption")
+                    return original_replace(path, target)
+
+                with patch.object(Path, "replace", stop_before_cutover), self.assertRaises(OSError):
+                    run(later)
+                self.assertEqual(pointer(), first)
+                run(later)
+            second = pointer()
+            self.assertEqual(first["epoch"], second["epoch"])
+            self.assertGreater(int(second["cursor"]), int(second["floor"]))
+            run(later)
+            self.assertEqual(second, pointer())
+            records, paths = replay(root, second, first)
+            self.assertEqual([int(change["sequence"]) for change in records[:4]], [correction, coverage, merge, remove])
+            self.assertEqual(len(paths), 6)
+            self.assertEqual([change["reason"] for change in records],
+                             ["correction", "coverage", "merge", "correction", "initial"])
+            self.assertEqual({change["id"] for change in records}, {fire, alias, withdrawn, headline})
+            self.assertTrue({fixed_heat, stationary, low_cover, suppressed}.isdisjoint(entry_ids(atom())))
+            self.assertEqual(set(entry_ids(atom())), {fire, headline})
+            report_size("Atom", root / ATOM_PATH)
+
+            applied = {}
+            for change in records + replay(root, second, first)[0]:
+                self.assertEqual(set(change), FIELDS)
+                self.assertNotIn(PRIVATE_TOKEN, str(change))
+                self.assertEqual(change["schema_version"], 1)
+                detail = read_json(root / change["detail"])
+                self.assertEqual((detail["id"], detail["revision"]), (change["id"], change["revision"]))
+                if int(change["sequence"]) > int(applied.get(change["id"], {"sequence": "0"})["sequence"]):
+                    applied[change["id"]] = change
+            self.assertEqual(applied[fire]["revision"], 3)
+            self.assertEqual(applied[fire]["sources"], ["firms", "noaa_nodd", "cdse"])
+            self.assertEqual(applied[alias]["merged_into"], fire)
+            self.assertEqual(applied[alias]["tombstone"], "merged")
+            self.assertIsNone(applied[alias]["summary"])
+            self.assertEqual(applied[withdrawn]["tombstone"], "withdrawn")
+            for event_id, entry in entry_ids(atom()).items():
+                for element in ("id", "title", "updated", "summary", "link"):
+                    self.assertIsNotNone(entry.find(f"{{{ATOM}}}{element}"))
+                href = entry.find(f"{{{ATOM}}}link").get("href")
+                self.assertEqual(href, "https://fimra.cloud/fires/?id=" + event_id)
+                datetime.fromisoformat(entry.findtext(f"{{{ATOM}}}updated"))
+            self.assertEqual(entry_ids(atom())[fire].findtext(f"{{{ATOM}}}id"),
+                             entry_ids(atom_first)[fire].findtext(f"{{{ATOM}}}id"))
+            self.assertNotIn("alert", (root / ATOM_PATH).read_text().lower())
+
+            # A client can commit a partial batch cursor, and old details
+            # survive ordinary map pruning and an intervening daily checkpoint.
+            self.assertEqual(replay(root, second, {**first, "cursor": str(merge)})[0], records[3:])
+            tomorrow = later + timedelta(days=1)
+            split = add_revision(db, fire, 4, tomorrow, "split", data=notable)
+            db.execute("INSERT INTO fire_event_lineage VALUES (%s, 3, %s, %s, 4, %s, 'split')",
+                       (fire, coverage, fire, split))
+            run(tomorrow)
+            third = pointer()
+            self.assertEqual(len(third["checkpoints"]), 2)
+            split_records, _ = replay(root, third, second)
+            self.assertEqual(split_records[0]["successors"], [fire])
+            self.assertEqual(replay(root, third, first)[0], records + split_records)
+            self.assertTrue((root / records[0]["detail"]).is_file())
+
+            still_retained = later + timedelta(days=30)
+            run(still_retained)
+            self.assertEqual(replay(root, pointer(), first)[0], records + split_records)
+            report_size("pointer", root / POINTER)
+            report_size("batch metadata", paths[0])
+            report_size("batch payload", paths[1])
+            report_size("checkpoint", root / third["checkpoints"][-1]["file"])
+
+            after_retention = tomorrow + timedelta(days=33)
+            run(after_retention)
+            latest = pointer()
+            self.assertGreater(int(latest["floor"]), int(first["cursor"]))
+            self.assertTrue(all(not path.exists() for path in paths))
+            self.assertFalse((root / records[0]["detail"]).exists())
+            recovery = checkpoint(latest)
+            index_pointer = {"events": {"id_index": recovery["id_index"]}}
+            self.assertEqual(read_json(resolve(root, index_pointer, alias))["survivor"], fire)
+            self.assertIsNone(resolve(root, index_pointer, withdrawn))
+            self.assertEqual(read_json(resolve(root, index_pointer, fire))["revision"], 4)
+            self.assertEqual(replay(root, latest, recovery)[0], [])
+
+            newest = add_revision(db, fire, 5, after_retention, "late_data", data=notable)
+            run(after_retention + timedelta(minutes=5))
+            self.assertEqual([int(row["sequence"]) for row in replay(root, pointer(), recovery)[0]], [newest])
+
+            run(after_retention + timedelta(minutes=10), enabled=False)
+            self.assertFalse((root / POINTER).exists())
+            self.assertFalse((root / ATOM_PATH).exists())
+            run(after_retention + timedelta(minutes=15))
+            self.assertEqual(pointer()["epoch"], recovery["epoch"])
+            self.assertEqual([int(row["sequence"]) for row in replay(root, pointer(), recovery)[0]], [newest])
+
+            run(after_retention + timedelta(minutes=20), mask_version="fixture-cutover")
+            self.assertNotEqual(pointer()["epoch"], recovery["epoch"])
+            self.assertEqual(checkpoint(pointer())["epoch"], pointer()["epoch"])

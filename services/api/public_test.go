@@ -52,7 +52,9 @@ func TestPublishedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"v/version/hotspots-7d.fgb", "v/version/.state.json", ".publisher/temporary", "latest.json",
-		"v/hash/events/.refs.json", "v/hash/events/fixture/outline.geojson"} {
+		"v/hash/events/.refs.json", "v/hash/events/fixture/outline.geojson",
+		"v/feed/events/changes/latest.json", "v/feed/events/changes/summary.atom",
+		"v/feed/events/changes/.feed-state.json"} {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
@@ -75,6 +77,12 @@ func TestPublishedFiles(t *testing.T) {
 		if err := os.Symlink("../latest.json", filepath.Join(dir, product, "latest.json")); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.Symlink("../v/feed/events/changes", filepath.Join(dir, ".publisher/event-feed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../.publisher/event-feed", filepath.Join(dir, "events/changes")); err != nil {
+		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -134,6 +142,16 @@ func TestPublishedFiles(t *testing.T) {
 	request(http.MethodGet, "/published/v/version/.state.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/v/hash/events/.refs.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/.publisher/temporary", client, nil, http.StatusNotFound)
+	request(http.MethodGet, "/published/events/changes/.feed-state.json", client, nil, http.StatusNotFound)
+	feed := request(http.MethodGet, "/published/events/changes/latest.json", client, nil, http.StatusOK)
+	if feed.Header().Get("ETag") == "" || !strings.Contains(feed.Header().Get("Cache-Control"), "max-age=60") {
+		t.Fatalf("unexpected feed pointer headers: %v", feed.Header())
+	}
+	atom := request(http.MethodGet, "/published/events/changes/summary.atom", client, nil, http.StatusOK)
+	if atom.Header().Get("Content-Type") != "application/atom+xml; charset=utf-8" ||
+		atom.Header().Get("Cache-Control") != "public, no-cache" {
+		t.Fatalf("unexpected Atom headers: %v", atom.Header())
+	}
 	stamp := time.Now().Truncate(time.Second)
 	pointer := filepath.Join(dir, "latest.json")
 	if err := os.Chtimes(pointer, stamp, stamp); err != nil {

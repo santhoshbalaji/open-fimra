@@ -1,0 +1,165 @@
+"""Durable publication and retention for the static Fire Map event feed."""
+
+import gzip
+import os
+import tempfile
+from datetime import timedelta
+from pathlib import Path
+
+from shapely import STRtree, box, transform
+
+from publication_events import EventObjects, GRID_TO_WGS84, json_bytes
+from publication_feed_atom import PATH as ATOM_PATH, atom_bytes, atom_entries
+from publication_feed_changes import FEED_SCHEMA, changes
+from publication_files import digest, read_json, sync
+from publication_rows import utc_text
+
+BATCH_ROWS = 512
+RETENTION = timedelta(days=30)
+FEED = "events/changes"
+STATE = ".feed-state.json"
+FILES = "changes.ndjson.gz"
+
+
+def url(key, name):
+    return f"v/{key}/{FEED}/{name}"
+
+
+def fixed_heat_index(sites):
+    return STRtree([transform(box(x * 500, y * 500, (x + 1) * 500, (y + 1) * 500),
+                              GRID_TO_WGS84.transform, interleaved=False) for x, y in sites])
+
+
+def catalogue_refs(root, key):
+    return read_json(root / "v" / key / "events/.refs.json")
+
+
+def live_link(root):
+    return root / ".publisher/event-feed"
+
+
+def previous_release(root):
+    link = live_link(root)
+    return read_json(link / STATE) if link.is_symlink() else None
+
+
+def batch_files(objects, records, head, after, cutoff, epoch):
+    chunk, detail_keys = [], set()
+    for sequence, key, record in records:
+        chunk.append(json_bytes(record))
+        detail_keys.add(key)
+        if len(chunk) == BATCH_ROWS:
+            batch = save_batch(objects, chunk, detail_keys, head, after, sequence, cutoff, epoch)
+            yield batch
+            head, after = batch["key"], sequence
+            chunk, detail_keys = [], set()
+    if chunk:
+        yield save_batch(objects, chunk, detail_keys, head, after, sequence, cutoff, epoch)
+
+
+def save_batch(objects, rows, detail_keys, head, after, sequence, cutoff, epoch):
+    meta = {
+        "schema_version": FEED_SCHEMA, "epoch": epoch, "published_at": utc_text(cutoff),
+        "after": str(after), "through": str(sequence), "records": len(rows), "data": FILES,
+        "previous": url(head, "batch.json") if head else None,
+    }
+    key = objects.add({
+        "changes/batch.json": json_bytes(meta),
+        f"changes/{FILES}": gzip.compress(b"".join(rows), compresslevel=5, mtime=0),
+    })
+    return {"key": key, "day": cutoff.date().isoformat(), "epoch": epoch, "through": sequence,
+            "details": sorted(detail_keys)}
+
+
+def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
+    prior = previous_release(root)
+    current = catalogue_refs(root, catalogue)
+    policy = digest([mask_version, sites])
+    cursor = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
+
+    # Keep an extra UTC day so the referenced batches age at least 30 full
+    # days, including clients that fetched the pointer around midnight.
+    day = cutoff.date().isoformat()
+    keep_from = (cutoff.date() - RETENTION - timedelta(days=1)).isoformat()
+    batches = [batch for batch in prior["batches"] if batch["day"] >= keep_from] if prior else []
+    checkpoints = [item for item in prior["checkpoints"] if item["day"] >= keep_from] if prior else []
+    continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
+                            and prior["cursor"] <= cursor)
+    epoch = prior["epoch"] if continuing else digest([FEED_SCHEMA, policy, utc_text(cutoff),
+                                                       prior["epoch"] if prior else None, cursor])
+    floor = max([prior["floor"], *(batch["through"] for batch in prior["batches"]
+                                   if batch["epoch"] == epoch and batch["day"] < keep_from)]) if continuing else cursor
+    latest = next((batch for batch in reversed(batches) if batch["epoch"] == epoch), None)
+    head = latest["key"] if latest else None
+    with tempfile.TemporaryDirectory(prefix="stage-feed-", dir=root / ".publisher") as stage:
+        versions = root / "v"
+        objects = EventObjects(versions, Path(stage))
+        if continuing and prior["cursor"] < cursor:
+            previous_current = catalogue_refs(root, prior["catalogue"])["current"]
+            records = changes(db, root, objects, prior["cursor"], previous_current, current["current"],
+                              catalogue, mask, fixed_heat_index(sites))
+            added = list(batch_files(objects, records, head, latest["through"] if latest else floor, cutoff, epoch))
+            batches.extend(added)
+            if added:
+                head = added[-1]["key"]
+
+        if not continuing or not checkpoints or checkpoints[-1]["day"] != day:
+            checkpoint = objects.add({"changes/checkpoint.json": json_bytes({
+                "schema_version": FEED_SCHEMA, "epoch": epoch, "day": day, "cursor": str(cursor),
+                "id_index": f"v/{catalogue}/events/id/",
+            })})
+            checkpoints.append({"key": checkpoint, "day": day, "epoch": epoch, "catalogue": catalogue})
+        pointer = {
+            "schema_version": FEED_SCHEMA, "epoch": epoch, "cursor": str(cursor), "floor": str(floor),
+            "head": url(head, "batch.json") if head else None,
+            "checkpoints": [{"day": item["day"], "file": url(item["key"], "checkpoint.json")}
+                            for item in checkpoints if item["epoch"] == epoch],
+            "atom": ATOM_PATH,
+        }
+        state = {
+            **pointer, "cursor": cursor, "floor": floor, "catalogue": catalogue, "policy": policy,
+            "batches": batches, "checkpoints": checkpoints,
+        }
+        entries = atom_entries(db, root, current["current"], cutoff)
+        atom = atom_bytes(entries, cutoff.replace(hour=0, minute=0, second=0, microsecond=0))
+        release = objects.add({"changes/latest.json": json_bytes(pointer), "changes/summary.atom": atom,
+                               f"changes/{STATE}": json_bytes(state)})
+        sync(versions)
+    return release
+
+
+def replace_link(path, target):
+    if path.is_symlink() and os.readlink(path) == target:
+        return
+    temporary = path.with_name("." + path.name + ".link")
+    temporary.unlink(missing_ok=True)
+    temporary.symlink_to(target)
+    temporary.replace(path)
+    sync(path.parent)
+
+
+def promote_feed(root, release):
+    public = root / FEED
+    if release is None:
+        if public.is_symlink():
+            public.unlink()
+            sync(public.parent)
+        return
+    replace_link(live_link(root), f"../v/{release}/{FEED}")
+    replace_link(public, "../.publisher/event-feed")
+
+
+def retained_feed(root):
+    state = previous_release(root)
+    if state is None:
+        return set(), set()
+    release = live_link(root).resolve().parent.parent.name
+    keys = {release}
+    catalogues = {state["catalogue"]}
+    for item in state["checkpoints"]:
+        keys.add(item["key"])
+        catalogues.add(item["catalogue"])
+    for batch in state["batches"]:
+        keys.add(batch["key"])
+        keys.update(batch["details"])
+    return keys, catalogues

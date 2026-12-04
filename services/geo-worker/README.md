@@ -1418,6 +1418,66 @@ links on the public site. To turn off catalogue publication, set
 cycle removes the event checkpoint path. Retained versions age out on the
 normal schedule.
 
+### Event change feed
+
+Poll `/published/events/changes/latest.json` for machine updates. All JSON
+files and NDJSON records have `schema_version: 1`. File references resolve
+from `/published/`, except the batch's `data` file, which sits beside its
+`batch.json`. `cursor`, `floor`, `after`, `through` and record `sequence`
+are decimal strings. Compare them as integers without rounding. Cursors
+combine the pointer's `epoch` and the last applied ledger sequence.
+
+1. A new client, an older epoch, or a saved sequence below `floor` starts
+   from the last entry of `checkpoints`. The immutable checkpoint contains
+   the `epoch`, the ledger `cursor`, and the complete public `id_index`.
+   Follow or enumerate the shards as described above. Replace local state
+   with this snapshot, including its merge aliases. The first publication
+   establishes a checkpoint from the current catalogue. Further checkpoints
+   are published on the first successful cycle of each UTC day.
+2. With an in-range sequence, start at `head`. Read each immutable
+   `batch.json` and its gzip NDJSON when `through` is greater than your
+   sequence. Follow `previous` until `after` is at or below your sequence.
+   A null `head` means there are no retained batches for the epoch.
+3. Apply the collected batches oldest first and skip any record at or below
+   your saved sequence. Each file holds up to 512 records sorted by sequence.
+   Gaps are normal and include changes to private events. Use the sequence
+   to deduplicate, and apply an event revision only if it is newer than the
+   one stored for that ID. Save the pointer's `cursor` once all records have
+   been applied.
+
+Each record carries the ID, revision, ledger reason, recorded time, source
+IDs, tracking and algorithm versions, and an immutable detail URL. The
+`summary` contains tier, pass status, first and last observation times,
+VIIRS count, tree-cover share, and available state and district labels and
+LGD codes. Split records can link to public `successors`. A merge sets
+`tombstone` to `merged` and gives the `merged_into` ID. Follow subsequent
+merges or resolve the ID using the current catalogue. A `withdrawn`
+tombstone removes the event from local state. Tombstones have a null
+`summary`. The public feed covers revisions of events known to the public
+catalogue, including eligible intermediate revisions and visibility
+changes. The original ledger reasons are `initial`, `late_data`, `merge`,
+`split`, `correction` and `coverage`.
+
+Batches, daily checkpoints and their referenced files are retained for at
+least 30 days, independently of map snapshots. On a missing immutable
+file, fetch the latest pointer and try again. A change to the publication
+mask or confirmed fixed-heat cells creates a new epoch and a fresh
+checkpoint. The same checkpoint recovery applies after a ledger rewind
+or a publication restore without the previous feed state.
+
+Subscribe to `/published/events/changes/summary.atom` for up to 20 newly
+notable fires recorded and observed in the past seven days. The catalogue's
+tree-cover and fixed-heat checks apply. Each fire keeps the same Atom ID,
+including when additional observations arrive.
+
+For an existing event catalogue, reapply the updated
+`event-publisher-grants.sql` using the command above before restarting the
+publisher. Keep `FIMRA_PUBLISH_EVENTS=1`. Rebuild and recreate
+`public-publisher` and `public-api` to serve the feed and its Atom media
+type. The next successful cycle creates the first checkpoint. Check both
+feed URLs on the data host. Disabling the flag removes both entry points
+and preserves the last feed state for a future re-enable.
+
 Run `make publisher-test` with an owned shared worktree database to check the
 static lookup, policy and checkpoint recovery, and to print raw and gzip sizes
 for the synthetic event fixture.

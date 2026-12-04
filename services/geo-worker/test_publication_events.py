@@ -314,8 +314,8 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertEqual(run(later, publish_events=True), new["version"])
 
             run(later + timedelta(minutes=5), publish_events=True)
-            self.assertFalse((root / old["events"]["id_index"]).exists())
-            self.assertFalse(old_revision.exists())
+            self.assertTrue((root / old["events"]["id_index"]).exists())
+            self.assertTrue(old_revision.exists())
             self.assertEqual(core(pointer(), first)["survivor"], survivor)
             self.assertEqual(resolve(root, pointer(), survivor), summary_file)
             run(later + timedelta(minutes=10), publish_events=False)
