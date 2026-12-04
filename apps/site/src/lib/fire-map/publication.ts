@@ -61,7 +61,7 @@ export interface Freshness {
 interface Rights {
   notice: string;
   derived_data: { license: string; url: string; credit: string };
-  upstream: { id: string; credit: string; terms: string; url: string }[];
+  upstream: { id: string; dataset?: string; credit: string; terms: string; url: string }[];
 }
 interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
 interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
@@ -119,6 +119,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
     version(snapshot: Snapshot) {
       const manifestUrl = url(snapshot.manifest);
       const versionRoot = new URL(".", manifestUrl);
+      const rightsFile = memoize((href: string) => json<Rights>(href));
       const dayFiles = memoize(async (day: string) => {
         const response = await read(new URL(`daily/${day}/points.csv`, versionRoot).href);
         return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
@@ -153,7 +154,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
           if (!Array.isArray(freshness?.feeds)) throw new Error("Invalid source freshness");
           return freshness;
         },
-        rights: () => json<Rights>(url(snapshot.rights)),
+        rights: () => rightsFile(url(snapshot.rights)),
         manifest: () => json<Manifest>(manifestUrl),
         async weekCount() {
           const { readMetadata } = await import("flatgeobuf/generic");

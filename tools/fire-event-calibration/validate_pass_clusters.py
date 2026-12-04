@@ -53,7 +53,7 @@ def stored(db, version, selected):
                encode(ST_AsEWKB(footprint, 'NDR'), 'hex') AS footprint,
                encode(ST_AsEWKB(centroid, 'NDR'), 'hex') AS centroid,
                viirs_count, footprint_methods, frp_by_sensor, tree_cover, fixed_heat,
-               state_lgd_code, state_name, district_lgd_code, district_name, sealed
+               state_lgd_code, state_name, district_lgd_code, district_name, sealed, link_observed_at, link_footprint
         FROM fire_pass_clusters WHERE parameter_version = %s AND pass_key = ANY(%s)
     """, (version, sorted(selected))).fetchall()
     members = defaultdict(set)

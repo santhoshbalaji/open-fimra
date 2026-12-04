@@ -104,25 +104,34 @@ export async function buildPublication(dir, mode = "live") {
   for (const [date, records] of daily) {
     const path = `daily/${date}/points.csv`;
     await mkdir(join(maps, "daily", date), { recursive: true });
-    await writeFile(join(maps, path), csvFormat(records));
-    files[path] = { bytes: 0 };
+    const csv = csvFormat(records);
+    await writeFile(join(maps, path), csv);
+    files[path] = { bytes: Buffer.byteLength(csv) };
     const readme = `daily/${date}/README.txt`;
     const notice = "Synthetic notices and credits\n";
     await writeFile(join(maps, readme), notice);
     files[readme] = { bytes: Buffer.byteLength(notice) };
   }
+  if (mode === "live") {
+    const month = time.slice(0, 7);
+    const monthly = `monthly/${month}/points.csv`;
+    const csv = csvFormat([...daily.values()].flat());
+    await mkdir(join(maps, "monthly", month), { recursive: true });
+    await writeFile(join(maps, monthly), csv);
+    files[monthly] = { bytes: Buffer.byteLength(csv) };
+  }
   const asOf = new Date(now - 3_720_000).toISOString();
   const feeds = ["firms", "noaa_nodd"].map((source, i) => ({
     source, kind: "poll", product: "Synthetic",
     status: mode === "stale" && i === 0 ? "failed" : "succeeded",
-    last_success_at: asOf, newest_observation_at: asOf,
+    last_success_at: new Date(now - (i + 1) * 60_000).toISOString(), newest_observation_at: asOf,
   }));
   const rights = {
     notice: "In an emergency in India, call 112. To report a fire, contact the local forest department.",
     derived_data: { credit: "Open FIMRA Fire Map", license: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
-    upstream: [{ id: "firms", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
+    upstream: [{ id: "firms", dataset: "NASA FIRMS", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
       terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" },
-    { id: "cdse", credit: mode === "empty" ? "No Copernicus Sentinel-3 observations in this snapshot." :
+    { id: "cdse", dataset: "Copernicus Sentinel-3 SLSTR", credit: mode === "empty" ? "No Copernicus Sentinel-3 observations in this snapshot." :
       "Contains modified Copernicus Sentinel data 2025–2026.",
       terms: "Free to use with attribution", url: "https://dataspace.copernicus.eu/terms-and-conditions" }],
   };

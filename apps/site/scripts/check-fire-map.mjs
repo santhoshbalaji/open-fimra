@@ -420,6 +420,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal }) {
     assert.match(await readme.getAttribute("href"), /\/daily\/[^/]+\/README\.txt$/);
     await axe(pageStates, "Data with live downloads");
     await pageStates.goto(url + "methods/");
+    await pageStates.getByText("Feed source credits", { exact: true }).click();
     await pageStates.getByText("Contains modified Copernicus Sentinel data 2025–2026.", { exact: true }).waitFor();
     await pageStates.route("**/rights.json", route => route.fulfill({ status: 503 }));
     await pageStates.reload();

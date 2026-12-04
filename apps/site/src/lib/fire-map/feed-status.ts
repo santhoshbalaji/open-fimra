@@ -30,8 +30,12 @@ export function feedState(feeds: Feed[], enabled?: boolean): FeedState {
   return polls.some(feed => feed.status === "succeeded") ? "current" : "unreported";
 }
 
-export function newestObservation(feeds: Feed[]) {
-  return feeds.map(feed => feed.newest_observation_at)
+function newestTime(feeds: Feed[], key: "newest_observation_at" | "last_success_at") {
+  return feeds.map(feed => feed[key])
     .filter((date): date is string => typeof date === "string" && Number.isFinite(Date.parse(date)))
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 }
+
+export const newestObservation = (feeds: Feed[]) => newestTime(feeds, "newest_observation_at");
+export const lastSuccessfulPoll = (feeds: Feed[]) =>
+  newestTime(feeds.filter(feed => feed.kind === "poll"), "last_success_at");

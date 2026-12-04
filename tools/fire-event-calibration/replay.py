@@ -352,7 +352,7 @@ def search_clusters(db, shape, time, margin, seconds, label, where="", extra=())
           time - seconds, time + seconds, *extra))
 
 
-def link(db, params, label, sample, regional):
+def link(db, params, label, sample, regional, *, decision=None):
     order = {
         "utc_event": "observed, key",
         "delivery_event": "arrival, observed, key",
@@ -360,7 +360,7 @@ def link(db, params, label, sample, regional):
     }[label]
     window = params.maximum_gap_hours * 3600
     stats = Counter(same_pass_competitors=0, competing_events=0, near_repeat_new_events=0)
-    for row in db.execute(f"SELECT * FROM clusters ORDER BY {order}"):
+    for row in db.execute(f"SELECT * FROM clusters WHERE {label} IS NULL ORDER BY {order}"):
         shape = from_wkb(row["footprint"])
         candidates = set()
         nearby = accepted = None
@@ -378,28 +378,33 @@ def link(db, params, label, sample, regional):
                 neighbor = (distance, elapsed, match["key"])
                 if accepted is None or neighbor < accepted:
                     accepted = neighbor
-                if len(candidates) > 1:
+                if len(candidates) > 1 and decision is None:
                     break
             if distance <= params.cap_radius_m:
                 neighbor = (distance, elapsed, match["key"])
                 if nearby is None or neighbor < nearby:
                     nearby = neighbor
+        outcome = "new"
         if len(candidates) == 1:
-            event = candidates.pop()
+            event = next(iter(candidates))
             # One cluster from this pass can continue an existing event.
             used = db.execute(
                 f"SELECT 1 FROM clusters WHERE {label} = ? AND pass_key = ? LIMIT 1", (event, row["pass_key"])
             ).fetchone()
             if used:
+                outcome = "same_pass_competition"
                 stats["same_pass_competitors"] += 1
                 regional[region_month(row)]["same_pass_competitors"] += 1
                 sample.add("same_pass_competition", key=row["key"], event=event, **location(row))
             else:
                 db.execute(f"UPDATE clusters SET {label} = ? WHERE id = ?", (event, row["id"]))
+                if decision is not None:
+                    decision(row["key"], event, accepted[2], "linked", (event,))
                 if label == "utc_event":
                     sample.add("accepted_link", key=row["key"], other=accepted[2], event=event, **location(row))
                 continue
         elif candidates:
+            outcome = "ambiguous"
             stats["competing_events"] += 1
             regional[region_month(row)]["competing_events"] += 1
             sample.add("competing_events", key=row["key"], candidate_events=sorted(candidates), **location(row))
@@ -409,10 +414,12 @@ def link(db, params, label, sample, regional):
             sample.add("near_repeat", key=row["key"], other=nearby[2], **location(row))
         event = hashlib.sha256(row["key"].encode()).hexdigest()[:32]
         db.execute(f"UPDATE clusters SET {label} = ? WHERE id = ?", (event, row["id"]))
+        if decision is not None:
+            decision(row["key"], event, None, outcome, tuple(sorted(candidates)))
     return dict(stats)
 
 
-def coarse_matches(db, params, label, sample, regional):
+def coarse_matches(db, params, label, sample, regional, *, decision=None):
     stats = Counter({"attached": 0, "ambiguous": 0, "unmatched": 0})
     query = "SELECT * FROM features WHERE instrument IN ('MODIS', 'SLSTR', 'SEVIRI') ORDER BY instrument, pass_key, observed, key"
     for row in db.execute(query):
@@ -422,9 +429,11 @@ def coarse_matches(db, params, label, sample, regional):
         for cluster_row in search_clusters(db, shape, row["observed"], params.coarse_match_margin_m, hours * 3600, label):
             if shape.distance(from_wkb(cluster_row["footprint"])) <= params.coarse_match_margin_m:
                 matches.add(cluster_row["event"])
-                if len(matches) > 1:
+                if len(matches) > 1 and decision is None:
                     break
-        outcome = ("unmatched", "attached", "ambiguous")[len(matches)]
+        outcome = ("unmatched", "attached", "ambiguous")[min(len(matches), 2)]
+        if decision is not None:
+            decision(row["key"], outcome, next(iter(matches)) if len(matches) == 1 else None, tuple(sorted(matches)))
         stats[outcome] += 1
         regional[region_month(row)][f"coarse_{outcome}"] += 1
         if outcome == "ambiguous":
@@ -433,7 +442,7 @@ def coarse_matches(db, params, label, sample, regional):
     return dict(stats)
 
 
-def event_metrics(db, params, label, sample, regional):
+def event_metrics(db, params, label, sample, regional, *, decision=None):
     tiers = Counter(sighting=0, tracked=0, large=0, persistent_stationary_heat=0)
     eligible_tiers = tiers.copy()
     stationary_rows = total_viirs = singletons = confirmed_events = 0
@@ -479,6 +488,8 @@ def event_metrics(db, params, label, sample, regional):
         detail = dict(event=event, key=first["key"], viirs=count, passes=passes,
                       first_utc_seconds=first["observed"], last_utc_seconds=latest, public_eligible=public,
                       source=first["source"], extent_m=round(extent, 1), **location(first))
+        if decision is not None:
+            decision(event, passes, count, viable, bool(first["fixed"]), first["observed"], latest, extent, tier, public)
         sample.add(tier, **detail)
         if not public:
             sample.add("below_public_threshold", **detail)
