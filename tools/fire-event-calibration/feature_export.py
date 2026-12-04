@@ -102,6 +102,7 @@ def day_start(day):
 
 def transaction(db):
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    db.execute("SET LOCAL TIME ZONE 'UTC'")
     db.execute("SET LOCAL work_mem = '16MB'")
     db.execute("SET LOCAL max_parallel_workers_per_gather = 0")
     db.execute("SET LOCAL statement_timeout = '2min'")
@@ -157,7 +158,7 @@ def feature(root, members, fixed):
     satellite = satellite_name((best["satellite"] or "Unknown").strip())
     instrument = (best["instrument"] or best["product"].split("_", 1)[0]).upper()
     granule = pass_record["granule"]
-    instant = root["observed_at"]
+    instant = root["observed_at"].astimezone(UTC)
     pass_time = instant.replace(minute=instant.minute // 15 * 15, second=0, microsecond=0)
     pass_method = "granule" if granule else "time"
     row = {name: best[name] for name in SCHEMA.names if name in best}

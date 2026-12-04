@@ -110,15 +110,16 @@ class CalibrationTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
-    def export(self, name, page=2, watermark=WATERMARK):
+    def export(self, name, page=2, watermark=WATERMARK, url=None):
         target = self.root / name
         target.mkdir(exist_ok=True)
-        export_features(self.url, target, START, END, "reference-v1", "calibration-fixture", page, watermark)
+        export_features(url or self.url, target, START, END, "reference-v1", "calibration-fixture", page, watermark)
         return target, load_manifest(target)
 
     def test_keyset_boundaries_aliases_and_stable_hashes(self):
         path, first = self.export("first")
-        _, second = self.export("second", page=9)
+        non_utc_url = psycopg.conninfo.make_conninfo(self.url, options="-c timezone=Asia/Kolkata")
+        _, second = self.export("second", page=9, url=non_utc_url)
         self.assertEqual(first["content_sha256"], second["content_sha256"])
         self.assertEqual([1, 32, 3, 0], [day["rows"] for day in first["days"]])
         rows = [row for path in path.glob("day=*/tile=*/*.parquet") for row in pq.ParquetFile(path).read().to_pylist()]
