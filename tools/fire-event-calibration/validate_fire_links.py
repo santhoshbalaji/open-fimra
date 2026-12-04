@@ -247,7 +247,7 @@ def stored_day(db, ref, version, day, parameters, meteosat):
         else:
             neighbors = []
         reference_clusters(ref, neighbors)
-        ref.executescript("DROP TABLE IF EXISTS features;" + FEATURE_TABLE)
+        ref.executescript("DROP TABLE IF EXISTS features; DROP TABLE IF EXISTS replacements;" + FEATURE_TABLE)
         ref.executemany("INSERT INTO features (key, instrument, observed, footprint) VALUES (?, ?, ?, ?)",
                         ((row.key, row.instrument, row.observed, to_wkb(row.shape)) for row, _, _ in coarse
                          if row.shape is not None))

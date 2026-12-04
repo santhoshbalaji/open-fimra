@@ -210,6 +210,8 @@ class LinkDatabaseTest(unittest.TestCase):
         group = self.db.execute("SELECT * FROM fire_provisional_groups WHERE group_key = %s", (a,)).fetchone()
         self.assertEqual((group["tier"], group["public_eligible"]), ("tracked", True))
         with closing(database(":memory:")) as reference:
+            self.assertEqual(self.run_day(self.start, coarse=True), 0)
+            self.assertEqual(stored_day(self.db, reference, VERSION, self.start, PARAMS, False), (1, 0, 1))
             self.assertEqual(stored_day(self.db, reference, VERSION, mid, PARAMS, False), (1, 2, 1))
 
         # Retract the earliest pass after three days have already committed.
