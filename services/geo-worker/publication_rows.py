@@ -98,7 +98,7 @@ def representative_rank(row):
     return row["in_tree_cover"] is None, preference, row["id"]
 
 
-def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None):
+def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None):
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
                   link_end=end + LINK_WINDOW, sources=list(SOURCES), fixed_sites=bool(sites), admin_version=admin_version)
     fixed = set(sites)
@@ -119,7 +119,11 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
             best = min(covered, key=representative_rank)
             fixed_heat = bool(fixed) and any(tuple(row["heat_cell"]) in fixed for row in covered)
             flag = best["in_tree_cover"]
+            if area_counts is not None and not fixed_heat:
+                area_counts(best, bool(flag))
             classification = {True: "in_tree_cover", False: "outside_tree_cover", None: "unclassified"}[flag]
+            if sentinel_years is None:
+                continue
             if best["source"] == "cdse":
                 sentinel_years.add(best["observed_at"].year)
             point = None
@@ -163,9 +167,11 @@ WITH runs AS MATERIALIZED (
     WHERE status = 'succeeded' GROUP BY kind, source, product, name
 ), gaps AS (
     SELECT kind, source, product, min(window_start) AS first, max(window_end) AS last,
-           count(DISTINCT (window_start, window_end)) AS windows
+           count(DISTINCT (window_start, window_end)) AS windows,
+           range_agg(tstzrange(window_start, window_end, '[)')) AS intervals
     FROM runs r
-    WHERE kind = 'backfill' AND status = 'failed' AND NOT EXISTS (
+    WHERE kind = 'backfill' AND status = 'failed' AND window_end > window_start
+      AND NOT EXISTS (
         SELECT FROM ingest_runs ok WHERE ok.kind = 'backfill' AND ok.workspace_id IS NULL
           AND ok.status = 'succeeded' AND ok.source = r.source AND ok.product = r.product
           AND ok.coverage_key = r.coverage_key AND ok.window_start <= r.window_start
@@ -174,7 +180,7 @@ WITH runs AS MATERIALIZED (
     GROUP BY kind, source, product
 )
 SELECT s.*, r.status, r.started_at AS last_attempt_at, sat.satellite,
-       sat.newest_observation_at AS satellite_observation_at, g.first, g.last, g.windows
+       sat.newest_observation_at AS satellite_observation_at, g.first, g.last, g.windows, g.intervals
 FROM stats s LEFT JOIN recent r USING (kind, source, product)
 LEFT JOIN satellites sat USING (kind, source, product)
 LEFT JOIN gaps g USING (kind, source, product)
@@ -243,7 +249,9 @@ def freshness(db, as_of):
             known_gaps.append({"reason": "poll_failed", "since": utc_text(success or row["last_attempt_at"])})
         if row["windows"]:
             known_gaps.append({"reason": "unresolved_archive_windows", "from": utc_text(row["first"]),
-                               "to": utc_text(row["last"]), "windows": row["windows"]})
+                               "to": utc_text(row["last"]), "windows": row["windows"],
+                               "intervals": [[utc_text(span.lower), utc_text(span.upper)]
+                                             for span in row["intervals"]]})
         feeds.append({
             "source": source, "product": product, "kind": kind, "status": row["status"] or "pending",
             "last_attempt_at": utc_text(row["last_attempt_at"]),

@@ -9,7 +9,7 @@ import os
 import shutil
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -18,6 +18,8 @@ import psycopg
 from psycopg.rows import dict_row
 
 from admin_assignment import admin_archive_version
+from publication_area_cache import ARCHIVE_START, refreshed_cache
+from publication_areas import AREA_SCHEMA, place_registry, write_areas
 from publication_formats import (
     FILES,
     changed_points,
@@ -146,7 +148,16 @@ def build_day(path, db, start, threshold, sites, mask, admin_version):
     (path / "README.txt").write_text(download_readme(sentinel_years, admin_version), encoding="utf-8")
 
 
-def day_builds(db, root, start, end, policy, threshold, sites, mask, admin_version):
+def first_observation_day(db, start, end):
+    first = db.execute("""
+        SELECT observed_at::date AS day FROM detections
+        WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND source = ANY(%s)
+        ORDER BY observed_at LIMIT 1
+    """, (as_datetime(start), as_datetime(end), list(SOURCES))).fetchone()
+    return first["day"] if first else end
+
+
+def day_inputs(db, start, end, policy, admin_version):
     revisions = db.execute("""
         SELECT day, array_agg(relation || ':' || revision::text ORDER BY relation) AS tokens
         FROM fire_map_publish_days WHERE day >= %s AND day < %s GROUP BY day
@@ -158,15 +169,13 @@ def day_builds(db, root, start, end, policy, threshold, sites, mask, admin_versi
             SELECT day, assignment_revision::text AS revision
             FROM fire_map_admin_days WHERE source_version = %s AND day >= %s AND day < %s
         """, (admin_version, start, end))}
-    first = db.execute("""
-        SELECT observed_at::date AS day FROM detections
-        WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND source = ANY(%s)
-        ORDER BY observed_at LIMIT 1
-    """, (as_datetime(start), as_datetime(end), list(SOURCES))).fetchone()
-    first_day = first["day"] if first else end
+    first_day = first_observation_day(db, start, end)
+    return {day: digest([policy, tokens.get(day), admin_revisions.get(day)]) for day in dates(first_day, end)}
+
+
+def day_builds(db, root, inputs, threshold, sites, mask, admin_version):
     builds = {}
-    for day in dates(first_day, end):
-        key = digest([policy, tokens.get(day), admin_revisions.get(day)])
+    for day, key in inputs.items():
         stamp = day.isoformat()
         path = root / ".publisher" / "days" / stamp / key
         builds[stamp] = artifact(path, partial(build_day, db=db, start=as_datetime(day),
@@ -260,7 +269,7 @@ def prune(root, latest, keep):
 
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None):
-    with publisher_lock(root), db.transaction():
+    with publisher_lock(root), db.transaction(), ExitStack() as stack:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
         db.execute("SET LOCAL work_mem = '16MB'")
@@ -288,7 +297,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         month_floor = month_before(cutoff.date(), month_count - 1)
         first = min(day_start, map_start, month_floor)
         last = cutoff.date() + DAY
-        days = day_builds(db, root, first, last, policy, threshold, sites, mask, admin_version)
+        area_start = min(ARCHIVE_START.date(), map_start)
+        inputs = day_inputs(db, min(first, area_start), last, policy, admin_version)
+        download_first = first_observation_day(db, first, last) if next(iter(inputs), last) < first else first
+        days = day_builds(db, root, {day: key for day, key in inputs.items() if day >= download_first},
+                          threshold, sites, mask, admin_version)
         months = month_builds(root, days, month_floor.isoformat()[:7], admin_version)
         feeds = freshness(db, cutoff)
         if enabled_sources:
@@ -299,6 +312,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                       and state["policy"] == policy and unchanged_observations(old_days, days))
         if retain_map:
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
+        places = place_registry(db, admin_version)
+        area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
+        area_cache = stack.enter_context(refreshed_cache(
+            work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
+            sites=sites, mask=mask, admin_version=admin_version,
+        ))
         state_data = {
             "policy": policy,
             "admin_version": admin_version,
@@ -307,8 +326,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "daily_start": day_start.isoformat(),
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
+            "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
         }
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
+        sentinel_years.update(int(year) for (year,) in area_cache.execute(
+            "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
         snapshot_rights = rights(sentinel_years, admin_version)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
@@ -344,6 +366,15 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 write_json(stage / "freshness.json", feeds)
                 write_json(stage / "rights.json", snapshot_rights)
                 files.update(inventory(stage, [*MAP_FILES, "rights.json", "freshness.json", changes["file"]]))
+                previous_files = read_json(previous_path / "manifest.json")["files"] if previous else {}
+                area_state_path = previous_path / ".areas.json" if previous else None
+                prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
+                if prior.get("schema_version") != AREA_SCHEMA:
+                    prior, previous_files = {}, {}
+                area_files, area_state = write_areas(stage, previous_path, previous_files, prior, area_cache,
+                                                     places, data_cutoff, feeds)
+                write_json(stage / ".areas.json", {**area_state, "schema_version": AREA_SCHEMA})
+                files.update(area_files)
                 write_json(stage / "manifest.json", {
                     "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
                     "map_as_of": utc_text(data_cutoff), "classification": threshold,
@@ -362,6 +393,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             **{key: f"v/{version}/{name}" for key, name in {
                 "manifest": "manifest.json", "freshness": "freshness.json", "rights": "rights.json",
                 "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
+                "areas": "areas/index.json",
             }.items()},
             "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
             "map_budget": read_json(published / "manifest.json")["map_budget"],
@@ -369,6 +401,16 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         temporary_pointer = root / ".latest.json"
         write_json(temporary_pointer, pointer)
         sync(temporary_pointer)
+        # Both entry points resolve the same atomic pointer. The public
+        # handler confines symlinks to the publication directory.
+        area_pointer = root / "areas" / "latest.json"
+        if not area_pointer.is_symlink() or os.readlink(area_pointer) != "../latest.json":
+            area_pointer.parent.mkdir(exist_ok=True)
+            alias = area_pointer.with_name(".latest.link")
+            alias.unlink(missing_ok=True)
+            alias.symlink_to("../latest.json")
+            alias.replace(area_pointer)
+            sync(area_pointer.parent)
         temporary_pointer.replace(current_file)
         sync(root)
         prune(root, version, keep)

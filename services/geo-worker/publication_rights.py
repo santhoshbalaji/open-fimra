@@ -37,7 +37,7 @@ ADMIN_SOURCES = [
         "url": "https://lgdirectory.gov.in/",
         "terms_url": "https://lgdirectory.gov.in/copyRightPolicy.do",
         "credit": "Local Government Directory, Ministry of Panchayati Raj, Government of India.",
-        "use": "State and district names and LGD codes in point records.",
+        "use": "State and district names and LGD codes in point records, area and season summaries, and place search.",
     },
 ]
 
@@ -133,5 +133,8 @@ def rights(sentinel_years, admin_version=None):
             "h3_counts": classified,
             "point_changes": point_sources,
             "source_freshness": observations,
+            "area_summaries": point_sources,
+            "season_summaries": point_sources,
+            "place_search": ["lgd"] if admin_version else [],
         },
     }

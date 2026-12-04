@@ -4,6 +4,7 @@ import csv
 import gzip
 import json
 import os
+import struct
 import tempfile
 import time
 import unittest
@@ -19,6 +20,7 @@ from osgeo import gdal
 from psycopg.rows import dict_row
 from psycopg.sql import Identifier, SQL
 
+import publish_fire_map as publisher
 from admin_assignment import admin_available, assign_admin_day
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
@@ -30,6 +32,8 @@ NOW = datetime(2026, 1, 16, 12, tzinfo=UTC)
 MASK = box(72, 12, 88, 28)
 prepare(MASK)
 POLICY = "synthetic"
+PRIVATE_TOKEN = "synthetic-private-boundary-sentinel"
+PRIVATE_VERTEX = (77.123456789, 25.987654321)
 
 
 def database():
@@ -89,12 +93,15 @@ def changes(version):
 
 
 def synthetic_admin_version(db, version, district_name):
-    db.execute("INSERT INTO ref_admin.builds (source_version, manifest) VALUES (%s, '{}')", (version,))
+    db.execute("INSERT INTO ref_admin.builds (source_version, manifest) VALUES (%s, %s::jsonb)",
+               (version, json.dumps({"private_note": PRIVATE_TOKEN})))
     db.execute("""
         INSERT INTO ref_admin.units (source_version, level, lgd_code, name, state_lgd_code, geom)
         VALUES (%s, 'state', 9001, 'Demo State', NULL, ST_Multi(ST_MakeEnvelope(73, 13, 85, 27, 4326))),
-               (%s, 'district', 9101, %s, 9001, ST_Multi(ST_MakeEnvelope(74, 14, 80, 27, 4326)))
-    """, (version, version, district_name))
+               (%s, 'district', 9101, %s, 9001, ST_Multi(ST_MakeEnvelope(74, 14, 80, 27, 4326))),
+               (%s, 'district', 9102, 'Empty Demo District', 9001,
+                ST_Multi(ST_MakeEnvelope(%s, %s, 78, 26, 4326)))
+    """, (version, version, district_name, version, *PRIVATE_VERTEX))
     db.execute("""
         INSERT INTO ref_admin.unit_parts SELECT source_version, level, lgd_code, geom
         FROM ref_admin.units WHERE source_version = %s
@@ -187,6 +194,34 @@ class PublicationUnitTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
 class PublicationIntegration(unittest.TestCase):
+    def assert_private_boundary_absent(self, version):
+        patterns = [PRIVATE_TOKEN.encode()]
+        for coordinate in PRIVATE_VERTEX:
+            patterns.extend((str(coordinate).encode(), struct.pack("<d", coordinate), struct.pack(">d", coordinate)))
+
+        def check(payload, name):
+            for pattern in patterns:
+                self.assertNotIn(pattern, payload, name)
+
+        for path in version.rglob("*"):
+            if not path.is_file() or any(part.startswith(".") for part in path.relative_to(version).parts):
+                continue
+            check(path.read_bytes(), path.name)
+            if path.suffix == ".gz":
+                check(gzip.decompress(path.read_bytes()), path.name)
+            if path.suffix in {".geoparquet", ".parquet"}:
+                table = pq.read_table(path)
+                check(repr(table.to_pylist()).encode(), path.name)
+                if "geometry" in table.column_names:
+                    for geometry in table["geometry"].to_pylist():
+                        check(geometry, path.name)
+                        self.assertEqual(from_wkb(geometry).geom_type, "Point")
+            if path.suffix == ".fgb":
+                with gdal.OpenEx(str(path), gdal.OF_VECTOR) as flat:
+                    for feature in flat.GetLayer():
+                        self.assertEqual(feature.GetGeometryRef().GetGeometryName(), "POINT")
+                        check(feature.GetGeometryRef().ExportToWkb(), path.name)
+
     def test_versioned_admin_assignments_and_archive_reuse(self):
         with tempfile.TemporaryDirectory() as tmp, database() as db:
             root = Path(tmp)
@@ -225,6 +260,9 @@ class PublicationIntegration(unittest.TestCase):
                     for table in ("builds", "units", "unit_parts"):
                         self.assertFalse(db.execute("SELECT has_table_privilege(%s, 'SELECT') AS allowed",
                                                     (f"ref_admin.{table}",)).fetchone()["allowed"])
+                    self.assertFalse(db.execute("""
+                        SELECT has_column_privilege('ref_admin.units', 'geom', 'SELECT') AS allowed
+                    """).fetchone()["allowed"])
                     self.assertTrue(admin_available(db, "synthetic-admin-1"))
                     self.assertFalse(admin_available(db, "unloaded-version"))
                     self.assertEqual(db.execute("""
@@ -242,6 +280,16 @@ class PublicationIntegration(unittest.TestCase):
             with database_role(db, publisher):
                 v1 = run(cutoff, "synthetic-admin-1")
             self.assertEqual(map_properties(v1)[str(inside)]["district"], "Demo District")
+            self.assertEqual(read_json(root / "areas/latest.json"), read_json(root / "latest.json"))
+            self.assertEqual(read_json(root / read_json(root / "areas/latest.json")["areas"])["timezone"],
+                             "Asia/Kolkata")
+            empty = read_json(v1 / "areas/district/9102/summary.json")
+            self.assertEqual(empty["periods"]["season_to_date"]["map_detections"], 0)
+            self.assertEqual(empty["place"]["url"], "/places/demo-state-9001/empty-demo-district-9102")
+            self.assertEqual(empty["place"]["name_hi"], None)
+            self.assertEqual(read_json(v1 / "areas/search/em.json")["places"], [empty["place"]])
+            self.assert_private_boundary_absent(v1)
+            self.assert_private_boundary_absent(root / "areas")
 
             # A newer preferred member lies on the other side of the district.
             alias = insert(db, "admin-standard", stamp, 81, 22, 90, product="VIIRS_NOAA20_SP")
@@ -271,6 +319,10 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(metadata["administrative_assignment"]["source_version"], "synthetic-admin-2")
             self.assertIn("survey_of_india", metadata["datasets"]["hotspot_points"])
             self.assertIn("lgd", metadata["datasets"]["point_changes"])
+            self.assertIn("survey_of_india", metadata["datasets"]["area_summaries"])
+            self.assertIn("lgd", metadata["datasets"]["season_summaries"])
+            self.assertEqual(metadata["datasets"]["place_search"], ["lgd"])
+            self.assert_private_boundary_absent(v2)
             self.assertEqual({item["op"] for item in changes(v2)}, {"updated", "added"})
 
             assign("synthetic-admin-2")
@@ -291,6 +343,11 @@ class PublicationIntegration(unittest.TestCase):
             with database_role(db, publisher):
                 incremental = run(cutoff + timedelta(minutes=15), "synthetic-admin-2")
             self.assertEqual([item["point"]["hotspot_id"] for item in changes(incremental)], [str(late)])
+            for name in ("areas/district/9102/summary.json", "areas/district/9102/seasons/2025.json",
+                         "areas/search/em.json", "seasons/2023/summary.json"):
+                self.assertTrue((idle / name).samefile(incremental / name), name)
+            self.assertFalse((idle / "areas/district/9101/summary.json").samefile(
+                incremental / "areas/district/9101/summary.json"))
             self.assertEqual(db.execute("""
                 SELECT detection_id, district_name, state_name, xmin::text FROM fire_map_admin_assignments
                 WHERE source_version = %s AND observed_at = %s AND detection_id <> %s ORDER BY detection_id
@@ -327,6 +384,13 @@ class PublicationIntegration(unittest.TestCase):
                       FROM detections WHERE id IN (%s, %s)) points
             """, (fixed, fixed, pending))
             poll(db, NOW - timedelta(minutes=10), other, True)
+            db.execute("""
+                INSERT INTO ingest_runs (kind, source, product, window_start, window_end, finished_at,
+                                         status, coverage_key, error_message)
+                SELECT 'backfill', 'firms', 'VIIRS_NOAA20_SP', day, day + interval '1 day', now(),
+                       'failed', 'synthetic-area-coverage', 'synthetic gap'
+                FROM unnest(ARRAY['2024-02-10', '2024-02-15']::timestamptz[]) AS day
+            """)
 
             def run(cutoff):
                 return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2,
@@ -370,6 +434,14 @@ class PublicationIntegration(unittest.TestCase):
             with gdal.OpenEx(str(v1 / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
                 self.assertEqual(flat.GetLayer().GetFeatureCount(), 2)
             self.assertEqual(len(read_json(v1 / "hotspots-24h.geojson")["features"]), 2)
+            area = read_json(v1 / "areas/india/summary.json")
+            for key in ("last_24h", "last_7d", "season_to_date"):
+                self.assertEqual(area["periods"][key]["map_detections"], 2)
+                self.assertEqual(area["periods"][key]["all_land_detections"], 4)
+            coverage = read_json(v1 / "seasons/2023/summary.json")["coverage"]
+            self.assertEqual([gap["from"] for gap in coverage["known_source_gaps"]],
+                             ["2024-02-10T00:00:00Z", "2024-02-15T00:00:00Z"])
+            self.assertTrue(coverage["partial"])
             for resolution in (3, 4, 5, 6):
                 agg = read_json(v1 / f"h3-r{resolution}.json")["rows"]
                 self.assertEqual(sum(row[-1] for row in agg), 5)
@@ -505,8 +577,26 @@ class PublicationBenchmark(unittest.TestCase):
             print(f"Seeded {period * per_day:,} observations in {time.monotonic() - started:.1f}s", flush=True)
 
             def cycle(label, now):
+                timings = {}
+                refresh_areas = publisher.refreshed_cache
+                build_areas = publisher.write_areas
+
+                @contextmanager
+                def timed_cache(*args, **kwargs):
+                    start = time.monotonic()
+                    with refresh_areas(*args, **kwargs) as cache:
+                        timings["area_cache_s"] = round(time.monotonic() - start, 2)
+                        yield cache
+
+                def timed_areas(*args, **kwargs):
+                    start = time.monotonic()
+                    result = build_areas(*args, **kwargs)
+                    timings["area_files_s"] = round(time.monotonic() - start, 2)
+                    return result
+
                 started = time.monotonic()
-                version = publish(db, root, now, MASK, POLICY, keep=3)
+                with patch.multiple(publisher, refreshed_cache=timed_cache, write_areas=timed_areas):
+                    version = publish(db, root, now, MASK, POLICY, keep=3)
                 seconds = time.monotonic() - started
                 manifest = read_json(root / "v" / version / "manifest.json")
                 files = manifest["files"]
@@ -517,7 +607,7 @@ class PublicationBenchmark(unittest.TestCase):
                     if path.is_file():
                         stat = path.stat()
                         sizes[stat.st_ino] = stat.st_blocks * 512
-                print(f"{label}: {seconds:.2f}s, bytes {metrics}, gzip {manifest['map_budget']}, "
+                print(f"{label}: {seconds:.2f}s, {timings}, bytes {metrics}, gzip {manifest['map_budget']}, "
                       f"allocated bytes {sum(sizes.values())}", flush=True)
 
             cycle("initial", NOW)
