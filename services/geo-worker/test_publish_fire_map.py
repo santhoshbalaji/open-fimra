@@ -267,6 +267,14 @@ class PublicationIntegration(unittest.TestCase):
                     self.assertFalse(db.execute("""
                         SELECT has_column_privilege('ref_admin.units', 'geom', 'SELECT') AS allowed
                     """).fetchone()["allowed"])
+                    context_privileges = db.execute("""
+                        SELECT has_table_privilege('detection_footprint_context', 'SELECT') AS read_context,
+                               has_table_privilege('detection_footprint_context', 'INSERT') AS write_context,
+                               has_table_privilege('detection_footprint_context_pending', 'DELETE') AS consume_queue
+                    """).fetchone()
+                    self.assertEqual(context_privileges, {
+                        "read_context": True, "write_context": role == enrichment, "consume_queue": role == enrichment,
+                    })
                     self.assertTrue(admin_available(db, "synthetic-admin-1"))
                     self.assertFalse(admin_available(db, "unloaded-version"))
                     self.assertEqual(db.execute("""

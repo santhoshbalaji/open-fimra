@@ -474,8 +474,9 @@ reference-build reference-verify:
 reference-build: ## Build public-sourced reference data outside Git (set REF_VERSION)
 reference-verify: ## Verify REF_VERSION or the current reference build
 
-reference-test: ## Test synthetic tree-cover footprints and public output validation
+reference-test: ## Test synthetic reference rasters and public output validation
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_reference.py
+	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_context_reference.py
 
 .PHONY: terrain-image terrain-build terrain-test
 terrain-image: ## Add PMTiles tools to the reference image
@@ -528,12 +529,12 @@ geo-test: ## Run the geo worker unit tests in the GDAL container
 	$(GEO_COMPOSE) run --rm --no-deps $(FORM_EXAMPLES_MOUNT) $(DESIGN_TOKENS_MOUNT) geo-worker python -m unittest discover -v
 
 .PHONY: detection-enrichment-test
-detection-enrichment-test: ## Test shared footprints, classification and fixed heat on a migrated worktree database
+detection-enrichment-test: ## Test shared footprints, classification and footprint context on a migrated worktree database
 ifeq ($(FIMRA_SHARED),1)
 detection-enrichment-test: | worktree-db-owned
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
 	$(GEO_COMPOSE) build geo-worker
-	$(GEO_COMPOSE) run --rm --no-deps -e FIMRA_ENRICHMENT_TEST=1 geo-worker python -m unittest -v test_detection_enrichment
+	$(GEO_COMPOSE) run --rm --no-deps -e FIMRA_ENRICHMENT_TEST=1 geo-worker python -m unittest -v test_detection_enrichment test_detection_context
 else
 detection-enrichment-test:
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2

@@ -16,7 +16,7 @@ from pmtiles.writer import write
 
 from reference import DEFAULT_BOUNDS, coverage, version_name
 from sources import fingerprint
-from terrain_dem import BUCKET, dem_tiles
+from terrain_dem import BUCKET, DEM_CREDIT, DEM_LICENCE, DEM_NOTICE, dem_tiles
 from terrain_publish import archive_name
 
 WORLD = 2 * math.pi * 6378137
@@ -24,18 +24,6 @@ TILE_SIZE = 256
 ZOOMS = range(5, 11)
 FEATHER = 60_000
 ELEVATION_NODATA = -9999
-DEM_LICENCE = (
-    "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/"
-    "copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf#page=19"
-)
-DEM_CREDIT = (
-    "produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and "
-    "Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
-)
-DEM_NOTICE = (
-    "The organisations in charge of the Copernicus programme by law or by delegation do not incur "
-    "any liability for any use of the Copernicus WorldDEM™-90"
-)
 TREE_CREDIT = "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium"
 LAND_CREDIT = "Made with Natural Earth"
 METADATA = {
