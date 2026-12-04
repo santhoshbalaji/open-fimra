@@ -200,13 +200,14 @@ def season_bins(year, today, days, cohort, pairs, current):
     day = start
     while day < end:
         month = day.isoformat()[:7]
+        months.setdefault(month, None)
         if archive_day <= day <= today:
-            for bins, key in [(months, month), (weeks, str((day - start).days // 7))]:
-                totals = bins.setdefault(key, [0, 0, 0])
+            if months[month] is None:
+                months[month] = [0, 0, 0]
+            week = str((day - start).days // 7)
+            for totals in (months[month], weeks.setdefault(week, [0, 0, 0])):
                 for index, value in enumerate(days.get(day.isoformat(), ())):
                     totals[index] += value
-        else:
-            months.setdefault(month, None)
         day += DAY
     return {
         "monthly": [[month, values] for month, values in months.items()],

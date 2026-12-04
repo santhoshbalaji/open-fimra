@@ -105,6 +105,12 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(bins["monthly"][3], ["2025-02", [24, 30, 17]])
         self.assertEqual(bins["comparison"], {"viirs_map_detections": 10, "previous_viirs_map_detections": 4})
 
+    def test_monthly_bins_include_an_archive_start_mid_month(self):
+        start = datetime(2024, 2, 15, tzinfo=UTC)
+        with patch("publication_areas.ARCHIVE_START", start):
+            bins = season_bins(2023, date(2024, 2, 17), {"2024-02-15": [2, 4, 1]}, {}, [], True)
+        self.assertEqual(bins["monthly"][2:5], [["2024-01", None], ["2024-02", [2, 4, 1]], ["2024-03", None]])
+
     def test_retry_reuses_clean_utc_days_and_remembers_dirty_ist_days(self):
         stamp = CUTOFF + timedelta(hours=2)
         rows = [(stamp - timedelta(hours=4), "901", True, "VIIRS_NOAA21_SP", 4),
