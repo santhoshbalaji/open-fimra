@@ -12,7 +12,7 @@ import psycopg
 import pyarrow.parquet as pq
 
 from feature_export import export_day, export_features
-from parameters import config_for
+from parameters import config_for, read_json
 from replay import database, load_manifest, replay
 
 START = date(2024, 2, 29)
@@ -116,6 +116,53 @@ class CalibrationTest(unittest.TestCase):
         export_features(url or self.url, target, START, END, "reference-v1", "calibration-fixture", page, watermark)
         return target, load_manifest(target)
 
+    def test_registered_candidate_matches_replay_configuration(self):
+        settings = read_json(Path(__file__).with_name("configs") / "calibration-v1.json")
+        with psycopg.connect(self.url) as db:
+            parameters, = db.execute("SELECT parameters FROM fire_tracking_parameters WHERE version = %s",
+                                     (settings["version"],)).fetchone()
+        self.assertEqual(config_for(settings["version"], parameters), settings)
+
+    def test_inventory_passes_snapshot_export(self):
+        start = MIDNIGHT - timedelta(minutes=3)
+        stop = MIDNIGHT + timedelta(minutes=3)
+        epoch = start - timedelta(hours=1)
+        element = "0" * 64
+        pass_key = "NOAA-20|VIIRS|orbit|17"
+        with psycopg.connect(self.url) as db:
+            db.execute("""
+                INSERT INTO fire_orbit_elements (norad_id, epoch, digest, omm, source)
+                VALUES (43013, %s, %s, '{}', 'celestrak-archive')
+            """, (epoch, element))
+            db.execute("""
+                INSERT INTO fire_passes (id, norad_id, satellite, instrument, orbit_number, ascending_node,
+                                         pass_start, pass_end, bounds, element_epoch, element_digest,
+                                         element_age_hours, confidence, model)
+                VALUES (%s, 43013, 'NOAA-20', 'VIIRS', 17, %s, %s, %s,
+                        ST_MakeEnvelope(74, 19, 76, 22, 4326), %s, %s, 1, 'fresh', 'synthetic')
+            """, (pass_key, epoch, start, stop, epoch, element))
+        try:
+            path = self.root / "inventory-features"
+            path.mkdir()
+            manifest = export_features(self.url, path, START, END, "reference-v1", "calibration-fixture", 2,
+                                       WATERMARK, inventory=True)
+            rows = [row for file in path.glob("day=*/tile=*/*.parquet") for row in pq.ParquetFile(file).read().to_pylist()]
+            matched = [row for row in rows if row["pass_method"] == "inventory"]
+            self.assertEqual(len(matched), 3)
+            self.assertTrue(all(row["pass_key"] == pass_key and row["pass_end_at"] == stop for row in matched))
+            self.assertEqual(len(manifest["pass_inventory_sha256"]), 64)
+            with self.assertRaisesRegex(ValueError, "different UTC export range"):
+                export_features(self.url, path, START, END + timedelta(days=1), "reference-v1",
+                                "calibration-fixture", 2, WATERMARK, inventory=True)
+            with psycopg.connect(self.url) as db:
+                db.execute("DELETE FROM fire_passes WHERE id = %s", (pass_key,))
+            self.assertEqual(manifest, export_features(self.url, path, START, END, "reference-v1", "calibration-fixture", 2,
+                                                      WATERMARK, inventory=True))
+        finally:
+            with psycopg.connect(self.url) as db:
+                db.execute("DELETE FROM fire_passes WHERE id = %s", (pass_key,))
+                db.execute("DELETE FROM fire_orbit_elements WHERE norad_id=43013 AND epoch=%s AND digest=%s", (epoch, element))
+
     def test_keyset_boundaries_aliases_and_stable_hashes(self):
         path, first = self.export("first")
         non_utc_url = psycopg.conninfo.make_conninfo(self.url, options="-c timezone=Asia/Kolkata")
@@ -162,9 +209,12 @@ class CalibrationTest(unittest.TestCase):
         features, manifest = self.export("features")
         config = manifest["configuration"]["parameters"]
         candidate = config_for("longer-gap", dict(config["parameters"], maximum_gap_hours=36))
+        selected = read_json(Path(__file__).with_name("configs") / "calibration-v1.json")
         with closing(database(self.root / "scratch.sqlite")) as db:
-            result, alternate = replay(features, manifest, db, [config, candidate], False, 0, 12, 0, 24, 1000, 400)
+            result, alternate, coarse = replay(features, manifest, db, [config, candidate, selected],
+                                               False, 0, 12, 0, 24, 1000, 400)
         reference = result["metrics"]["utc_event"]
+        self.assertEqual(reference["viirs_assignment_sha256"], coarse["metrics"]["utc_event"]["viirs_assignment_sha256"])
         self.assertGreater(result["pass_statistics"]["dense_graph_bridges"], 0)
         self.assertEqual(1, result["pass_statistics"]["low_confidence_bridges"])
         self.assertEqual(1, reference["fragmentation"]["near_repeat_new_events"])
@@ -186,7 +236,7 @@ class CalibrationTest(unittest.TestCase):
         results = []
         for run in range(2):
             with closing(database(self.root / f"scratch-{run}.sqlite")) as db:
-                [result] = list(replay(features, manifest, db, [config], True, 3, 12, 2, 24, 1000, 400))
+                [result] = list(replay(features, manifest, db, [config], True, 3, 12, 2, 24, 1000, 400, sealed=True))
                 results.append(result)
         self.assertEqual(*results)
         result = results[0]
@@ -196,3 +246,10 @@ class CalibrationTest(unittest.TestCase):
         self.assertGreater(result["id_churn"]["renamed_viirs"], 0)
         self.assertEqual(result["metrics"]["utc_event"]["viirs_assigned"], result["id_churn"]["viirs"])
         self.assertEqual(result["metrics"]["delivery_event"]["viirs_assigned"], result["id_churn"]["viirs"])
+        self.assertEqual(result["metrics"]["sealed_event"]["viirs_assigned"], result["sealed_churn"]["viirs"])
+        with closing(database(self.root / "acquisition.sqlite")) as db:
+            [stress] = list(replay(features, manifest, db, [config], True, 3, 12, 2, 24, 1000, 400,
+                                   sealed=True, arrival_clock="acquisition"))
+        self.assertEqual("acquisition", stress["delivery_scenario"]["arrival_clock"])
+        self.assertEqual(result["metrics"]["utc_event"]["viirs_assignment_sha256"],
+                         stress["metrics"]["utc_event"]["viirs_assignment_sha256"])

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fire event review</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f7f7; color: #183039; font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 1200px; margin: auto; padding: clamp(1rem, 3vw, 2rem); }
+  h1, h2, p { margin: 0 0 .6rem; } h2 { font-size: 1.15rem; }
+  header, nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  nav { justify-content: flex-start; margin: 1.25rem 0; }
+  .panel { background: white; border: 1px solid #c0d0d3; border-radius: .5rem; padding: 1rem; }
+  .layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr); }
+  canvas { display: block; width: 100%; background: #e0edf1; border: 1px solid #93abb0; border-radius: .25rem; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0 1rem; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem; border-bottom: 1px solid #d8e3e5; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, select { min-height: 44px; padding: .35rem .65rem; background: white; border: 1px solid #56717a; border-radius: .28rem; }
+  button:hover, select:hover { background: #e8f1f3; }
+  .primary { background: #1f5a70; color: white; } .primary:hover { background: #18485a; }
+  input[type=text], textarea { width: 100%; padding: .4rem; border: 1px solid #56717a; border-radius: .28rem; }
+  fieldset { margin: .65rem 0; padding: .5rem .75rem; border: 1px solid #a5b9be; }
+  fieldset label { display: block; min-height: 44px; padding: .55rem 0; }
+  small, #map-meta { color: #405b63; }
+  a { color: #1f5a70; }
+  :focus-visible { outline: 3px solid #1f5a70; outline-offset: 3px; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <header>
+    <div><h1>Fire event review</h1><p id="summary"></p></div>
+    <button id="download" class="primary">Save decisions as JSON</button>
+  </header>
+  <nav aria-label="Review cases">
+    <button id="prev">Previous</button>
+    <label>Case <select id="cases"></select></label>
+    <button id="next">Next</button>
+    <button id="load">Open decisions JSON</button>
+    <input id="file" type="file" accept="application/json,.json" hidden>
+  </nav>
+  <section class="layout">
+    <div class="panel">
+      <h2 id="case-title">Footprints</h2>
+      <p><label>Pass <select id="pass"><option value="all">All passes</option></select></label></p>
+      <canvas id="map" width="900" height="620" role="img" aria-label="Map of VIIRS footprints"></canvas>
+      <p id="map-meta"></p>
+      <small id="credit"></small>
+    </div>
+    <div class="panel">
+      <h2>Tree cover (ESA WorldCover 2021)</h2>
+      <table>
+        <thead><tr><th scope="col">Group</th><th scope="col">Passes</th><th scope="col">Mean</th><th scope="col">At threshold</th></tr></thead>
+        <tbody id="groups"></tbody>
+      </table>
+      <p id="evidence"></p>
+      <form id="form">
+        <label for="reviewer">Reviewer</label>
+        <input type="text" id="reviewer" autocomplete="name">
+        <fieldset>
+          <legend>Do the highlighted footprints show the same fire?</legend>
+          <label><input type="radio" name="decision" value="same_fire"> Same fire</label>
+          <label><input type="radio" name="decision" value="different_fires"> Different fires</label>
+          <label><input type="radio" name="decision" value="unsure"> Unsure</label>
+        </fieldset>
+        <label for="notes">Notes</label>
+        <textarea id="notes" rows="3"></textarea>
+        <p id="status" role="status"></p>
+      </form>
+    </div>
+  </section>
+</main>
+<script id="sample" type="application/json">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const el = (id) => document.getElementById(id);
+const dataset = JSON.parse(el("sample").textContent);
+const storageKey = "fimra-adjudication-" + dataset.sample_sha256;
+const colors = ["#1f5a70", "#694580", "#2b6552", "#674d22"];
+const verdicts = ["same_fire", "different_fires", "unsure"];
+const timestamp = (t) => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+let decisions = {};
+let index = 0;
+function restore(value) {
+  if (value.sample_sha256 !== dataset.sample_sha256) throw new Error("This file belongs to another review sample.");
+  for (const item of dataset.cases) {
+    const saved = value.decisions?.[item.id];
+    if (saved && (saved.decision === null || verdicts.includes(saved.decision)) && typeof saved.notes === "string") {
+      decisions[item.id] = {decision: saved.decision, notes: saved.notes};
+    }
+  }
+  el("reviewer").value = typeof value.reviewer === "string" ? value.reviewer : "";
+}
+try {
+  const draft = localStorage.getItem(storageKey);
+  if (draft) restore(JSON.parse(draft));
+} catch {}
+function payload() {
+  return {format: 1, sample_sha256: dataset.sample_sha256, rule: dataset.rule,
+    reviewer: el("reviewer").value, decisions};
+}
+function saveDraft() {
+  const item = dataset.cases[index];
+  const checked = el("form").querySelector("input:checked");
+  decisions[item.id] = {decision: checked?.value ?? null, notes: el("notes").value};
+  try { localStorage.setItem(storageKey, JSON.stringify(payload())); } catch {}
+  updateProgress();
+}
+function updateProgress() {
+  const done = Object.values(decisions).filter((item) => item.decision).length;
+  el("summary").textContent = `${dataset.rule} · ${done} of ${dataset.cases.length} reviewed`;
+}
+function paint(ctx, shape, xy, fill, stroke, dash = []) {
+  if (!shape) return;
+  if (shape.type === "GeometryCollection") {
+    shape.geometries.forEach((part) => paint(ctx, part, xy, fill, stroke, dash));
+    return;
+  }
+  const polygons = shape.type === "Polygon" ? [shape.coordinates] : shape.type === "MultiPolygon" ? shape.coordinates : [];
+  ctx.setLineDash(dash);
+  for (const polygon of polygons) {
+    ctx.beginPath();
+    for (const ring of polygon) {
+      ring.forEach(([x, y], i) => i ? ctx.lineTo(...xy(x, y)) : ctx.moveTo(...xy(x, y)));
+      ctx.closePath();
+    }
+    if (fill) { ctx.fillStyle = fill; ctx.fill("evenodd"); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
+  }
+  ctx.setLineDash([]);
+}
+function draw() {
+  const item = dataset.cases[index];
+  const canvas = el("map");
+  const ctx = canvas.getContext("2d");
+  const [xmin, ymin, xmax, ymax] = item.bounds;
+  const {width, height} = canvas;
+  const scale = Math.min(width / (xmax - xmin), height / (ymax - ymin));
+  const xy = (x, y) => [width / 2 + (x - (xmin + xmax) / 2) * scale, height / 2 - (y - (ymin + ymax) / 2) * scale];
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = item.land ? "#e0edf1" : "#f0f2ed";
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineWidth = 1.5;
+  paint(ctx, item.land, xy, "#f0f2ed", "#a2b2ad");
+  const step = 10 ** Math.floor(Math.log10((xmax - xmin) / 3));
+  function grid() {
+    ctx.beginPath();
+    const [left, bottom] = xy(xmin, ymin);
+    const [right, top] = xy(xmax, ymax);
+    for (let x = Math.ceil(xmin / step) * step; x <= xmax; x += step) {
+      const [px] = xy(x, ymin);
+      ctx.moveTo(px, top); ctx.lineTo(px, bottom);
+    }
+    for (let y = Math.ceil(ymin / step) * step; y <= ymax; y += step) {
+      const [, py] = xy(xmin, y);
+      ctx.moveTo(left, py); ctx.lineTo(right, py);
+    }
+    ctx.strokeStyle = "#d1dbd6"; ctx.stroke();
+  }
+  grid();
+  ctx.lineWidth = 3;
+  const pass = el("pass").value;
+  item.alternatives.forEach((group, i) => {
+    const color = colors[i % colors.length];
+    for (const frame of group.passes) {
+      if (pass === "all" || pass === frame.pass_key) paint(ctx, frame.shape, xy, color + "45", color, i ? [10, i * 5] : []);
+    }
+  });
+  for (const frame of item.focus) paint(ctx, frame.shape, xy, null, "#16272c", [3, 5]);
+  ctx.strokeStyle = "#183039";
+  ctx.beginPath(); ctx.moveTo(24, height - 26); ctx.lineTo(24 + step * scale, height - 26); ctx.stroke();
+  ctx.font = "18px system-ui"; ctx.fillStyle = "#183039";
+  ctx.fillText(step >= 1000 ? `${step / 1000} km` : `${step} m`, 24, height - 35);
+  el("map-meta").textContent = "Dotted outlines mark the observations under review.";
+}
+function show() {
+  const item = dataset.cases[index];
+  el("cases").value = String(index);
+  el("prev").disabled = index === 0;
+  el("next").disabled = index === dataset.cases.length - 1;
+  el("case-title").textContent = item.stratum.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+  const frames = new Map();
+  for (const group of item.alternatives) for (const frame of group.passes) {
+    if (!frames.has(frame.pass_key) || frames.get(frame.pass_key) > frame.observed) frames.set(frame.pass_key, frame.observed);
+  }
+  el("pass").replaceChildren(new Option("All passes", "all"));
+  for (const [key, at] of [...frames].sort((a, b) => a[1] - b[1])) {
+    el("pass").append(new Option(`${timestamp(at)} · ${key.split("|")[0]}`, key));
+  }
+  el("groups").replaceChildren();
+  item.alternatives.forEach((group, i) => {
+    const row = el("groups").insertRow();
+    const label = document.createElement("th");
+    label.scope = "row"; label.textContent = String.fromCharCode(65 + i);
+    label.style.borderLeft = `4px ${i ? "dashed" : "solid"} ${colors[i % colors.length]}`;
+    row.append(label);
+    for (const text of [group.passes.length, group.tree_cover === null ? "Unknown" : `${group.tree_cover.toFixed(0)}%`,
+      `${group.eligible}/${group.viirs} at ≥${dataset.threshold}% (${group.known} known)`]) row.insertCell().textContent = text;
+  });
+  el("evidence").textContent = item.focus.map((frame) => `${frame.sensor} · ${timestamp(frame.observed)}`).join(" / ");
+  const saved = decisions[item.id];
+  for (const option of el("form").querySelectorAll("input[type=radio]")) option.checked = option.value === saved?.decision;
+  el("notes").value = saved?.notes ?? "";
+  el("status").textContent = "";
+  draw();
+}
+dataset.cases.forEach((item, i) => el("cases").append(new Option(`${i + 1} · ${item.stratum.replaceAll("_", " ")}`, i)));
+el("credit").textContent = dataset.natural_earth ? "Land backdrop from Natural Earth" : "Projected distance grid";
+el("form").addEventListener("submit", (event) => event.preventDefault());
+el("form").addEventListener("input", saveDraft);
+el("pass").addEventListener("change", draw);
+el("cases").addEventListener("change", () => { index = Number(el("cases").value); show(); });
+el("prev").addEventListener("click", () => { index--; show(); });
+el("next").addEventListener("click", () => { index++; show(); });
+el("download").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(payload(), null, 2) + "\n"], {type: "application/json"}));
+  link.download = "fire-event-decisions.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  el("status").textContent = "Decisions downloaded.";
+});
+el("load").addEventListener("click", () => el("file").click());
+el("file").addEventListener("change", async () => {
+  const file = el("file").files[0];
+  if (!file) return;
+  try {
+    restore(JSON.parse(await file.text()));
+    show(); saveDraft();
+    el("status").textContent = "Decisions loaded.";
+  } catch (error) { el("status").textContent = error.message; }
+  el("file").value = "";
+});
+updateProgress();
+if (dataset.cases.length) show();
+else {
+  el("case-title").textContent = "No review cases in this replay";
+  for (const control of document.querySelectorAll("button, select, input, textarea")) control.disabled = true;
+}
+</script>
+</html>
