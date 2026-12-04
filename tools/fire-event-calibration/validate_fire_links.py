@@ -22,7 +22,7 @@ from replay import Sample, cluster, coarse_matches, database, event_metrics, imp
 from replay import CLUSTER_TABLES, FEATURE_TABLE
 from fire_clusters import DAY, VERSION, transaction_settings, utc_days
 from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
-from fire_links import cluster_inputs, coarse_inputs, connect, parameters_for
+from fire_links import cluster_inputs, coarse_inputs, connect, large_group_keys, parameters_for
 from publication_rows import settings
 
 
@@ -238,8 +238,8 @@ def stored_day(db, ref, version, day, parameters, meteosat):
         }
         compare(reference_temporal(ref, params), stored, f"{day} stored temporal links")
 
-        threshold, _ = settings(db)
-        coarse = list(coarse_inputs(db, day, threshold, meteosat))
+        threshold, sites = settings(db)
+        coarse = list(coarse_inputs(db, day, threshold, meteosat, sites=sites))
         if coarse:
             halo = timedelta(hours=max(params.coarse_match_hours, params.meteosat_match_hours))
             neighbors = cluster_inputs(db, version, min(row[2] for row in coarse) - halo,
@@ -253,6 +253,12 @@ def stored_day(db, ref, version, day, parameters, meteosat):
                          if row.shape is not None))
         expected = reference_coarse(ref, params)
         expected.update((row.key, ("unmatched", None, ())) for row, _, _ in coarse if row.shape is None)
+        if meteosat:
+            large = {reference_key(key) for key in large_group_keys(db, version, {group for _, group in neighbors})}
+            for row, _, _ in coarse:
+                outcome, group, candidates = expected[row.key]
+                if row.instrument == "SEVIRI" and outcome == "attached" and group not in large:
+                    expected[row.key] = ("unmatched", None, candidates)
         stored_coarse = {
             row["observation_key"]: (row["outcome"], reference_key(row["group_key"]), ranked(row["candidate_group_keys"]))
             for row in db.execute("""

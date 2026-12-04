@@ -8,7 +8,8 @@ from itertools import groupby
 from psycopg.rows import dict_row
 from shapely import intersects_xy
 
-SOURCES = ("firms", "noaa_nodd", "cdse", "lsasaf")
+POINT_SOURCES = ("firms", "noaa_nodd", "cdse")
+SOURCES = (*POINT_SOURCES, "lsasaf")
 LINK_WINDOW = timedelta(minutes=2)
 
 OBSERVATIONS = """
@@ -100,7 +101,8 @@ def representative_rank(row):
 
 def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None):
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
-                  link_end=end + LINK_WINDOW, sources=list(SOURCES), fixed_sites=bool(sites), admin_version=admin_version)
+                  link_end=end + LINK_WINDOW, sources=list(POINT_SOURCES), fixed_sites=bool(sites),
+                  admin_version=admin_version)
     fixed = set(sites)
     sql = OBSERVATIONS.format(
         admin_fields=("admin.state_name AS state, admin.state_lgd_code::text, "

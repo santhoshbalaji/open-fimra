@@ -76,7 +76,7 @@ def temporal_links(current, previous, occupied, parameters):
         yield cluster, link
 
 
-def coarse_links(observations, assigned, parameters):
+def coarse_links(observations, assigned, parameters, *, large_groups=None):
     """Compare with VIIRS anchors only. Count distinct groups within the gate."""
     tree = STRtree([cluster.shape for cluster, _ in assigned])
     margin = parameters["coarse_match_margin_m"]
@@ -89,6 +89,12 @@ def coarse_links(observations, assigned, parameters):
                 if abs(observation.observed - cluster.observed) <= hours * 3600:
                     candidates.add(group)
         keys = tuple(sorted(candidates))
+        # Test ambiguity against every group, including smaller fires and
+        # persistent sites that could also explain the pixel.
+        if (observation.instrument == "SEVIRI" and large_groups is not None
+                and len(keys) == 1 and keys[0] not in large_groups):
+            yield observation, ("unmatched", None, keys)
+            continue
         yield observation, (("unmatched", "attached", "ambiguous")[min(len(keys), 2)],
                             keys[0] if len(keys) == 1 else None, keys)
 

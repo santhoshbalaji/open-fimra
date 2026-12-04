@@ -30,6 +30,20 @@ export async function buildDossiers(dir) {
     [78.352 + offset, 22.457]]] });
   const pass = (day, i) => ({ observed_at: date(day), satellite: ["NOAA-20", "NOAA-21"][i % 2],
     viirs_count: i + 3, outline: outline(i * .018) });
+  const meteosatRows = Array.from({ length: 48 }, (_, i) => ({
+    observed_at: new Date(Date.UTC(2026, 10, 10, 8, 15 * i)).toISOString(),
+    pixel_count: 2, sum_mw: i === 0 ? 49 : i + 64.9, missing_frp_count: i % 4 === 1 ? 1 : 0,
+  }));
+  const meteosatCredit = {
+    id: "lsasaf", dataset: "EUMETSAT LSA SAF SEVIRI FRP",
+    credit: "Contains modified EUMETSAT Meteosat-9 MSG-IODC FRP-PIXEL data 2026.",
+    acknowledgement: "Data source: EUMETSAT LSA SAF, MSG-IODC Fire Radiative Power – Pixel (FRP-PIXEL, Demonstration). Open FIMRA grouped the satellite detections into events and computed the published statistics. Source data licensed by EUMETSAT under CC BY 4.0.",
+    changes: "Open FIMRA excluded persistent and ambiguous pixels and added the available power readings from each fire's linked pixels within each 15-minute scan.",
+    url: "https://lsa-saf.eumetsat.int/en/data/products/fire-products/",
+    license_url: "https://creativecommons.org/licenses/by/4.0/",
+    disclaimer_url: "https://lsa-saf.eumetsat.int/en/data/data-access/",
+    consortium_url: "https://lsa-saf.eumetsat.int/en/about/about-us/",
+  };
   const records = {};
   for (const [name, id] of Object.entries(dossierIds)) {
     if (name === "absent") continue;
@@ -51,10 +65,6 @@ export async function buildDossiers(dir) {
       observed_at: p.observed_at, median_mw: i + 3.5, max_mw: i + 4.8, sum_mw: i + 11.2,
       valid_count: p.viirs_count - 1, missing_count: 1,
     }));
-    if (tier === "large") readings.push({
-      instrument: "SEVIRI", satellite: "Meteosat-9", source: "lsasaf", product: "FRP_PIXEL",
-      observed_at: date(10), median_mw: 21, max_mw: 28, sum_mw: 49, valid_count: 2, missing_count: 0,
-    });
     const summary = {
       schema_version: 1, kind: "event", id, revision: 3, revision_reason: "coverage", tier,
       tracking_version: "synthetic-v1", first_seen: passes[0].observed_at, last_seen: passes.at(-1).observed_at,
@@ -68,6 +78,10 @@ export async function buildDossiers(dir) {
         version: 1,
         passes: tier !== "sighting" ? { rows: passes, partial: false } : undefined,
         frp: { rows: readings, partial: false },
+        meteosat: tier === "large" ? {
+          slot_minutes: 15, pixel_count: 100, first_detected_at: "2026-11-10T07:30:00Z",
+          last_detected_at: meteosatRows.at(-1).observed_at, rows: meteosatRows, partial: true,
+        } : undefined,
         coverage: { cloud: "unknown", delivered_no_detection: tier === "large" ? 3 : 0, missed_or_not_delivered: 1 },
         progression: tier === "large" ? { steps: [
           { from_at: date(7), to_at: date(8), sector: "E", bearing_deg: [64, 109],
@@ -91,6 +105,7 @@ export async function buildDossiers(dir) {
         credits: [{ dataset: "NOAA JPSS VIIRS Enterprise Active Fire", credit: "NOAA/NESDIS via NOAA Open Data Dissemination (NODD)." }],
       },
     };
+    if (tier === "large") summary.dossier.credits.push(meteosatCredit);
     if (name === "archive") {
       delete summary.dossier;
       summary.first_seen = "2025-01-07T08:23:00Z";

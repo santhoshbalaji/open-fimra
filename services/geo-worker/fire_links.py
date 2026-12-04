@@ -11,7 +11,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 from psycopg.rows import dict_row
-from shapely import from_wkb
+from pyproj import Transformer
+from shapely import STRtree, box, from_wkb, transform
 
 from fire_clusters import (
     BACKFILL_PAUSE, DAY, LIVE_INTERVAL, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings,
@@ -20,12 +21,14 @@ from fire_clusters import (
 from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
 from publication_rows import LINK_WINDOW, as_datetime, settings
 from tracking_geometry import projected
-from tracking_observations import TRACKING_ROWS, observation, observation_pages
+from tracking_observations import TRACKING_ROWS, observation, observation_key, observation_pages
 
 LOCK = 21057
 LOGGER = logging.getLogger(__name__)
 POLAR_SOURCES = ["firms", "cdse"]
 POLAR_INSTRUMENTS = {"MODIS", "SLSTR"}
+METEOSAT_RULE = "iodc-large-v1"
+GRID_FROM_WGS84 = Transformer.from_crs(4326, 6933, always_xy=True)
 CLUSTER_COLUMNS = """
     parameter_version, day, cluster_key, pass_key, observed_at, group_key, previous_cluster_key, outcome,
     candidate_group_keys, viirs_count, tree_cover_count, fixed_heat, min_x, min_y, max_x, max_y
@@ -81,15 +84,55 @@ def cluster_inputs(db, version, start, end, *, assigned=False):
     return result
 
 
-def coarse_inputs(db, day, threshold, meteosat):
-    instruments = sorted(POLAR_INSTRUMENTS | ({"SEVIRI"} if meteosat else set()))
-    sources = POLAR_SOURCES + (["lsasaf"] if meteosat else [])
+def meteosat_inputs(db, start, sites):
+    # Only native IODC grid cells enter the pilot. Use the same grid cell
+    # across scans, including the adjacent UTC days, to screen repeated heat.
+    query = """
+        WITH persistent AS (
+            SELECT line, pixel
+            FROM lsasaf_footprints
+            WHERE slot >= %(start)s - interval '1 day' AND slot < %(end)s + interval '1 day'
+            GROUP BY line, pixel
+            HAVING max(slot) - min(slot) >= interval '24 hours'
+               AND count(DISTINCT date_bin(interval '6 hours', slot, timestamptz '2000-01-01 UTC')) >= 4
+        )
+        SELECT f.detection_id AS id, f.slot AS observed_at, d.source, d.source_key,
+               ST_AsBinary(f.footprint, 'NDR') AS footprint
+        FROM lsasaf_footprints f
+        JOIN LATERAL (
+            SELECT d.source, d.source_key FROM detections d
+            WHERE (d.id, d.observed_at) = (f.detection_id, f.slot) AND d.workspace_id IS NULL
+              AND d.source = 'lsasaf' AND d.product = 'SEVIRI_IODC_FRP'
+              AND d.satellite = 'Meteosat-9' AND d.instrument = 'SEVIRI'
+            LIMIT 1
+        ) d ON true
+        LEFT JOIN persistent p USING (line, pixel)
+        WHERE f.slot >= %(start)s AND f.slot < %(end)s AND p.line IS NULL
+          AND f.slot = date_bin(interval '15 minutes', f.slot, timestamptz '2000-01-01 UTC')
+        ORDER BY f.slot, f.detection_id
+        LIMIT %(limit)s
+    """
+    fixed = STRtree([box(x * 500, y * 500, (x + 1) * 500, (y + 1) * 500) for x, y in sites])
+    with db.cursor("meteosat_link_input") as cursor:
+        cursor.itersize = PAGE_SIZE
+        rows = cursor.execute(query, dict(start=start, end=start + DAY, limit=MAX_DAY_ROWS + 1))
+        for count, row in enumerate(rows, start=1):
+            if count > MAX_DAY_ROWS:
+                raise ValueError("A UTC day exceeded the Meteosat observation row budget")
+            if len(fixed):
+                footprint = transform(from_wkb(row["footprint"]), GRID_FROM_WGS84.transform, interleaved=False)
+                if len(fixed.query(footprint, predicate="intersects")):
+                    continue
+            yield Coarse(observation_key(row), "SEVIRI", row["observed_at"].timestamp(),
+                         projected(row["footprint"])), row["id"], row["observed_at"]
+
+
+def coarse_inputs(db, day, threshold, meteosat, *, sites=()):
+    instruments = sorted(POLAR_INSTRUMENTS)
     query = TRACKING_ROWS.format(
         root_filter="AND upper(coalesce(nullif(d.instrument, ''), split_part(d.product, '_', 1))) = "
                     "ANY(%(instruments)s)",
-        footprint="COALESCE(e.generated_footprint, ST_Multi(f.footprint))" if meteosat else "e.generated_footprint",
-        native_join="""LEFT JOIN lsasaf_footprints f ON d.source = 'lsasaf'
-                       AND (f.detection_id, f.slot) = (m.id, m.observed_at)""" if meteosat else "",
+        footprint="e.generated_footprint", native_join="",
     )
     start = as_datetime(day)
     now = db.execute("SELECT transaction_timestamp() AS now").fetchone()["now"]
@@ -97,7 +140,8 @@ def coarse_inputs(db, day, threshold, meteosat):
     threshold = dict(threshold, instruments=instruments)
     mark = {"high_id": 2**63 - 1, "in_flight": []}
     count = 0
-    for page in observation_pages(db, query, start, start + DAY, now, mark, sources, threshold, set(), None, PAGE_SIZE):
+    for page in observation_pages(db, query, start, start + DAY, now, mark, POLAR_SOURCES,
+                                  threshold, set(), None, PAGE_SIZE):
         count += len(page)
         if count > MAX_DAY_ROWS:
             raise ValueError("A UTC day exceeded the coarse observation row budget")
@@ -106,6 +150,18 @@ def coarse_inputs(db, day, threshold, meteosat):
             if row["instrument"] in instruments:
                 yield Coarse(row["key"], row["instrument"], row["observed_at"].timestamp(),
                              projected(row["footprint"])), row["id"], row["observed_at"]
+    if meteosat:
+        for count, row in enumerate(meteosat_inputs(db, start, sites), start=count + 1):
+            if count > MAX_DAY_ROWS:
+                raise ValueError("A UTC day exceeded the coarse observation row budget")
+            yield row
+
+
+def large_group_keys(db, version, keys):
+    return {row["group_key"] for row in db.execute("""
+        SELECT group_key FROM fire_provisional_groups
+        WHERE parameter_version = %s AND group_key = ANY(%s) AND tier = 'large'
+    """, (version, sorted(keys)))}
 
 
 def save_groups(db, version, keys, parameters):
@@ -134,7 +190,7 @@ def save_groups(db, version, keys, parameters):
                                       row["viirs"], row["eligible"], extent, row["fixed"], tier, eligible))
 
 
-def process_links(db, version, day, parameters, state):
+def process_links(db, version, day, parameters, state, meteosat):
     revision = state["revision"]
     if state["needs_link"] is False and state["viirs_revision"] == revision:
         return False
@@ -162,7 +218,21 @@ def process_links(db, version, day, parameters, state):
                               cluster.fixed, *cluster.shape.bounds))
     keys = sorted({row["group_key"] for row in previous_assignments} | set(after.values()))
     if keys:
+        previously_large = large_group_keys(db, version, keys) if meteosat else set()
         save_groups(db, version, keys, parameters)
+        if meteosat and (changed_tiers := previously_large ^ large_group_keys(db, version, keys)):
+            # A later VIIRS pass can promote or demote an event. Revisit each
+            # earlier anchor's Meteosat window, even outside the live sweep.
+            halo = timedelta(days=math.ceil(parameters["meteosat_match_hours"] / 24))
+            db.execute("""
+                UPDATE fire_link_days d SET coarse_token = NULL
+                FROM (
+                    SELECT DISTINCT day FROM fire_provisional_cluster_links
+                    WHERE parameter_version = %s AND group_key = ANY(%s)
+                ) anchors
+                WHERE d.parameter_version = %s AND d.coarse_token IS NOT NULL
+                  AND d.day BETWEEN anchors.day - %s AND anchors.day + %s
+            """, (version, sorted(changed_tiers), version, halo, halo))
 
     db.execute("""
         INSERT INTO fire_link_days (parameter_version, day, viirs_revision, needs_link)
@@ -192,19 +262,20 @@ def process_links(db, version, day, parameters, state):
 
 
 def process_coarse(db, version, day, parameters, state, meteosat):
-    threshold, _ = settings(db)
+    threshold, sites = settings(db)
     revisions = db.execute("""
         SELECT day, relation, revision::text FROM fire_map_publish_days
         WHERE day BETWEEN %s AND %s ORDER BY day, relation
     """, (day - DAY, day + DAY)).fetchall()
-    token = hashlib.sha256(json.dumps([threshold, revisions, meteosat], sort_keys=True, default=str).encode()).hexdigest()
+    policy = [METEOSAT_RULE, sites] if meteosat else False
+    token = hashlib.sha256(json.dumps([threshold, revisions, policy], sort_keys=True, default=str).encode()).hexdigest()
     if state["coarse_token"] == token:
         return False
 
     count = 0
     # Build the coarse index once per day and stream the inputs to COPY after
     # releasing the upstream observation cursors.
-    rows = list(coarse_inputs(db, day, threshold, meteosat))
+    rows = list(coarse_inputs(db, day, threshold, meteosat, sites=sites))
     assigned = []
     if rows:
         start = min(row[2] for row in rows)
@@ -212,10 +283,11 @@ def process_coarse(db, version, day, parameters, state, meteosat):
         hours = max(parameters["coarse_match_hours"], parameters["meteosat_match_hours"])
         halo = timedelta(hours=hours)
         assigned = cluster_inputs(db, version, start - halo, end + halo + timedelta(microseconds=1), assigned=True)
+    large = large_group_keys(db, version, {group for _, group in assigned}) if meteosat else set()
     db.execute("DELETE FROM fire_provisional_coarse_links WHERE (parameter_version, day) = (%s, %s)",
                (version, day))
     with db.cursor().copy(f"COPY fire_provisional_coarse_links ({COARSE_COLUMNS}) FROM STDIN") as stream:
-        outcomes = coarse_links((row[0] for row in rows), assigned, parameters)
+        outcomes = coarse_links((row[0] for row in rows), assigned, parameters, large_groups=large)
         for (_, detection_id, observed_at), (observation, (outcome, group, keys)) in zip(rows, outcomes, strict=True):
             stream.write_row((version, day, observation.key, detection_id, observed_at, observation.instrument,
                               outcome, group, list(keys), observation.shape is not None))
@@ -240,7 +312,7 @@ def process_day(db, version, day, parameters, *, coarse=False, meteosat=False):
         """, (version, day)).fetchone()
         if coarse:
             return process_coarse(db, version, day, parameters, state, meteosat)
-        return process_links(db, version, day, parameters, state)
+        return process_links(db, version, day, parameters, state, meteosat)
 
 
 def connect():
