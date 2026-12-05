@@ -1732,3 +1732,64 @@ The publisher uses its existing event and point read grants. Its next
 successful cycle publishes a new event epoch and checkpoint. Check that the
 snapshot has `agency_observations` and the latest event checkpoint has
 `agency_events`.
+
+### Sentinel-2 and Landsat dossier crops
+
+Set `FIMRA_FIRE_IMAGERY_CROPS=1` alongside `FIMRA_PUBLISH_EVENTS=1` in the
+public data host's private Compose environment and rebuild and recreate
+`public-publisher`. The existing publication mount and data origin serve the
+files. There is no database migration or grant change. Enable the
+`FIRE_IMAGERY_CROPS` repository variable for a Pages build with
+`FIRE_DOSSIER=1` after wording approval. A local site build uses
+`PUBLIC_FIRE_IMAGERY_CROPS=1`. Both imagery flags default off.
+
+The publisher checks current, D2-eligible large fires. Each crop uses the
+public outline's bounding box with 300 m of padding. An extent over 25 km on
+either side is skipped. The search uses one to 45 days before first detection
+or after last detection, in UTC. It checks recent events first and rotates
+through a bounded catalogue result. A candidate must have at least 70% clear
+crop pixels. Selection favours a same-sensor pair with usable overlap. An
+accepted crop remains until a candidate has a greater clear
+fraction, the dates no longer qualify, or a bounding edge moves more than 90 m.
+The cycle attempts up to two events. Set
+`FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE` to change that limit.
+
+[Earth Search Collection 1](https://registry.opendata.aws/sentinel-2-l2a-cogs/)
+serves Sentinel-2 COGs anonymously without requester pays. The
+[Copernicus Sentinel licence](https://ewds.climate.copernicus.eu/licences/ec-sentinel)
+permits modification and redistribution with acquisition-year credit.
+[Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/docs/)
+provides free, throttled access to USGS Landsat 8 and 9 COGs via
+[short-lived read tokens](https://planetarycomputer.microsoft.com/docs/concepts/sas/).
+The [USGS citation policy](https://www.usgs.gov/centers/eros/data-citation)
+describes its public-domain imagery and requests credit.
+
+The worker uses windowed COG reads, source reflectance scales and offsets,
+and a common grid. Sentinel-2 SCL and Landsat QA_PIXEL exclude cloud and
+shadow with a one-cell buffer. Landsat radiometric saturation and high aerosol
+flags exclude additional pixels. See the [Sentinel-2 classification guide](https://sentiwiki.copernicus.eu/web/s2-processing)
+and [Landsat reflectance quality guide](https://www.usgs.gov/landsat-missions/landsat-8-9-surface-reflectance-quality-assessment).
+Fine aerosols scatter more blue light than red.
+The visible-band screen therefore masks bright, blue-biased haze. Surface
+colour can trigger the heuristic and dark smoke can pass it. Masked pixels
+are transparent in the WebP. Images use a fixed stretch and WebP quality 75.
+The evidence JSON records each STAC ID, product baseline, acquisition and
+retrieval times, grid, checksums and processing settings version.
+
+The GeoJSON uses before NBR minus after NBR, with B8A/B12 on Sentinel-2 or
+B5/B7 on Landsat. This follows the [USGS burn mapping method](https://burnseverity.cr.usgs.gov/baer/background-products-applications).
+The estimate requires the same sensor family and at least 70% paired clear
+land pixels. It shows contiguous changes at dNBR 0.15 or above, removes
+patches under nine grid cells and simplifies the outline. The estimate has
+no local validation. Dry-season leaf fall can produce similar changes.
+
+`FIMRA_FIRE_IMAGERY_CROPS_BUDGET_BYTES` defaults to 2 GiB of unique retained
+assets. `FIMRA_FIRE_IMAGERY_CROPS_EVENT_BYTES` defaults to 128 KiB per event
+bundle, including the evidence JSON and outline. The publisher writes up to two
+512 px crops. It stores each checksum once and links it into immutable event
+releases on the same filesystem. Snapshot and feed retention preserve the
+links for older published revisions. Cleanup removes an asset when its last
+published link has expired. If a budget is lowered below retained usage, new
+writes pause until space is available. Band windows exist in memory during processing. Publisher logs and
+`$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and
+the count of D2-eligible large fires by first-seen year.

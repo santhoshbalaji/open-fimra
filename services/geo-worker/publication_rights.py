@@ -119,6 +119,24 @@ GIBS_SOURCE = {
     "use": "Direct links to NASA Worldview Snapshots in qualifying fire dossiers.",
 }
 
+SENTINEL_CROP_SOURCE = {
+    "id": "sentinel_2_crops", "dataset": "Copernicus Sentinel-2 L2A",
+    "terms": "Free and open with attribution",
+    "url": "https://registry.opendata.aws/sentinel-2-l2a-cogs/",
+    "license_url": "https://ewds.climate.copernicus.eu/licences/ec-sentinel",
+    "credit": "Copernicus Sentinel-2 imagery. The acquisition year appears beside each image.",
+    "use": "True-colour crops and unvalidated burn-scar estimates in qualifying fire dossiers.",
+}
+
+LANDSAT_SOURCE = {
+    "id": "landsat_crops", "dataset": "USGS Landsat Collection 2 Level-2",
+    "terms": "Public domain",
+    "url": "https://planetarycomputer.microsoft.com/docs/",
+    "license_url": "https://www.usgs.gov/centers/eros/data-citation",
+    "credit": "Landsat imagery courtesy of the U.S. Geological Survey.",
+    "use": "True-colour crops and unvalidated burn-scar estimates in qualifying fire dossiers.",
+}
+
 CLOUD_MASK_SOURCE = {
     "id": "noaa_cloud_mask", "dataset": "NOAA VIIRS Enterprise Cloud Mask",
     "terms": "Public domain",
@@ -190,7 +208,8 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
             item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
         upstream.append(item)
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
-    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE) if item["id"] in (event_sources or ()))
+    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE,
+                                      SENTINEL_CROP_SOURCE, LANDSAT_SOURCE) if item["id"] in (event_sources or ()))
     register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},

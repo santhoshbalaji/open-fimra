@@ -5,6 +5,7 @@ import { snapshotLabel } from "../timestamps";
 import { dossierCopy as c } from "./copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Meteosat, type Range, type Sensor, type Weather } from "./data";
 import { imageryContent } from "./imagery";
+import { opticalImagery } from "./optical";
 import { outlinePanel } from "./outline";
 
 const value = (number?: number | null) => number == null ? c.unavailableValue : formatMeasurement(number);
@@ -306,8 +307,10 @@ export async function showDossier(root: HTMLElement) {
     settingPanel.append(weather);
     contextColumn.append(settingPanel, context(event));
     panels.append(evidence, contextColumn);
+    const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && event.tier === "large"
+      && event.dossier?.optical_imagery ? opticalImagery(event.dossier.optical_imagery, objectUrl) : null;
     const imagery = event.tier === "tracked" || event.tier === "large"
-      ? [section(c.imagery, imageryContent(event.dossier?.imagery))] : [];
+      ? [section(c.imagery, imageryContent(event.dossier?.imagery, crops))] : [];
     root.replaceChildren(headerBlock, panels, ...imagery, history(event, objectUrl), credits(event));
     document.title = `${title} | Open FIMRA`;
     if (requested !== event.id) {

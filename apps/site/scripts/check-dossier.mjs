@@ -52,9 +52,29 @@ async function checkImagery(page, axe, label) {
   await axe(page, `dossier imagery loaded and unavailable ${label}`);
 }
 
+async function checkOptical(page, requests, axe, label, captures) {
+  const details = page.locator(".dossier-optical");
+  assert.equal(requests.filter(href => href.includes("/imagery/")).length, 0, "Crops wait for the disclosure");
+  await details.locator("summary").press("Enter");
+  const imagery = details.getByRole("img", { name: /Copernicus Sentinel-2 L2A satellite image/ });
+  await imagery.last().waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll(".dossier-optical img")]
+    .every(image => image.complete && image.naturalWidth > 0));
+  assert.equal(await imagery.count(), 2);
+  await details.getByText(/Dry-season leaf fall can look like burning/).waitFor();
+  await details.getByRole("img", { name: "Unvalidated burn-scar estimate" }).waitFor();
+  assert.match(await details.getByRole("link", { name: "Download imagery evidence (JSON)" }).getAttribute("href"),
+    /\/imagery\/[a-f0-9]{64}\.json$/);
+  assert.equal(requests.filter(href => href.includes("/imagery/")).length, 4);
+  await axe(page, `dossier true-colour crops ${label}`, ".dossier-optical");
+  if (captures) await details.screenshot({ path: join(captures, `optical-${label.replace(" ", "-")}.png`), scale: "css" });
+}
+
 export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice }) {
   const captures = process.env.SITE_DOSSIER_CAPTURES;
+  const opticalCaptures = process.env.SITE_OPTICAL_CAPTURES;
   if (captures) await mkdir(captures, { recursive: true });
+  if (opticalCaptures) await mkdir(opticalCaptures, { recursive: true });
   const dossier = url + "fires/";
   for (const [size, viewport] of Object.entries(sizes)) {
     for (const colorScheme of ["light", "dark"]) {
@@ -85,6 +105,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.getByRole("heading", { name: "Apparent progression of detections" }).count(), name === "large" ? 1 : 0);
           assert.equal(await page.getByRole("heading", { name: "Imagery", exact: true }).count(),
             name === "tracked" || name === "large" ? 1 : 0);
+          assert.equal(await page.locator(".dossier-optical").count(), name === "large" ? 1 : 0);
           if (name === "tracked") {
             await page.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).first().waitFor();
             assert.ok(await page.getByText("Not seen in 3 expected passes · cloud unknown", { exact: true }).first().isVisible());
@@ -158,6 +179,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             assert.equal(await page.locator("canvas").count(), 0);
             console.log(`Dossier ${size} ${colorScheme}: ${initial} B initial, ${interactive} B with map`);
             await checkImagery(page, axe, `${size} ${colorScheme}`);
+            await checkOptical(page, requests, axe, `${size} ${colorScheme}`, opticalCaptures);
           }
           assert.deepEqual(errors, []);
         } finally {

@@ -114,16 +114,17 @@ function dayPanel(period: "before" | "after", day?: ImageryDay) {
   return panel;
 }
 
-export function imageryContent(imagery?: Imagery) {
+export function imageryContent(imagery?: Imagery, crops?: HTMLElement | null) {
   const dates = element("div", "", "dossier-imagery-dates");
   for (const period of ["before", "after"] as const) {
     const panel = dayPanel(period, imagery?.[period]);
     if (panel) dates.append(panel);
   }
   const content = element("div", "", "dossier-imagery");
+  if (crops) content.append(crops);
   if (dates.childElementCount && imagery?.credit) {
     content.append(element("p", c.imagerySource), dates, element("p", imagery.credit, "dossier-muted"));
-  } else {
+  } else if (!crops) {
     content.append(element("p", c.imageryUnavailable));
   }
   return content;
