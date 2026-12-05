@@ -1173,7 +1173,9 @@ connects specific revisions in increasing sequence order.
 Each revision records changed fields, a reason and the input watermark.
 A database transaction commits membership, revisions, lineage and the
 queue checkpoint together. It also provides the ordered revision
-sequence for consumers. FRP series stay separate by instrument,
+sequence for consumers. The worker loads orbit candidates in one query
+and writes ledger rows in bulk per batch. It inserts each new event once
+and skips unchanged event rows. FRP series stay separate by instrument,
 satellite, source and product. The VIIRS union and the clock use VIIRS
 membership. Attached coarse observations contribute independent
 pass counts and FRP. D2 counts detections with unknown tree cover in the
@@ -1227,13 +1229,36 @@ public_compose run --rm --no-deps -T public-fire-events \
 public_compose up -d --build --wait public-fire-events
 ```
 
-Repeat the backfill command after interruption. Add `--refresh` to recheck the
-UTC start dates of groups affected by a late delivery receipt. The queue retains
-pending groups if upstream corrections are still in flight. Validation uses
+Repeat the backfill command after interruption. Backfill skips groups that
+already have an event, including groups processed during an earlier day's drain.
+Changes to linked inputs enter the queue when the link worker commits them.
+Add `--refresh` to recheck the UTC start dates of groups affected by a late
+delivery receipt. The queue retains pending groups if upstream corrections are
+still in flight. Validation uses
 temporary tables and a single snapshot. It stages linked inputs in both
 arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
 after that boundary can add revisions to the live ledger.
+
+### Benchmark the event queue
+
+Use a fresh shared worktree database and the Python environment used for
+`event-products-test`. The benchmark generates linked VIIRS groups and
+times the committed drain, excluding fixture setup and the merge and split
+checks that follow. The ledger checksum covers IDs, revision sequence,
+summaries, geometries, products, membership and lineage. It excludes the
+time each revision was recorded.
+
+```sh
+make shared-up
+make worktree-db
+make event-worker-benchmark PASS_PYTHON=/path/to/python
+make worktree-db-drop
+```
+
+To compare two worker versions, use the same generator and group count on
+fresh databases and pass the first checksum as `BENCHMARK_FLAGS='--expect SHA256'`
+for the second run.
 
 ## GFS weather context for fire events
 

@@ -14,7 +14,7 @@ from shapely import box
 
 from fire_clusters import VERSION
 from fire_event_state import event_status, identity_claims, sensor_metrics
-from fire_events import drain_batch, enqueue_day, enqueue_products_day
+from fire_events import backfill, drain_batch, enqueue_day, enqueue_products_day
 from fire_link_geometry import group_attributes
 from fire_links import parameters_for, process_coarse, save_groups
 from fire_pass_evidence import PassEvidence
@@ -343,10 +343,31 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertEqual(rows, [{"revision": 1, "viirs_count": 2, "valid": True}])
         self.assertEqual(self.current(key)["revision"], 1)
 
+    def test_backfill_does_not_requeue_groups_drained_for_a_later_day(self):
+        early = self.cluster(1, 0)
+        later = self.cluster(2, 24)
+        self.link({early: [early], later: [later]})
+        day = ZERO.date()
+        later_day = day + timedelta(days=1)
+        with patch("fire_events.run_batch", side_effect=lambda *_: self.drain()) as drain:
+            backfill(self.db, VERSION, self.params, day, later_day + timedelta(days=1), 0)
+        # The first day drains both groups. The next day only checks the queue.
+        self.assertEqual(drain.call_count, 3)
+        self.assertEqual(self.current(later)["revision"], 1)
+        self.assertIs(self.drain(), False)
+        self.assertEqual(enqueue_day(self.db, VERSION, later_day, refresh=True), 1)
+        self.assertEqual(self.drain(), 0)
+
+        extra = self.cluster(3, 26)
+        self.link({early: [early], later: [later, extra]})
+        self.assertEqual(enqueue_day(self.db, VERSION, later_day), 0)
+        self.assertEqual(self.drain(), 1)
+        self.assertEqual(self.current(later)["revision"], 2)
+
     def test_archive_delivery_refresh_keeps_id_and_revises_status(self):
         key = self.cluster(1, 0)
         self.link({key: [key]})
-        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 1)
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date()), 0)
         begins = ZERO + timedelta(days=1)
         ends = begins + timedelta(minutes=2)
         due = ends + timedelta(hours=4)
