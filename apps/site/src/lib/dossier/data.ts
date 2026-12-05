@@ -35,6 +35,8 @@ interface Frp {
 }
 export interface Weather {
   sample_count: number;
+  source?: "noaa_gfs" | "era5_land";
+  credit?: string;
   wind_speed_min_m_s?: number | null;
   wind_speed_max_m_s?: number | null;
   wind_from?: { start_deg: number; clockwise_span_deg: number } | null;

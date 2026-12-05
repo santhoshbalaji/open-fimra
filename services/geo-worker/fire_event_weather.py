@@ -38,6 +38,15 @@ def retained_since(now):
     return midnight(now.date() - (RETENTION_DAYS - 1) * DAY)
 
 
+def in_india_crop(lon, lat):
+    return WEST <= lon <= EAST and SOUTH <= lat <= NORTH
+
+
+def interpolate_surface(values, next_values, weight):
+    return {key: value + weight * (next_values[key] - value)
+            for key, value in values.items() if value is not None and next_values.get(key) is not None}
+
+
 def pass_sample(nodd, when, lon, lat):
     lower = floor_hour(when)
     first = nodd.surface(lower, when, lon, lat)
@@ -52,9 +61,7 @@ def pass_sample(nodd, when, lon, lat):
         return None
     other, next_values = second
     weight = (when - lower) / HOUR
-    values = {key: value + weight * (next_values[key] - value)
-              for key, value in values.items() if value is not None and next_values.get(key) is not None}
-    return [asset, other], values
+    return [asset, other], interpolate_surface(values, next_values, weight)
 
 
 def wind(values):
@@ -83,20 +90,7 @@ def rain_window(nodd, start, end, when, lon, lat, source_ref):
     return round(math.fsum(totals), 2), periods
 
 
-def event_weather(nodd, passes):
-    sources, pass_sources, samples = {}, {}, []
-    for row in passes:
-        lat, lon = row["lat"], row["lon"]
-        if not (WEST <= lon <= EAST and SOUTH <= lat <= NORTH):
-            continue
-        result = pass_sample(nodd, row["observed_at"], lon, lat)
-        if result:
-            assets, values = result
-            for asset in assets:
-                sources.setdefault(asset, len(sources))
-            pass_sources[row["pass_key"]] = [sources[asset] for asset in assets]
-            samples.append(values)
-
+def summarize_passes(pass_count, samples):
     speeds, directions = [], []
     for values in samples:
         speed, direction = wind(values)
@@ -109,8 +103,8 @@ def event_weather(nodd, passes):
         compass = {"start_deg": round(start, 1) % 360, "clockwise_span_deg": round(span, 1)}
 
     gusts = [values["gust"] for values in samples if values.get("gust") is not None]
-    summary = {
-        "pass_count": len(passes),
+    return {
+        "pass_count": pass_count,
         "sample_count": len(samples),
         "wind_speed_min_m_s": round(min(speeds), 2) if speeds else None,
         "wind_speed_max_m_s": round(max(speeds), 2) if speeds else None,
@@ -122,10 +116,27 @@ def event_weather(nodd, passes):
         "rain_72h_mm": None,
         "rain_end_at": None,
     }
+
+
+def event_weather(nodd, passes):
+    sources, pass_sources, samples = {}, {}, []
+    for row in passes:
+        lat, lon = row["lat"], row["lon"]
+        if not in_india_crop(lon, lat):
+            continue
+        result = pass_sample(nodd, row["observed_at"], lon, lat)
+        if result:
+            assets, values = result
+            for asset in assets:
+                sources.setdefault(asset, len(sources))
+            pass_sources[row["pass_key"]] = [sources[asset] for asset in assets]
+            samples.append(values)
+
+    summary = summarize_passes(len(passes), samples)
     rain_sources = {}
     latest = passes[-1]
     when, lon, lat = latest["observed_at"], latest["lon"], latest["lat"]
-    if WEST <= lon <= EAST and SOUTH <= lat <= NORTH:
+    if in_india_crop(lon, lat):
         rain_end = floor_hour(when)
         summary["rain_end_at"] = rain_end.isoformat()
         for hours in (24, 72):

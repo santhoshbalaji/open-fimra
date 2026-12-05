@@ -16,12 +16,14 @@ from urllib.request import Request, urlopen
 import numpy as np
 from osgeo import gdal
 
+from publication_rights import GFS_SOURCE
+
 PRODUCT = "gfs.pgrb2.0p25"
 SOURCE_URL_PATTERN = (
     "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{cycle:%Y%m%d}/{cycle:%H}/atmos/"
     "gfs.t{cycle:%H}z.pgrb2.0p25.f{lead:03d}"
 )
-CREDIT = "NOAA/NCEP Global Forecast System via NOAA Open Data Dissemination (NODD). Processed by Open FIMRA."
+CREDIT = GFS_SOURCE["credit"]
 WEST, SOUTH, EAST, NORTH = 67, 6, 98, 38
 STEP = .25
 SHAPE = (round((NORTH - SOUTH) / STEP) + 1, round((EAST - WEST) / STEP) + 1)
@@ -216,10 +218,11 @@ def decode_crop(payload, asset, message):
         gdal.Unlink(path)
 
 
-def sample(grid, lon, lat):
+def sample(grid, lon, lat, *, step=STEP):
     """Bilinear sample in grid-point coordinates, including the outside edges."""
-    x, y = (lon - WEST) / STEP, (NORTH - lat) / STEP
-    if not (0 <= x <= SHAPE[1] - 1 and 0 <= y <= SHAPE[0] - 1):
+    x, y = (lon - WEST) / step, (NORTH - lat) / step
+    height, width = grid.shape
+    if not (0 <= x <= width - 1 and 0 <= y <= height - 1):
         return None
     col, row = math.floor(x), math.floor(y)
     dx, dy = x - col, y - row

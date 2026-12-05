@@ -23,7 +23,7 @@ from publication_dossier import (
 )
 from publication_files import digest, read_json, sync, sync_tree
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
-from publication_rights import CLOUD_MASK_SOURCE, GIBS_SOURCE, event_credits
+from publication_rights import CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GIBS_SOURCE, era5_land_credit, event_credits
 from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
@@ -47,6 +47,7 @@ GRID_FROM_WGS84 = Transformer.from_crs(4326, 6933, always_xy=True)
 EVENT_ROWS = """
 SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_version,
        r.sequence, r.reason, r.summary, r.footprint_key, r.recorded_at, p.input_digest, p.meteosat IS NOT NULL AS has_meteosat,
+       era.summary AS era5_weather, gfs.summary AS gfs_weather,
        CASE WHEN e.merged_into IS NOT NULL THEN (
            SELECT prior.footprint_key FROM fire_event_revisions prior
            WHERE prior.event_id = e.event_id AND prior.revision < e.current_revision
@@ -62,6 +63,8 @@ SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_ve
 FROM fire_events e
 JOIN fire_event_revisions r ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
 LEFT JOIN fire_event_products p ON (p.event_id, p.revision) = (e.event_id, e.current_revision)
+LEFT JOIN fire_event_era5_weather era ON (era.event_id, era.revision) = (e.event_id, e.current_revision)
+LEFT JOIN fire_event_weather gfs ON (gfs.event_id, gfs.revision) = (e.event_id, e.current_revision)
 """
 
 
@@ -308,7 +311,22 @@ def pass_series(rows, total, mask, fixed):
     return {"rows": list(reversed(passes)), "partial": partial}
 
 
-def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year):
+def weather_product(row, publication_year):
+    for key, source in (("era5_weather", ERA5_LAND_SOURCE), ("gfs_weather", GFS_SOURCE)):
+        summary = row[key]
+        if summary and (summary["sample_count"] or any(summary[name] is not None for name in ("rain_24h_mm", "rain_72h_mm"))):
+            weather = {name: summary[name] for name in (
+                "sample_count", "wind_speed_min_m_s", "wind_speed_max_m_s", "wind_from", "rh_min_pct",
+                "temperature_max_c", "rain_24h_mm", "rain_72h_mm", "rain_end_at",
+            )}
+            weather["source"] = source["id"]
+            if source == ERA5_LAND_SOURCE:
+                weather["credit"] = era5_land_credit(publication_year)
+            return weather
+    return None
+
+
+def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year, weather=None):
     detail = {"version": DETAIL_VERSION, "history": [
         {"revision": revision, "reason": reason, "recorded_at": utc_text(datetime.fromisoformat(when))}
         for revision, reason, when in row["history"]
@@ -320,6 +338,9 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
             detail.update(products_detail(row, core["tier"]))
         if "meteosat" in detail:
             sources.add("lsasaf")
+        if weather:
+            detail["weather_file"] = "weather.json"
+            sources.add(weather["source"])
         if context:
             detail["context"] = context
             if context.get("terrain"):
@@ -403,9 +424,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         while batch := cursor.fetchmany(256):
             active = [row for row in batch if publishable(row["summary"]) and row["footprint_key"]]
             contexts = read_context(db, [row["event_id"] for row in active], context_version)
+            weather = {row["event_id"]: weather_product(row, publication_year) for row in active}
             tokens = {row["event_id"]: digest([
                 row["sequence"], row["input_digest"], contexts.get(row["event_id"]),
-                publication_year if row["has_meteosat"] else None,
+                publication_year if row["has_meteosat"] else None, weather[row["event_id"]],
             ]) for row in active}
             due, manifests = {}, {}
             if crops:
@@ -464,7 +486,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     if data:
                         files[f"{event_id}/outline.geojson"] = data
                     core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
-                                                    catalog, contexts.get(event_id), used, years, publication_year)
+                                                   catalog, contexts.get(event_id), used, years, publication_year,
+                                                   weather[event_id])
                     links = None
                     if crops and core["tier"] == "large":
                         manifest = crops.update(core, public_shape.bounds, manifest, due.get(event_id))
@@ -473,6 +496,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                             links, optical_sources = crops.publication_assets(event_id, manifest)
                             used.update(optical_sources)
                     files[f"{event_id}/summary.json"] = bounded_summary(core)
+                    if "weather_file" in core["dossier"]:
+                        files[f"{event_id}/weather.json"] = json_bytes(weather[event_id])
                     files[f"{event_id}/association.json"] = json_bytes({
                         "location": location, "recorded_at": utc_text(row["recorded_at"]),
                         "source_keys": sorted({key for key, lon, lat in members.get(event_id, ())
