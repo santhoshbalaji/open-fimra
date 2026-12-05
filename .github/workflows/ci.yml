@@ -94,6 +94,10 @@ jobs:
         env:
           TZ: Asia/Kolkata
         run: make web-test PNPM=pnpm
+      - name: Run web tests in Pacific/Chatham
+        env:
+          TZ: Pacific/Chatham
+        run: make web-test PNPM=pnpm
 
   form-schema:
     name: Form format validators

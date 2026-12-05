@@ -7,7 +7,7 @@ import { AuthService } from '../auth';
 import { stubLayoutApis } from '../overlay-testing';
 import { FormFill } from './form-fill';
 import { explain } from './form-text';
-import { readForm } from '@open-fimra/form-schema/answers';
+import { parseDateTime, readForm } from '@open-fimra/form-schema/answers';
 
 import firstReport from '../../../../packages/form-schema/examples/first-report.json';
 import dispatch from '../../../../packages/form-schema/examples/control-room-dispatch.json';
@@ -75,6 +75,19 @@ describe('Form renderer', () => {
     expect(recorded).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/);
     expect(new Date(recorded).toISOString()).toBe(arrival.toISOString());
     expect(el.querySelector('#field-hours_to_reach')!.textContent?.trim()).toBe('2.5 h');
+  });
+
+  // These times fall in the spring clock-change gaps in Los Angeles and Chatham respectively.
+  it.each(['2026-03-08T02:30', '2026-09-27T03:15'])('keeps the saved instant and input in sync at %s', local => {
+    const resolved = new Date(local);
+    const { el, fixture, component } = render({ initial: { reached_at: resolved.toISOString() } });
+    const reached = el.querySelector<HTMLInputElement>('#field-reached_at')!;
+    reached.value = local;
+    reached.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(parseDateTime(component.values()['reached_at'])).toBe(resolved.getTime());
+    expect(reached.valueAsNumber).toBe(resolved.getTime() - resolved.getTimezoneOffset() * 60_000);
   });
 
   it('shows a question only when its condition holds, and narrows a cascading list', () => {
