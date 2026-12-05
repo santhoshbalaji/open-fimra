@@ -9,8 +9,8 @@ import numpy as np
 from osgeo import gdal, osr
 from shapely.geometry import box
 
-from context_raster import CLASSES, FLAT, METRIC_CRS, TERRAIN_NODATA, spatial_reference, terrain_context
-from context_reference import aggregate_classes, derivatives, write_terrain
+from context_raster import CLASSES, FLAT, METRIC_CRS, SETTLEMENT_NODATA, TERRAIN_NODATA, spatial_reference, terrain_context
+from context_reference import GHSL_NODATA, aggregate_classes, derivatives, write_settlement_mask, write_terrain
 
 
 class ContextReferenceTests(unittest.TestCase):
@@ -62,6 +62,24 @@ class ContextReferenceTests(unittest.TestCase):
             self.assertEqual(band.flat[i], 100)
             self.assertEqual(band.sum(), 100)
         np.testing.assert_array_equal(counts.sum(axis=0), [[100] * 4, [100] * 4, [100, 100, 100, 0]])
+
+    def test_settlement_mask_preserves_threshold_and_nodata_in_clipped_grid(self):
+        inverse = osr.CoordinateTransformation(spatial_reference(METRIC_CRS), spatial_reference(4326))
+        west, south, _ = inverse.TransformPoint(1, -1)
+        east, north, _ = inverse.TransformPoint(499, 199)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settlements.tif"
+            with gdal.GetDriverByName("MEM").Create("", 5, 2, 1, gdal.GDT_UInt16) as native:
+                native.SetSpatialRef(spatial_reference(METRIC_CRS))
+                native.SetGeoTransform((0, 100, 0, 200, 0, -100))
+                native.GetRasterBand(1).SetNoDataValue(GHSL_NODATA)
+                native.WriteArray(np.array([[100, 99, 100, GHSL_NODATA, 100]] * 2, dtype=np.uint16))
+                # Inward snapping leaves one row and drops both outer columns.
+                write_settlement_mask(native, path, (west, south, east, north))
+            with gdal.Open(str(path)) as mask:
+                self.assertEqual(mask.GetGeoTransform(), (100, 100, 0, 100, 0, -100))
+                self.assertEqual(mask.GetRasterBand(1).GetNoDataValue(), SETTLEMENT_NODATA)
+                np.testing.assert_array_equal(mask.ReadAsArray(), [[0, 1, SETTLEMENT_NODATA]])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment,
     fire_map_thresholds, fire_map_threshold_setting, fixed_heat_sites, fire_map_publish_days,
     fire_map_admin_versions, fire_map_admin_days, fire_map_admin_assignments
     TO fimra_public_publisher;
+-- Table grants include the versioned GHSL settlement band added by migration 00073.
 GRANT SELECT ON ingest_runs, detection_footprint_context TO fimra_public_publisher;
 -- Recurrence masks observations in current persistent stationary heat events.
 GRANT SELECT (event_id, current_revision, merged_into) ON fire_events TO fimra_public_publisher;

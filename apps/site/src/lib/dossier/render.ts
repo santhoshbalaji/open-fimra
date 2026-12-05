@@ -219,11 +219,15 @@ function context(event: EventSummary) {
   const panel = section(isHeat(event) ? c.heatContext : c.context, element("p", c.contextLimit));
   const nearby = event.dossier?.fixed_heat;
   const tree = event.dossier?.context?.land_cover_shares?.["10"];
+  const band = event.dossier?.context?.settlement_band;
   const factsList = element("ul", "", "dossier-checklist");
   const rows = [[c.landCover, tree == null ? c.landCoverUnavailable : c.contextTreeCover(percent(tree))],
     [c.localCalendar, c.comparisonUnavailable],
     [c.nearby, c.comparisonUnavailable], [c.earlier, c.comparisonUnavailable],
     [c.fixedHeat, nearby ? `${c.fixedHeatBands[nearby.band]}. ${c.fixedHeatSource}` : c.fixedHeatUnavailable]];
+  if (!isHeat(event) && band && Object.hasOwn(c.settlementBands, band)) {
+    rows.push([c.settlement, `${c.settlementBands[band]}. ${c.settlementSource}`]);
+  }
   for (const [heading, body] of rows) {
     const item = element("li");
     item.append(element("strong", heading), element("p", body));
@@ -264,6 +268,13 @@ function credits(event: EventSummary) {
         [m.disclaimer, item.disclaimer_url], [m.consortium, item.consortium_url]]) {
         if (label && url?.startsWith("https://")) links.append(link(label, url));
       }
+      group.append(links);
+    }
+    if (item.id === "ghsl") {
+      const links = element("div", "", "dossier-links");
+      if (item.citation_url?.startsWith("https://")) links.append(link(c.settlementProduct, item.citation_url));
+      if (item.methodology_url?.startsWith("https://")) links.append(link(c.settlementMethod, item.methodology_url));
+      if (item.license_url?.startsWith("https://")) links.append(link(c.settlementLicence, item.license_url));
       group.append(links);
     }
     panel.append(group);

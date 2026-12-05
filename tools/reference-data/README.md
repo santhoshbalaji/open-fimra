@@ -168,6 +168,65 @@ the archive command with `context --refresh-fixed-heat` to refresh those
 distances using the current catalogue. Proximity describes the reference
 setting around a hotspot.
 
+### Settlement distance bands
+
+Build the next context version from the existing India footprint reference.
+The builder hard-links the immutable terrain and WorldCover rasters on the
+same filesystem and checks them against the original manifest. It writes a
+separate manifest and keeps the original version available.
+
+```sh
+make reference-image
+REFERENCE_IMAGE=open-fimra-reference-tools FIMRA_REFERENCE_ROOT="$FIMRA_REFERENCE_DIR" \
+  CONTEXT_VERSION=india-context-v2 bash tools/reference-data/run.sh context \
+  --base-context-version india-context-v1 --with-settlements
+```
+
+Allow 5 GiB of free scratch space beyond the existing reference. The 1.9 GiB
+source archive and its 1.8 GiB source TIFF coexist briefly during extraction.
+The new 2-bit mask is about 310 MiB before compression for the full
+India envelope. The manifest records the actual compressed size and checksums.
+
+The mask uses JRC GHS-BUILT-S R2023A, epoch 2020, 100 m. Built-up surface can
+represent smaller built-up patches than the 1 km GHS-SMOD population-based
+classification. The 2020 epoch precedes the product's projections. A cell
+qualifies at 100 m² of built-up surface, about one percent of a 100 m cell.
+That building-scale threshold filters out trace estimates. It is an Open FIMRA
+rule for mapped built-up land and can include non-residential buildings.
+[JRC product and citation](https://doi.org/10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA)
+
+The builder clips to the existing India envelope and regrids to the context
+grid using the maximum source value. This preserves small patches and
+approximates their edges at the new grid resolution. The worker measures
+from each footprint to the edge of the nearest qualifying cell, with a local
+ground-scale correction. The publisher uses the lowest band across the
+event's canonical VIIRS footprints. The bands are under 1 km, 1 to under
+2 km, 2 to under 5 km, 5 to under 10 km, and 10 km or more. Kilometre-wide
+bands allow for the grid and the size of the VIIRS footprints. Missing
+footprints, raster gaps, or a search window that extends beyond the raster
+suppress the band if they prevent assigning the event's lowest band.
+Persistent heat dossiers retain their existing context.
+[GHSL methods and validation](https://doi.org/10.1080/17538947.2024.2390454)
+
+On the public data host, use the `public` helper above. Run `public run --rm
+--build public-migrate` for migration `00073`, then apply
+`deploy/compose/public/admin-runtime-grants.sql` as shown above. Set
+`FIMRA_CONTEXT_REFERENCE_VERSION=india-context-v2` and
+`FIMRA_FIRE_SETTLEMENT_BANDS=0` in `PUBLIC_ENV`. Rebuild the enrichment
+service and backfill the new version.
+
+```sh
+public up -d --no-deps --build public-enrichment
+public run --rm --no-deps public-enrichment \
+  python detection_enrichment.py --batch-size 500 context
+```
+
+Once the backfill finishes and the D4 wording is cleared for publication, set
+`FIMRA_FIRE_SETTLEMENT_BANDS=1` on the event publisher and run
+`public up -d --no-deps --build public-publisher`. The next snapshot can
+include the bands and JRC credits. Use `0` and recreate the publisher to
+remove the bands from subsequent snapshots.
+
 ## Public basemap for the site
 
 Serve only the assets from `public/` for a pinned build. The five GeoJSON

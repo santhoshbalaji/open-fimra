@@ -18,7 +18,8 @@ from shapely.geometry import box
 
 from context_raster import (
     CLASSES, CONTEXT_SCHEMA, FLAT, LAND_COVER, METRIC_CRS, TERRAIN, TERRAIN_NODATA,
-    ContextRasters, circular_mean, land_cover_context, spatial_reference, terrain_context,
+    SETTLEMENT_CONTEXT_SCHEMA, SETTLEMENT_NODATA, SETTLEMENTS,
+    ContextRasters, circular_mean, land_cover_context, settlement_band, spatial_reference, terrain_context,
 )
 from detection_context import FixedHeatCatalog, archive_batch, live_batch
 from detection_enrichment import footprint_batch, watch_batches
@@ -37,10 +38,11 @@ def make_raster(path, data, step, *, x=0, y=200, terrain=False):
     return raster
 
 
-def make_reference(root, version, elevation):
+def make_reference(root, version, elevation, *, settlements=False):
     path = root / "context" / version
     path.mkdir(parents=True)
-    (path / "manifest.json").write_text(json.dumps({"version": version, "schema_version": CONTEXT_SCHEMA}))
+    schema = SETTLEMENT_CONTEXT_SCHEMA if settlements else CONTEXT_SCHEMA
+    (path / "manifest.json").write_text(json.dumps({"version": version, "schema_version": schema}))
     projection = osr.CoordinateTransformation(spatial_reference(4326), spatial_reference(METRIC_CRS))
     x, y, _ = projection.TransformPoint(80, 20)
     values = np.empty((3, 25, 25), dtype=np.int16)
@@ -49,6 +51,12 @@ def make_reference(root, version, elevation):
     cover = np.zeros((len(CLASSES), 25, 25), dtype=np.uint16)
     cover[0] = 10_000
     make_raster(path / LAND_COVER, cover, 100, x=x - 1000, y=y + 1000).Close()
+    if settlements:
+        with gdal.GetDriverByName("GTiff").Create(str(path / SETTLEMENTS), 30, 30, 1, gdal.GDT_Byte) as mask:
+            mask.SetGeoTransform((x - 1500, 100, 0, y + 1500, 0, -100))
+            mask.SetSpatialRef(spatial_reference(METRIC_CRS))
+            mask.GetRasterBand(1).SetNoDataValue(SETTLEMENT_NODATA)
+            mask.GetRasterBand(1).WriteArray(np.ones((30, 30), dtype=np.uint8))
 
 
 class ContextSamplingTests(unittest.TestCase):
@@ -91,16 +99,37 @@ class ContextSamplingTests(unittest.TestCase):
             root = Path(directory)
             (root / "current").write_text("unrelated-tree-reference\n")
             make_reference(root, "fixture-v1", 10)
-            make_reference(root, "fixture-v2", 20)
+            make_reference(root, "fixture-v2", 20, settlements=True)
             (root / "context" / "current").symlink_to("fixture-v2")
             with ContextRasters(root, "fixture-v1") as opened:
                 footprint = opened.project(shapely.to_wkb(box(80, 20, 80.001, 20.001)))
                 self.assertEqual(opened.sample(footprint)["elevation_mean_m"], 10)
+                self.assertNotIn("settlement_band", opened.sample(footprint))
+            with ContextRasters(root, "fixture-v2") as opened:
+                self.assertEqual(opened.sample(footprint)["settlement_band"], 0)
             with self.assertRaisesRegex(ValueError, "immutable reference version"):
                 ContextRasters(root, "current")
             (root / "context" / "fixture-v2" / "manifest.json").write_text('{"version":"fixture-v1"}')
             with self.assertRaisesRegex(ValueError, "Unexpected footprint context reference"):
                 ContextRasters(root, "fixture-v2")
+
+    def test_settlement_bands_use_cell_and_footprint_edges(self):
+        with gdal.GetDriverByName("MEM").Create("", 420, 220, 1, gdal.GDT_Byte) as mask:
+            mask.SetGeoTransform((-21000, 100, 0, 11000, 0, -100))
+            band = mask.GetRasterBand(1)
+            band.WriteArray(np.array([[1]], dtype=np.uint8), 210, 110)
+            for gap, expected in ((0, 0), (999, 0), (1000, 1), (2000, 2), (5000, 3), (10000, 4)):
+                footprint = box(100 + gap, -80, 600 + gap, -20)
+                self.assertEqual(settlement_band(mask, footprint, 1, rectangle=True), expected)
+                self.assertEqual(settlement_band(mask, footprint, 1), expected)
+            # A diagonal bound can be within a kilometre while the polygon is farther away.
+            footprint = shapely.Polygon([(100, 1700), (1800, 1700), (1800, -50)])
+            self.assertEqual(settlement_band(mask, footprint, 1), 1)
+            self.assertIsNone(settlement_band(mask, box(20800, -80, 21000, -20), 1, rectangle=True))
+            band.WriteArray(np.array([[SETTLEMENT_NODATA]], dtype=np.uint8), 211, 110)
+            self.assertEqual(settlement_band(mask, box(200, -80, 300, -20), 1, rectangle=True), 0)
+            band.WriteArray(np.array([[SETTLEMENT_NODATA]], dtype=np.uint8), 230, 110)
+            self.assertIsNone(settlement_band(mask, box(2000, -80, 2100, -20), 1, rectangle=True))
 
     def test_live_work_drains_without_idle_wait_after_a_slow_batch(self):
         args = SimpleNamespace(reference_dir="fixture", batch_size=100, admin_version=None,
@@ -132,7 +161,7 @@ class ContextIntegrationTests(unittest.TestCase):
               conn.transaction(force_rollback=True)):
             root = Path(directory)
             for version, elevation in (("fixture-v1", 10), ("fixture-v2", 20)):
-                make_reference(root, version, elevation)
+                make_reference(root, version, elevation, settlements=version == "fixture-v2")
             conn.execute("SELECT ensure_detection_partition(%s)", (when,))
             ids = []
             for source, product, instrument in (
@@ -174,7 +203,7 @@ class ContextIntegrationTests(unittest.TestCase):
 
             rows = conn.execute("""
                 SELECT detection_id, reference_version, elevation_mean_m, fixed_heat_distance_m,
-                       fixed_heat_detector_version, fixed_heat_catalog_sha256
+                       fixed_heat_detector_version, fixed_heat_catalog_sha256, settlement_band
                 FROM detection_footprint_context ORDER BY detection_id, reference_version
             """).fetchall()
             self.assertEqual([(r["detection_id"], r["elevation_mean_m"]) for r in rows],
@@ -182,6 +211,7 @@ class ContextIntegrationTests(unittest.TestCase):
             self.assertTrue(all(r["fixed_heat_distance_m"] > 0 for r in rows))
             self.assertTrue(all(r["fixed_heat_detector_version"] == "fixed-heat-v1" for r in rows))
             self.assertTrue(all(r["fixed_heat_catalog_sha256"] == catalog.digest for r in rows))
+            self.assertEqual([r["settlement_band"] for r in rows], [None, 0] * 3)
 
             conn.execute("UPDATE fixed_heat_sites SET review_status = 'confirmed'")
             refreshed = FixedHeatCatalog(conn)

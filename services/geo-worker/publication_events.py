@@ -23,7 +23,8 @@ from publication_dossier import (
 )
 from publication_files import digest, read_json, sync, sync_tree
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
-from publication_rights import CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GIBS_SOURCE, era5_land_credit, event_credits
+from publication_rights import (CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GHSL_SOURCE, GIBS_SOURCE,
+                                era5_land_credit, event_credits)
 from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
@@ -345,6 +346,8 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
             detail["context"] = context
             if context.get("terrain"):
                 sources.add("glo90")
+            if context.get("settlement_band"):
+                sources.add(GHSL_SOURCE["id"])
         if row["passes"] and core["tier"] != "sighting":
             detail["passes"] = pass_series(row["passes"], core["pass_count_by_sensor"].get("VIIRS", 0), mask, fixed)
         if row["first_footprint"]:
@@ -413,7 +416,7 @@ def event_token(core_token, manifest, crops):
 
 
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
-               crops=None, prior_crops=None):
+               crops=None, prior_crops=None, settlement_bands=False):
     public, cached, merged, aliases = {}, {}, {}, {}
     recent, sources, sentinel_years = [], set(), set()
     public_aliases = {}
@@ -423,7 +426,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         cursor.execute(EVENT_ROWS + order)
         while batch := cursor.fetchmany(256):
             active = [row for row in batch if publishable(row["summary"]) and row["footprint_key"]]
-            contexts = read_context(db, [row["event_id"] for row in active], context_version)
+            contexts = read_context(
+                db, [row["event_id"] for row in active], context_version, settlement_bands=settlement_bands,
+                heat_ids={row["event_id"] for row in active if row["summary"]["tier"] == HEAT},
+            )
             weather = {row["event_id"]: weather_product(row, publication_year) for row in active}
             tokens = {row["event_id"]: digest([
                 row["sequence"], row["input_digest"], contexts.get(row["event_id"]),
@@ -534,12 +540,15 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
 
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
-                 crops=None):
+                 crops=None, settlement_bands=False):
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
-    policy = digest([SCHEMA, DETAIL_VERSION, ASSOCIATION_VERSION, IMAGERY_POLICY_VERSION,
-                     policy, context_version, catalog.digest.hex()])
+    policy_inputs = [SCHEMA, DETAIL_VERSION, ASSOCIATION_VERSION, IMAGERY_POLICY_VERSION,
+                     policy, context_version, catalog.digest.hex()]
+    if settlement_bands:
+        policy_inputs.append("settlement_bands")
+    policy = digest(policy_inputs)
     cache, prior_crops = {}, {}
     if previous:
         state = read_json(versions / previous / "events/.refs.json")
@@ -552,7 +561,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         objects = EventObjects(versions, Path(directory))
         public, current, aliases, recent, sources, sentinel_years = event_rows(
             db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
-            crops, prior_crops)
+            crops, prior_crops, settlement_bands)
         files = dict(id_shards(public))
         files["listing.json"] = listing(recent, 128, LISTING_BYTES)
         files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)

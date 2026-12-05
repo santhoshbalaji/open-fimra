@@ -353,6 +353,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
                 context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
                 publication_year=cutoff.year, crops=crops,
+                settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)

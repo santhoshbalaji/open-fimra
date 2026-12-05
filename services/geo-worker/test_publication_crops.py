@@ -183,7 +183,7 @@ class OpticalTests(unittest.TestCase):
 
             with (
                 crop_publication(root, NOW, (8192, 4096, 2)) as storage,
-                patch.multiple("publication_events", read_context=lambda *_: {}, member_keys=lambda *_: {},
+                patch.multiple("publication_events", read_context=lambda *_, **__: {}, member_keys=lambda *_: {},
                                read_detail_rows=lambda _, ids: dict.fromkeys(ids, details),
                                read_footprints=lambda *_: {"fixture": box(*GRID.bounds).wkb}),
                 patch.object(OpticalSource, "candidates", side_effect=[[scene], []]) as catalogue,

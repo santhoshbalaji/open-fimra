@@ -109,6 +109,21 @@ TERRAIN_SOURCE = {
     "use": "Elevation, slope and aspect sampled at satellite footprints",
 }
 
+GHSL_SOURCE = {
+    "id": "ghsl", "dataset": "Global Human Settlement Layer (GHSL)",
+    "terms": LICENSE, "license_url": CC_BY,
+    "url": "https://human-settlement.emergency.copernicus.eu/ghs_buS2023.php",
+    "citation_url": "https://doi.org/10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA",
+    "methodology_url": "https://doi.org/10.1080/17538947.2024.2390454",
+    "credit": (
+        "© European Union. GHS-BUILT-S R2023A by Martino Pesaresi and Panagiotis Politis (2023), "
+        "European Commission, Joint Research Centre (JRC). CC BY 4.0. "
+        "Open FIMRA clipped, regridded and thresholded the built-up surface to derive distance bands."
+        " The GHSL methods and validation are described by Pesaresi et al. (2024), International Journal of Digital Earth."
+    ),
+    "use": "Distance bands from VIIRS footprints to mapped built-up cells.",
+}
+
 GIBS_SOURCE = {
     "id": "nasa_gibs", "dataset": "NASA Global Imagery Browse Services (GIBS)",
     "terms": "Open with acknowledgement",
@@ -186,6 +201,8 @@ def event_credits(sources, sentinel_years, publication_year):
         }
         for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE, CLOUD_MASK_SOURCE] if item["id"] in sources
     ]
+    if GHSL_SOURCE["id"] in sources:
+        credits.append(GHSL_SOURCE)
     if GFS_SOURCE["id"] in sources:
         credits.append(GFS_SOURCE)
     if ERA5_LAND_SOURCE["id"] in sources:
@@ -231,7 +248,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
             item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
         upstream.append(item)
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
-    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE, GFS_SOURCE,
+    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE, GHSL_SOURCE, GFS_SOURCE,
                                       SENTINEL_CROP_SOURCE, LANDSAT_SOURCE) if item["id"] in (event_sources or ()))
     if ERA5_LAND_SOURCE["id"] in (event_sources or ()):
         upstream.append(dict(ERA5_LAND_SOURCE, credit=era5_land_credit(publication_year or datetime.now(UTC).year)))

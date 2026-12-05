@@ -1,22 +1,26 @@
-"""Build immutable, private terrain and WorldCover footprint references."""
+"""Build immutable, private reference rasters for detection footprints."""
 
 import argparse
 import json
 import math
 from pathlib import Path
 import platform
+import shutil
 import tempfile
 import time
+from zipfile import ZipFile
 
 import numpy as np
 from osgeo import gdal, osr
 
 from context_raster import (
     CLASSES, CONTEXT_SCHEMA, FLAT, FLAT_SLOPE, FRACTION_SCALE, LAND_COVER, METRIC_CRS,
-    TERRAIN, TERRAIN_NODATA, east_ground_scale, spatial_reference,
+    SETTLEMENT_CONTEXT_SCHEMA, SETTLEMENT_NODATA, SETTLEMENT_STEP, SETTLEMENTS,
+    TERRAIN, TERRAIN_NODATA, context_path, east_ground_scale, spatial_reference,
 )
+from publication_rights import GHSL_SOURCE
 from reference import coverage, output_root, version_name, write_json
-from sources import fingerprint, now
+from sources import download, fingerprint, now
 from terrain_dem import BUCKET, DEM_CREDIT, DEM_LICENCE, DEM_NOTICE, dem_tiles, tile_inventory as dem_inventory
 from tree_cover import ATTRIBUTION, GRID, downloaded_tiles, grid_extent, tile_inventory
 
@@ -24,6 +28,12 @@ DEM_SOURCE = "https://copernicus-dem-30m.s3.amazonaws.com/readme.html"
 TILED = ["TILED=YES", "COMPRESS=ZSTD", "ZSTD_LEVEL=3", "PREDICTOR=2", "SPARSE_OK=YES", "BIGTIFF=YES"]
 SAMPLING_TILES = TILED + ["BLOCKXSIZE=128", "BLOCKYSIZE=128"]
 BLOCK = 512
+GHSL_PRODUCT = "GHS_BUILT_S_E2020_GLOBE_R2023A_54009_100"
+GHSL_RELEASE = f"{GHSL_PRODUCT}_V1_0"
+GHSL_ARCHIVE = ("https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_GLOBE_R2023A/"
+                f"{GHSL_PRODUCT}/V1-0/{GHSL_RELEASE}.zip")
+GHSL_MIN_BUILT_M2 = 100
+GHSL_NODATA = 65535
 
 
 def metric_extent(bounds, step, *, inward=False):
@@ -158,12 +168,58 @@ def write_land_cover(path, bounds, scratch):
     }
 
 
-def build(root, version, terrain_version, bounds=None):
-    start = time.monotonic()
-    relief = root / "terrain" / terrain_version / "manifest.json"
-    source = json.loads(relief.read_text())
+def write_settlement_mask(native, path, bounds):
+    step = SETTLEMENT_STEP
+    options = ["TILED=YES", "COMPRESS=ZSTD", "ZSTD_LEVEL=3", "BLOCKXSIZE=128", "BLOCKYSIZE=128", "NBITS=2"]
+    # Max preserves qualifying native cells when the source and target grids
+    # do not line up. The result is an outward approximation of their edges.
+    with gdal.Warp("", native, format="VRT", dstSRS=f"EPSG:{METRIC_CRS}",
+                   outputBounds=metric_extent(bounds, step, inward=True), xRes=step, yRes=step,
+                   srcNodata=GHSL_NODATA, dstNodata=GHSL_NODATA, resampleAlg="max",
+                   warpMemoryLimit=64, overviewLevel="NONE") as projected:
+        width, height = projected.RasterXSize, projected.RasterYSize
+        with gdal.GetDriverByName("GTiff").Create(str(path), width, height, 1, gdal.GDT_Byte, options=options) as target:
+            target.SetGeoTransform(projected.GetGeoTransform())
+            target.SetSpatialRef(projected.GetSpatialRef())
+            target.SetMetadataItem("ATTRIBUTION", GHSL_SOURCE["credit"])
+            band = target.GetRasterBand(1)
+            band.SetNoDataValue(SETTLEMENT_NODATA)
+            band.SetDescription("Built-up surface threshold mask (0 below threshold, 1 at or above, 3 unknown)")
+            for row in range(0, height, BLOCK):
+                for col in range(0, width, BLOCK):
+                    values = projected.ReadAsArray(col, row, min(BLOCK, width - col), min(BLOCK, height - row))
+                    mask = np.where(values == GHSL_NODATA, SETTLEMENT_NODATA, values >= GHSL_MIN_BUILT_M2)
+                    band.WriteArray(mask.astype(np.uint8), col, row)
+
+
+def write_settlements(path, bounds, scratch):
+    archive_path = scratch / "ghsl.zip"
+    print(f"Downloading {GHSL_RELEASE}", flush=True)
+    source = download(GHSL_ARCHIVE, archive_path, 3 * 1024**3)
+    raster_path = scratch / f"{GHSL_RELEASE}.tif"
+    with ZipFile(archive_path) as archive:
+        member, = [entry for entry in archive.infolist() if Path(entry.filename).name == raster_path.name]
+        with archive.open(member) as stream, raster_path.open("wb") as output:
+            shutil.copyfileobj(stream, output, length=1024**2)
+    archive_path.unlink()
+    with gdal.Open(str(raster_path)) as native:
+        band = native.GetRasterBand(1)
+        _, dx, rx, _, ry, dy = native.GetGeoTransform()
+        if (native.RasterCount, dx, rx, ry, dy, band.DataType, band.GetNoDataValue()) != (
+            1, 100, 0, 0, -100, gdal.GDT_UInt16, GHSL_NODATA,
+        ) or native.GetSpatialRef().GetAttrValue("PROJECTION") != "Mollweide":
+            raise ValueError(f"Unexpected GHSL source grid: {GHSL_RELEASE}")
+        print("Clipping and thresholding the GHSL built-up surface", flush=True)
+        write_settlement_mask(native, path, bounds)
+    return GHSL_SOURCE | {
+        "release": GHSL_RELEASE, "epoch": 2020, "inputs": [source],
+        "grid_metres": SETTLEMENT_STEP, "threshold_built_m2": GHSL_MIN_BUILT_M2,
+        "method": "Clip and regrid 100 m built-up surface using maximum resampling, then threshold to a 2-bit mask",
+    }
+
+
+def write_base_layers(root, stage, scratch, terrain_version, bounds, relief, source):
     inventory_bounds = tuple(source["bounds_wgs84"])
-    bounds = bounds or inventory_bounds
     if source["version"] != terrain_version or source["dem"]["bucket"] != BUCKET:
         raise ValueError(f"Unexpected GLO-90 relief manifest: {relief}")
     if any((bounds[0] < inventory_bounds[0], bounds[1] < inventory_bounds[1],
@@ -173,39 +229,67 @@ def build(root, version, terrain_version, bounds=None):
     index, names = dem_inventory(cache, inventory_bounds)
     if len(names) != source["dem"]["tile_count"]:
         raise ValueError("The Copernicus index no longer matches the relief manifest's tile count")
+    tiles = dem_tiles(cache, bounds)
+    vrt = scratch / "dem.vrt"
+    print("Mosaicking GLO-90 and computing metric terrain derivatives", flush=True)
+    with gdal.BuildVRT(str(vrt), [str(tile) for tile in tiles], VRTNodata=TERRAIN_NODATA) as dem:
+        write_terrain(dem, stage / TERRAIN, bounds)
+    worldcover = write_land_cover(stage / LAND_COVER, bounds, scratch)
+    return {
+        "terrain": {
+            "title": source["dem"]["release"], "source": DEM_SOURCE, "bucket": BUCKET,
+            "license": "Copernicus DEM GLO-30/GLO-90 licence", "license_url": DEM_LICENCE,
+            "attribution": DEM_CREDIT, "notice": DEM_NOTICE,
+            "relief_manifest": {"version": terrain_version, **fingerprint(relief)},
+            "tile_index": {"url": f"{BUCKET}/tileList.txt", **fingerprint(index)},
+            "inputs": [{"url": f"{BUCKET}/{tile.stem}/{tile.name}", **fingerprint(tile)} for tile in tiles],
+            "vertical_datum": "EGM2008", "grid_metres": 90, "flat_below_degrees": FLAT_SLOPE,
+            "method": "Mosaic first, then bilinear resampling and Horn 3 × 3 with local ground scale",
+        },
+        "worldcover": worldcover,
+    }
+
+
+def build(root, version, terrain_version, bounds=None, *, settlements=False, base_version=None):
+    start = time.monotonic()
+    if base_version:
+        base_path, base = context_path(root, base_version)
+        if bounds and bounds != tuple(base["bounds_wgs84"]):
+            raise ValueError("The copied terrain and land cover must use the base context bounds")
+        bounds = tuple(base["bounds_wgs84"])
+    else:
+        relief = root / "terrain" / terrain_version / "manifest.json"
+        source = json.loads(relief.read_text())
+        bounds = bounds or tuple(source["bounds_wgs84"])
     destination = root / "context" / version
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.is_symlink():
         raise ValueError(f"Footprint context reference already exists: {destination}")
-    tiles = dem_tiles(cache, bounds)
     with tempfile.TemporaryDirectory(prefix=f".{version}-", dir=destination.parent) as temporary:
         stage = Path(temporary) / version
         stage.mkdir()
         scratch = Path(temporary) / "scratch"
         scratch.mkdir()
-        vrt = scratch / "dem.vrt"
-        print("Mosaicking GLO-90 and computing metric terrain derivatives", flush=True)
-        with gdal.BuildVRT(str(vrt), [str(tile) for tile in tiles], VRTNodata=TERRAIN_NODATA) as dem:
-            write_terrain(dem, stage / TERRAIN, bounds)
-        worldcover = write_land_cover(stage / LAND_COVER, bounds, scratch)
+        if base_version:
+            for name in (TERRAIN, LAND_COVER):
+                (stage / name).hardlink_to(base_path / name)
+            layers = {key: base[key] for key in ("terrain", "worldcover")}
+            layers["base_context"] = {"version": base_version, **fingerprint(base_path / "manifest.json")}
+        else:
+            layers = write_base_layers(root, stage, scratch, terrain_version, bounds, relief, source)
+        if settlements:
+            layers["ghsl"] = write_settlements(stage / SETTLEMENTS, bounds, scratch)
+        files = {path.name: fingerprint(path) for path in sorted(stage.iterdir())}
+        if base_version and any(files[name] != base["files"][name] for name in (TERRAIN, LAND_COVER)):
+            raise ValueError(f"Base footprint context rasters do not match the manifest: {base_path}")
         manifest = {
-            "schema_version": CONTEXT_SCHEMA, "version": version, "built_at": now(), "bounds_wgs84": bounds,
+            "schema_version": SETTLEMENT_CONTEXT_SCHEMA if settlements else CONTEXT_SCHEMA,
+            "version": version, "built_at": now(), "bounds_wgs84": bounds,
             "projection": f"EPSG:{METRIC_CRS}",
             "tools": {"python": platform.python_version(), "gdal": gdal.VersionInfo("RELEASE_NAME"),
                       "proj": [osr.GetPROJVersionMajor(), osr.GetPROJVersionMinor(), osr.GetPROJVersionMicro()],
                       "numpy": np.__version__},
-            "terrain": {
-                "title": source["dem"]["release"], "source": DEM_SOURCE, "bucket": BUCKET,
-                "license": "Copernicus DEM GLO-30/GLO-90 licence", "license_url": DEM_LICENCE,
-                "attribution": DEM_CREDIT, "notice": DEM_NOTICE,
-                "relief_manifest": {"version": terrain_version, **fingerprint(relief)},
-                "tile_index": {"url": f"{BUCKET}/tileList.txt", **fingerprint(index)},
-                "inputs": [{"url": f"{BUCKET}/{tile.stem}/{tile.name}", **fingerprint(tile)} for tile in tiles],
-                "vertical_datum": "EGM2008", "grid_metres": 90, "flat_below_degrees": FLAT_SLOPE,
-                "method": "Mosaic first, then bilinear resampling and Horn 3 × 3 with local ground scale",
-            },
-            "worldcover": worldcover,
-            "files": {path.name: fingerprint(path) for path in sorted(stage.iterdir())},
+            **layers, "files": files,
             "elapsed_seconds": round(time.monotonic() - start, 2),
         }
         write_json(stage / "manifest.json", manifest)
@@ -218,13 +302,16 @@ def main():
     parser.add_argument("--version", type=version_name, required=True)
     parser.add_argument("--terrain-version", type=version_name, default="india-v1")
     parser.add_argument("--bounds", type=coverage, help="build a pilot within the relief manifest's bounds")
+    parser.add_argument("--with-settlements", action="store_true", help="add the GHSL settlement mask")
+    parser.add_argument("--base-context-version", type=version_name, help="reuse terrain and land cover from this build")
     args = parser.parse_args()
     gdal.UseExceptions()
     osr.UseExceptions()
     gdal.SetCacheMax(128 * 1024**2)
     for key, value in (("GDAL_NUM_THREADS", "1"), ("VRT_NUM_THREADS", "1"), ("PROJ_NETWORK", "OFF")):
         gdal.SetConfigOption(key, value)
-    build(output_root(), args.version, args.terrain_version, args.bounds)
+    build(output_root(), args.version, args.terrain_version, args.bounds,
+          settlements=args.with_settlements, base_version=args.base_context_version)
 
 
 if __name__ == "__main__":
