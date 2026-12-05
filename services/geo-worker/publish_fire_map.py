@@ -18,6 +18,7 @@ from psycopg.rows import dict_row
 from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
 from publication_areas import AREA_SCHEMA, place_registry, write_areas
+from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
 from publication_events import build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
@@ -213,7 +214,7 @@ def retained_versions(root, latest, keep):
     return retained
 
 
-def prune(root, latest, keep):
+def prune(root, latest, keep, crops=None):
     versions = root / "v"
     retained = retained_versions(root, latest, keep)
     paths = set()
@@ -240,6 +241,12 @@ def prune(root, latest, keep):
                     shutil.rmtree(path)
             if not any(period.iterdir()):
                 period.rmdir()
+
+    # Existing snapshot and change-feed retention controls the public hard
+    # links. Assets with only the private pool link are now unreferenced.
+    count, size = prune_crop_pool(root / ".publisher")
+    if crops:
+        crops.health(count, size)
 
 
 def event_pointer_alias(root, enabled):
@@ -269,7 +276,7 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 
 
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
-            enabled_sources=None, admin_source_version=None, publish_events=False):
+            enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None):
     with publisher_lock(root), db.transaction(), ExitStack() as stack:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
@@ -337,13 +344,15 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
         sentinel_years.update(int(year) for (year,) in area_cache.execute(
             "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
-        event_pointer, event_sources, feed_release = None, None, None
+        event_pointer, event_sources, feed_release, crops = None, None, None, None
+        if publish_events and crop_options:
+            crops = stack.enter_context(crop_publication(work, cutoff, crop_options))
         if publish_events:
             state_data["agency_observations"] = 1
             catalogue, event_pointer, event_sources, event_years = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
                 context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
-                publication_year=cutoff.year,
+                publication_year=cutoff.year, crops=crops,
                 settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
             )
             state_data["event_catalogue"] = catalogue
@@ -355,7 +364,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
             promote_feed(root, feed_release)
-            prune(root, previous, keep)
+            prune(root, previous, keep, crops)
             return previous
         version = cutoff.strftime("%Y%m%dT%H%M%SZ") + "-" + digest([cycle, previous])[:20]
 
@@ -457,7 +466,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         if publish_events:
             event_pointer_alias(root, True)
         promote_feed(root, feed_release)
-        prune(root, version, keep)
+        prune(root, version, keep, crops)
         return version
 
 
@@ -493,6 +502,14 @@ def main():
     admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
     publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
 
+    crop_options = None
+    if publish_events and os.environ.get("FIMRA_FIRE_IMAGERY_CROPS", "0") == "1":
+        crop_options = (
+            env_number("FIMRA_FIRE_IMAGERY_CROPS_BUDGET_BYTES", DEFAULT_TOTAL, 1, 1024**4),
+            env_number("FIMRA_FIRE_IMAGERY_CROPS_EVENT_BYTES", DEFAULT_EVENT, 1, 1024**2),
+            env_number("FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE", DEFAULT_PER_CYCLE, 1, 20),
+        )
+
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
         started = time.monotonic()
@@ -500,7 +517,10 @@ def main():
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
                                   enabled_sources=enabled_sources, admin_source_version=admin_source_version,
-                                  publish_events=publish_events)
+                                  publish_events=publish_events, crop_options=crop_options)
+            if crop_options:
+                imagery_health = read_json(root / ".publisher" / "imagery-health.json")
+                print(f"Fire Map imagery storage {compact(imagery_health)}", flush=True)
             print(f"Fire Map {version} ready in {time.monotonic() - started:.1f}s", flush=True)
         except (psycopg.Error, OSError, ValueError, RuntimeError) as error:
             # Connection errors may include configuration details. Log only

@@ -104,6 +104,7 @@ export interface Detail {
   weather?: Weather;
   weather_file?: string;
   imagery?: Imagery;
+  optical_imagery?: string;
   history: { revision: number; reason: Revision; recorded_at: string }[];
   credits: Credit[];
 }

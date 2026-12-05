@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -17,6 +18,33 @@ async function write(dir, path, data) {
   const file = join(dir, path);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify(data));
+}
+
+
+// Synthetic true-colour fixtures with a transparent corner and a changed patch.
+const opticalImages = [
+  "UklGRsQAAABXRUJQVlA4WAoAAAAQAAAAFwAADwAAQUxQSCEAAAABDzD/ERFCTdtI0kJfaAvlIFz5n+tjENH/DJKi0Rkcng8AVlA4IHwAAADwBACdASoYABAAPpE4l0eloyIhMAgAsBIJY12bY5Qb/9UDj/XW+5QQ5Vgu/8CupAAA/uxokBz3DHOf3N3nYYzT5Yw0pR9U/i9VgU/2l2tTXCUQ4xndNpB8G9aMHbO9Reikkwr0U2ZGtVcFgO4AEAhyayBxQScIJBBVAAAA",
+  "UklGRs4AAABXRUJQVlA4WAoAAAAQAAAAFwAADwAAQUxQSCEAAAABDzD/ERFCTdtI0kJfaAvlIFz5n+tjENH/DJKi0Rkcng8AVlA4IIYAAACQBACdASoYABAAPpE6l0eloyIhMAgAsBIJZF2G18CrNsBHf119/qkTxWeG6gAA/u1mwEqsSkIdVajHpvn4eReyxDDbgybJMnkU6m+XrPb++Xr+qlX2BaHU9VdYoKTPw+ul7uBISsI4Z1P+EQwUkZUZvXAVXWv3QjX69/sY/d7/5fY6oGAAAA==",
+].map(image => Buffer.from(image, "base64"));
+
+async function opticalFixture(dir, path, dates, geometry) {
+  const folder = join(dir, path, "imagery");
+  await mkdir(folder, { recursive: true });
+  async function asset(data, extension) {
+    const name = createHash("sha256").update(data).digest("hex") + extension;
+    await writeFile(join(folder, name), data);
+    return name;
+  }
+  const image = async (index) => ({
+    file: await asset(opticalImages[index], ".webp"), collection: "sentinel-2-c1-l2a",
+    acquired_at: dates[index], clear_share: .9,
+    credit: "Contains modified Copernicus Sentinel data 2026.",
+  });
+  const outline = await asset(JSON.stringify({ type: "GeometryCollection", geometries: [geometry] }), ".geojson");
+  const manifest = { schema_version: 1, width: 24, height: 16, bounds: [78.31, 22.42, 78.44, 22.49],
+    crops: { before: await image(0), after: await image(1) },
+    burn_scar: { file: outline, clear_overlap: .86 } };
+  return "imagery/" + await asset(JSON.stringify(manifest), ".json");
 }
 
 export async function buildDossiers(dir) {
@@ -125,7 +153,10 @@ export async function buildDossiers(dir) {
         credits: [{ dataset: "NOAA JPSS VIIRS Enterprise Active Fire", credit: "NOAA/NESDIS via NOAA Open Data Dissemination (NODD)." }],
       },
     };
-    if (tier === "large") summary.dossier.credits.push(meteosatCredit);
+    if (tier === "large") {
+      summary.dossier.credits.push(meteosatCredit);
+      summary.dossier.optical_imagery = await opticalFixture(dir, path, [date(6), date(13)], outline(.025));
+    }
     if (name === "large") summary.dossier.credits.push({
       id: "ghsl", dataset: "Global Human Settlement Layer (GHSL)",
       credit: "© European Union. GHS-BUILT-S R2023A, European Commission, Joint Research Centre (JRC).",
