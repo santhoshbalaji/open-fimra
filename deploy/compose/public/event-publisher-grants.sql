@@ -9,3 +9,4 @@ GRANT SELECT (predecessor_id, predecessor_revision, successor_id, relation)
 GRANT SELECT (event_id, detection_id, observed_at) ON fire_event_members TO fimra_public_publisher;
 GRANT SELECT ON fire_event_products, fire_event_pass_metrics TO fimra_public_publisher;
 GRANT SELECT (event_id, revision, summary) ON fire_event_weather, fire_event_era5_weather TO fimra_public_publisher;
+GRANT SELECT ON fire_event_publication_changes, fire_context_publication_changes TO fimra_public_publisher;

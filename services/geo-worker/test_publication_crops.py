@@ -15,11 +15,12 @@ from PIL import Image
 from shapely import STRtree, box
 
 from context_raster import spatial_reference
+from publication_event_inputs import CANDIDATE_ROWS
 from publication_crops import crop_publication, prune_crop_pool
 from publication_events import EventObjects, event_rows
 from publication_files import read_json
 from publication_optical import LANDSAT, SENTINEL, Grid, OpticalSource, Sample, aligned_window, burn_scar, qa_mask, webp
-from test_publication_events import identity, summary
+from test_publication_events import event_query_fixture, identity, summary
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
 GRID = Grid((78.12, 21.12, 78.13, 21.13), 12, 12)
@@ -158,7 +159,6 @@ class OpticalTests(unittest.TestCase):
                      era5_weather=None, gfs_weather=None, recorded_at=NOW) for i, (event_id, core) in enumerate(zip(ids, summaries))]
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
         db = MagicMock()
-        cursor = db.cursor.return_value.__enter__.return_value
         scene = {"collection": SENTINEL, "id": "synthetic-pre", "properties": {
             "s2:processing_baseline": "05.11", "datetime": "2026-05-24T03:00:00Z",
         }}
@@ -175,11 +175,11 @@ class OpticalTests(unittest.TestCase):
             objects = EventObjects(versions, stage)
 
             def run(crops=None, prior=None):
-                cursor.fetchmany.side_effect = [rows, []]
-                result = event_rows(db, {"current": prior or {}}, box(78, 21, 79, 22), STRtree([]), None,
+                event_query_fixture(db, rows)
+                result = event_rows(db, prior or {}, box(78, 21, 79, 22), STRtree([]), None,
                                     objects, NOW, None, NOW.year, crops=crops)
                 objects.commit()
-                return result[:2]
+                return result[0], {"current": result[1], **result[8]}
 
             def detail(event_id, public):
                 return read_json(versions / public[event_id] / "events" / event_id / "summary.json")["dossier"]
@@ -199,6 +199,9 @@ class OpticalTests(unittest.TestCase):
                 imagery = detail(ids[0], public)["optical_imagery"]
                 self.assertTrue((versions / public[ids[0]] / "events" / ids[0] / imagery).is_file())
                 self.assertNotIn("optical_imagery", detail(ids[2], public))
+                db.reset_mock()
                 public, _ = run(prior=prior)
                 self.assertNotIn("optical_imagery", detail(ids[0], public))
+                reads = [call.args[1][0] for call in db.execute.call_args_list if call.args[0] == CANDIDATE_ROWS]
+                self.assertEqual(reads, [[ids[0]]])
                 self.assertEqual(catalogue.call_count, 2)
