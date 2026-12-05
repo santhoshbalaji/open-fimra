@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from shapely import Point, Polygon, STRtree, box
 from shapely.geometry import shape
 
+import publication_events as events
 import publish_fire_map as publisher
 import test_publish_fire_map as base
 from fire_clusters import VERSION
@@ -76,6 +77,110 @@ def resolve(root, pointer, event_id):
             key = shard["ids"].get(event_id)
             return root / "v" / key / "events" / event_id / "summary.json" if key else None
     raise AssertionError("ID index did not end in a leaf")
+
+
+class EventRebuildTests(unittest.TestCase):
+    def setUp(self):
+        storage = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(storage)
+        (self.root / ".publisher").mkdir()
+        self.db = MagicMock()
+        self.db.execute.return_value.fetchall.return_value = []
+        self.cursor = self.db.cursor.return_value.__enter__.return_value
+
+    def rebuild(self, rows, previous=None, *, limit=1, context=None):
+        self.cursor.fetchmany.side_effect = [rows, []]
+        shape = box(77.11, 22.12, 77.12, 22.13)
+        details = dict(history=[], progression=None, passes=[], first_footprint=None)
+        def read_context(_, ids, *_args, **_options):
+            return dict.fromkeys(ids, {"sampling_version": context, "terrain": {"elevation_m": [10, 20]}}) if context else {}
+
+        with (
+            patch.multiple(events, read_context=read_context, member_keys=lambda *_: {},
+                           read_detail_rows=lambda _, ids: dict.fromkeys(ids, details),
+                           read_footprints=lambda *_: {"inside": shape.wkb, "outside": box(0, 0, 1, 1).wkb}),
+            patch.object(events, "event_detail", wraps=events.event_detail) as render,
+        ):
+            catalogue, pointer, sources, _, progress = events.build_events(
+                self.db, self.root, NOW, MASK, [], POLICY, previous, context_version=context, limit=limit)
+        return catalogue, {"events": pointer}, sources, progress, render.call_count
+
+    def ledger_rows(self):
+        return [dict(event_id=identity(2100 + n)[0], revision=1, sequence=n + 1, reason="initial",
+                     summary=summary(last_seen=(NOW - timedelta(hours=n + 1)).isoformat()), merged_into=None,
+                     parameter_version=VERSION, footprint_key="inside", alias_footprint=None, input_digest=None,
+                     era5_weather=None, gfs_weather=None, has_meteosat=False, recorded_at=STAMP)
+                for n in range(3)]
+
+    def test_first_build_resumes_from_refs_and_preserves_steady_state(self):
+        rows = self.ledger_rows()
+        row_ids = [row["event_id"] for row in rows]
+        previous = None
+        for count in range(1, 4):
+            previous, pointer, _, progress, rendered = self.rebuild(rows, previous)
+            self.assertEqual((progress, rendered), ((count, 3), 1))
+            self.assertEqual([resolve(self.root, pointer, event_id) is not None for event_id in row_ids],
+                             [index < count for index in range(3)])
+            for name in ("listing", "home"):
+                items = read_json(self.root / pointer["events"][name])["items"]
+                self.assertEqual([item["id"] for item in items], row_ids[:count])
+        catalogue, steady, _, progress, rendered = self.rebuild(rows, previous)
+        self.assertEqual((catalogue, steady, progress, rendered), (previous, pointer, (3, 3), 0))
+        self.assertEqual(self.rebuild(rows, limit=3)[0], catalogue)
+
+    def test_policy_rebuild_keeps_carried_objects_listings_and_credits(self):
+        rows = self.ledger_rows()
+        row_ids = [row["event_id"] for row in rows]
+        previous, original, _, _, _ = self.rebuild(rows, limit=3, context="synthetic-v1")
+        old_files = [resolve(self.root, original, event_id) for event_id in row_ids]
+        rows[-1] = dict(rows[-1], sequence=4, revision=2, reason="correction",
+                        summary={**rows[-1]["summary"], "district_name": "New Demo District"})
+        for count in range(1, 4):
+            previous, pointer, sources, progress, rendered = self.rebuild(rows, previous, context="synthetic-v2")
+            self.assertEqual((progress, rendered), ((count, 3), 1))
+            self.assertIn("glo90", sources)
+            for index, event_id in enumerate(row_ids):
+                path = resolve(self.root, pointer, event_id)
+                expected = "synthetic-v2" if index < count else "synthetic-v1"
+                self.assertEqual(read_json(path)["dossier"]["context"]["sampling_version"], expected)
+                self.assertEqual(path == old_files[index], index >= count)
+            for name in ("listing", "home"):
+                items = read_json(self.root / pointer["events"][name])["items"]
+                self.assertEqual([item["id"] for item in items], row_ids)
+                self.assertEqual(items[-1]["district_name"], "New Demo District" if count == 3 else "Demo District")
+        self.assertEqual(self.rebuild(rows, previous, context="synthetic-v2")[-1], 0)
+
+    def test_scoped_out_event_does_not_take_a_slot_again(self):
+        rows = self.ledger_rows()[:2]
+        rows[0]["footprint_key"] = "outside"
+        first, _, _, progress, rendered = self.rebuild(rows)
+        self.assertEqual((progress, rendered), ((0, 1), 0))
+        second, pointer, _, progress, rendered = self.rebuild(rows, first)
+        self.assertEqual((progress, rendered), ((1, 1), 1))
+        self.assertIsNone(resolve(self.root, pointer, rows[0]["event_id"]))
+        self.assertEqual(self.rebuild(rows, second)[0], second)
+
+    def test_merge_waits_for_the_survivor_and_a_render_slot(self):
+        newer, target, predecessor = self.ledger_rows()
+        old_id = predecessor["event_id"]
+        previous, pointer, _, _, _ = self.rebuild([predecessor])
+        old_page = resolve(self.root, pointer, old_id)
+        merged = dict(predecessor, revision=2, sequence=4, merged_into=target["event_id"],
+                      alias_footprint="inside", summary={"lineage_state": "merged"})
+        for _ in range(2):
+            previous, pointer, _, _, rendered = self.rebuild([newer, target, merged], previous)
+            self.assertEqual(rendered, 1)
+            self.assertEqual(resolve(self.root, pointer, old_id), old_page)
+        _, pointer, _, progress, rendered = self.rebuild([newer, target, merged], previous)
+        self.assertEqual((progress, rendered), ((3, 3), 0))
+        self.assertEqual(read_json(resolve(self.root, pointer, old_id))["survivor"], target["event_id"])
+
+    def test_failed_batch_flush_leaves_no_promoted_objects(self):
+        rows = self.ledger_rows()
+        with patch.object(events, "sync_batch", side_effect=OSError("synthetic sync failure")):
+            with self.assertRaisesRegex(OSError, "synthetic sync failure"):
+                self.rebuild(rows)
+        self.assertEqual(list((self.root / "v").iterdir()), [])
 
 
 class EventPublicationUnitTests(unittest.TestCase):
@@ -415,6 +520,14 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertTrue(all(sha256(root / file) == checksum for file, checksum in original_files.items()))
             self.assertFalse((root / "events/latest.json").exists())
             self.assertNotIn("fire_events", read_json(root / "v" / baseline / "rights.json")["datasets"])
+
+            run(publish_events=True, events_per_cycle=2)
+            partial = pointer()
+            self.assertIsNotNone(resolve(root, partial, ids[3]))  # most recently observed
+            self.assertIsNone(resolve(root, partial, ids[4]))
+            for name in ("points_24h", "points_7d", "areas", "recurrence", "rights"):
+                self.assertTrue((root / partial[name]).is_file())
+            self.assertTrue((root / "events/changes/latest.json").is_file())
 
             run(publish_events=True)
             old = pointer()

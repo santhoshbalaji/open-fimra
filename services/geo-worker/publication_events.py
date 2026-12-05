@@ -21,7 +21,7 @@ from publication_dossier import (
     INSTRUMENTS, MAX_HISTORY, MAX_PASSES, PASS_BYTES, SUMMARY_BYTES, count as integer, distance_band,
     label, number, products_detail, read_context,
 )
-from publication_files import digest, read_json, sync, sync_tree
+from publication_files import digest, read_json, sync, sync_batch
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
 from publication_rights import (CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GHSL_SOURCE, GIBS_SOURCE,
                                 era5_land_credit, event_credits)
@@ -36,6 +36,7 @@ OUTLINE_BYTES = 35_000
 SHARD_GZIP_BYTES = 7_000
 HOME_BYTES = 6_000
 LISTING_BYTES = 24_000
+DEFAULT_EVENTS_PER_CYCLE = 20_000
 TIERS = ("sighting", "tracked", "large")
 HEAT = "persistent_stationary_heat"
 ID = re.compile(r"IN-[0-9]{4}-[A-Z2-7]{26}")
@@ -206,25 +207,31 @@ def id_shards(entries):
                 yield from write(child, group)
 
     prefixes = defaultdict(list)
-    for event_id, key in sorted(entries.items()):
+    for event_id, key in entries.items():
         token = event_prefix(event_id)
         prefixes[token[:2]].append((token, event_id, key))
     for byte in range(256):
         prefix = f"{byte:02x}"
-        yield from write(prefix, prefixes[prefix])
+        rows = prefixes.pop(prefix, [])
+        rows.sort(key=lambda row: row[1])
+        yield from write(prefix, rows)
 
 
 class EventObjects:
     def __init__(self, versions, stage):
         self.versions, self.stage = versions, stage
+        self.pending = []
 
-    def add(self, files, links=None):
+    @staticmethod
+    def key(files, links=None):
         hashes = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         hashes.update({name: path.stem for name, path in (links or {}).items()})
-        key = digest(sorted(hashes.items()))
-        target = self.versions / key
-        if not target.exists():
-            source = self.stage / key
+        return digest(sorted(hashes.items()))
+
+    def add(self, files, links=None):
+        key = self.key(files, links)
+        source = self.stage / key
+        if not (self.versions / key).exists() and not source.exists():
             for name, data in files.items():
                 path = source / "events" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -233,9 +240,28 @@ class EventObjects:
                 path = source / "events" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.hardlink_to(asset)
-            sync_tree(source)
-            source.rename(target)
+            self.pending.append(key)
         return key
+
+    def commit(self):
+        if self.pending:
+            # A retry can reuse a visible object, so its contents and nested
+            # directories must be durable even before the first rename.
+            sync_batch(self.stage)
+            for key in self.pending:
+                (self.stage / key).rename(self.versions / key)
+            self.pending.clear()
+        sync(self.versions)
+
+
+def catalogued_key(root, catalogue, event_id):
+    prefix = event_prefix(event_id)
+    index = root / "v" / catalogue / "events" / "id"
+    for length in range(2, len(prefix) + 1, 2):
+        shard = read_json(index / f"{prefix[:length]}.json")
+        if "ids" in shard:
+            return shard["ids"].get(event_id)
+    raise ValueError("Invalid Fire Map event index")
 
 
 def read_footprints(db, keys):
@@ -415,54 +441,119 @@ def event_token(core_token, manifest, crops):
     return digest([core_token, manifest, crops.event_limit]) if manifest else core_token
 
 
+def listing_core(row, cutoff, crops):
+    summary = row["summary"]
+    tier = summary["tier"]
+    if ((crops and tier == "large") or (tier != HEAT
+            and cutoff - timedelta(days=7) <= datetime.fromisoformat(summary["last_seen"]) <= cutoff)):
+        return event_core(row)
+    return None
+
+
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
-               crops=None, prior_crops=None, settlement_bands=False):
+               *, policy=None, previous=None, crops=None, settlement_bands=False,
+               limit=DEFAULT_EVENTS_PER_CYCLE):
+    saved_events = prior.get("current", {})
+    saved_aliases = prior.get("aliases", {})
+    same_policy = prior.get("policy") == policy
+    saved_exclusions = prior.get("excluded", {}) if same_policy else {}
     public, cached, merged, aliases = {}, {}, {}, {}
+    excluded, deferred = {}, {}
     recent, sources, sentinel_years = [], set(), set()
     public_aliases = {}
+
+    def keep_event(event_id, entry, core):
+        cached[event_id] = entry
+        public[event_id] = entry[1]
+        sources.update(entry[4])
+        sentinel_years.update(entry[5])
+        if core is None:
+            return
+        if crops and core["tier"] == "large":
+            crops.eligible[core["first_seen"][:4]] += 1
+        seen = datetime.fromisoformat(core["last_seen"])
+        if core["tier"] != HEAT and cutoff - timedelta(days=7) <= seen <= cutoff:
+            fields = ("id", "tier", "last_seen", "state_name", "district_name", "state_lgd_code", "district_lgd_code")
+            recent.append((seen, {**{field: core[field] for field in fields}, "location": entry[2],
+                                  "activity": "recently_observed" if seen >= cutoff - timedelta(days=1) else "recent",
+                                  "status_key": core["status"]["key"], "status_count": core["status"]["count"]}))
+
+    def carry_event(row, saved):
+        event_id = row["event_id"]
+        if row["sequence"] != saved[0]:
+            core = read_json(objects.versions / saved[1] / "events" / event_id / "summary.json")
+        else:
+            core = listing_core(row, cutoff, crops)
+        # The new catalogue adopts the new policy immediately. Clear the
+        # token of carried objects so it can never validate under that policy.
+        keep_event(event_id, saved if same_policy else [*saved[:3], None, *saved[4:]], core)
+
     with db.cursor("fire_map_events") as cursor:
         order = ("ORDER BY CASE WHEN r.summary->>'tier' = 'large' THEN r.summary->>'last_seen' END DESC NULLS LAST, "
-                 "e.event_id") if crops else "ORDER BY e.event_id"
+                 "e.event_id") if crops else "ORDER BY r.summary->>'last_seen' DESC NULLS LAST, e.event_id"
         cursor.execute(EVENT_ROWS + order)
         while batch := cursor.fetchmany(256):
-            active = [row for row in batch if publishable(row["summary"]) and row["footprint_key"]]
+            active = {}
+            for row in batch:
+                event_id, key = row["event_id"], row["footprint_key"]
+                if not row["merged_into"] and key and publishable(row["summary"]):
+                    if saved_exclusions.get(event_id) == key:
+                        excluded[event_id] = key
+                    else:
+                        active[event_id] = row
+            inspect = [row for event_id, row in active.items()
+                       if limit or (same_policy and (saved := saved_events.get(event_id)) and saved[3]
+                                    and saved[0] == row["sequence"])]
             contexts = read_context(
-                db, [row["event_id"] for row in active], context_version, settlement_bands=settlement_bands,
-                heat_ids={row["event_id"] for row in active if row["summary"]["tier"] == HEAT},
+                db, [row["event_id"] for row in inspect], context_version, settlement_bands=settlement_bands,
+                heat_ids={row["event_id"] for row in inspect if row["summary"]["tier"] == HEAT},
             )
-            weather = {row["event_id"]: weather_product(row, publication_year) for row in active}
-            tokens = {row["event_id"]: digest([
-                row["sequence"], row["input_digest"], contexts.get(row["event_id"]),
-                publication_year if row["has_meteosat"] else None, weather[row["event_id"]],
-            ]) for row in active}
-            due, manifests = {}, {}
-            if crops:
-                for row in active:
-                    if row["summary"]["tier"] == "large" and not row["merged_into"]:
-                        event_id = row["event_id"]
-                        if (saved := prior_crops.get(event_id)) and len(saved) > 6:
-                            manifests[event_id] = saved[6]
-                        if attempt := crops.due(row):
-                            due[event_id] = attempt
-            reusable = {event_id: (saved[1], saved[2], saved[4], saved[5]) for event_id, token in tokens.items()
-                        if event_id not in due and (saved := prior.get(event_id))
-                        and saved[3] == event_token(token, manifests.get(event_id), crops)}
-            changed = [row for row in active if row["event_id"] not in reusable]
-            changed_ids = [row["event_id"] for row in changed]
+            changed, reusable = {}, set()
+            for row in inspect:
+                event_id = row["event_id"]
+                saved = saved_events.get(event_id)
+                large = crops and row["summary"]["tier"] == "large"
+                manifest = saved[6] if large and saved and len(saved) > 6 else None
+                due = crops.due(row) if large and limit else None
+                weather = weather_product(row, publication_year)
+                token = digest([row["sequence"], row["input_digest"], contexts.get(event_id),
+                                publication_year if row["has_meteosat"] else None, weather])
+                if same_policy and saved and not due and saved[3] == event_token(token, manifest, crops):
+                    reusable.add(event_id)
+                elif limit:
+                    changed[event_id] = token, weather, manifest, due
+                    limit -= 1
+            changed_ids = list(changed)
             details = read_detail_rows(db, changed_ids)
             members = member_keys(db, changed_ids)
-            keys = {row["footprint_key"] for row in changed}
+            keys = {active[event_id]["footprint_key"] for event_id in changed}
             keys.update(row["alias_footprint"] for row in batch if row["alias_footprint"])
-            keys.discard(None)
             footprints = read_footprints(db, keys) if keys else {}
             for row in batch:
                 event_id, redirect = row["event_id"], row["merged_into"]
                 if redirect:
                     merged[event_id] = redirect
                     if row["alias_footprint"] and scoped_footprint(footprints[row["alias_footprint"]], mask, fixed):
-                        aliases[event_id] = row["revision"]
+                        aliases[event_id] = row
                     continue
-                if event_id not in tokens:
+                if event_id not in active:
+                    continue
+                if event_id in reusable:
+                    keep_event(event_id, saved_events[event_id], listing_core(row, cutoff, crops))
+                    continue
+                if event_id not in changed:
+                    saved = saved_events.get(event_id)
+                    deferred[event_id] = row["sequence"] if not saved or saved[0] != row["sequence"] else None
+                    if saved:
+                        carry_event(row, saved)
+                    continue
+                token, weather, manifest, due = changed[event_id]
+                wkb = footprints[row["footprint_key"]]
+                public_shape = scoped_footprint(wkb, mask, fixed)
+                if public_shape is None:
+                    excluded[event_id] = row["footprint_key"]
+                    if due:
+                        crops.checked(event_id, due, 30)
                     continue
                 core = event_core(row)
                 seen = datetime.fromisoformat(core["last_seen"])
@@ -475,72 +566,73 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     first = datetime.fromisoformat(core["first_seen"]) - timedelta(days=1)
                     last = seen + timedelta(days=1)
                     years.update(range(first.year, last.year + 1))
-                manifest = manifests.get(event_id)
-                if event_id in reusable:
-                    key, location, used, years = reusable[event_id]
-                else:
-                    wkb = footprints[row["footprint_key"]]
-                    public_shape = scoped_footprint(wkb, mask, fixed)
-                    if public_shape is None:
-                        if event_id in due:
-                            crops.checked(event_id, due[event_id], 30)
-                        continue
-                    data, partial = outline(public_shape)
-                    location = [round(value, PRECISION) for value in public_shape.representative_point().coords[0]]
-                    files = {}
-                    core["footprint"] = {"file": "outline.geojson", "partial": partial} if data else None
-                    if data:
-                        files[f"{event_id}/outline.geojson"] = data
-                    core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
-                                                   catalog, contexts.get(event_id), used, years, publication_year,
-                                                   weather[event_id])
-                    links = None
-                    if crops and core["tier"] == "large":
-                        manifest = crops.update(core, public_shape.bounds, manifest, due.get(event_id))
-                        if manifest:
-                            core["dossier"]["optical_imagery"] = f"imagery/{manifest}"
-                            links, optical_sources = crops.publication_assets(event_id, manifest)
-                            used.update(optical_sources)
-                    files[f"{event_id}/summary.json"] = bounded_summary(core)
-                    if "weather_file" in core["dossier"]:
-                        files[f"{event_id}/weather.json"] = json_bytes(weather[event_id])
-                    files[f"{event_id}/association.json"] = json_bytes({
-                        "location": location, "recorded_at": utc_text(row["recorded_at"]),
-                        "source_keys": sorted({key for key, lon, lat in members.get(event_id, ())
-                                               if intersects_xy(public_shape, lon, lat)}),
-                    })
-                    key = objects.add(files, links)
-
-                public[event_id] = key
-                # The change feed reads the sequence and object key from this entry.
-                cached[event_id] = [row["sequence"], key, location, event_token(tokens[event_id], manifest, crops),
-                                    sorted(used), sorted(years)]
-                if manifest:
-                    cached[event_id].append(manifest)
+                data, partial = outline(public_shape)
+                location = [round(value, PRECISION) for value in public_shape.representative_point().coords[0]]
+                files = {}
+                core["footprint"] = {"file": "outline.geojson", "partial": partial} if data else None
+                if data:
+                    files[f"{event_id}/outline.geojson"] = data
+                core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
+                                               catalog, contexts.get(event_id), used, years, publication_year, weather)
+                links = None
                 if crops and core["tier"] == "large":
-                    crops.eligible[core["first_seen"][:4]] += 1
-                sources.update(used)
-                sentinel_years.update(years)
-                if core["tier"] != HEAT and cutoff - timedelta(days=7) <= seen <= cutoff:
-                    fields = ("id", "tier", "last_seen", "state_name", "district_name", "state_lgd_code", "district_lgd_code")
-                    recent.append((seen, {**{field: core[field] for field in fields}, "location": location,
-                                          "activity": "recently_observed" if seen >= cutoff - timedelta(days=1) else "recent",
-                                          "status_key": core["status"]["key"], "status_count": core["status"]["count"]}))
+                    manifest = crops.update(core, public_shape.bounds, manifest, due)
+                    if manifest:
+                        core["dossier"]["optical_imagery"] = f"imagery/{manifest}"
+                        links, optical_sources = crops.publication_assets(event_id, manifest)
+                        used.update(optical_sources)
+                files[f"{event_id}/summary.json"] = bounded_summary(core)
+                if "weather_file" in core["dossier"]:
+                    files[f"{event_id}/weather.json"] = json_bytes(weather)
+                files[f"{event_id}/association.json"] = json_bytes({
+                    "location": location, "recorded_at": utc_text(row["recorded_at"]),
+                    "source_keys": sorted({key for key, lon, lat in members.get(event_id, ())
+                                           if intersects_xy(public_shape, lon, lat)}),
+                })
+                key = objects.add(files, links)
+                # The change feed reads the sequence and object key from this entry.
+                entry = [row["sequence"], key, location, event_token(token, manifest, crops), sorted(used), sorted(years)]
+                if manifest:
+                    entry.append(manifest)
+                keep_event(event_id, entry, core)
 
     resolved = {}
-    for event_id, revision in aliases.items():
+    for event_id, row in aliases.items():
+        revision = row["revision"]
         target = survivor(event_id, merged, resolved)
-        if target in public:
-            public_aliases[event_id] = [revision, target]
-            public[event_id] = objects.add({f"{event_id}/summary.json": json_bytes({
-                "schema_version": SCHEMA, "id": event_id, "kind": "merged", "revision": revision, "survivor": target,
-            })})
+        if target not in public and target not in deferred:
+            continue
+        files = {f"{event_id}/summary.json": json_bytes({
+            "schema_version": SCHEMA, "id": event_id, "kind": "merged", "revision": revision, "survivor": target,
+        })}
+        key = objects.key(files)
+        if target in public and (objects.versions / key).exists():
+            public_aliases[event_id], public[event_id] = [revision, target], key
+        elif target in public and limit:
+            public_aliases[event_id], public[event_id] = [revision, target], objects.add(files)
+            limit -= 1
+        else:
+            saved_alias = saved_aliases.get(event_id)
+            deferred[event_id] = row["sequence"] if not saved_alias or saved_alias[0] != revision else None
+            if saved := saved_events.get(event_id):
+                carry_event(row, saved)
+    for event_id in aliases:
+        saved = saved_aliases.get(event_id)
+        if event_id in deferred and saved and saved[1] in public:
+            public_aliases[event_id] = saved
+            public[event_id] = catalogued_key(objects.versions.parent, previous, event_id)
+
+    # Retain the catalogue's established serialization order independent of
+    # which rows were selected for rendering or reused within a fetch batch.
+    if not crops:
+        cached = dict(sorted(cached.items()))
+        public_aliases = dict(sorted(public_aliases.items()))
     recent.sort(key=lambda item: (-item[0].timestamp(), item[1]["id"]))
-    return public, cached, public_aliases, [row for _, row in recent], sources, sentinel_years
+    return public, cached, public_aliases, [row for _, row in recent], sources, sentinel_years, excluded, deferred
 
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
-                 crops=None, settlement_bands=False):
+                 crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE):
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
@@ -549,31 +641,33 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
     if settlement_bands:
         policy_inputs.append("settlement_bands")
     policy = digest(policy_inputs)
-    cache, prior_crops = {}, {}
-    if previous:
-        state = read_json(versions / previous / "events/.refs.json")
-        prior_crops = state["current"]
-        if state["policy"] == policy:
-            cache = prior_crops
+    prior = read_json(versions / previous / "events/.refs.json") if previous else {}
+    prior.pop("ids", None)
     fixed = STRtree([transform(box(x * 500, y * 500, (x + 1) * 500, (y + 1) * 500),
                                GRID_TO_WGS84.transform, interleaved=False) for x, y in sites])
     with tempfile.TemporaryDirectory(prefix="stage-events-", dir=root / ".publisher") as directory:
         objects = EventObjects(versions, Path(directory))
-        public, current, aliases, recent, sources, sentinel_years = event_rows(
-            db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
-            crops, prior_crops, settlement_bands)
+        public, current, aliases, recent, sources, sentinel_years, excluded, deferred = event_rows(
+            db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
+            policy=policy, previous=previous, crops=crops, settlement_bands=settlement_bands, limit=limit)
         files = dict(id_shards(public))
         files["listing.json"] = listing(recent, 128, LISTING_BYTES)
         files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)
-        files[".refs.json"] = json_bytes({"policy": policy, "ids": sorted(set(public.values())), "current": current, "aliases": aliases})
+        state = {"policy": policy, "ids": sorted(set(public.values())), "current": current, "aliases": aliases}
+        if excluded:
+            state["excluded"] = dict(sorted(excluded.items()))
+        if (sequence := min((seq for seq in deferred.values() if seq is not None), default=None)) is not None:
+            state["deferred_sequence"] = sequence
+        files[".refs.json"] = json_bytes(state)
         catalogue = objects.add(files)
-        sync(versions)
+        objects.commit()
         sync(root)
     base = f"v/{catalogue}/events"
+    carried = sum(event_id in public for event_id in deferred)
     return catalogue, {
         "schema_version": SCHEMA, "id_index": f"{base}/id/", "listing": f"{base}/listing.json",
         "home": f"{base}/home.json",
-    }, sources, sentinel_years
+    }, sources, sentinel_years, (len(public) - carried, len(public) + len(deferred) - carried)
 
 
 def expired_event_objects(versions, catalogues):

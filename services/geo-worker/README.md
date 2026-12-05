@@ -1625,7 +1625,7 @@ Keep one checkpoint throughout a lookup.
    dossier in this checkpoint. A merged record has `kind: "merged"` and a
    `survivor` ID. Look up that ID using the same checkpoint. The index resolves
    each eligible alias directly to the final eligible survivor.
-3. A record with `kind: "event"` has the current ledger revision and reason,
+3. A record with `kind: "event"` has the published ledger revision and reason,
    tracking version, tier, pass status, first and last VIIRS times, VIIRS
    counts, tree-cover share, and nullable state and district names and LGD
    codes. FRP values are in MW, grouped by instrument, satellite, provider and
@@ -1670,6 +1670,24 @@ the catalogue is live. If a client has an expired checkpoint and a referenced
 file returns 404, fetch the latest checkpoint and retry the lookup. Use origin
 and CDN removal for an exposure correction where old immutable URLs must be
 withdrawn sooner.
+
+`FIMRA_PUBLISH_EVENTS_PER_CYCLE` caps the number of new or stale dossiers and
+merge redirects processed in a publish cycle (default `20000`). Without optical
+crops, the publisher prioritises recently observed events. With crops enabled,
+it keeps large fires first in last-observed order. Existing dossiers remain
+available until they are refreshed or withdrawn. New dossiers become visible
+as they are published. The map and home listings use the published dossiers.
+The sequenced feed holds its cursor behind deferred revisions and uses the
+same per-cycle cap for catch-up. The Atom feed and the other map products
+continue to update.
+
+To rebuild after changing `FIMRA_CONTEXT_REFERENCE_VERSION` or
+`FIMRA_FIRE_SETTLEMENT_BANDS`, update `.env.public` and recreate
+`public-publisher`. Watch `public_compose logs -f public-publisher` for
+`Event rebuild: N of M current` after each successful cycle. First publication
+also uses this limit. Keep the publication directory so the catalogue can
+resume across restarts. Adjust the limit to trade off per-cycle work and
+rebuild duration.
 
 ### Enable on the public data host
 

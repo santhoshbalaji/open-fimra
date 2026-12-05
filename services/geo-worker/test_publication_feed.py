@@ -105,11 +105,11 @@ class FeedPublicationTests(unittest.TestCase):
             plain = summary(**seen, tier="sighting")
             start = base - timedelta(minutes=20)
 
-            def run(stamp=base, *, enabled=True, mask_version=POLICY):
+            def run(stamp=base, *, enabled=True, mask_version=POLICY, **options):
                 # Each cycle uses a new connection, as after a publisher restart.
                 with database() as worker:
                     return publish(worker, root, stamp, MASK, mask_version, keep=2, day_count=1, month_count=1,
-                                   publish_events=enabled)
+                                   publish_events=enabled, **options)
 
             def pointer():
                 return read_json(root / POINTER)
@@ -289,3 +289,25 @@ class FeedPublicationTests(unittest.TestCase):
             run(after_retention + timedelta(minutes=20), mask_version="fixture-cutover")
             self.assertNotEqual(pointer()["epoch"], recovery["epoch"])
             self.assertEqual(checkpoint(pointer())["epoch"], pointer()["epoch"])
+
+            # The older ledger revision is queued behind a more recent fire.
+            # Even after both dossiers are live, feed catch-up stays bounded.
+            before_rebuild = pointer()
+            now = after_retention + timedelta(minutes=25)
+            earlier, later_fire = [add_event(db, number, now, data={**notable,
+                                  "first_seen": (now - timedelta(minutes=minutes)).isoformat(),
+                                  "last_seen": (now - timedelta(minutes=minutes)).isoformat()})
+                                  for number, minutes in ((4009, 2), (4010, 1))]
+            run(now, mask_version="fixture-cutover", events_per_cycle=1)
+            partial = read_json(root / "latest.json")
+            self.assertIsNone(resolve(root, partial, earlier))
+            self.assertIsNotNone(resolve(root, partial, later_fire))
+            self.assertEqual(pointer()["cursor"], before_rebuild["cursor"])
+            self.assertIn(later_fire, entry_ids(atom()))
+
+            run(now + timedelta(minutes=5), mask_version="fixture-cutover", events_per_cycle=1)
+            self.assertIsNotNone(resolve(root, read_json(root / "latest.json"), earlier))
+            self.assertEqual([row["id"] for row in replay(root, pointer(), before_rebuild)[0]], [earlier])
+
+            run(now + timedelta(minutes=10), mask_version="fixture-cutover", events_per_cycle=1)
+            self.assertEqual([row["id"] for row in replay(root, pointer(), before_rebuild)[0]], [earlier, later_fire])
