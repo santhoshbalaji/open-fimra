@@ -1447,6 +1447,91 @@ Set `gfs_cycle_utc` to the ISO 8601 time of a recent 00, 06, 12 or 18 UTC
 cycle. The command reports the total sidecar and GRIB response-body bytes
 for f000–f007.
 
+## ERA5-Land weather for archive events
+
+The optional `public-fire-era5-weather` service uses hourly ERA5-Land data
+from the Copernicus Climate Data Store (CDS) under CC BY 4.0. It uses the
+same pass footprint centres, enclosing UTC hours and 24- and 72-hour rain
+windows as GFS. The worker bilinearly
+samples the 0.1° grid. It derives relative humidity from 2 m temperature
+and dewpoint at each hour, then interpolates humidity and the east and north
+wind components in time. A masked land grid point can leave a sample
+unavailable. [ERA5-Land dataset](https://doi.org/10.24381/cds.e2161bac)
+
+ERA5-Land accumulates precipitation from 00 UTC.
+The field valid at 00 UTC is the previous day's full total. The worker
+differences the necessary accumulations within each day and sums the
+segments that cover each rain window. It samples the windows at the latest
+pass centre and ends them at the last whole UTC hour at or before that pass.
+[ERA5-Land data documentation](https://confluence.ecmwf.int/pages/viewpage.action?pageId=501029136)
+
+The worker stores summaries and the upstream GRIB release for each input
+field. Release 0001 is consolidated ERA5-Land. Release 0005 is the early
+ERA5-Land-T release. The event publisher uses one source per dossier.
+It prefers ERA5-Land when it has usable weather and uses GFS while the
+reanalysis is pending or where the land grid has no usable values. It
+writes a new immutable dossier object when weather arrives, using the same
+event revision. A later upstream release leaves already sampled revisions
+stable.
+
+Each backfill date refers to the latest VIIRS pass of a revision. The worker
+samples all passes in that revision, even if some precede the range. It
+uses UTC dates and an exclusive end. Each monthly batch commits after all
+of its downloads have been sampled. Rerun the same command to resume.
+Already sampled revisions are skipped. The live service checks a rolling
+30-day window of archive-eligible passes every six hours. It allows about
+five days for CDS data to arrive. Rerun a date-range backfill when upstream
+archive passes are added beyond that window.
+
+### Requests and storage
+
+The service submits one job at a time. It assumes a CDS limit of 12,000
+fields per request and caps its requests at 1,000 fields. A field is one
+variable at one valid hour. The worker groups dates with the same needed hours by calendar
+month. It requests four surface variables together and precipitation
+separately, since rain needs fewer hours. Each job reads the India crop
+(67–98°E, 6–38°N). [CDS request limit](https://forum.ecmwf.int/t/request-too-large-item-limit-for-era5-land-data/1488/5)
+
+The worker uses at most 512 MiB of temporary download space, with one
+GRIB file at a time and a 512 MiB container tmpfs. It removes each file
+after sampling. PostGIS holds event summaries and provenance. A full
+archive of about 35 months is estimated at 210–770 jobs and 3–12 GB of
+downloads. This assumes 6–12 surface hours and 3–8 rain hours per active
+day, 6–22 jobs per month and 1–2 packed bytes per grid point. Actual use
+depends on pass coverage and GRIB packing.
+
+### Upgrade and backfill on the public data host
+
+Accept the dataset terms in the CDS account. Put its personal access token in a private file that
+the container can read. Set `FIMRA_CDS_API_KEY_FILE` in the host's private
+env file to the absolute path. Keep the dedicated weather database URL
+from the GFS setup above. Complete the pass products for the dates you
+want to sample. [CDS dataset terms](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download)
+
+Deploy the matching public site build before the archive backfill so the
+dossiers can show the ERA5-Land source and credit.
+
+Use the existing `public_compose` command with
+`-f deploy/compose/compose.public-era5.yml` added after the public data
+overlay. Preserve any other overlays already in use.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-weather-grants.sql
+public_compose up -d --build --wait public-fire-weather public-publisher
+public_compose stop public-fire-era5-weather
+public_compose run --rm --build --no-deps -T public-fire-era5-weather \
+  python fire_event_era5_weather.py backfill --from 2024-02-01 \
+  --to "$(date -u +%F)"
+public_compose up -d --wait public-fire-era5-weather
+```
+
+The command clips the requested end to the expected CDS availability.
+If CDS has yet to release a requested hour, rerun the backfill after it
+becomes available. The synthetic GFS and ERA5-Land tests run together with
+`make event-weather-test`.
+
 ## Fire event pass products
 
 The `public-fire-events` worker under the `events` profile commits the
@@ -1553,9 +1638,8 @@ Keep one checkpoint throughout a lookup.
    uses the configured raster version and weights WorldCover fractions by
    footprint area, including footprints sampled again on later passes. A
    missing optional field means the publisher had no in-scope data for it.
-   First-pass distance to a reviewed heat site is published as a band. A
-   weather publisher can advertise a bounded sibling `weather.json` with
-   `dossier.weather_file`.
+   First-pass distance to a reviewed heat site is published as a band. The
+   publisher advertises a bounded sibling `weather.json` with `dossier.weather_file`.
 
 The public event catalogue requires at least half of an event's VIIRS
 detections to meet the threshold. Footprints touching confirmed fixed-heat

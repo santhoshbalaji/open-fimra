@@ -22,6 +22,7 @@ import publish_fire_map as publisher
 import test_publish_fire_map as base
 from fire_clusters import VERSION
 from fire_event_state import allocation
+from fire_event_weather import summarize_passes
 from publication_dossier import (
     MAX_FRP_ROWS, MAX_METEOSAT_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES,
     footprint_context, products_detail,
@@ -551,3 +552,26 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                 self.assertEqual(updated["dossier"]["context"]["terrain"]["elevation_m"], [410, 640])
                 self.assertEqual(updated["dossier"]["context"]["land_cover_shares"]["40"], .3)
                 self.assertIn("glo90", read_json(root / pointer()["rights"])["datasets"]["fire_events"])
+
+            def add_weather(table, temperature):
+                data = summarize_passes(1, [{"u": 3, "v": -4, "rh": 60, "temperature": temperature}])
+                db.execute(SQL("INSERT INTO {} VALUES (%s, 1, %s, %s)").format(Identifier(table)),
+                           (survivor, Jsonb(data), Jsonb({"private": PRIVATE_TOKEN})))
+
+            add_weather("fire_event_weather", 30)
+            run(later + timedelta(minutes=20), publish_events=True)
+            live_file = resolve(root, pointer(), survivor).with_name("weather.json")
+            self.assertEqual(read_json(live_file)["source"], "noaa_gfs")
+            add_weather("fire_event_era5_weather", 25)
+            run(later + timedelta(minutes=20), publish_events=True)
+            archive_summary = resolve(root, pointer(), survivor)
+            archive_weather = read_json(archive_summary.with_name("weather.json"))
+            self.assertEqual(read_json(archive_summary)["revision"], 1)
+            self.assertEqual(archive_weather["source"], "era5_land")
+            self.assertEqual(archive_weather["temperature_max_c"], 25)
+            self.assertEqual(read_json(live_file)["temperature_max_c"], 30)
+            published_rights = read_json(root / pointer()["rights"])
+            era_credit = next(item for item in published_rights["upstream"] if item["id"] == "era5_land")
+            self.assertEqual(archive_weather["credit"], era_credit["credit"])
+            self.assertNotIn("noaa_gfs", published_rights["datasets"]["fire_events"])
+            self.assertNotIn(PRIVATE_TOKEN, str(archive_weather))

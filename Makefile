@@ -581,12 +581,12 @@ else
 endif
 
 event-weather-test: export FIMRA_DATABASE_URL := $(subst @127.0.0.1:$(FIMRA_DB_PORT)/,@db:5432/,$(FIMRA_DATABASE_URL))
-event-weather-test: ## Test GFS event context on the shared worktree database
+event-weather-test: ## Test GFS and ERA5-Land context on the shared worktree database
 ifeq ($(FIMRA_SHARED),1)
 	$(GEO_COMPOSE) build geo-worker
 	$(GEO_COMPOSE) run --rm --no-deps \
 		-e FIMRA_DATABASE_URL -e FIMRA_EVENT_WEATHER_TEST=1 \
-		geo-worker python -m unittest -v test_fire_event_weather
+		geo-worker python -m unittest -v test_fire_event_weather test_fire_event_era5_weather
 else
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
 	@exit 2

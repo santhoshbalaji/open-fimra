@@ -133,6 +133,8 @@ export async function buildDossiers(dir) {
     await write(dir, path + "summary.json", summary);
     await write(dir, path + "outline.geojson", outline(.06));
     if (tier === "large") await write(dir, path + "weather.json", {
+      source: "era5_land",
+      credit: "Contains modified Copernicus Climate Change Service information 2026.",
       sample_count: 4, wind_speed_min_m_s: 3.2, wind_speed_max_m_s: 7.4,
       wind_from: { start_deg: 27, clockwise_span_deg: 24 }, rh_min_pct: 39,
       temperature_max_c: 34, rain_24h_mm: 0, rain_72h_mm: 1.5,
