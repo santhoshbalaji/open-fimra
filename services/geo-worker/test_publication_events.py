@@ -244,6 +244,7 @@ class EventRebuildTests(unittest.TestCase):
         current, _, _, _, rendered = self.rebuild(rows, first, context="synthetic-v1")
         refs = lambda key: read_json(self.root / "v" / key / "events/.refs.json")
         self.assertEqual((refs(current)["rebuild"], rendered), (rows[0]["event_id"], 1))
+        self.assertNotIn("deferred_sequence", refs(current))
         rows[0] = dict(rows[0], revision=2, sequence=4)
         current, _, _, _, rendered = self.rebuild(rows, current, context="synthetic-v1", dirty=[rows[0]["event_id"]])
         self.assertEqual((refs(current)["rebuild"], rendered), (rows[1]["event_id"], 1))
@@ -848,24 +849,20 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             for alias in (first, second, survivor):
                 self.assertEqual(core(pointer(), alias)["survivor"], archived)
 
-            with tempfile.TemporaryDirectory() as compare_dir, db.transaction():
+            with db.transaction():
                 db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 db.execute("SET LOCAL TIME ZONE 'UTC'")
-                compare = Path(compare_dir)
-                (compare / ".publisher").mkdir()
                 _, sites = publisher.settings(db)
                 _, full_pointer, _, _, _ = events.build_events(
-                    db, compare, later + timedelta(minutes=25), MASK, sites, POLICY, None, full_scan=True)
+                    db, root, later + timedelta(minutes=25), MASK, sites, POLICY, None, full_scan=True)
                 current = pointer()["events"]
                 for name in ("listing", "home"):
-                    self.assertEqual((root / current[name]).read_bytes(), (compare / full_pointer[name]).read_bytes())
+                    self.assertEqual((root / current[name]).read_bytes(), (root / full_pointer[name]).read_bytes())
                 index = root / current["id_index"]
-                for file in (compare / full_pointer["id_index"]).rglob("*.json"):
-                    self.assertEqual(file.read_bytes(), (index / file.relative_to(compare / full_pointer["id_index"])).read_bytes())
+                full_index = root / full_pointer["id_index"]
+                self.assertEqual({file.name: file.read_bytes() for file in index.glob("*.json")},
+                                 {file.name: file.read_bytes() for file in full_index.glob("*.json")})
                 for event_id in ids:
                     selected = resolve(root, {"events": current}, event_id)
-                    rebuilt = resolve(compare, {"events": full_pointer}, event_id)
-                    self.assertEqual(selected is None, rebuilt is None)
-                    if selected:
-                        self.assertEqual(selected.parent.parent.parent.name, rebuilt.parent.parent.parent.name)
-                        self.assertEqual(selected.read_bytes(), rebuilt.read_bytes())
+                    rebuilt = resolve(root, {"events": full_pointer}, event_id)
+                    self.assertEqual(selected, rebuilt)

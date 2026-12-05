@@ -463,7 +463,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     public_aliases = saved_aliases.copy()
     pending = prior.get("pending", {})
     deferred = {}
-    dirty, watermark = read_changes(db, prior.get("watermark"), context_version)
+    previous_mark = prior.get("watermark")
+    # A legacy catalogue still needs changes committed after the marker
+    # migration while its older entries are verified in key order.
+    dirty, watermark = read_changes(db, previous_mark or (["0", []] if prior else None), context_version)
     wanted = dirty | pending.keys()
     rebuild = prior.get("rebuild") if same_policy and "watermark" in prior else ""
     if rebuild is not None and len(pending) < limit:
@@ -666,6 +669,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     checkpoint = {"watermark": watermark, "publication_year": publication_year, "crop_limit": crop_limit}
     if rebuild is not None:
         checkpoint["rebuild"] = rebuild
+        if prior.get("archive_feed_hold", previous_mark is None):
+            checkpoint["archive_feed_hold"] = True
     if deferred:
         checkpoint["pending"] = dict(sorted(deferred.items()))
     return public, cached, public_aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint
@@ -698,8 +703,9 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         if excluded:
             state["excluded"] = dict(sorted(excluded.items()))
         sequence = min((seq for seq in deferred.values() if seq is not None), default=None)
-        if "rebuild" in checkpoint:
-            # Unvisited IDs can contain older revisions than any known deferral.
+        if checkpoint.get("archive_feed_hold"):
+            # Without a prior watermark, unvisited IDs can contain older
+            # revisions than any known deferral.
             sequence = 1
         if sequence is not None:
             state["deferred_sequence"] = sequence
