@@ -72,7 +72,7 @@ describe('Incidents', () => {
       });
       fixture.detectChanges();
     };
-    return { el, http, query, list, button, row, click, detail };
+    return { el, http, query, list, button, row, click, detail, fixture };
   }
 
   it('leads with place, status and activity and requests sorted pages with the URL filters', () => {
@@ -166,4 +166,45 @@ describe('Incidents', () => {
     expect(el.textContent).not.toContain('Next step');
     http.verify();
   });
+
+  it('filters confirmed public links and resets the list cursor', () => {
+    const { el, list, query, http, fixture } = render({ publicEvents: 'unlinked', cursor: '2026-01-01T11:00:00Z,7' });
+    expect(list().get('publicEvents')).toBe('unlinked');
+    const filter = el.querySelector('select')!;
+    expect(filter.value).toBe('unlinked');
+    filter.value = 'linked';
+    filter.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(query().get('cursor')).toBeNull();
+    expect(list().get('publicEvents')).toBe('linked');
+    http.verify();
+  });
+
+  it('shows event status and time, and reviews a suggestion when the server grants access', () => {
+    const { el, list, detail, click, button, http, fixture } = render({ incident: '7' });
+    const event = {
+      id: 'IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAA', decision: 'suggested', evidence: 'member',
+      status: 'Seen in the last pass', updatedAt: '2026-01-01T11:30:00Z',
+      url: 'https://feed.example.test/published/v/demo/events/example/summary.json'
+    } as const;
+    list();
+    detail({ ...incident, public_events: [event], can_review_public_events: true });
+    const section = el.querySelector<HTMLElement>('[aria-labelledby=public-fire-events]')!;
+    expect(section.textContent).toContain('Seen in the last pass');
+    expect(section.textContent).toContain('Shared observation');
+    expect(section.querySelector('time')?.dateTime).toBe(event.updatedAt);
+    expect(section.querySelector('a')?.href).toBe(event.url);
+    click(button('Confirm link', section));
+    const save = http.expectOne(base + '/incidents/7/public-events/' + event.id);
+    expect(save.request.method).toBe('PUT');
+    expect(save.request.body).toEqual({ decision: 'confirmed' });
+    save.flush(null);
+    fixture.detectChanges();
+    list();
+    detail({ ...incident, public_events: [{ ...event, decision: 'confirmed' }], can_review_public_events: false });
+    expect(section.textContent).toContain('Confirmed link');
+    expect(button('Reject link', section)).toBeUndefined();
+    http.verify();
+  });
+
 });

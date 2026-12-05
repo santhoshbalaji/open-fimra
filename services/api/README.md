@@ -1510,3 +1510,32 @@ require a bearer token and a workspace role. Members see the whole reference
 map. Tiles are privately cached and revalidated against published version IDs.
 The metadata includes a `version` for the published reference layers. The map
 checks it once a minute and reloads visible reference tiles when it changes.
+
+### Pull observations and events from the public Fire Map
+
+Set the following on the agency API and restart it after migration 00070.
+An empty base URL leaves the feed off.
+
+```dotenv
+FIMRA_PUBLIC_FEED_BASE_URL=https://fire-map-data.example.invalid/published/
+FIMRA_PUBLIC_FEED_POLL_INTERVAL=5m
+FIMRA_PUBLIC_FEED_STALE_AFTER=30m
+```
+
+The API pulls the recent public point snapshot and follows the event
+change cursor. It clips points
+to the installation coverage. The snapshot covers the last 24 hours of
+published points and follows the public tree-cover policy.
+
+The configured FIRMS and NOAA NODD live pollers run when the feed is
+unreachable, stale, or waiting for its first successful sync. Keep the FIRMS
+key and NOAA NODD settings in place if you want both direct sources available.
+Original connector keys reconcile both arrival orders. Direct FIRMS and
+NOAA NODD health checks pause while the public feed is current.
+
+On an incident, the agency app suggests public events based on shared
+observations or the workspace's incident distance and time window. A
+supervising officer with access to every member can confirm or reject a link.
+The incident list can filter by confirmed links. When public IDs are retired,
+the newest decision follows their published successors. Reviews are audited
+in the agency database. The importer only makes read requests to the Fire Map.

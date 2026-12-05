@@ -14,7 +14,7 @@ LINK_WINDOW = timedelta(minutes=2)
 
 OBSERVATIONS = """
 WITH roots AS MATERIALIZED (
-    SELECT id, observed_at, geom, source, product, satellite, instrument,
+    SELECT id, observed_at, geom, source, product, source_key, satellite, instrument,
            scan_m, track_m, brightness_k, frp_mw, confidence, day_night
     FROM detections d
     WHERE d.observed_at >= %(start)s AND d.observed_at < %(end)s
@@ -24,7 +24,7 @@ WITH roots AS MATERIALIZED (
 ), members AS (
     SELECT r.id AS hotspot_id, r.observed_at AS anchor_time, r.* FROM roots r
     UNION ALL
-    SELECT r.id, r.observed_at, d.id, d.observed_at, d.geom, d.source, d.product, d.satellite,
+    SELECT r.id, r.observed_at, d.id, d.observed_at, d.geom, d.source, d.product, d.source_key, d.satellite,
            d.instrument, d.scan_m, d.track_m, d.brightness_k, d.frp_mw, d.confidence, d.day_night
     FROM roots r
     JOIN detection_links l ON (l.primary_id, l.primary_observed_at) = (r.id, r.observed_at)
@@ -32,7 +32,7 @@ WITH roots AS MATERIALIZED (
     WHERE d.observed_at >= %(link_start)s AND d.observed_at < %(link_end)s
       AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s)
 )
-SELECT m.hotspot_id, m.anchor_time, m.id, m.observed_at, m.source, m.product,
+SELECT m.hotspot_id, m.anchor_time, m.id, m.observed_at, m.source, m.product, m.source_key,
        m.satellite, m.instrument, m.scan_m, m.track_m, m.brightness_k, m.frp_mw,
        m.confidence, m.day_night, ST_X(m.geom) AS longitude, ST_Y(m.geom) AS latitude,
        CASE WHEN (e.threshold_version, e.reference_version, e.share_method_version)
@@ -99,7 +99,7 @@ def representative_rank(row):
     return row["in_tree_cover"] is None, preference, row["id"]
 
 
-def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None):
+def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None, include_inputs=False):
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
                   link_end=end + LINK_WINDOW, sources=list(POINT_SOURCES), fixed_sites=bool(sites),
                   admin_version=admin_version)
@@ -143,6 +143,14 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
                         for row in records
                     ]),
                 )
+                if include_inputs:
+                    fields = tuple(field for field in POINT_FIELDS if field != "tree_cover_share")
+                    point["inputs"] = [
+                        {"schema_version": 1, "source_key": row["source_key"], "observed_at": utc_text(row["observed_at"]),
+                         **{field: (None if isinstance(row[field], float) and not math.isfinite(row[field])
+                                    else row[field]) for field in fields}}
+                        for row in covered if row["in_tree_cover"]
+                    ]
             yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
 
 

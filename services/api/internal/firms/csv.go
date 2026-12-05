@@ -65,6 +65,8 @@ type Observation struct {
 
 	// NativeIDHasObservedAt means equal native IDs encode the same observation time.
 	NativeIDHasObservedAt bool `json:"-"`
+	// A Fire Map publication preserves the identity assigned by this connector.
+	PublishedSourceKey string `json:"-"`
 }
 
 func Parse(input io.Reader, product string) ([]Observation, error) {
@@ -196,6 +198,9 @@ func number(s string, bits int) (float64, error) {
 }
 
 func (o Observation) SourceKey(source, product string) string {
+	if o.PublishedSourceKey != "" {
+		return o.PublishedSourceKey
+	}
 	if o.NativeID != "" {
 		return fmt.Sprintf("%s:%s:%s", source, product, o.NativeID)
 	}

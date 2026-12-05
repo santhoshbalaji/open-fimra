@@ -94,6 +94,7 @@ func (a api) handler(auth authenticator, origins string) http.Handler {
 	authed.Get("/api/v1/workspaces/{slug}/incidents", a.incidents)
 	authed.Get("/api/v1/workspaces/{slug}/incidents/{id}", a.incidents)
 	authed.Get("/api/v1/workspaces/{slug}/incidents/{id}/history", a.incidentWorkflow)
+	authed.Put("/api/v1/workspaces/{slug}/incidents/{id}/public-events/{event}", a.reviewIncidentPublicEvent)
 	authed.Post("/api/v1/workspaces/{slug}/incidents/{id}/steps", a.incidentWorkflow)
 	authed.Post("/api/v1/workspaces/{slug}/incidents/{id}/membership", a.incidentMembership)
 	authed.Get("/api/v1/workspaces/{slug}/settings/incidents", a.incidentSettings)

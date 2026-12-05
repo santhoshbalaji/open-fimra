@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 from pyproj import Transformer
-from shapely import MultiPolygon, STRtree, box, from_wkb, get_parts, normalize, orient_polygons, set_precision, transform
+from shapely import MultiPolygon, STRtree, box, from_wkb, get_parts, intersects_xy, normalize, orient_polygons, set_precision, transform
 from shapely.geometry import mapping
 
 from detection_context import FixedHeatCatalog
@@ -29,6 +29,7 @@ from tracking_geometry import PROJECTION, inverse
 
 SCHEMA = 1
 DETAIL_VERSION = 1
+ASSOCIATION_VERSION = 1
 PRECISION = 5
 OUTLINE_BYTES = 35_000
 SHARD_GZIP_BYTES = 7_000
@@ -45,7 +46,7 @@ GRID_FROM_WGS84 = Transformer.from_crs(4326, 6933, always_xy=True)
 # joined. For an alias, consult its last D2-eligible fire revision.
 EVENT_ROWS = """
 SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_version,
-       r.sequence, r.reason, r.summary, r.footprint_key, p.input_digest, p.meteosat IS NOT NULL AS has_meteosat,
+       r.sequence, r.reason, r.summary, r.footprint_key, r.recorded_at, p.input_digest, p.meteosat IS NOT NULL AS has_meteosat,
        CASE WHEN e.merged_into IS NOT NULL THEN (
            SELECT prior.footprint_key FROM fire_event_revisions prior
            WHERE prior.event_id = e.event_id AND prior.revision < e.current_revision
@@ -359,9 +360,32 @@ def bounded_summary(core):
     raise ValueError("Fire Map event summary metadata exceeds the dossier byte limit")
 
 
+def member_keys(db, ids):
+    if not ids:
+        return {}
+    # A native key can include point coordinates. Apply the point tree-cover
+    # rule before exposing keys, then check the clipped outline in event_rows.
+    rows = db.execute("""
+        SELECT m.event_id, d.source_key, ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude
+        FROM fire_event_members m
+        JOIN detections d ON (d.id,d.observed_at) = (m.detection_id,m.observed_at)
+        JOIN detection_enrichment e ON (e.detection_id,e.observed_at) = (d.id,d.observed_at)
+        JOIN fire_map_threshold_setting s ON s.version = e.threshold_version
+        JOIN fire_map_thresholds t ON t.version = s.version
+            AND (t.reference_version,t.share_method_version) = (e.reference_version,e.share_method_version)
+        WHERE m.event_id = ANY(%s) AND d.workspace_id IS NULL AND d.source = ANY(%s)
+          AND e.in_tree_cover
+    """, (ids, list(POINT_SOURCES)))
+    members = defaultdict(list)
+    for row in rows:
+        members[row["event_id"]].append((row["source_key"], row["longitude"], row["latitude"]))
+    return members
+
+
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year):
     public, cached, merged, aliases = {}, {}, {}, {}
     recent, sources, sentinel_years = [], set(), set()
+    public_aliases = {}
     with db.cursor("fire_map_events") as cursor:
         cursor.execute(EVENT_ROWS)
         while batch := cursor.fetchmany(256):
@@ -374,7 +398,9 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             reusable = {event_id: (saved[1], saved[2], saved[4], saved[5]) for event_id, token in tokens.items()
                         if (saved := prior.get(event_id)) and saved[3] == token}
             changed = [row for row in active if row["event_id"] not in reusable]
-            details = read_detail_rows(db, [row["event_id"] for row in changed])
+            changed_ids = [row["event_id"] for row in changed]
+            details = read_detail_rows(db, changed_ids)
+            members = member_keys(db, changed_ids)
             keys = {row["footprint_key"] for row in changed}
             keys.update(row["alias_footprint"] for row in batch if row["alias_footprint"])
             keys.discard(None)
@@ -415,6 +441,11 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
                                                     catalog, contexts.get(event_id), used, years, publication_year)
                     files[f"{event_id}/summary.json"] = bounded_summary(core)
+                    files[f"{event_id}/association.json"] = json_bytes({
+                        "location": location, "recorded_at": utc_text(row["recorded_at"]),
+                        "source_keys": sorted({key for key, lon, lat in members.get(event_id, ())
+                                               if intersects_xy(public_shape, lon, lat)}),
+                    })
                     key = objects.add(files)
 
                 public[event_id] = key
@@ -432,18 +463,20 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     for event_id, revision in aliases.items():
         target = survivor(event_id, merged, resolved)
         if target in public:
+            public_aliases[event_id] = [revision, target]
             public[event_id] = objects.add({f"{event_id}/summary.json": json_bytes({
                 "schema_version": SCHEMA, "id": event_id, "kind": "merged", "revision": revision, "survivor": target,
             })})
     recent.sort(key=lambda item: (-item[0].timestamp(), item[1]["id"]))
-    return public, cached, [row for _, row in recent], sources, sentinel_years
+    return public, cached, public_aliases, [row for _, row in recent], sources, sentinel_years
 
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None):
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
-    policy = digest([SCHEMA, DETAIL_VERSION, IMAGERY_POLICY_VERSION, policy, context_version, catalog.digest.hex()])
+    policy = digest([SCHEMA, DETAIL_VERSION, ASSOCIATION_VERSION, IMAGERY_POLICY_VERSION,
+                     policy, context_version, catalog.digest.hex()])
     cache = {}
     if previous:
         state = read_json(versions / previous / "events/.refs.json")
@@ -453,12 +486,12 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
                                GRID_TO_WGS84.transform, interleaved=False) for x, y in sites])
     with tempfile.TemporaryDirectory(prefix="stage-events-", dir=root / ".publisher") as directory:
         objects = EventObjects(versions, Path(directory))
-        public, current, recent, sources, sentinel_years = event_rows(
+        public, current, aliases, recent, sources, sentinel_years = event_rows(
             db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year)
         files = dict(id_shards(public))
         files["listing.json"] = listing(recent, 128, LISTING_BYTES)
         files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)
-        files[".refs.json"] = json_bytes({"policy": policy, "ids": sorted(set(public.values())), "current": current})
+        files[".refs.json"] = json_bytes({"policy": policy, "ids": sorted(set(public.values())), "current": current, "aliases": aliases})
         catalogue = objects.add(files)
         sync(versions)
         sync(root)

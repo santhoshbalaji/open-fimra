@@ -38,6 +38,14 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 	if _, err := configuredIngestBounds(); err != nil {
 		return nil, err
 	}
+	var fireMap *publicFeed
+	if profile == agencyProfile {
+		var err error
+		fireMap, err = readPublicFeed()
+		if err != nil {
+			return nil, err
+		}
+	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &heartbeatWorker{})
 
@@ -112,6 +120,9 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		))
 	}
 
+	if fireMap != nil {
+		periodic = append(periodic, fireMap.addJob(pool, workers, queues))
+	}
 	if keys != nil {
 		const queue = "firms"
 		interval := keys.pollSettings.interval
@@ -119,7 +130,7 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		// The poller and backfill share one client, and so one rate limiter, per key.
 		// The second worker can discard a tick while a slow poll is running.
 		queues[queue] = river.QueueConfig{MaxWorkers: 2}
-		river.AddWorker(workers, &firmsPollWorker{pool: pool, keys: keys})
+		river.AddWorker(workers, &firmsPollWorker{pool: pool, keys: keys, publicFeed: fireMap})
 		if profile == agencyProfile {
 			// Backfill has its own queue so that a long backfill never delays a poll.
 			queues[backfillQueue] = river.QueueConfig{MaxWorkers: 1}
@@ -144,7 +155,7 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 			&river.PeriodicJobOpts{RunOnStart: true},
 		))
 	}
-	periodic, err := addNODDJobs(pool, workers, queues, periodic)
+	periodic, err := addNODDJobs(pool, workers, queues, periodic, fireMap)
 	if err != nil {
 		return nil, err
 	}

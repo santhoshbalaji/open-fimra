@@ -10,6 +10,9 @@ WITH feeds AS (
            AND (r.source <> 'lsasaf' OR w.kind <> 'national')))
       AND r.started_at <= $2
       AND (r.source <> 'firms' OR r.product = ANY($3::text[]))
+      AND NOT (r.source IN ('firms','noaa_nodd') AND EXISTS (
+          SELECT FROM agency_public_feed WHERE base_url=$4 AND fresh_until > clock_timestamp()
+      ))
     GROUP BY w.id, r.source, r.product
 )
 SELECT f.workspace_id::text, w.slug, w.settings, f.source, f.product, f.first_run_at,

@@ -314,6 +314,7 @@ def seed_dossier_inputs(db, event_id):
                ST_Multi(ST_MakeEnvelope(77.115, 22.124, 77.123, 22.131, 4326))
         FROM generate_series(0, 1) n
     """, (event_id, STAMP))
+    db.execute("SELECT ensure_detection_partition(%s)", (STAMP.date(),))
     member = base.insert(db, "dossier-synthetic", STAMP, 77.119, 22.127, 75)
     db.execute("""
         UPDATE detection_enrichment
@@ -466,8 +467,9 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             summary_file = resolve(root, old, survivor)
             geometry = summary_file.with_name(core(old, survivor)["footprint"]["file"])
             self.assertTrue(shape(read_json(geometry)).is_valid)
+            association_file = summary_file.with_name("association.json")
             self.assertEqual(summary_file.parts[-4], digest([
-                ["%s/%s" % (survivor, file.name), sha256(file)] for file in (geometry, summary_file)
+                ["%s/%s" % (survivor, file.name), sha256(file)] for file in (association_file, geometry, summary_file)
             ]))
             self.assertTrue(all(file.stat().st_size <= SUMMARY_BYTES for file in
                                 (root / "v").glob("*/events/IN-*/summary.json")))

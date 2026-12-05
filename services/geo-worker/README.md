@@ -1697,3 +1697,38 @@ and preserves the last feed state for a future re-enable.
 Run `make publisher-test` with an owned shared worktree database to check the
 static lookup, policy and checkpoint recovery, and to print raw and gzip sizes
 for the synthetic event fixture.
+
+### Agency pull files
+
+The Fire Map snapshot pointer at `/published/latest.json` includes
+`agency_observations` when event publication is enabled. Its immutable gzip
+NDJSON contains the previous 24 hours of published point observations. Each
+row carries schema version 1, the original source and product, the connector's
+`source_key`, and the point's own coordinates and observation time. Each
+contributing point must meet the current tree-cover and country-mask rules.
+Groups touching confirmed fixed-heat sites stay excluded.
+
+The daily event checkpoint includes `agency_events`, a gzip NDJSON file
+beside `checkpoint.json`. It contains current event revisions and public
+merge aliases. It carries the fields needed to initialise a reader. The checkpoint cursor
+supplies the sequence for the file. Current change records and
+checkpoint entries can carry an `association` object with a representative
+point and the original keys of eligible members inside the published outline.
+Historical changes can omit that object. A retired ID can list published
+successors. The event change pointer gives the browser dossier URL in
+`dossier`. Add the event ID as its `id` query parameter. The catalogue and
+change feed use their existing visibility rules.
+
+Keep `FIMRA_PUBLISH_EVENTS=1` in the private Compose env file. From the
+deployment checkout, use the `public_compose` function above.
+
+```sh
+public_compose build public-migrate public-fire-events public-publisher
+public_compose run --rm --no-deps public-migrate
+public_compose up -d --no-deps --force-recreate public-fire-events public-publisher
+```
+
+The publisher uses its existing event and point read grants. Its next
+successful cycle publishes a new event epoch and checkpoint. Check that the
+snapshot has `agency_observations` and the latest event checkpoint has
+`agency_events`.

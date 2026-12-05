@@ -79,6 +79,9 @@ api-run: export FIMRA_PUBLISH_ORIGINS := $(FIMRA_PUBLISH_ORIGINS)
 api-run: export FIMRA_EXPORT_TTL := $(FIMRA_EXPORT_TTL)
 api-run backfill-firms: export FIMRA_FIRMS_MAP_KEY := $(FIMRA_FIRMS_MAP_KEY)
 api-run: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
+api-run: export FIMRA_PUBLIC_FEED_BASE_URL := $(FIMRA_PUBLIC_FEED_BASE_URL)
+api-run: export FIMRA_PUBLIC_FEED_POLL_INTERVAL := $(FIMRA_PUBLIC_FEED_POLL_INTERVAL)
+api-run: export FIMRA_PUBLIC_FEED_STALE_AFTER := $(FIMRA_PUBLIC_FEED_STALE_AFTER)
 api-run: export FIMRA_NOAA_NODD_ENABLED := $(FIMRA_NOAA_NODD_ENABLED)
 api-run: export FIMRA_NOAA_NODD_POLL_INTERVAL := $(FIMRA_NOAA_NODD_POLL_INTERVAL)
 api-run: export FIMRA_NOAA_NODD_SATELLITES := $(FIMRA_NOAA_NODD_SATELLITES)
@@ -265,9 +268,13 @@ api-test: ## Run the core API unit tests
 	cd services/api && go test ./...
 
 api-test-integration: mail-up push-up ## Test the core API against the migrated development stack
-	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
+	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestPublicFeedIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
 
-.PHONY: public-profile-test-integration
+.PHONY: public-feed-test-integration public-profile-test-integration
+public-feed-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
+public-feed-test-integration: ## Check public feed reconciliation and incident links with synthetic data
+	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^TestPublicFeedIntegration$$' -count=1 -v .
+
 PUBLIC_PROFILE_DB := fimra_public_profile_test
 public-profile-test-integration: export FIMRA_DATABASE_URL := $(call database-url,$(PUBLIC_PROFILE_DB))
 public-profile-test-integration: ## Boot the public profile against a fresh database and test ingestion isolation

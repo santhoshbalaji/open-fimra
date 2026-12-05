@@ -1,6 +1,7 @@
 """Durable publication and retention for the static Fire Map event feed."""
 
 import gzip
+import io
 import os
 import tempfile
 from datetime import timedelta
@@ -9,8 +10,8 @@ from pathlib import Path
 from shapely import STRtree, box, transform
 
 from publication_events import EventObjects, GRID_TO_WGS84, json_bytes
-from publication_feed_atom import PATH as ATOM_PATH, atom_bytes, atom_entries
-from publication_feed_changes import FEED_SCHEMA, changes
+from publication_feed_atom import PATH as ATOM_PATH, SITE, atom_bytes, atom_entries
+from publication_feed_changes import FEED_SCHEMA, SUMMARY_FIELDS, changes, detail_url
 from publication_files import digest, read_json, sync
 from publication_rows import utc_text
 
@@ -19,6 +20,7 @@ RETENTION = timedelta(days=30)
 FEED = "events/changes"
 STATE = ".feed-state.json"
 FILES = "changes.ndjson.gz"
+AGENCY_EVENTS = "agency-events.ndjson.gz"
 
 
 def url(key, name):
@@ -71,10 +73,30 @@ def save_batch(objects, rows, detail_keys, head, after, sequence, cutoff, epoch)
             "details": sorted(detail_keys)}
 
 
+def checkpoint_events(root, catalogue, cutoff):
+    data = io.BytesIO()
+    with gzip.GzipFile(fileobj=data, mode="wb", compresslevel=5, mtime=0) as stream:
+        for event_id, entry in catalogue["current"].items():
+            detail = detail_url(entry[1], event_id)
+            core = read_json(root / detail)
+            association = read_json(root / detail.replace("summary.json", "association.json"))
+            stream.write(json_bytes({
+                "schema_version": FEED_SCHEMA, "id": event_id, "revision": core["revision"],
+                "recorded_at": association["recorded_at"], "detail": detail, "association": association,
+                "summary": {field: core[field] for field in SUMMARY_FIELDS},
+            }))
+        for event_id, (revision, target) in catalogue["aliases"].items():
+            stream.write(json_bytes({
+                "schema_version": FEED_SCHEMA, "id": event_id, "revision": revision,
+                "recorded_at": utc_text(cutoff), "tombstone": "merged", "merged_into": target,
+            }))
+    return data.getvalue()
+
+
 def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
-    policy = digest([mask_version, sites])
+    policy = digest([mask_version, sites, AGENCY_EVENTS])
     cursor = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
 
     # Keep an extra UTC day so the referenced batches age at least 30 full
@@ -106,15 +128,15 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
         if not continuing or not checkpoints or checkpoints[-1]["day"] != day:
             checkpoint = objects.add({"changes/checkpoint.json": json_bytes({
                 "schema_version": FEED_SCHEMA, "epoch": epoch, "day": day, "cursor": str(cursor),
-                "id_index": f"v/{catalogue}/events/id/",
-            })})
+                "id_index": f"v/{catalogue}/events/id/", "agency_events": AGENCY_EVENTS,
+            }), f"changes/{AGENCY_EVENTS}": checkpoint_events(root, current, cutoff)})
             checkpoints.append({"key": checkpoint, "day": day, "epoch": epoch, "catalogue": catalogue})
         pointer = {
             "schema_version": FEED_SCHEMA, "epoch": epoch, "cursor": str(cursor), "floor": str(floor),
             "head": url(head, "batch.json") if head else None,
             "checkpoints": [{"day": item["day"], "file": url(item["key"], "checkpoint.json")}
                             for item in checkpoints if item["epoch"] == epoch],
-            "atom": ATOM_PATH,
+            "atom": ATOM_PATH, "dossier": SITE + "/fires/",
         }
         state = {
             **pointer, "cursor": cursor, "floor": floor, "catalogue": catalogue, "policy": policy,
