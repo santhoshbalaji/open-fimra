@@ -29,6 +29,11 @@ site workflow on `main`. For a local build use `PUBLIC_FIRE_DOSSIER=1`.
 The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
 It uses the configured publication root or `https://data.fimra.cloud/published/`.
 
+Detection recurrence is off by default. To enable it after reviewing the
+published files, set the GitHub repository variable `RECURRENCE=1` and run the
+Public site workflow on `main`. For a local build use `PUBLIC_RECURRENCE=1`.
+The map loads the recurrence archive on demand using HTTP byte ranges.
+
 ## Files and map display
 
 | File | Browser use |
@@ -40,6 +45,8 @@ It uses the configured publication root or `https://data.fimra.cloud/published/`
 | `hotspots-7d.fgb` | Spatially indexed tree-cover points. Load on zoom or request, in the visible area, using HTTP ranges. |
 | `daily/<UTC day>/points.csv` | On selection, join by `hotspot_id` on the original UTC observation day. Carries FRP, scan and track, satellite and linked source records. |
 | `manifest.json` | Direct link on Data. Load when browsing the daily and monthly archive. |
+| `areas/recurrence/index.json` | National detection recurrence counts and loaded VIIRS satellites by UTC calendar year. |
+| `areas/recurrence/grid.pmtiles`, `areas/recurrence/district/<LGD>.json` | Counts of distinct seasons and years per 5 km EPSG:6933 cell or district. District files carry names and LGD codes. |
 
 The compact map point formats carry optional `confidence`, `state`,
 `state_lgd_code`, `district` and `district_lgd_code` fields. Older files
@@ -74,6 +81,7 @@ is served without compression so byte offsets remain valid.
 | `source` | `firms`, `noaa_nodd`, `cdse` or `lsasaf`. |
 | `confidence` | `high`, `nominal` or `low` (includes unknown). |
 | `layers` | Comma-separated keys from `density`, `hotspots`, `hillshade`, `tree`. Omit for all layers or use an empty value for none. |
+| `recurrence` | `1` opens the detection recurrence layer when the feature is enabled. Grid cells appear at zoom 5 and closer. |
 | `hotspot` | Numeric hotspot ID within the window, filters and loaded area. |
 | `view` | Comma-separated longitude, latitude and zoom. Omit for the national view. |
 

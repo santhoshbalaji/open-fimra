@@ -695,6 +695,6 @@ The public agency demo runs on a separate stack with synthetic data. Merged in #
 |---|---|
 | 5.1 | Publish area notices through ntfy and Atom/RSS after legal review. |
 | 5.2 | Use clear-sky evidence from the LSA SAF quality product or NOAA FireMask to improve event status. |
-| 5.3 | Map detection recurrence from the backfill. Label it as detection recurrence and show burned area separately where validated. |
+| 5.3 | Publish detection recurrence from the loaded VIIRS archive by equal-area grid cell and district. Report the satellite mix for each calendar year. |
 | 5.4 | Calibrate a fire-danger outlook locally using GFS. Check GWIS rights before use. |
 | 5.5 | Identify priority areas for preparedness and publish prevention briefs. |

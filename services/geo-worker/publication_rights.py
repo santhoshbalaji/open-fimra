@@ -39,7 +39,7 @@ ADMIN_SOURCES = [
         "url": "https://lgdirectory.gov.in/",
         "terms_url": "https://lgdirectory.gov.in/copyRightPolicy.do",
         "credit": "Local Government Directory, Ministry of Panchayati Raj, Government of India.",
-        "use": "State and district names and LGD codes in point records, area and season summaries, and place search.",
+        "use": "State and district names and LGD codes in point records, area and season summaries, detection recurrence, and place search.",
     },
 ]
 
@@ -167,7 +167,7 @@ def download_readme(sentinel_years, admin_version=None):
     return "\n".join(lines) + "\n"
 
 
-def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None):
+def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -197,4 +197,10 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
     }
     if event_sources is not None:
         register["datasets"]["fire_events"] = [item["id"] for item in upstream if item["id"] in event_sources]
+    if recurrence:
+        archive = ["firms", "noaa_nodd", "worldcover", "natural_earth"]
+        register["datasets"]["recurrence_grid"] = archive
+        register["datasets"]["recurrence_districts"] = archive + (
+            [item["id"] for item in ADMIN_SOURCES] if admin_version else []
+        )
     return register

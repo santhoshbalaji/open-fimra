@@ -1,4 +1,4 @@
-import { addProtocol, Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
+import { Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
   type LngLatBoundsLike, type MapGeoJSONFeature } from "maplibre-gl";
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import { cellToBoundary, cellToLatLng, isValidCell, latLngToCell } from "h3-js";
@@ -6,7 +6,7 @@ import tokens from "../../../../../docs/design-system/tokens.json";
 import placement from "../../assets/fire-map/etopo-placement.json";
 import { asset } from "../paths";
 import { mapSymbolImage, sourceLabels, type MapTheme, type RampStep } from "../map-symbols";
-import type { Protocol } from "pmtiles";
+import { openTileArchive } from "./pmtiles";
 import { ageHours, confidenceClass, hour, publicSources, type HotspotFeature, type Source,
   type TerrainLayer, type TerrainUrls } from "./publication";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -38,7 +38,6 @@ const physicalLabels = [
 const terrainStart = 5;
 const reliefFullZoom = 6;
 const overviewFadeEnd = 7;
-let protocol: Protocol | undefined;
 
 const featureCollection = <T extends Point | Polygon, P>(features: Feature<T, P>[] = []): FeatureCollection<T, P> =>
   ({ type: "FeatureCollection", features });
@@ -238,23 +237,8 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   let requestedTerrain = false;
 
   async function attachTerrain(layer: TerrainLayer, url: string) {
-    const { PMTiles, Protocol, TileType } = await import("pmtiles");
-    if (!protocol) {
-      const handler = new Protocol();
-      const transparentTile = Uint8Array.from(atob(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
-      byte => byte.charCodeAt(0));
-      addProtocol("pmtiles", async (request, abort) => {
-        const response = await handler.tile(request, abort);
-        // Transparent raster data lets MapLibre complete sparse tile requests.
-        return response.data === null ? { data: transparentTile } : response;
-      });
-      protocol = handler;
-    }
-    const archive = new PMTiles(url);
-    const header = await archive.getHeader();
+    const [{ TileType }, header] = await Promise.all([import("pmtiles"), openTileArchive(url)]);
     if (header.tileType !== TileType.Webp && header.tileType !== TileType.Png) return;
-    protocol.add(archive);
     map.addSource(layer, { type: "raster", url: `pmtiles://${url}`, tileSize: 256 });
     // Keep the raster basemap below water, density cells and hotspot symbols.
     map.addLayer({ id: layer, type: "raster", source: layer, minzoom: terrainStart,
