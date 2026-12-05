@@ -7,7 +7,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from shapely import Point, Polygon, STRtree, box
 from shapely.geometry import shape
 
+import publication_event_inputs as inputs
 import publication_events as events
 import publish_fire_map as publisher
 import test_publish_fire_map as base
@@ -79,17 +80,53 @@ def resolve(root, pointer, event_id):
     raise AssertionError("ID index did not end in a leaf")
 
 
+def event_query_fixture(db, rows, dirty=(), history=()):
+    by_id = {row["event_id"]: row for row in rows}
+    history = tuple(history)
+
+    def execute(query, params=()):
+        if query == inputs.REBUILD_IDS:
+            after, limit = params
+            return [{"event_id": event_id} for event_id in sorted(by_id) if event_id > after][:limit]
+        if query == inputs.DEPENDENT_ALIASES:
+            return [{"event_id": event_id} for event_id in params[0]]
+        if query == inputs.MERGE_TARGETS:
+            return [row for row in rows if row["merged_into"]]
+        if query in (inputs.RECENT_ROWS, inputs.REBUILD_RECENT):
+            lower, upper = params
+            available = (*rows, *history) if query == inputs.RECENT_ROWS else rows
+            return [row for row in available if row["summary"].get("tier") in events.TIERS
+                    and lower <= datetime.fromisoformat(row["summary"]["last_seen"]) <= upper]
+        if query == inputs.LARGE_ROWS:
+            return [dict(row, current=not row["merged_into"])
+                    for row in rows if row["summary"]["tier"] == "large"]
+        if query in (inputs.CANDIDATE_ROWS, inputs.TOKEN_ROWS, inputs.RENDER_SUMMARIES):
+            return [by_id[event_id] for event_id in params[0] if event_id in by_id]
+        if query == "SELECT event_id FROM fire_events":
+            return rows
+        if query == inputs.WATERMARK:
+            return MagicMock(**{"fetchone.return_value": {"seen": "0", "pending": []}})
+        if query == inputs.EVENT_CHANGES:
+            return [{"event_id": event_id} for event_id in dirty]
+        return MagicMock(**{"fetchall.return_value": []})
+
+    db.execute.side_effect = execute
+
+
 class EventRebuildTests(unittest.TestCase):
     def setUp(self):
         storage = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(storage)
         (self.root / ".publisher").mkdir()
         self.db = MagicMock()
-        self.db.execute.return_value.fetchall.return_value = []
-        self.cursor = self.db.cursor.return_value.__enter__.return_value
+        self.history = {}
 
-    def rebuild(self, rows, previous=None, *, limit=1, context=None):
-        self.cursor.fetchmany.side_effect = [rows, []]
+    def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False):
+        self.db.reset_mock()
+        current = {(row["event_id"], row["sequence"]): row for row in rows}
+        self.history.update(current)
+        event_query_fixture(self.db, rows, dirty,
+                            (self.history[key] for key in self.history.keys() - current.keys()))
         shape = box(77.11, 22.12, 77.12, 22.13)
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
 
@@ -106,7 +143,8 @@ class EventRebuildTests(unittest.TestCase):
             patch.object(events, "event_detail", wraps=events.event_detail) as render,
         ):
             catalogue, pointer, sources, _, progress = events.build_events(
-                self.db, self.root, NOW, MASK, [], POLICY, previous, context_version=context, limit=limit)
+                self.db, self.root, cutoff, MASK, [], POLICY, previous, context_version=context, limit=limit,
+                full_scan=full_scan)
         return catalogue, {"events": pointer}, sources, progress, render.call_count
 
     def ledger_rows(self):
@@ -172,12 +210,60 @@ class EventRebuildTests(unittest.TestCase):
         merged = dict(predecessor, revision=2, sequence=4, merged_into=target["event_id"],
                       alias_footprint="inside", summary={"lineage_state": "merged"})
         for _ in range(2):
-            previous, pointer, _, _, rendered = self.rebuild([newer, target, merged], previous)
+            previous, pointer, _, _, rendered = self.rebuild(
+                [newer, target, merged], previous, dirty=[row["event_id"] for row in (newer, target, merged)])
             self.assertEqual(rendered, 1)
             self.assertEqual(resolve(self.root, pointer, old_id), old_page)
-        _, pointer, _, progress, rendered = self.rebuild([newer, target, merged], previous)
+        _, pointer, _, progress, rendered = self.rebuild(
+            [newer, target, merged], previous, dirty=[old_id])
         self.assertEqual((progress, rendered), ((3, 3), 0))
         self.assertEqual(read_json(resolve(self.root, pointer, old_id))["survivor"], target["event_id"])
+
+    def test_idle_aging_and_single_change_match_full_scan(self):
+        rows = self.ledger_rows()
+        first, _, _, _, _ = self.rebuild(rows, limit=3)
+        aged = NOW + timedelta(days=7)
+        idle, pointer, _, _, rendered = self.rebuild(rows, first, cutoff=aged)
+        self.assertFalse(read_json(self.root / pointer["events"]["listing"])["items"])
+        self.assertEqual(rendered, 0)
+        self.assertFalse(any(call.args[0] in (inputs.CANDIDATE_ROWS, inputs.TOKEN_ROWS, inputs.RENDER_SUMMARIES)
+                             for call in self.db.execute.call_args_list))
+        rows[0] = dict(rows[0], revision=2, sequence=4, summary=summary(last_seen=NOW.isoformat()))
+        event_id = rows[0]["event_id"]
+        changed, _, _, _, rendered = self.rebuild(rows, idle, dirty=[event_id])
+        hydrated = [call.args[1][0] for call in self.db.execute.call_args_list if call.args[0] == inputs.CANDIDATE_ROWS]
+        self.assertEqual((rendered, hydrated), (1, [[event_id]]))
+        self.assertEqual(self.rebuild(rows, limit=3, full_scan=True)[0], changed)
+
+    @patch.object(events, "MIN_REBUILD_PAGE", 1)
+    def test_keyset_policy_rebuild_and_new_change_behind_the_cursor(self):
+        rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        for row in rows:
+            row["summary"]["last_seen"] = (NOW - timedelta(days=8)).isoformat()
+        first, _, _, _, _ = self.rebuild(rows, limit=3)
+        current, _, _, _, rendered = self.rebuild(rows, first, context="synthetic-v1")
+        refs = lambda key: read_json(self.root / "v" / key / "events/.refs.json")
+        self.assertEqual((refs(current)["rebuild"], rendered), (rows[0]["event_id"], 1))
+        self.assertNotIn("deferred_sequence", refs(current))
+        rows[0] = dict(rows[0], revision=2, sequence=4)
+        current, _, _, _, rendered = self.rebuild(rows, current, context="synthetic-v1", dirty=[rows[0]["event_id"]])
+        self.assertEqual((refs(current)["rebuild"], rendered), (rows[1]["event_id"], 1))
+        reads = [call.args[1][0] for call in self.db.execute.call_args_list if call.args[0] == inputs.CANDIDATE_ROWS]
+        self.assertEqual(reads, [[rows[0]["event_id"], rows[1]["event_id"]]])
+        current, _, _, _, rendered = self.rebuild(rows, current, limit=2, context="synthetic-v1")
+        self.assertNotIn("rebuild", refs(current))
+        self.assertEqual(rendered, 2)
+        self.assertEqual(self.rebuild(rows, limit=3, context="synthetic-v1", full_scan=True)[0], current)
+
+    @patch.object(events, "MIN_REBUILD_PAGE", 1)
+    def test_newest_public_event_can_precede_earlier_archive_keys(self):
+        rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        for row in rows[:2]:
+            row["summary"]["last_seen"] = (NOW - timedelta(days=8)).isoformat()
+        _, pointer, _, _, rendered = self.rebuild(rows)
+        self.assertEqual(rendered, 1)
+        self.assertEqual([item["id"] for item in read_json(self.root / pointer["events"]["listing"])["items"]],
+                         [rows[-1]["event_id"]])
 
     def test_failed_batch_flush_leaves_no_promoted_objects(self):
         rows = self.ledger_rows()
@@ -450,6 +536,30 @@ def seed_dossier_inputs(db, event_id):
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
 class EventPublicationIntegrationTests(unittest.TestCase):
+    def test_snapshot_watermark_catches_a_late_commit(self):
+        earlier_id, later_id = (identity(n)[0] for n in (3100, 3101))
+        insert = "INSERT INTO fire_event_publication_changes VALUES (%s, pg_current_xact_id())"
+        with database() as reader, database() as earlier, database() as later:
+            try:
+                with reader.transaction():
+                    reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    _, initial = inputs.read_changes(reader, None, None)
+                with earlier.transaction():
+                    earlier.execute(insert, (earlier_id,))
+                    later.execute(insert, (later_id,))
+                    with reader.transaction():
+                        reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                        dirty, checkpoint = inputs.read_changes(reader, initial, None)
+                        self.assertEqual(dirty & {earlier_id, later_id}, {later_id})
+                with reader.transaction():
+                    reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    dirty, final = inputs.read_changes(reader, checkpoint, None)
+                    self.assertEqual(dirty & {earlier_id, later_id}, {earlier_id})
+                self.assertFalse(inputs.read_changes(reader, final, None)[0] & {earlier_id, later_id})
+            finally:
+                later.execute("DELETE FROM fire_event_publication_changes WHERE event_id = ANY(%s)",
+                              ([earlier_id, later_id],))
+
     def test_static_catalogue_recovery_and_sizes(self):
         with tempfile.TemporaryDirectory() as tmp, database() as db:
             root = Path(tmp)
@@ -716,3 +826,43 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertEqual(archive_weather["credit"], era_credit["credit"])
             self.assertNotIn("noaa_gfs", published_rights["datasets"]["fire_events"])
             self.assertNotIn(PRIVATE_TOKEN, str(archive_weather))
+
+            db.execute("DELETE FROM fire_event_era5_weather WHERE event_id = %s", (survivor,))
+            run(later + timedelta(minutes=25), publish_events=True)
+            self.assertEqual(read_json(resolve(root, pointer(), survivor).with_name("weather.json"))["source"],
+                             "noaa_gfs")
+            db.execute("""
+                UPDATE fire_event_products SET input_digest = repeat('c', 64),
+                    coverage = jsonb_set(coverage, '{delivered_no_detection}', '4')
+                WHERE event_id = %s AND revision = 1
+            """, (survivor,))
+            # A changed product digest must revisit the same event revision.
+            with patch.object(events, "event_detail", wraps=events.event_detail) as render:
+                run(later + timedelta(minutes=25), publish_events=True)
+                self.assertEqual(render.call_count, 1)
+            self.assertEqual(core(pointer(), survivor)["dossier"]["coverage"]["delivered_no_detection"], 4)
+
+            # A second merge must revisit already-published upstream aliases
+            # even though their own revisions and direct merge targets stayed put.
+            merge(db, survivor, archived)
+            run(later + timedelta(minutes=25), publish_events=True)
+            for alias in (first, second, survivor):
+                self.assertEqual(core(pointer(), alias)["survivor"], archived)
+
+            with db.transaction():
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                db.execute("SET LOCAL TIME ZONE 'UTC'")
+                _, sites = publisher.settings(db)
+                _, full_pointer, _, _, _ = events.build_events(
+                    db, root, later + timedelta(minutes=25), MASK, sites, POLICY, None, full_scan=True)
+                current = pointer()["events"]
+                for name in ("listing", "home"):
+                    self.assertEqual((root / current[name]).read_bytes(), (root / full_pointer[name]).read_bytes())
+                index = root / current["id_index"]
+                full_index = root / full_pointer["id_index"]
+                self.assertEqual({file.name: file.read_bytes() for file in index.glob("*.json")},
+                                 {file.name: file.read_bytes() for file in full_index.glob("*.json")})
+                for event_id in ids:
+                    selected = resolve(root, {"events": current}, event_id)
+                    rebuilt = resolve(root, {"events": full_pointer}, event_id)
+                    self.assertEqual(selected, rebuilt)

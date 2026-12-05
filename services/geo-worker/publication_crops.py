@@ -102,7 +102,7 @@ class CropPublication:
         self.eligible = Counter()
         self.stats = Counter()
 
-    def due(self, row):
+    def check_signature(self, row):
         key = row["event_id"]
         summary = row["summary"]
         checked = self.checks.get(key)
@@ -112,8 +112,12 @@ class CropPublication:
             return None
         if checked and checked[0] == signature and checked[1] > utc_text(self.cutoff):
             return None
-        self.remaining -= 1
         return signature, checked[2] + 1 if checked and checked[0] == signature else 0
+
+    def due(self, row):
+        if check := self.check_signature(row):
+            self.remaining -= 1
+            return check
 
     def checked(self, event_id, due, retry_days):
         if due is not None:
