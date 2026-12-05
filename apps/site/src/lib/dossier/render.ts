@@ -198,7 +198,7 @@ function setting(event: EventSummary) {
 
 function showWeather(block: HTMLElement, weather?: Weather | null) {
   const heading = element("h3", c.weather);
-  if (!weather?.sample_count) {
+  if (!weather || (!weather.sample_count && weather.rain_24h_mm == null && weather.rain_72h_mm == null)) {
     block.replaceChildren(heading, element("p", c.weatherUnavailable));
     return;
   }
@@ -209,7 +209,9 @@ function showWeather(block: HTMLElement, weather?: Weather | null) {
     [c.humidity, units(weather.rh_min_pct, "%")], [c.temperature, units(weather.temperature_max_c, "°C")],
     [c.rain24, units(weather.rain_24h_mm, "mm")], [c.rain72, units(weather.rain_72h_mm, "mm")]];
   if (weather.rain_end_at) rows.push([c.rainEnding, when(weather.rain_end_at)]);
-  block.replaceChildren(heading, facts(rows), element("p", c.weatherSource, "dossier-muted"));
+  const source = weather.source === "era5_land" ? c.weatherEra5 : c.weatherSource;
+  const credit = weather.source === "era5_land" && weather.credit ? ` ${weather.credit}` : "";
+  block.replaceChildren(heading, facts(rows), element("p", source + credit, "dossier-muted"));
 }
 
 function context(event: EventSummary) {
