@@ -11,7 +11,7 @@ from shapely.affinity import translate
 
 from fire_event_products import Outline, coverage_metrics, frp_metrics, outlines, progression
 from fire_event_state import subsequent_passes
-from fire_events import progression_gap
+from fire_events import preload_passes, progression_gap
 from fire_pass_evidence import PassEvidence
 from tracking_geometry import PROJECTION, geographic_union
 
@@ -141,17 +141,34 @@ class FireEventProductRulesTest(unittest.TestCase):
         end, due = start + timedelta(minutes=2), start + timedelta(hours=4)
         missed = PassEvidence("missed", "NOAA-20", "VIIRS", start, end, "fresh", "data_not_received", due, ())
         as_of = later.observed_at + timedelta(days=1)
-        with patch("fire_events.expected_passes", return_value=[missed]) as lookup:
-            self.assertTrue(progression_gap(None, set(), earlier, later, as_of))
-            self.assertFalse(progression_gap(None, {"missed"}, earlier, later, as_of))
-            self.assertEqual(lookup.call_args.kwargs["satellites"], ["NOAA-20"])
-        with patch("fire_events.expected_passes", return_value=[
+        self.assertTrue(progression_gap([missed], set(), earlier, later, as_of))
+        self.assertFalse(progression_gap([missed], {"missed"}, earlier, later, as_of))
+        other_passes = [
             replace(missed, status="observed_with_no_fire_detected"),
             replace(missed, confidence="stale"),
             replace(missed, due_at=as_of + timedelta(hours=1)),
             replace(missed, starts_at=start + timedelta(hours=12), ends_at=end + timedelta(hours=12)),
-        ]):
-            self.assertFalse(progression_gap(None, set(), earlier, later, as_of))
+        ]
+        self.assertFalse(progression_gap(other_passes, set(), earlier, later, as_of))
+
+    def test_progression_and_status_preload_share_a_batch(self):
+        first, second = observed(0), observed(1)
+        third = replace(observed(2), satellite="NOAA-21")
+        begin, end = third.observed_at, third.observed_at + timedelta(days=7)
+        point = third.shape.representative_point()
+        status = {"g": (begin, end, point)}
+        gaps = [("g", first.pass_key, second.pass_key), ("g", second.pass_key, third.pass_key)]
+        rows = [{"satellite": s} for s in ("NOAA-20", "NOAA-21", "Suomi NPP")]
+        with (patch("fire_events.point_inventory", return_value=dict.fromkeys(["g", *gaps], rows)),
+              patch("fire_events.expected_passes_batch") as lookup):
+            preload_passes(None, status, end, {"g": [first, second, third]})
+        lookup.assert_called_once()
+        self.assertEqual(lookup.call_args.args[1], {
+            **status,
+            gaps[0]: (first.observed_at, second.observed_at, first.shape.representative_point()),
+            gaps[1]: (second.observed_at, third.observed_at, second.shape.representative_point()),
+        })
+        self.assertEqual(lookup.call_args.kwargs["inventory"], {"g": rows, gaps[0]: rows[:1], gaps[1]: rows[:2]})
 
 
 if __name__ == "__main__":

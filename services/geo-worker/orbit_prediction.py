@@ -269,11 +269,12 @@ def pixel_geometry(instrument, altitude, distance):
     return math.copysign(scan_deg, distance), across, along
 
 
-def local_scan(orbit, longitude, latitude, start=None, end=None):
+def local_scan(orbit, longitude, latitude, start=None, end=None, *, coarse_point=None):
     """Nearest scan at a point in this orbit; seconds-wide local window.
 
     Optional bounds accelerate matching against a known acquisition interval.
     Callers should pad those bounds to leave the minimum in the interior.
+    A caller can supply cached ground points for the coarse samples.
     """
     first, last = orbit.limits
     # Look beyond the node to distinguish a local minimum on either side.
@@ -283,19 +284,23 @@ def local_scan(orbit, longitude, latitude, start=None, end=None):
     if start >= end:
         return None
     lon, lat = math.radians(longitude), math.radians(latitude)
+    cos_lat = math.cos(lat)
 
-    def separation(instant):
-        p = ground_point(orbit.element, instant)
+    def separation(p):
         # Haversine distance surrogate, with stable precision near nadir.
-        return math.sin((p.lat - lat) / 2)**2 + math.cos(p.lat) * math.cos(lat) * math.sin((p.lon - lon) / 2)**2
+        return math.sin((p.lat - lat) / 2)**2 + math.cos(p.lat) * cos_lat * math.sin((p.lon - lon) / 2)**2
+
+    def point(instant):
+        return ground_point(orbit.element, instant)
 
     # Select the best coarse sample, then refine the interior minimum.
-    closest = min(samples(start, end), key=separation)
+    coarse_point = coarse_point or point
+    closest = min(samples(start, end), key=lambda instant: separation(coarse_point(instant)))
     lo, hi = max(start, closest - STEP), min(end, closest + STEP)
     while (hi - lo).total_seconds() > 0.01:
         third = (hi - lo) / 3
         a, b = lo + third, hi - third
-        if separation(a) < separation(b):
+        if separation(point(a)) < separation(point(b)):
             hi = b
         else:
             lo = a
@@ -303,10 +308,10 @@ def local_scan(orbit, longitude, latitude, start=None, end=None):
     if not first <= instant < last or min(instant - start, end - instant) < timedelta(seconds=0.01):
         return None
 
-    p = ground_point(orbit.element, instant)
-    distance = 2 * EARTH_KM * math.asin(math.sqrt(min(1, separation(instant))))
-    bearing = math.atan2(math.sin(lon - p.lon) * math.cos(lat),
-                         math.cos(p.lat) * math.sin(lat) - math.sin(p.lat) * math.cos(lat) * math.cos(lon - p.lon))
+    p = point(instant)
+    distance = 2 * EARTH_KM * math.asin(math.sqrt(min(1, separation(p))))
+    bearing = math.atan2(math.sin(lon - p.lon) * cos_lat,
+                         math.cos(p.lat) * math.sin(lat) - math.sin(p.lat) * cos_lat * math.cos(lon - p.lon))
     distance = math.copysign(distance, math.sin(bearing - p.heading))
     instrument = orbit.satellite.instrument
     swath = SWATHS[instrument]

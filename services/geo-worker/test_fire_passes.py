@@ -11,10 +11,11 @@ import h3
 import psycopg
 from shapely.geometry import Point, Polygon, box
 
-from fire_pass_evidence import (GRACE, coverage_wording, delivery_report, expected_passes, inventory_rows,
+from fire_pass_evidence import (GRACE, ReceiptWindow, coverage_wording, delivery_report, expected_passes,
+                                expected_passes_batch, inventory_rows, pass_receipts, pass_receipts_batch,
                                 point_inventory, refresh_deliveries)
 from fire_pass_inventory import inventory_lock, poll_elements, refresh_inventory, save_elements
-from fire_pass_validation import validate
+from fire_pass_validation import MATCH_MARGIN, validate
 from fire_passes import predict
 from orbit_elements import BY_NAME, availability, parse_element, parse_gp, utc
 from orbit_prediction import INDIA_BOUNDS, ground_point, local_scan, offset_point, orbits, regional_pass
@@ -239,22 +240,25 @@ class DeliveryTest(unittest.TestCase):
         self.assertTrue(batched["site"])
         for key, (start, end, point) in windows.items():
             self.assertEqual(batched[key], inventory_rows(self.db, start, end, satellites, point))
-        self.assertEqual(self.location(), expected_passes(
-            self.db, site, self.start, self.end, self.as_of, inventory=batched["site"],
-        ))
+        self.assertEqual(expected_passes_batch(self.db, windows, self.as_of, inventory=batched), {
+            key: expected_passes(self.db, point, start, end, self.as_of, inventory=batched[key])
+            for key, (start, end, point) in windows.items()
+        })
 
-    def granule(self, key, area, has_fire=False, received=None, source="noaa_nodd", product="VIIRS_NOAA20_EFIRE"):
+    def granule(self, key, area, has_fire=False, received=None, source="noaa_nodd", product="VIIRS_NOAA20_EFIRE",
+                window=SYNTHETIC_GRANULE):
         self.db.execute("""
             INSERT INTO fire_granule_receipts
                 (source, product, object_key, sensing_start, sensing_end, footprint, has_fire, received_at)
             VALUES (%s, %s, %s, %s, %s, ST_GeomFromWKB(%s, 4326), %s, %s)
-        """, (source, product, key, *SYNTHETIC_GRANULE, area.wkb, has_fire, received or self.end))
+        """, (source, product, key, *window, area.wkb, has_fire, received or self.end))
 
     def pixel(self, source, product, sat, when, key, site=SITE, raw=None):
-        self.db.execute("""
+        return self.db.execute("""
             INSERT INTO detections (source, product, satellite, observed_at, geom, source_key, raw, ingested_at)
             VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s, %s::jsonb, %s)
-        """, (source, product, sat, when, *site, key, json.dumps(raw or {}), self.end))
+            RETURNING id
+        """, (source, product, sat, when, *site, key, json.dumps(raw or {}), self.end)).fetchone()[0]
 
     def firms_run(self, product, at, *, status="succeeded", coverage=INDIA_BOUNDS):
         kind = "backfill" if product.endswith("_SP") else "poll"
@@ -267,6 +271,89 @@ class DeliveryTest(unittest.TestCase):
         """, (product, kind, kind == "poll", self.start - timedelta(hours=1), self.end + timedelta(hours=1),
               status, at, at, at, *coverage, "synthetic failure" if status == "failed" else None))
         return result.fetchone()[0]
+
+    def check_receipt_batch(self, windows, as_of, *, local=True):
+        batch = pass_receipts_batch(self.db, windows, as_of, local=local)
+        self.assertEqual(batch, [pass_receipts(self.db, w.satellite, w.start, w.end, w.area, as_of, local=local)
+                                 for w in windows])
+        return batch
+
+    def test_batch_matches_half_open_margins_and_satellite_aliases(self):
+        left, right = self.start - MATCH_MARGIN, self.end + MATCH_MARGIN
+        minute, tick = timedelta(minutes=1), timedelta(microseconds=1)
+        area = Point(*SITE).wkb
+        windows = [ReceiptWindow("NOAA-20", self.start, self.end, area),
+                   ReceiptWindow("NOAA-21", self.start, self.end, area),
+                   ReceiptWindow("NOAA-20", right + minute, right + 2 * minute, area)]
+        self.pixel("firms", "VIIRS_NOAA20_NRT", " 1 ", left - minute, "ends-on-left")
+        self.pixel("firms", "VIIRS_NOAA20_NRT", " 1 ", right, "on-right")
+        self.pixel("firms", "VIIRS_NOAA20_SP", "N21", left, "wrong-satellite")
+        self.granule("ends-on-left", Polygon(SYNTHETIC_FOOTPRINT), window=(left - minute, left))
+        self.granule("starts-on-right", Polygon(SYNTHETIC_FOOTPRINT), window=(right, right + minute))
+        first, second, third = self.check_receipt_batch(windows, self.as_of)
+        self.assertTrue(all(d.evidence is None for d in (*first, *second)))
+        self.assertEqual(third[0].evidence.key, "on-right")
+        self.assertEqual(third[2].evidence.key, "starts-on-right")
+
+        self.pixel("firms", "VIIRS_NOAA20_NRT", " 1 ", left - minute + tick, "overlaps-left")
+        self.pixel("firms", "VIIRS_NOAA20_SP", "N20", right - tick, "inside-right")
+        sensing_start = left - 3 * minute + tick
+        self.pixel("noaa_nodd", "VIIRS_NOAA20_EFIRE", "N20", sensing_start, "lookback",
+                   raw={"granule_start": sensing_start.isoformat(), "granule_end": (left + tick).isoformat()})
+        first, _, _ = self.check_receipt_batch(windows, self.as_of)
+        self.assertEqual([d.evidence.key for d in first], ["overlaps-left", "inside-right", "lookback"])
+        future, = self.check_receipt_batch(windows[:1], left - tick)
+        self.assertTrue(all(d.state == "pending" for d in future))
+
+    def test_batch_matches_granule_time_footprints_and_receipt_order(self):
+        area = Point(*SITE)
+        window = ReceiptWindow("NOAA-20", self.start, self.end, area.wkb)
+        footprint = Polygon(SYNTHETIC_FOOTPRINT)
+        minute = timedelta(minutes=1)
+        self.granule("early-empty", footprint, received=self.end - minute)
+        self.granule("a-fire", footprint, has_fire=True)
+        self.granule("b-fire", footprint, has_fire=True)
+        self.granule("too-late", footprint, has_fire=True, received=self.as_of + minute)
+
+        when = SYNTHETIC_GRANULE[0]
+        self.pixel("noaa_nodd", "VIIRS_NOAA20_EFIRE", "N20", when, "missing-granule-time")
+        local, = self.check_receipt_batch([window], self.as_of)
+        regional, = self.check_receipt_batch([window], self.as_of, local=False)
+        self.assertEqual(local[2].evidence.key, "early-empty")
+        self.assertFalse(local[2].evidence.has_fire)
+        self.assertEqual(regional[2].evidence.key, "a-fire")
+        self.assertTrue(regional[2].evidence.has_fire)
+
+        key = "EFIRE-VIIRSI_v1r3_n20_s202611260800050_e202611260801250_c202611260839210.nc"
+        detection = self.pixel("noaa_nodd", "VIIRS_NOAA20_EFIRE", "N20", when, "has-object-time",
+                               site=OUTSIDE_SITE, raw={"object_key": key})
+        self.db.execute("""
+            UPDATE detection_enrichment SET generated_footprint = ST_Multi(ST_GeomFromWKB(%s, 4326)),
+                   footprint_method = 'fixture', footprint_version = 'fixture'
+            WHERE (detection_id, observed_at) = (%s, %s)
+        """, (footprint.wkb, detection, when))
+        local, = self.check_receipt_batch([window], self.as_of)
+        regional, = self.check_receipt_batch([window], self.as_of, local=False)
+        self.assertEqual((local[2].evidence.kind, local[2].evidence.key), ("detection", key))
+        self.assertEqual(local[2].first_received_at, self.end - minute)
+        self.assertEqual(regional[2].evidence.key, "a-fire")
+
+    def test_batch_matches_firms_standard_and_nrt_eligibility(self):
+        window = ReceiptWindow("NOAA-20", self.start, self.end, Point(*SITE).wkb)
+        nrt_due = self.end + GRACE["firms_nrt"]
+        tick = timedelta(microseconds=1)
+        self.firms_run("VIIRS_NOAA20_NRT", nrt_due - tick)
+        self.firms_run("VIIRS_NOAA20_NRT", nrt_due, status="failed")
+        self.firms_run("VIIRS_NOAA20_NRT", nrt_due, coverage=(80, 20, 83, 22))
+        nrt_id = self.firms_run("VIIRS_NOAA20_NRT", nrt_due)
+        self.firms_run("VIIRS_NOAA20_NRT", nrt_due)
+        self.firms_run("VIIRS_NOAA20_SP", self.end - tick)
+        standard_id = self.firms_run("VIIRS_NOAA20_SP", self.end)
+        early, = self.check_receipt_batch([window], self.end)
+        self.assertIsNone(early[0].evidence)
+        self.assertEqual(early[1].evidence.key, str(standard_id))
+        due, = self.check_receipt_batch([window], nrt_due)
+        self.assertEqual(due[0].evidence.key, str(nrt_id))
 
     def test_cloud_unknown_for_empty_granules_and_scope_of_receipt(self):
         # The assumed sky differs in these fixtures. Neither sparse result includes a cloud mask.
@@ -359,4 +446,9 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(self.location(inside)[0].pass_id, self.orbit.id)
         self.assertFalse(self.location(outside))
         # The polygon's centre is outside the swath, but a small part cuts its edge.
-        self.assertEqual(self.location(outside.buffer(0.04))[0].pass_id, self.orbit.id)
+        polygon = outside.buffer(0.04)
+        evidence = self.location(polygon)
+        self.assertEqual(evidence[0].pass_id, self.orbit.id)
+        windows = {"edge": (self.start, self.end, polygon)}
+        inventory = point_inventory(self.db, windows, [self.sat.name])
+        self.assertEqual(expected_passes_batch(self.db, windows, self.as_of, inventory=inventory), {"edge": evidence})

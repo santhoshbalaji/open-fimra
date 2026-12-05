@@ -374,7 +374,7 @@ class FireEventDatabaseTest(unittest.TestCase):
         missed = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh", "data_not_received", due, ())
         received = PassEvidence("next-pass", "NOAA-20", "VIIRS", begins, ends, "fresh",
                                 "observed_with_no_fire_detected", due, ())
-        with patch("fire_events.expected_passes", return_value=[missed]):
+        with patch("fire_events.expected_passes_batch", return_value={key: [missed]}):
             self.assertEqual(self.drain(), 1)
         before = self.current(key)
         self.assertEqual(before["summary"]["status"]["text"], "No data received for 1 pass")
@@ -382,13 +382,13 @@ class FireEventDatabaseTest(unittest.TestCase):
         earlier = replace(received, pass_id="earlier-pass", starts_at=begins - timedelta(hours=1),
                           ends_at=ends - timedelta(hours=1), due_at=due - timedelta(hours=1))
         self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
-        with patch("fire_events.expected_passes", return_value=[earlier, missed]):
+        with patch("fire_events.expected_passes_batch", return_value={key: [earlier, missed]}):
             self.assertEqual(self.drain(), 1)
         mixed = self.current(key)
         self.assertEqual(mixed["summary"]["status"], before["summary"]["status"])
         self.assertEqual(mixed["revision"], before["revision"] + 1)
         self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 1)
-        with patch("fire_events.expected_passes", return_value=[received]):
+        with patch("fire_events.expected_passes_batch", return_value={key: [received]}):
             self.assertEqual(self.drain(), 1)
         after = self.current(key)
         self.assertEqual(after["event_id"], before["event_id"])
