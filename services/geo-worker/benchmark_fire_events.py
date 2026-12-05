@@ -21,7 +21,7 @@ END = START + timedelta(days=14)
 AS_OF = datetime(2023, 3, 1, tzinfo=UTC)
 
 
-def seed_passes(db):
+def seed_passes(db, pixels_per_granule):
     satellites = [BY_NAME[name] for name in VIIRS_SATELLITES]
     # Three synthetic sun-synchronous tracks with an epoch in the middle
     # of the fixture's observation and status windows.
@@ -95,7 +95,7 @@ def seed_passes(db):
         WITH background AS (
             SELECT g.*, p.path[1]::text AS pixel, p.geom
             FROM benchmark_granules g
-            CROSS JOIN LATERAL ST_Dump(ST_GeneratePoints(ST_CollectionExtract(footprint, 3), 48, 1)) p
+            CROSS JOIN LATERAL ST_Dump(ST_GeneratePoints(ST_CollectionExtract(footprint, 3), %s, 1)) p
         ), at_events AS (
             SELECT g.*, 'event-' || c.i AS pixel, point.geom
             FROM benchmark_clusters c
@@ -118,7 +118,7 @@ def seed_passes(db):
                sensing_start, sensing_end + INTERVAL '45 minutes', geom,
                jsonb_build_object('object_key', key, 'granule_start', sensing_start, 'granule_end', sensing_end)
         FROM pixels ORDER BY key, pixel
-    """)
+    """, (pixels_per_granule,))
     db.execute("""
         INSERT INTO detection_enrichment (detection_id, observed_at, generated_footprint, footprint_method,
                                           footprint_version)
@@ -131,7 +131,7 @@ def seed_passes(db):
     """, (START, END, AS_OF))
 
 
-def seed(db, groups):
+def seed(db, groups, *, realistic):
     with db.transaction():
         db.execute("SET LOCAL TIME ZONE 'UTC'")
         db.execute("""
@@ -139,6 +139,8 @@ def seed(db, groups):
             SELECT %s, parameters FROM fire_tracking_parameters WHERE version = %s
         """, (FIXTURE, VERSION))
         db.execute("SELECT ensure_detection_partition('2023-01-01')")
+        # Spread nearby group numbers across both axes so a full queue batch
+        # reaches the whole envelope. Keep each group's passes close together.
         db.execute("""
             CREATE TEMP TABLE benchmark_clusters AS
             SELECT i, md5(i::text) || md5(i::text) AS key,
@@ -146,12 +148,15 @@ def seed(db, groups):
                    'fixture-pass-' || i || '-' || pass AS pass_key,
                    TIMESTAMPTZ '2023-01-01 08:00+00' + mod(i, 8) * INTERVAL '1 day'
                        + pass * INTERVAL '3 hours' AS observed_at,
-                   73.0 + mod(i, 700) * 0.02 + pass * 0.001 AS longitude,
-                   18.0 + mod(i / 700, 500) * 0.02 AS latitude
+                   CASE WHEN spread THEN 66.1 + mod(i::bigint * 618033, 1000000) * 0.0000338
+                        ELSE 73.0 + mod(i, 700) * 0.02 END + pass * 0.001 AS longitude,
+                   CASE WHEN spread THEN 5.1 + mod(i::bigint * 414213, 1000000) * 0.0000338
+                        ELSE 18.0 + mod(i / 700, 500) * 0.02 END AS latitude
             FROM generate_series(1, %s) i
+            CROSS JOIN (SELECT %s::boolean AS spread) shape
             CROSS JOIN LATERAL generate_series(1, CASE WHEN mod(i, 20) = 0 THEN 3
                                                        WHEN mod(i, 20) < 6 THEN 2 ELSE 1 END) pass
-        """, (groups,))
+        """, (groups, realistic))
         db.execute("""
             INSERT INTO fire_pass_clusters (parameter_version, cluster_key, pass_key, pass_method, satellite,
                 input_window, footprint, centroid, viirs_count, footprint_methods, frp_by_sensor, tree_cover,
@@ -188,7 +193,7 @@ def seed(db, groups):
                    false, CASE WHEN count(*) = 1 THEN 'sighting' ELSE 'tracked' END, true
             FROM benchmark_clusters GROUP BY key
         """, (FIXTURE,))
-        seed_passes(db)
+        seed_passes(db, 384 if realistic else 48)
         # Keep the revision token in event watermarks fixed across databases.
         db.execute("""
             UPDATE fire_link_input_days SET revision = '1'::xid8 WHERE parameter_version = %s
@@ -262,9 +267,22 @@ def report_evidence(db, groups):
         raise ValueError("The benchmark did not exercise pass evidence")
 
 
+def report_fixture(db):
+    counts = db.execute("""
+        SELECT count(*) AS detections, count(e.generated_footprint) AS footprints
+        FROM detections d
+        LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (d.id, d.observed_at)
+        WHERE d.observed_at >= %s AND d.observed_at < %s AND d.workspace_id IS NULL
+    """, (START, END)).fetchone()
+    print(f"{counts['detections']:,} detections ({counts['detections'] / (END - START).days:,.0f}/day), "
+          f"{counts['footprints']:,} enriched footprints", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--groups", type=int, default=2048)
+    parser.add_argument("--shape", choices=("realistic", "clustered"), default="realistic",
+                        help="use India-wide fire-season density or the original clustered fixture")
     parser.add_argument("--expect", help="ledger SHA-256 from the same fixture on the baseline")
     args = parser.parse_args()
     if args.groups < 10:
@@ -277,7 +295,8 @@ def main():
                    EXISTS (SELECT FROM fire_tracking_parameters WHERE version = %s) AS used
         """, (FIXTURE,)).fetchone()["used"]:
             raise ValueError("Use a fresh worktree database")
-        seed(db, args.groups)
+        seed(db, args.groups, realistic=args.shape == "realistic")
+        report_fixture(db)
         parameters = parameters_for(db, FIXTURE)
         start = time.perf_counter()
         revisions, batches = drain(db, parameters)

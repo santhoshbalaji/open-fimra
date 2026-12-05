@@ -1183,6 +1183,11 @@ denominator. Persistent stationary heat is ineligible for fire rankings.
 
 Status uses fresh local VIIRS pass evidence at a point inside the latest
 VIIRS cluster. The wordings count opportunities after the delivery grace.
+The worker batches granule, detection and FIRMS run lookups. Each detection
+lookup uses the time and area of its own pass window. It matches enriched
+footprints and falls back to the detection point when a footprint is missing.
+The footprint lookup uses a GiST index on footprint and observation time.
+The point lookup uses the indexes on each monthly detection partition.
 A received pass counts as a sighting only if the event has VIIRS
 membership in that pass. Status is refreshed every three hours for seven
 days from the last detection and is recomputed when linked evidence is
@@ -1245,29 +1250,39 @@ after that boundary can add revisions to the live ledger.
 Use a fresh shared worktree database and the Python environment used for
 `event-products-test`. The benchmark seeds linked VIIRS groups, seven-day
 pass windows for all three VIIRS satellites, NOAA granule receipts, detections
-with footprint enrichment, and FIRMS poll and backfill runs. It times the
-committed drain and reports how many expected passes reached the event
-watermarks. Fixture setup and the merge and split checks run outside the timed
-drain. The ledger checksum covers IDs, revisions, summaries, watermarks
-including delivery passes, geometries, products, membership and lineage.
-It excludes the time each revision was recorded.
+with footprint enrichment, and FIRMS poll and backfill runs. The default
+`realistic` shape spreads the groups across the India ingest envelope and
+loads fire-season detection density. Use `--shape clustered` for the original
+sparse fixture.
+
+The benchmark times the committed drain and counts the expected passes in
+the event watermarks. Fixture setup and the merge and split checks run
+outside the timed drain. The ledger checksum covers IDs, revisions, summaries,
+watermarks including delivery passes, geometries, products, membership and
+lineage. It excludes the time each revision was recorded.
 
 ```sh
 make shared-up
 make worktree-db
-make event-worker-benchmark PASS_PYTHON=/path/to/python
+make event-worker-benchmark PASS_PYTHON=/path/to/python BENCHMARK_FLAGS='--shape realistic --groups 256'
 make worktree-db-drop
 ```
 
-To compare two worker versions, use the same generator and group count on
-fresh databases. Copy the updated generator into the baseline worker and run
-it with the same `--groups` setting. Pass the first checksum as
-`--expect SHA256` in `BENCHMARK_FLAGS` for the second run.
+To compare worker versions, use the same generator, shape and group count
+on fresh databases. Copy the updated generator into the baseline worker.
+Run with `--shape clustered --groups 64` to reproduce the original size.
+Add `--expect SHA256` to `BENCHMARK_FLAGS` on later runs to check the
+baseline checksum.
 
-On the shared worktree stack, a 64-group run averaged 47.4 expected passes
-per group. Batching increased throughput from 50 to 336 groups per minute
-and cut the receipt queries from 12,132 to three. The ledger checksum matched
-after the timed drain and the merge and split checks.
+These shared-stack runs measured groups per minute.
+
+| Synthetic fixture | Per-pass lookups | Original batch | Indexed batch |
+| --- | ---: | ---: | ---: |
+| Clustered, 64 groups, 6,398 detections/day | 25 | 181 | 368 |
+| Realistic, 256 groups, 51,153 detections/day | 16 | 103 | 303 |
+
+Each fixture produced the same ledger checksum across all three versions
+after the drain, merge and split checks.
 
 ## GFS weather context for fire events
 

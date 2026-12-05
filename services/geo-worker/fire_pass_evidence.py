@@ -144,11 +144,37 @@ GRANULES = """
 DETECTIONS = """
     SELECT d.source, d.product, d.satellite, d.observed_at, d.source_key, d.ingested_at,
            d.raw->>'object_key' AS object_key, d.raw->>'granule_start' AS granule_start,
-           d.raw->>'granule_end' AS granule_end {extra}
+           d.raw->>'granule_end' AS granule_end
     FROM detections d {join}
     WHERE d.workspace_id IS NULL AND d.source = ANY({sources}) AND d.product = ANY({names})
       AND d.ingested_at <= {as_of} AND d.observed_at >= {left} AND d.observed_at < {right}
       {spatial}
+"""
+
+LOCAL_BATCH_DETECTIONS = """
+    SELECT d.*
+    FROM (
+        SELECT e.detection_id AS id, e.observed_at
+        FROM detection_enrichment e
+        WHERE e.generated_footprint IS NOT NULL
+          AND e.observed_at >= {left} AND e.observed_at < {right}
+          AND ST_Intersects(e.generated_footprint, {area})
+        UNION ALL
+        SELECT d.id, d.observed_at
+        FROM detections d
+        WHERE d.workspace_id IS NULL
+          AND d.observed_at >= {left} AND d.observed_at < {right}
+          AND ST_Intersects(d.geom, {area})
+          AND NOT EXISTS (
+              SELECT FROM detection_enrichment e
+              WHERE (e.detection_id, e.observed_at) = (d.id, d.observed_at)
+                AND e.generated_footprint IS NOT NULL
+          )
+    ) hit
+    CROSS JOIN LATERAL (
+        {detections}
+        OFFSET 0
+    ) d
 """
 
 FIRMS_RUN = """
@@ -164,7 +190,8 @@ FIRMS_RUN = """
 SINGLE_PASS = dict(sources="%s", names="%s", as_of="%s", left="%s", right="%s", area="ST_GeomFromWKB(%s, 4326)")
 INDIA_COVERAGE_KEY = "sha256(ST_AsEWKB(ST_Normalize(ST_GeomFromWKB(%s, 4326))))"
 
-BATCH_GRANULES = """
+# OFFSET 0 keeps the lookup parameterized by each window.
+BATCH_WINDOWS = """
     WITH filters AS (
         SELECT * FROM jsonb_to_recordset(%s) AS f(satellite text, sources text[], names text[])
     )
@@ -179,38 +206,6 @@ BATCH_GRANULES = """
 
 BATCH_PASS = dict(sources="f.sources", names="f.names", as_of="%s", left="w.left_at",
                   right="w.right_at", area="ST_GeomFromWKB(w.area, 4326)")
-
-BATCH_DETECTIONS = """
-    WITH filters AS (
-        SELECT * FROM jsonb_to_recordset(%s) AS f(satellite text, sources text[], names text[])
-    ), windows AS MATERIALIZED (
-        SELECT w.key, w.satellite, w.left_at, w.right_at, ST_GeomFromWKB(w.area, 4326) AS geom, bin.start_at
-        FROM unnest(%s::bigint[], %s::text[], %s::timestamptz[], %s::timestamptz[], %s::bytea[])
-            AS w(key, satellite, left_at, right_at, area)
-        CROSS JOIN LATERAL generate_series(
-            date_bin(INTERVAL '10 minutes', w.left_at, TIMESTAMPTZ '2000-01-01 00:00+00'),
-            date_bin(INTERVAL '10 minutes', w.right_at - INTERVAL '1 microsecond', TIMESTAMPTZ '2000-01-01 00:00+00'),
-            INTERVAL '10 minutes'
-        ) bin(start_at)
-    ), spans AS (
-        SELECT satellite, start_at, greatest(start_at, min(left_at)) AS left_at,
-               least(start_at + INTERVAL '10 minutes', max(right_at)) AS right_at,
-               ST_SetSRID(ST_Extent(geom)::geometry, 4326) AS bounds
-        FROM windows GROUP BY satellite, start_at
-    ), candidates AS MATERIALIZED (
-        SELECT s.satellite AS requested_satellite, s.start_at, d.*
-        FROM spans s JOIN filters f USING (satellite)
-        CROSS JOIN LATERAL (
-            {query}
-            OFFSET 0
-        ) d
-    )
-    SELECT w.key, d.source, d.product, d.satellite, d.observed_at, d.source_key, d.ingested_at,
-           d.object_key, d.granule_start, d.granule_end
-    FROM windows w JOIN candidates d ON (w.satellite, w.start_at) = (d.requested_satellite, d.start_at)
-    WHERE w.left_at <= d.observed_at AND d.observed_at < w.right_at
-      AND ST_Intersects(d.footprint, w.geom)
-"""
 
 BATCH_FIRMS_RUN = """
     WITH settings AS MATERIALIZED (
@@ -298,21 +293,24 @@ def detection_receipt(row, satellite, left, right):
     return None
 
 
-def detection_query(local, *, batch=False, **window):
+def detection_query(local, **window):
     if local:
-        match = "(e.detection_id, e.observed_at) = (d.id, d.observed_at)"
-        join = (f"""LEFT JOIN LATERAL (
-                        SELECT generated_footprint FROM detection_enrichment e WHERE {match} OFFSET 0
-                    ) e ON true"""
-                if batch else f"LEFT JOIN detection_enrichment e ON {match}")
+        join = "LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (d.id, d.observed_at)"
         footprint = "coalesce(e.generated_footprint, d.geom)"
     else:
         join, footprint = "", "d.geom"
-    if batch:
-        return DETECTIONS.format(join=join, extra=f", {footprint} AS footprint",
-                                 spatial=f"AND {footprint} && s.bounds", **window)
     area = window.pop("area")
-    return DETECTIONS.format(join=join, extra="", spatial=f"AND ST_Intersects({footprint}, {area})", **window)
+    return DETECTIONS.format(join=join, spatial=f"AND ST_Intersects({footprint}, {area})", **window)
+
+
+def batch_detection_query(local):
+    if not local:
+        return detection_query(local, **BATCH_PASS)
+    # Match the effective footprint without hiding either spatial index
+    # behind coalesce(). The point is used only while there is no footprint.
+    detections = DETECTIONS.format(join="", spatial="AND (d.id, d.observed_at) = (hit.id, hit.observed_at)",
+                                  **BATCH_PASS)
+    return LOCAL_BATCH_DETECTIONS.format(detections=detections, **BATCH_PASS)
 
 
 def firms_queries(products, receipts, end, as_of):
@@ -363,16 +361,11 @@ def pass_receipts_batch(db, windows, as_of, *, local):
         rights = [windows[i].end + MATCH_MARGIN for i in active]
         areas = [windows[i].area for i in active]
         with db.cursor(row_factory=dict_row) as cursor:
-            sql = BATCH_GRANULES.format(query=GRANULES.format(**BATCH_PASS))
+            sql = BATCH_WINDOWS.format(query=GRANULES.format(**BATCH_PASS))
             for row in cursor.execute(sql, (filters, active, sats, lefts, rights, areas, as_of)):
                 receipts[row["key"]][row["product"]].append(
                     Receipt("granule", row["object_key"], row["received_at"], row["has_fire"] and not local))
-            # Overlapping location windows share the detection and enrichment
-            # lookup. The final join still uses each window's exact bounds.
-            sql = BATCH_DETECTIONS.format(query=detection_query(
-                local, batch=True, sources="f.sources", names="f.names", as_of="%s",
-                left="s.left_at", right="s.right_at",
-            ))
+            sql = BATCH_WINDOWS.format(query=batch_detection_query(local))
             lower = [left - DETECTION_LOOKBACK for left in lefts]
             for row in cursor.execute(sql, (filters, active, sats, lower, rights, areas, as_of)):
                 key = row["key"]
