@@ -259,16 +259,18 @@ def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosa
     return digest(inputs), movement, frp, coverage, rows, pilot
 
 
-def save_products(db, event_id, revision, products):
-    token, movement, frp, coverage, rows, meteosat = products
-    db.execute("""
-        INSERT INTO fire_event_products (event_id, revision, input_digest, progression, frp_by_sensor, coverage, meteosat)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-    """, (event_id, revision, token, Jsonb(movement), Jsonb(frp), Jsonb(coverage),
-          Jsonb(meteosat) if meteosat else None))
-    with db.cursor() as cursor:
-        cursor.executemany("""
-            INSERT INTO fire_event_pass_metrics (event_id, revision, pass_key, observed_at, satellite, viirs_count,
-                                                 footprint_methods, footprint)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, ST_GeomFromEWKB(decode(%s, 'hex')))
-        """, [(event_id, revision, *row) for row in rows])
+def save_products(db, batch):
+    with db.cursor().copy("""
+        COPY fire_event_products (event_id, revision, input_digest, progression, frp_by_sensor, coverage, meteosat)
+        FROM STDIN
+    """) as stream:
+        for event_id, revision, (token, movement, frp, coverage, _, meteosat) in batch:
+            stream.write_row((event_id, revision, token, Jsonb(movement), Jsonb(frp), Jsonb(coverage),
+                              Jsonb(meteosat) if meteosat else None))
+    with db.cursor().copy("""
+        COPY fire_event_pass_metrics (event_id, revision, pass_key, observed_at, satellite, viirs_count,
+                                      footprint_methods, footprint) FROM STDIN
+    """) as stream:
+        for event_id, revision, (_, _, _, _, rows, _) in batch:
+            for row in rows:
+                stream.write_row((event_id, revision, *row))

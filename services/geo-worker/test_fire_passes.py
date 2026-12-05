@@ -11,7 +11,8 @@ import h3
 import psycopg
 from shapely.geometry import Point, Polygon, box
 
-from fire_pass_evidence import GRACE, coverage_wording, delivery_report, expected_passes, refresh_deliveries
+from fire_pass_evidence import (GRACE, coverage_wording, delivery_report, expected_passes, inventory_rows,
+                                point_inventory, refresh_deliveries)
 from fire_pass_inventory import inventory_lock, poll_elements, refresh_inventory, save_elements
 from fire_pass_validation import validate
 from fire_passes import predict
@@ -225,6 +226,22 @@ class DeliveryTest(unittest.TestCase):
 
     def location(self, area=Point(*SITE), as_of=None):
         return expected_passes(self.db, area, self.start, self.end, as_of or self.as_of)
+
+    def test_point_inventory_batch_matches_individual_windows(self):
+        site = Point(*SITE)
+        windows = {
+            "site": (self.start, self.end, site),
+            "outside": (self.start, self.end, Point(*OUTSIDE_SITE)),
+            "later": (self.start + timedelta(days=2), self.end + timedelta(days=2), site),
+        }
+        satellites = ("NOAA-20", "NOAA-21", "Suomi NPP")
+        batched = point_inventory(self.db, windows, satellites)
+        self.assertTrue(batched["site"])
+        for key, (start, end, point) in windows.items():
+            self.assertEqual(batched[key], inventory_rows(self.db, start, end, satellites, point))
+        self.assertEqual(self.location(), expected_passes(
+            self.db, site, self.start, self.end, self.as_of, inventory=batched["site"],
+        ))
 
     def granule(self, key, area, has_fire=False, received=None, source="noaa_nodd", product="VIIRS_NOAA20_EFIRE"):
         self.db.execute("""

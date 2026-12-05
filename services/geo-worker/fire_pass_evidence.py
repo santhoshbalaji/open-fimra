@@ -109,9 +109,13 @@ INVENTORY = """
            p.orbit_number, p.ascending_node, {fields}
     FROM fire_passes p {join}
     WHERE p.in_region AND p.satellite = ANY(%s)
-      AND tstzrange(p.pass_start, p.pass_end, '[)') && tstzrange(%s, %s, '[)')
+      AND tstzrange(p.pass_start, p.pass_end, '[)') && {window}
       {spatial}
-    ORDER BY p.pass_start, p.id
+    ORDER BY {order}p.pass_start, p.id
+"""
+
+ORBIT_ELEMENTS_JOIN = """
+    JOIN fire_orbit_elements e ON (e.norad_id, e.epoch, e.digest) = (p.norad_id, p.element_epoch, p.element_digest)
 """
 
 GRANULES = """
@@ -156,18 +160,38 @@ UPSERT = """
 
 def inventory_rows(db, start, end, satellites, area=None):
     if area is None:
-        sql = INVENTORY.format(fields="ST_AsBinary(p.bounds) AS area", join="", spatial="")
+        fields, join, spatial = "ST_AsBinary(p.bounds) AS area", "", ""
         args = (list(satellites), start, end)
     else:
-        sql = INVENTORY.format(
-            fields="e.omm",
-            join="""JOIN fire_orbit_elements e ON (e.norad_id, e.epoch, e.digest)
-                   = (p.norad_id, p.element_epoch, p.element_digest)""",
-            spatial="AND ST_Intersects(p.bounds, ST_GeomFromWKB(%s, 4326))",
-        )
+        fields, join = "e.omm", ORBIT_ELEMENTS_JOIN
+        spatial = "AND ST_Intersects(p.bounds, ST_GeomFromWKB(%s, 4326))"
         args = (list(satellites), start, end, area.wkb)
     with db.cursor(row_factory=dict_row) as cursor:
-        return cursor.execute(sql, args).fetchall()
+        return cursor.execute(INVENTORY.format(
+            fields=fields, join=join, spatial=spatial, window="tstzrange(%s, %s, '[)')", order="",
+        ), args).fetchall()
+
+
+def point_inventory(db, windows, satellites):
+    """Load the same orbit candidates for multiple point windows in one query."""
+    inventory = {key: [] for key in windows}
+    if windows:
+        starts, ends, points = zip(*windows.values())
+        sql = INVENTORY.format(
+            fields="w.key, e.omm",
+            join=ORBIT_ELEMENTS_JOIN + """
+                CROSS JOIN unnest(%s::text[], %s::timestamptz[], %s::timestamptz[], %s::bytea[])
+                    AS w(key, start_at, end_at, point)
+            """,
+            spatial="AND ST_Intersects(p.bounds, ST_GeomFromWKB(w.point, 4326))",
+            window="tstzrange(w.start_at, w.end_at, '[)')",
+            order="w.key, ",
+        )
+        with db.cursor(row_factory=dict_row) as cursor:
+            for row in cursor.execute(sql, (list(windows), list(starts), list(ends),
+                                            [point.wkb for point in points], list(satellites))):
+                inventory[row.pop("key")].append(row)
+    return inventory
 
 
 def detection_window(row):
@@ -257,18 +281,21 @@ def local_window(row, area):
 
 
 def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, as_of: datetime, *,
-                    satellites=BY_NAME) -> list[PassEvidence]:
+                    satellites=BY_NAME, inventory=None) -> list[PassEvidence]:
     """Return private evidence for a WGS 84 point or small polygon in the India envelope.
 
     The interval is half-open and bounded to 31 days. Polygon scan windows are
     rounded outward to the orbit model's 20-second sampling grid.
+    Preloaded inventory must match the area, interval and satellites.
     """
     if not all(t.utcoffset() is not None for t in (start, end, as_of)) or not timedelta(0) < end - start <= timedelta(days=31):
         raise ValueError("Use an aware time range of up to 31 days")
     if not isinstance(area, (Point, Polygon)) or area.is_empty or not area.is_valid or not INDIA.covers(area):
         raise ValueError("Use a valid WGS 84 point or polygon inside the India ingest envelope")
     passes = []
-    for row in inventory_rows(db, start, end, satellites, area):
+    if inventory is None:
+        inventory = inventory_rows(db, start, end, satellites, area)
+    for row in inventory:
         window = local_window(row, area)
         if window is None:
             continue

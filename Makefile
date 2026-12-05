@@ -554,11 +554,20 @@ else
 	@exit 2
 endif
 
-.PHONY: event-products-test event-weather-test
+.PHONY: event-products-test event-worker-benchmark event-weather-test
 event-products-test: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 event-products-test: ## Test event ledger and pass products on the shared worktree database
 ifeq ($(FIMRA_SHARED),1)
 	@cd services/geo-worker && FIMRA_EVENT_LEDGER_TEST=1 "$(PASS_PYTHON)" -m unittest -v test_fire_events test_fire_event_products
+else
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
+event-worker-benchmark: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
+event-worker-benchmark: ## Benchmark the event queue with synthetic inputs on a fresh worktree database
+ifeq ($(FIMRA_SHARED),1)
+	@cd services/geo-worker && "$(PASS_PYTHON)" benchmark_fire_events.py $(BENCHMARK_FLAGS)
 else
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
 	@exit 2
