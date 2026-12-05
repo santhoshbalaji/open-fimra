@@ -92,9 +92,10 @@ def event_query_fixture(db, rows, dirty=(), history=()):
             return [{"event_id": event_id} for event_id in params[0]]
         if query == inputs.MERGE_TARGETS:
             return [row for row in rows if row["merged_into"]]
-        if query == inputs.RECENT_ROWS:
+        if query in (inputs.RECENT_ROWS, inputs.REBUILD_RECENT):
             lower, upper = params
-            return [row for row in (*rows, *history) if row["summary"].get("tier") in events.TIERS
+            available = (*rows, *history) if query == inputs.RECENT_ROWS else rows
+            return [row for row in available if row["summary"].get("tier") in events.TIERS
                     and lower <= datetime.fromisoformat(row["summary"]["last_seen"]) <= upper]
         if query == inputs.LARGE_ROWS:
             return [dict(row, current=not row["merged_into"])
@@ -237,6 +238,8 @@ class EventRebuildTests(unittest.TestCase):
     @patch.object(events, "MIN_REBUILD_PAGE", 1)
     def test_keyset_policy_rebuild_and_new_change_behind_the_cursor(self):
         rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        for row in rows:
+            row["summary"]["last_seen"] = (NOW - timedelta(days=8)).isoformat()
         first, _, _, _, _ = self.rebuild(rows, limit=3)
         current, _, _, _, rendered = self.rebuild(rows, first, context="synthetic-v1")
         refs = lambda key: read_json(self.root / "v" / key / "events/.refs.json")
@@ -250,6 +253,16 @@ class EventRebuildTests(unittest.TestCase):
         self.assertNotIn("rebuild", refs(current))
         self.assertEqual(rendered, 2)
         self.assertEqual(self.rebuild(rows, limit=3, context="synthetic-v1", full_scan=True)[0], current)
+
+    @patch.object(events, "MIN_REBUILD_PAGE", 1)
+    def test_newest_public_event_can_precede_earlier_archive_keys(self):
+        rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        for row in rows[:2]:
+            row["summary"]["last_seen"] = (NOW - timedelta(days=8)).isoformat()
+        _, pointer, _, _, rendered = self.rebuild(rows)
+        self.assertEqual(rendered, 1)
+        self.assertEqual([item["id"] for item in read_json(self.root / pointer["events"]["listing"])["items"]],
+                         [rows[-1]["event_id"]])
 
     def test_failed_batch_flush_leaves_no_promoted_objects(self):
         rows = self.ledger_rows()

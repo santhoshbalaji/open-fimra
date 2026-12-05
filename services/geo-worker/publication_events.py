@@ -8,6 +8,7 @@ import re
 import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
+from itertools import chain, islice
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,8 @@ from publication_dossier import (
     label, number, products_detail, read_context,
 )
 from publication_event_inputs import (
-    CANDIDATE_ROWS, DEPENDENT_ALIASES, LARGE_ROWS, MERGE_TARGETS, REBUILD_IDS, RECENT_ROWS, RENDER_SUMMARIES,
+    CANDIDATE_ROWS, DEPENDENT_ALIASES, LARGE_ROWS, MERGE_TARGETS, REBUILD_IDS, REBUILD_RECENT, RECENT_ROWS,
+    RENDER_SUMMARIES,
     TOKEN_ROWS, batches, read_changes,
 )
 from publication_files import digest, read_json, sync, sync_batch
@@ -480,6 +482,16 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6)
 
     large_rows = list(db.execute(LARGE_ROWS)) if crops else ()
+    if rebuild is not None:
+        # Keep the rolling listings useful while the archive is traversed.
+        # Covered candidates still share the same per-cycle render budget.
+        recent = db.execute(REBUILD_RECENT, (cutoff - timedelta(days=7), cutoff))
+        priorities = (row for row in chain(large_rows, recent)
+                      if row.get("current", True) and row["footprint_key"] and publishable(row["summary"])
+                      and saved_exclusions.get(row["event_id"]) != row["footprint_key"]
+                      and (not same_policy or not (saved := saved_events.get(row["event_id"]))
+                           or not saved[3] or saved[0] != row["sequence"]))
+        wanted.update(row["event_id"] for row in islice(priorities, limit))
     if crops:
         available = crops.remaining
         for row in large_rows:

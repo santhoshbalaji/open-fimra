@@ -60,6 +60,15 @@ WHERE r.summary->>'tier' IN ('sighting', 'tracked', 'large')
   AND fire_event_seen_at(r.summary->>'last_seen') BETWEEN %s AND %s
 """
 
+REBUILD_RECENT = f"""
+SELECT r.event_id, r.sequence, r.footprint_key, {ELIGIBILITY} AS summary
+FROM fire_event_revisions r
+JOIN fire_events e ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+WHERE e.merged_into IS NULL AND r.summary->>'tier' IN ('sighting', 'tracked', 'large')
+  AND fire_event_seen_at(r.summary->>'last_seen') BETWEEN %s AND %s
+ORDER BY r.summary->>'last_seen' DESC, r.event_id
+"""
+
 LARGE_ROWS = f"""
 SELECT r.event_id, r.sequence, r.footprint_key, {ELIGIBILITY} AS summary,
        r.revision = e.current_revision AND e.merged_into IS NULL AS current
