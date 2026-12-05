@@ -6,6 +6,7 @@ import math
 import os
 import time
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 
@@ -21,7 +22,9 @@ from fire_event_products import (adjacent_progression_days, afternoon, coverage_
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
                               identity_claims, revision_fields, subsequent_passes)
 from fire_links import parameters_for
-from fire_pass_evidence import expected_passes_batch, point_inventory
+from fire_pass_evidence import expected_passes_batch, nodd_window, point_inventory
+from fire_pass_sky import FIRE_KEY, METHOD as SKY_METHOD, SATELLITES as SKY_SATELLITES
+from fire_pass_sky import collect_due, configured_method, lookup_requests
 from orbit_prediction import INDIA
 from publication_rows import as_datetime, satellite_name
 from tracking_observations import INVENTORY, Inventory, pass_identity
@@ -259,7 +262,50 @@ def preload_passes(db, windows, as_of, pass_outlines):
     return expected_passes_batch(db, requests, as_of, inventory=inventory)
 
 
-def coverage(clusters, window, passes, as_of):
+def sky_granules(p):
+    instant = p.starts_at + (p.ends_at - p.starts_at) / 2
+    windows = {}
+    for delivery in p.deliveries:
+        for key in delivery.granule_keys:
+            match, window = FIRE_KEY.fullmatch(key), nodd_window(key)
+            if match and match[2] == SKY_SATELLITES[p.satellite] and window:
+                windows[window] = max(key, windows.get(window, ""))
+    candidates = [(max(start - instant, instant - end, timedelta(0)), key)
+                  for (start, end), key in windows.items()]
+    # Include neighbours for uncertainty in the orbit prediction.
+    return tuple(key for _, key in sorted(candidates)[:3])
+
+
+def apply_sky_evidence(db, groups, clusters, windows, passes, as_of):
+    approved = configured_method(db)
+    collect = os.getenv("FIMRA_FIRE_SKY_COLLECT") == "1"
+    if not approved and not collect:
+        return None
+    requests = {}
+    locations = {}
+    for key, group in groups.items():
+        if group["tier"] not in {"tracked", "large"} or key not in passes:
+            continue
+        last_seen, _, point = windows[key]
+        opportunities = subsequent_passes(passes[key], {row["pass_key"] for row in clusters[key]}, last_seen, as_of)
+        for p in opportunities:
+            if p.satellite not in SKY_SATELLITES or p.status == "data_not_received":
+                continue
+            location = p.pass_id, point.x, point.y
+            locations[key, p.pass_id] = location
+            granules = sky_granules(p) if collect and p.due_at > as_of - timedelta(hours=12) else ()
+            requests[location] = p.starts_at, granules
+    evidence = lookup_requests(db, requests, as_of, collect=collect, approved=approved)
+    for key in groups:
+        for index, p in enumerate(passes.get(key, ())):
+            if row := evidence.get(locations.get((key, p.pass_id))):
+                passes[key][index] = replace(p, cloud=row["sky"], sky_receipt=(
+                    row["product"], row["evidence_key"], row["received_at"],
+                ))
+    return approved
+
+
+def coverage(clusters, window, passes, as_of, sky_method=None):
     last_seen, cutoff, _ = window
     known_passes = {row["pass_key"] for row in clusters}
     status = event_status(passes, known_passes, last_seen, as_of)
@@ -269,7 +315,14 @@ def coverage(clusters, window, passes, as_of):
                                                   d.first_received_at.isoformat()]
                                                  for d in p.deliveries if d.evidence is not None]}
                  for p in passes if p.due_at <= cutoff]
-    horizon = last_seen + STATUS_HORIZON
+    samples = {p.pass_id: p.sky_receipt for p in passes if p.sky_receipt}
+    for row in watermark:
+        if receipt := samples.get(row["pass_id"]):
+            product, key, received = receipt
+            row["sky"] = {"product": product, "key": key, "received_at": received.isoformat(),
+                          "method_version": sky_method}
+    # Give samples queued at the end of the coverage window one more refresh.
+    horizon = last_seen + STATUS_HORIZON + (STATUS_INTERVAL if sky_method else timedelta(0))
     next_status = min(as_of + STATUS_INTERVAL, horizon) if as_of < horizon else None
     return status, next_status, watermark, counts
 
@@ -377,6 +430,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
     pass_outlines = {key: ordered_outlines(clusters[key], members[key])
                      for key in groups if groups[key]["tier"] == "large"}
     passes = preload_passes(db, windows, as_of, pass_outlines)
+    sky_method = apply_sky_evidence(db, groups, clusters, windows, passes, as_of)
 
     edges, redirects, split_ids, merge_ids = set(), {}, set(), set()
     for event_id, match in parts.items():
@@ -408,7 +462,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 "lineage_state": "withdrawn"}
         else:
             status, next_status, watermark["delivery_passes"], counts = coverage(
-                clusters[key], windows[key], passes.get(key, ()), as_of,
+                clusters[key], windows[key], passes.get(key, ()), as_of, sky_method,
             )
             polar = [row for row in coarse[key] if row["instrument"] != "SEVIRI"]
             if groups[key]["tier"] == "large":
@@ -681,6 +735,8 @@ def watch(version):
                         break
                     if result:
                         LOGGER.info("Committed %s event revisions", result)
+                if os.getenv("FIMRA_FIRE_SKY_COLLECT") == "1" and (samples := collect_due(db)):
+                    LOGGER.info("Received %s pass sky samples (%s)", samples, SKY_METHOD)
         except psycopg.Error as error:
             LOGGER.error("Event database error (%s)", error.sqlstate or type(error).__name__)
         except ValueError as error:

@@ -39,7 +39,7 @@ ADMIN_SOURCES = [
         "url": "https://lgdirectory.gov.in/",
         "terms_url": "https://lgdirectory.gov.in/copyRightPolicy.do",
         "credit": "Local Government Directory, Ministry of Panchayati Raj, Government of India.",
-        "use": "State and district names and LGD codes in point records, area and season summaries, and place search.",
+        "use": "State and district names and LGD codes in point records, area and season summaries, detection recurrence, and place search.",
     },
 ]
 
@@ -54,6 +54,7 @@ UPSTREAM = [
     {
         "id": "noaa_nodd", "dataset": "NOAA JPSS VIIRS Enterprise Active Fire", "terms": "Public domain",
         "url": "https://registry.opendata.aws/noaa-jpss/",
+        "license_url": "https://registry.opendata.aws/noaa-jpss/#license",
         "credit": ("NOAA/NESDIS JPSS VIIRS Enterprise Active Fire, via NOAA Open Data Dissemination (NODD). "
                    "Source: NOAA/NESDIS. Open FIMRA filters and processes these observations."),
         "use": "NOAA satellite observations and their aggregates when present",
@@ -118,6 +119,16 @@ GIBS_SOURCE = {
     "use": "Direct links to NASA Worldview Snapshots in qualifying fire dossiers.",
 }
 
+CLOUD_MASK_SOURCE = {
+    "id": "noaa_cloud_mask", "dataset": "NOAA VIIRS Enterprise Cloud Mask",
+    "terms": "Public domain",
+    "url": "https://registry.opendata.aws/noaa-jpss/",
+    "license_url": "https://registry.opendata.aws/noaa-jpss/#license",
+    "credit": "NOAA/NESDIS VIIRS Enterprise Cloud Mask (JRR-CloudMask), via NOAA NODD. "
+              "Open FIMRA derives point-level sky classifications from this product.",
+    "use": "Sky classifications at tracked fire locations.",
+}
+
 
 def sentinel_credit(years):
     if not years:
@@ -137,7 +148,7 @@ def event_credits(sources, sentinel_years, publication_year):
             "dataset": item["dataset"],
             "credit": sentinel_credit(sentinel_years) if item["id"] == "cdse" else item["credit"],
         }
-        for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE] if item["id"] in sources
+        for item in [*UPSTREAM, *ADMIN_SOURCES, TERRAIN_SOURCE, CLOUD_MASK_SOURCE] if item["id"] in sources
     ]
 
 
@@ -167,7 +178,7 @@ def download_readme(sentinel_years, admin_version=None):
     return "\n".join(lines) + "\n"
 
 
-def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None):
+def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -179,7 +190,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
             item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
         upstream.append(item)
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
-    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE) if item["id"] in (event_sources or ()))
+    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE) if item["id"] in (event_sources or ()))
     register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
@@ -197,4 +208,10 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
     }
     if event_sources is not None:
         register["datasets"]["fire_events"] = [item["id"] for item in upstream if item["id"] in event_sources]
+    if recurrence:
+        archive = ["firms", "noaa_nodd", "worldcover", "natural_earth"]
+        register["datasets"]["recurrence_grid"] = archive
+        register["datasets"]["recurrence_districts"] = archive + (
+            [item["id"] for item in ADMIN_SOURCES] if admin_version else []
+        )
     return register

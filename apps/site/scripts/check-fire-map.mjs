@@ -17,10 +17,10 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
-      PUBLIC_FIRE_DOSSIER: dossier },
+      PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -60,6 +60,10 @@ export async function checkPagesNotice(browser) {
     assert.equal(await page.locator("canvas").count(), 0);
     assert.deepEqual(published, []);
     assert.equal((await page.request.get(site.url + "fires/")).status(), 404, "Dossier defaults off");
+    for (const path of ["map/", "methods/", "season/"]) {
+      const response = await page.request.get(site.url + path);
+      assert.doesNotMatch(await response.text(), /data-recurrence-toggle|id="detection-recurrence"/);
+    }
     console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
   } finally {
     await page?.close();
@@ -85,7 +89,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl, "", "1");
+    await buildRootSite(dist, dataUrl, "", "1", "1");
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
     const mapUrl = url + "map/";
@@ -102,6 +106,37 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       await page.locator("[data-map-tools]").first().waitFor();
       await page.locator("[data-map-state=loading]").waitFor({ state: "hidden" });
       await page.waitForLoadState("networkidle");
+    }
+
+    for (const color of ["light", "dark"]) {
+      const { page, context } = await newPage(sizes.phone, color);
+      try {
+        const fetched = [];
+        page.on("response", response => {
+          if (response.url().includes("/areas/recurrence/")) fetched.push(response);
+        });
+        await page.goto(mapUrl + "?view=78.38,22.46,9&layers=");
+        await ready(page);
+        assert.equal(fetched.length, 0, "The optional archive waits for the toggle");
+        const menu = page.getByText("Layers", { exact: true });
+        await menu.press("Enter");
+        const layer = page.getByRole("checkbox", { name: "Detection recurrence" });
+        await layer.press("Space");
+        const coverage = page.getByText("Loaded archive years 2020–2023.", { exact: true });
+        await coverage.waitFor();
+        await page.waitForLoadState("networkidle");
+        assert.ok(fetched.some(response => response.url().endsWith("/grid.pmtiles") && response.status() === 206));
+        await page.getByText("Map centre · 2 fire seasons · 4 calendar years", { exact: true }).waitFor();
+        const metric = page.getByRole("combobox", { name: "Periods with detections" });
+        await metric.selectOption("years");
+        assert.equal(new URL(page.url()).searchParams.get("recurrence"), "1");
+        await axe(page, `Detection recurrence layer, ${color}`);
+        await capture(page, `recurrence-${color}`);
+        await layer.press("Space");
+        assert.ok(!await coverage.isVisible());
+      } finally {
+        await context.close();
+      }
     }
 
     const summary = await newPage(sizes.phone);

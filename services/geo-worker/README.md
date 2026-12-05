@@ -603,9 +603,79 @@ It accepts a WGS 84 Shapely point or small polygon, a UTC time range and an
 evidence cutoff. Each physical pass appears once with its product receipts,
 local scan window, element confidence, evidence status and cloud state.
 Polygon windows are rounded to the 20-second swath grid. The live deadline
-uses the last live product's grace. Cloud is unknown. The wording helpers
-count fresh passes after the live deadline and supply plural keys for a
-future Hindi translation.
+uses the last live product's grace. The wording helpers count fresh passes
+after the live deadline and supply plural keys for a future Hindi translation.
+Tracked and large events can attach [point sky evidence](#pass-sky-evidence)
+to due, delivered VIIRS passes.
+
+### Pass sky evidence
+
+Method `noaa-jrr-cloudmask-v1` samples NOAA/NESDIS VIIRS Enterprise Cloud
+Mask v3r2 from NODD. The Active Fire class raster lacks a full geolocation
+grid in the file used by the sparse connector. Its receipts supply the
+candidate sensing windows and footprints. The 750 m Enterprise Cloud Mask
+matches by spacecraft and exact granule start and end and supplies its own
+geolocation. The LSA SAF FRP-PIXEL QualityProduct describes Meteosat scans
+on a different grid and schedule. [NOAA Active Fire and Cloud Mask terms](https://registry.opendata.aws/noaa-jpss/#license) ·
+[EUMETSAT CC BY 4.0 usage and attribution](https://lsa-saf.eumetsat.int/en/data/data-access/).
+
+The event worker queues only fresh, due, delivered NOAA-20 and NOAA-21
+opportunities at the point inside the last VIIRS outline, with a matching
+Active Fire footprint. It queues newly due passes for 12 hours and retries
+missing objects for up to a day. It shares each ranged read across the
+queued points for that object and processes at most six granules per live
+cycle, outside the ledger transaction. It reads only geolocation, class
+and quality chunks. The database stores one result per pass, point and
+method, with the product, S3 evidence key and receipt time when available.
+
+A point must fall inside the estimated cell of its nearest geolocated
+pixel. At quality flag 0, cloud mask class 0 means clear and 3 means cloudy.
+Probable classes, missing or poor-quality pixels and conflicting granules
+give unknown. Missing receipts and unsupported passes also give unknown.
+Dossiers group delivered passes without a detection by sky class and count
+missing deliveries separately. The clear-sky badge requires that the
+latest due pass was delivered and sampled clear. This is evidence at a
+point. Satellites can miss heat under clear skies.
+[NOAA cloud-mask fields and class definitions](https://www.star.nesdis.noaa.gov/pub/smcd/assistt/michael.butler/ecm-vnv/CloudMask/index.html) ·
+[NOAA v3r2 quality field](https://www.star.nesdis.noaa.gov/pub/smcd/assistt/yxhe/snowmask/compare2_2/CloudMaskQualFlag/index.html).
+
+#### Upgrade the public data host
+
+Use the public stack's existing `public_compose` function. Apply migration
+00068 and grant access to the event worker. Rebuild the event worker and
+publisher together so the publisher can read the new revision fields.
+
+```sh
+public_compose run --rm --build -T public-migrate
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/event-sky-grants.sql
+public_compose up -d --build --wait public-fire-events public-publisher
+```
+
+Set `FIMRA_FIRE_SKY_COLLECT=1` in the public host env file to collect samples
+and recreate `public-fire-events`. Leave `FIMRA_FIRE_SKY_APPROVED_METHOD`
+empty while reviewing. After enough days of collection, run the following
+with the collection interval in UTC. Use an exclusive end.
+
+```sh
+public_compose run --rm --no-deps -T public-fire-events \
+  python fire_pass_sky.py --from "$sample_from" --to "$sample_to" --record
+```
+
+The report samples up to 60 native fire pixels from eligible downloaded
+granules and compares consecutive passes within 90 minutes at the same
+tracked location. It prints unknowns and the full transition matrix.
+Passing requires at least 30 clear fire pixels, no cloudy fire pixels,
+at least half of all fire controls clear, and at least 70% agreement
+across comparable adjacent locations from at least 10 distinct pass
+pairs, with at least four clear and four cloudy samples in those pairs.
+Adjacent passes can see changing clouds. Use agreement as a
+consistency check. A failing report exits with status 1. The `--record`
+option records a passing result. After reviewing it, set
+`FIMRA_FIRE_SKY_APPROVED_METHOD=noaa-jrr-cloudmask-v1` and recreate
+`public-fire-events`. Both the recorded result and the matching setting
+are required. Active events pick up the new evidence on their normal
+status refresh. Published revisions are versioned records.
 
 ## VIIRS pass clusters
 

@@ -152,11 +152,23 @@ export async function buildPublication(dir, mode = "live") {
     await writeFile(join(basemap, "latest.json"), JSON.stringify({ version, ...terrain }));
   }
   if (mode === "live") await buildAreas(maps, time, day.features.length, 300);
+  if (mode === "live") {
+    const recurrence = join(maps, "areas/recurrence");
+    await mkdir(join(recurrence, "district"), { recursive: true });
+    await writeFile(join(recurrence, "index.json"), JSON.stringify({
+      schema_version: 1, tiles: "areas/recurrence/grid.pmtiles", india: { seasons: 2, years: 4 },
+      coverage: { first_year: 2020, last_year: 2023, satellites_by_year: {
+        2020: ["Suomi NPP"], 2021: ["Suomi NPP", "NOAA-20"], 2023: ["NOAA-20", "NOAA-21"],
+      } },
+    }));
+    await writeFile(join(recurrence, "district/9999.json"), JSON.stringify({ seasons: 1, years: 2 }));
+    await copyFile(new URL("./fixtures/synthetic-recurrence.pmtiles", import.meta.url), join(recurrence, "grid.pmtiles"));
+  }
   const pointer = JSON.stringify({
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
-    ...(mode === "live" && { areas: prefix + "areas/index.json" }),
+    ...(mode === "live" && { areas: prefix + "areas/index.json", recurrence: prefix + "areas/recurrence/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });

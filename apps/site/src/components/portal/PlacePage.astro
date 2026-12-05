@@ -1,6 +1,7 @@
 ---
 import AtlasPage from "../../layouts/AtlasPage.astro";
-import { publication } from "../../lib/fire-map/config";
+import { publication, recurrenceEnabled } from "../../lib/fire-map/config";
+import Recurrence from "./Recurrence.astro";
 import { pageHref } from "../../lib/pages";
 import type { Place } from "../../lib/portal/areas";
 import "../../lib/portal/portal.css";
@@ -29,6 +30,7 @@ const description = place
     <p class="portal-status" role="status" data-place-status>Published place data is unavailable.</p>
     <div class="portal-stack" data-place-content></div>
   </div>
+  {recurrenceEnabled && district && <Recurrence districtCode={district.lgd_code} />}
 </AtlasPage>
 
 <script>

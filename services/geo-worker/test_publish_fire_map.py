@@ -23,6 +23,7 @@ from psycopg.sql import Identifier, SQL
 import publish_fire_map as publisher
 from admin_assignment import admin_available, assign_admin_day
 from publication_formats import POINTS, age_bucket, daily, map_layers
+from publication_recurrence import DISTRICT, INDEX, TILES
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import product_satellites, satellite_name
 from publish_fire_map import configured_sources, publish, read_json, sha256
@@ -540,6 +541,123 @@ class PublicationIntegration(unittest.TestCase):
                 self.assertIn(f"Contains modified Copernicus Sentinel data {year}.", readme)
             self.assertNotIn("modified Copernicus Sentinel data 20",
                              (current / "daily/2026-01-17/README.txt").read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
+class RecurrencePublicationIntegration(unittest.TestCase):
+    @staticmethod
+    def clean_recurrence_fixture(event_id):
+        with database() as db, db.transaction():
+            db.execute("DELETE FROM fire_event_members WHERE event_id = %s", (event_id,))
+            db.execute("DELETE FROM fire_event_revisions WHERE event_id = %s", (event_id,))
+            db.execute("DELETE FROM fire_events WHERE event_id = %s", (event_id,))
+            db.execute("DELETE FROM ingest_runs WHERE coverage_key = 'synthetic-recurrence'")
+            db.execute("""
+                DELETE FROM fixed_heat_sites s USING detections d
+                WHERE s.geom = d.geom AND d.source_key = 'recurrence-fixed'
+            """)
+            db.execute("""
+                DELETE FROM detection_links l USING detections d
+                WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at)
+                  AND d.source_key = 'recurrence-snpp-alias'
+            """)
+            db.execute("DELETE FROM detections WHERE source_key LIKE 'recurrence-%'")
+
+    def test_archive_coverage_grid_and_district(self):
+        with tempfile.TemporaryDirectory() as tmp, database() as db:
+            root = Path(tmp)
+            event_id = "IN-2023-" + "Z" * 26
+            self.addCleanup(self.clean_recurrence_fixture, event_id)
+            cutoff = NOW.replace(year=2024)
+            december = datetime(2012, 12, 31, 10, tzinfo=UTC)
+            january = december + timedelta(days=1)
+            july = datetime(2023, 7, 3, 10, tzinfo=UTC)
+            winter = datetime(2023, 12, 8, 10, tzinfo=UTC)
+            snpp, noaa20, noaa21 = "VIIRS_SNPP_SP", "VIIRS_NOAA20_SP", "VIIRS_NOAA21_SP"
+            threshold(db, f"recurrence-test-{uuid4().hex}")
+            for stamp in (december, january, july, winter):
+                db.execute("SELECT ensure_detection_partition(%s)", (stamp.date(),))
+            earliest = insert(db, "recurrence-snpp", december, 78, 21, 51, product=snpp)
+            alias = insert(db, "recurrence-snpp-alias", december, 78, 21, 53, product="VIIRS_SNPP_NRT")
+            link(db, alias, december, earliest, december)
+            insert(db, "recurrence-same-season", january, 78, 21, 100, product=snpp)
+            insert(db, "recurrence-outside-season", july, 79, 22, 70, product=noaa21)
+            insert(db, "recurrence-low", winter, 75, 21, 49, product=noaa21)
+            insert(db, "recurrence-unknown", winter, 75, 22, product=noaa21)
+            insert(db, "recurrence-outside-mask", winter, 89, 22, 90, product=noaa21)
+            insert(db, "recurrence-modis", winter, 75, 22, 90, product="MODIS_SP")
+            insert(db, "recurrence-live-only", winter + timedelta(days=1), 76, 22, 90, product=noaa21)
+            fixed = insert(db, "recurrence-fixed", winter, 76, 21, 90, product=noaa21)
+            stationary = insert(db, "recurrence-stationary", winter, 76, 23, 90, product=noaa21)
+            db.execute("""
+                INSERT INTO fixed_heat_sites (grid_x, grid_y, geom, reference_version, share_method_version,
+                                              detector_version, evidence, review_status)
+                SELECT (fixed_heat_cell(geom))[1], (fixed_heat_cell(geom))[2], geom, 'india-v1',
+                       'test-method', 'test', '{}', 'confirmed' FROM detections WHERE id = %s AND observed_at = %s
+            """, (fixed, winter))
+            for stamp, product in ((december, snpp), (january, snpp), (july, noaa21), (winter, noaa21),
+                                   (datetime(2018, 1, 1, tzinfo=UTC), noaa20), (winter, noaa20)):
+                day = stamp.replace(hour=0)
+                end = day + timedelta(days=1)
+                db.execute("""
+                    INSERT INTO ingest_runs (kind, source, product, window_start, window_end,
+                                             started_at, finished_at, fetched_at, status, coverage_key)
+                    VALUES ('backfill', 'firms', %s, %s, %s, %s, %s, %s, 'succeeded', 'synthetic-recurrence')
+                """, (product, day, end, end, end, end))
+            db.execute(Path("/admin.sql").read_text())
+            admin = f"synthetic-recurrence-{uuid4().hex}"
+            synthetic_admin_version(db, admin, "Demo Recurrence District")
+            # These fixtures were inserted with revision triggers already installed.
+            db.execute("INSERT INTO fire_map_admin_versions (source_version) VALUES (%s)", (admin,))
+            while assign_admin_day(db, admin) is not None:
+                pass
+
+            def run(minutes):
+                return root / "v" / publish(db, root, cutoff + timedelta(minutes=minutes), MASK, POLICY,
+                                             day_count=1, month_count=1, admin_source_version=admin)
+
+            before = run(0)
+            self.assertEqual(read_json(before / INDEX)["india"], {"seasons": 2, "years": 3})
+            with db.transaction():
+                db.execute("""
+                    INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
+                    VALUES (%s, 'reference-v1', %s, 1)
+                """, (event_id, "0" * 64))
+                db.execute("""
+                    INSERT INTO fire_event_revisions
+                        (event_id, revision, summary, changed_fields, reason, input_watermark)
+                    VALUES (%s, 1, '{"tier":"persistent_stationary_heat","lineage_state":"current"}',
+                            ARRAY['tier'], 'initial', '{}')
+                """, (event_id,))
+                db.execute("""
+                    INSERT INTO fire_event_members VALUES ('reference-v1', %s, %s, %s, %s, %s)
+                """, (stationary, winter, stationary, winter, event_id))
+
+            version = run(5)
+            index = read_json(version / INDEX)
+            self.assertEqual(index["india"], {"seasons": 1, "years": 3})
+            self.assertEqual(index["coverage"], {
+                "first_year": 2012, "last_year": 2023,
+                "satellites_by_year": {"2012": ["Suomi NPP"], "2013": ["Suomi NPP"], "2018": ["NOAA-20"],
+                                       "2023": ["NOAA-20", "NOAA-21"]},
+            })
+            district = DISTRICT.format(lgd="9101")
+            self.assertEqual(read_json(version / district), {
+                "name": "Demo Recurrence District", "state_name": "Demo State", "lgd_code": "9101",
+                "state_lgd_code": "9001", "seasons": 1, "years": 3, "coverage": INDEX, "rights": "rights.json",
+            })
+            self.assertEqual(read_json(version / DISTRICT.format(lgd="9102"))["years"], 0)
+            with gdal.OpenEx(str(version / TILES), gdal.OF_VECTOR) as grid:
+                features = grid.GetLayerByName("recurrence")
+                self.assertEqual({(f.GetField("years"), f.GetField("seasons")) for f in features}, {(2, 1), (1, 0)})
+            self.assertEqual(read_json(root / "latest.json")["recurrence"], f"v/{version.name}/{INDEX}")
+            manifest = read_json(version / "manifest.json")
+            self.assertIn("lgd", manifest["datasets"]["recurrence_districts"])
+            self.assertNotIn("survey_of_india", manifest["datasets"]["recurrence_grid"])
+            unchanged = run(10)
+            for name in (TILES, INDEX, district):
+                self.assertEqual(sha256(version / name), manifest["files"][name]["sha256"])
+                self.assertTrue((version / name).samefile(unchanged / name))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-benchmark", "optional scale benchmark")

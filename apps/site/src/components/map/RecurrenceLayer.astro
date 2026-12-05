@@ -1,0 +1,44 @@
+---
+import { pageHref } from "../../lib/pages";
+import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
+---
+<label><input type="checkbox" data-recurrence-toggle />Detection recurrence</label>
+<div class="recurrence-map-panel" data-recurrence-map-panel hidden>
+  <p class="map-meta" role="status" data-recurrence-map-status>Loading detection recurrence.</p>
+  <p class="map-meta" data-recurrence-map-zoom hidden>Zoom in to see 5 km cells.</p>
+  <label>Periods with detections
+    <select>
+      <option value="seasons">Fire seasons</option>
+      <option value="years">Calendar years</option>
+    </select>
+  </label>
+  <ul class="recurrence-key" aria-label="Periods per 5 km cell" role="list">
+    {recurrenceColours.map(({ label, light, dark }) => <li>
+      <span style={`--swatch-light:${light};--swatch-dark:${dark}`} aria-hidden="true"></span>{label}
+    </li>)}
+  </ul>
+  <p class="map-meta" data-recurrence-map-cell hidden></p>
+  <p class="map-meta">Years can have different satellite coverage. <a href={pageHref("season") + "#detection-recurrence"}>Check the satellite mix</a>.</p>
+</div>
+
+<style>
+  .recurrence-map-panel { margin-block: var(--space-4) var(--space-12); }
+  .recurrence-map-panel label { flex-wrap: wrap; }
+  select {
+    min-height: var(--site-touch); max-inline-size: 100%;
+    background: var(--site-surface); border: var(--site-rule) solid var(--site-boundary);
+  }
+  .recurrence-key {
+    display: flex; flex-wrap: wrap; gap: var(--space-8); padding: 0;
+    margin-block: var(--space-8); list-style: none; font-variant-numeric: tabular-nums;
+  }
+  .recurrence-key li { display: grid; justify-items: center; font-size: var(--type-meta-size); }
+  .recurrence-key span {
+    width: var(--space-20); height: var(--space-12); border: 1px solid var(--site-boundary);
+    background: var(--swatch-light);
+  }
+  :global([data-theme=dark]) .recurrence-key span { background: var(--swatch-dark); }
+  @media (prefers-color-scheme: dark) {
+    :global(html:not([data-theme=light])) .recurrence-key span { background: var(--swatch-dark); }
+  }
+</style>

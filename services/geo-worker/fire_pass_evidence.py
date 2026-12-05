@@ -77,6 +77,7 @@ class Delivery:
     state: DeliveryState
     evidence: Receipt | None
     first_received_at: datetime | None
+    granule_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class PassEvidence:
     due_at: datetime
     deliveries: tuple[Delivery, ...]
     cloud: CloudState = "unknown"
+    sky_receipt: tuple[str, str, datetime] | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,21 @@ def not_seen_wording(count: int) -> CoverageWording:
     if count == 1:
         return CoverageWording("firePass.notSeen.one", count, "Not seen in 1 expected pass · cloud unknown")
     return CoverageWording("firePass.notSeen.other", count, f"Not seen in {count} expected passes · cloud unknown")
+
+
+def sky_wording(count: int, sky: CloudState) -> CoverageWording:
+    if sky == "unknown":
+        return not_seen_wording(count)
+    plural = "one" if count == 1 else "other"
+    passes = "pass" if count == 1 else "passes"
+    if sky == "clear":
+        return CoverageWording(f"firePass.notSeenClear.{plural}", count, f"Not seen in {count} clear-sky {passes}")
+    return CoverageWording(f"firePass.notSeenCloudy.{plural}", count, f"Not seen in {count} expected {passes} · cloudy")
+
+
+def sky_counts(passes, as_of):
+    return dict(Counter(p.cloud for p in passes if p.confidence == "fresh" and p.due_at <= as_of
+                        and p.status == "observed_with_no_fire_detected"))
 
 
 def no_data_wording(count: int) -> CoverageWording:
@@ -267,14 +284,8 @@ def point_inventory(db, windows, satellites):
     return inventory
 
 
-def detection_window(row):
-    if row["source"] == "cdse":
-        when = row["observed_at"]
-        return when, when + timedelta(seconds=1)
-    window = observed_window(row)
-    if window or row["source"] != "noaa_nodd":
-        return window
-    match = NODD_TIMES.search(row["object_key"] or "")
+def nodd_window(key):
+    match = NODD_TIMES.search(key)
     if match is None:
         return None
     try:
@@ -282,6 +293,16 @@ def detection_window(row):
     except ValueError:
         return None
     return (start, end) if timedelta(0) < end - start <= timedelta(minutes=3) else None
+
+
+def detection_window(row):
+    if row["source"] == "cdse":
+        when = row["observed_at"]
+        return when, when + timedelta(seconds=1)
+    window = observed_window(row)
+    if window or row["source"] != "noaa_nodd":
+        return window
+    return nodd_window(row["object_key"] or "")
 
 
 def detection_receipt(row, satellite, left, right):
@@ -394,8 +415,9 @@ def delivery(product, end, as_of, receipts):
     if not receipts:
         return Delivery(product, due, "pending" if as_of < due else "missed", None, None)
     best = min(receipts, key=lambda r: (not r.has_fire, r.kind != "granule", r.received_at, r.key))
+    keys = tuple(sorted({r.key for r in receipts if r.kind == "granule"})) if product.feed == "noaa_nodd" else ()
     return Delivery(product, due, "received_with_fire" if best.has_fire else "received_no_fire",
-                    best, min(r.received_at for r in receipts))
+                    best, min(r.received_at for r in receipts), keys)
 
 
 def inventory_orbit(row):

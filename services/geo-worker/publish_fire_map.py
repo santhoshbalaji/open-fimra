@@ -30,6 +30,10 @@ from publication_formats import (
     monthly,
 )
 from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
+from publication_recurrence import (
+    INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, archive_days, recurrence_inputs,
+    stationary_roots, write_recurrence,
+)
 from publication_rows import (
     POINT_SOURCES, SOURCES,
     as_datetime,
@@ -295,7 +299,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         first = min(day_start, map_start, month_floor)
         last = cutoff.date() + DAY
         area_start = min(ARCHIVE_START.date(), map_start)
-        inputs = day_inputs(db, min(first, area_start), last, policy, admin_version)
+        archive = archive_days(db, cutoff)
+        input_start = min(first, area_start)
+        inputs = day_inputs(db, min(input_start, min(archive, default=input_start)), last, policy, admin_version)
         download_first = first_observation_day(db, first, last) if next(iter(inputs), last) < first else first
         days = day_builds(db, root, {day: key for day, key in inputs.items() if day >= download_first},
                           threshold, sites, mask, admin_version)
@@ -310,6 +316,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         if retain_map:
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
         places = place_registry(db, admin_version)
+        stationary = stationary_roots(db, archive)
+        recurrence = recurrence_inputs(archive, inputs, stationary, policy)
         area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
         area_cache = stack.enter_context(refreshed_cache(
             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
@@ -324,6 +332,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
+            "recurrence_inputs": digest([RECURRENCE_SCHEMA, recurrence, places]),
         }
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
         sentinel_years.update(int(year) for (year,) in area_cache.execute(
@@ -339,7 +348,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
             feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites)
-        snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources,
+        snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
@@ -384,6 +393,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         write_agency_observations(db, stage / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
                     files.update(inventory(stage, [AGENCY_POINTS]))
                 previous_files = read_json(previous_path / "manifest.json")["files"] if previous else {}
+                files.update(write_recurrence(
+                    stage, previous_path, previous_files,
+                    state.get("recurrence_inputs") == state_data["recurrence_inputs"],
+                    work, db, recurrence, archive, stationary, places, threshold=threshold, sites=sites,
+                    mask=mask, admin_version=admin_version,
+                ))
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -412,6 +427,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 "manifest": "manifest.json", "freshness": "freshness.json", "rights": "rights.json",
                 "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
                 "areas": "areas/index.json",
+                "recurrence": RECURRENCE_INDEX,
             }.items()},
             "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
             "map_budget": manifest["map_budget"],

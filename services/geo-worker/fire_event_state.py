@@ -5,13 +5,13 @@ import hashlib
 import json
 import math
 from collections import defaultdict
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import timedelta
 
 from shapely import MultiPolygon, normalize, unary_union
 
 from fire_clusters import geometry_hex, statistics
-from fire_pass_evidence import coverage_wording
+from fire_pass_evidence import coverage_wording, sky_counts, sky_wording
 
 STATUS_HORIZON = timedelta(days=7)
 STATUS_INTERVAL = timedelta(hours=3)
@@ -65,6 +65,10 @@ def event_status(passes, known_passes, last_seen, as_of):
     if not opportunities:
         return {"key": "fireEvent.seenLastPass", "count": 0, "text": "Seen in the last pass"}
     latest = max(opportunities, key=lambda p: (p.ends_at, p.pass_id))
+    if latest.status == "observed_with_no_fire_detected":
+        counts = sky_counts(opportunities, as_of)
+        if counts.get("clear") or counts.get("cloudy"):
+            return asdict(sky_wording(counts[latest.cloud], latest.cloud))
     wordings = coverage_wording(opportunities, as_of)
     prefix = "firePass.noData." if latest.status == "data_not_received" else "firePass.notSeen."
     wording = next(item for item in wordings if item.key.startswith(prefix))

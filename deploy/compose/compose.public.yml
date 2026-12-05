@@ -175,6 +175,8 @@ services:
     environment:
       FIMRA_DATABASE_URL: ${FIMRA_PUBLIC_EVENTS_DATABASE_URL:-}
       FIMRA_FIRE_TRACKING_VERSION: ${FIMRA_FIRE_TRACKING_VERSION:-calibration-v1}
+      FIMRA_FIRE_SKY_COLLECT: ${FIMRA_FIRE_SKY_COLLECT:-0}
+      FIMRA_FIRE_SKY_APPROVED_METHOD: ${FIMRA_FIRE_SKY_APPROVED_METHOD:-}
     command: ["python", "fire_events.py", "watch"]
     cpus: 0.50
     mem_limit: 512m

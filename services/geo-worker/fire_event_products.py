@@ -14,7 +14,7 @@ from shapely.geometry.base import BaseGeometry
 
 from fire_clusters import geometry_hex
 from fire_event_state import digest
-from fire_pass_evidence import coverage_wording
+from fire_pass_evidence import coverage_wording, sky_counts
 from tracking_geometry import inverse, projected
 
 MIN_NEW_AREA_M2 = 4 * 375**2
@@ -227,9 +227,13 @@ def frp_metrics(observations):
 
 def coverage_metrics(passes, as_of):
     wording = {item.key.split(".")[1]: asdict(item) for item in coverage_wording(passes, as_of)}
-    return {"cloud": "unknown", "delivered_no_detection": wording.get("notSeen", {}).get("count", 0),
-            "missed_or_not_delivered": wording.get("noData", {}).get("count", 0),
-            "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
+    result = {"cloud": "unknown", "delivered_no_detection": wording.get("notSeen", {}).get("count", 0),
+              "missed_or_not_delivered": wording.get("noData", {}).get("count", 0),
+              "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
+    counts = sky_counts(passes, as_of)
+    if counts.get("clear") or counts.get("cloudy"):
+        result["sky_counts"] = {state: counts.get(state, 0) for state in ("clear", "cloudy", "unknown")}
+    return result
 
 
 def meteosat_series(pixels):

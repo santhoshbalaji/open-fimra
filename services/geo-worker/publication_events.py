@@ -16,14 +16,14 @@ from shapely import MultiPolygon, STRtree, box, from_wkb, get_parts, intersects_
 from shapely.geometry import mapping
 
 from detection_context import FixedHeatCatalog
-from fire_pass_evidence import no_data_wording, not_seen_wording
+from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
 from publication_dossier import (
     INSTRUMENTS, MAX_HISTORY, MAX_PASSES, PASS_BYTES, SUMMARY_BYTES, count as integer, distance_band,
     label, number, products_detail, read_context,
 )
 from publication_files import digest, read_json, sync, sync_tree
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
-from publication_rights import GIBS_SOURCE, event_credits
+from publication_rights import CLOUD_MASK_SOURCE, GIBS_SOURCE, event_credits
 from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
@@ -98,7 +98,8 @@ def public_status(status):
     if key == "fireEvent.seenLastPass" and count == 0:
         return {"key": key, "count": 0, "text": "Seen in the last pass"}
     if count:
-        for wording in (not_seen_wording(count), no_data_wording(count)):
+        for wording in (not_seen_wording(count), no_data_wording(count),
+                        sky_wording(count, "clear"), sky_wording(count, "cloudy")):
             if key == wording.key:
                 return {"key": key, "count": count, "text": wording.text}
     raise ValueError("Invalid event status in the ledger")
@@ -337,6 +338,9 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
             if imagery:
                 detail["imagery"] = imagery
                 sources.add(GIBS_SOURCE["id"])
+    if (detail.get("coverage", {}).get("sky_counts")
+            or core["status"]["key"].startswith(("firePass.notSeenClear.", "firePass.notSeenCloudy."))):
+        sources.add(CLOUD_MASK_SOURCE["id"])
     detail["credits"] = event_credits(sources, years, publication_year)
     return detail
 
