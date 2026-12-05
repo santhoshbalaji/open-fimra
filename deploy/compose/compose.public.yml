@@ -38,6 +38,10 @@ services:
       - temp_file_limit=${FIMRA_PUBLIC_DB_TEMP_FILE_LIMIT:-20GB}
       - -c
       - log_temp_files=${FIMRA_PUBLIC_DB_LOG_TEMP_FILES:-512MB}
+      # JIT compilation slowed the event backfill fivefold and coincided with
+      # repeated backend crashes on arm64 hosts. The workload gains nothing from it.
+      - -c
+      - jit=${FIMRA_PUBLIC_DB_JIT:-off}
     environment:
       POSTGRES_DB: fimra_public
       POSTGRES_USER: fimra_public
