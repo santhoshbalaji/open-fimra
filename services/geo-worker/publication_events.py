@@ -27,7 +27,7 @@ from publication_event_inputs import (
     RENDER_SUMMARIES,
     TOKEN_ROWS, batches, read_changes,
 )
-from publication_files import digest, read_json, sync, sync_batch
+from publication_files import digest, read_json, sha256, sync, sync_batch
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
 from publication_rights import (CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GHSL_SOURCE, GIBS_SOURCE,
                                 era5_land_credit, event_credits)
@@ -712,7 +712,8 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         files[".refs.json"] = json_bytes(state)
         prior_events = versions / previous / "events" if previous else None
         if (prior_events and not objects.pending
-                and all((prior_events / name).read_bytes() == data for name, data in files.items())):
+                and all(sha256(prior_events / name) == hashlib.sha256(data).hexdigest()
+                        for name, data in files.items())):
             catalogue = previous
         else:
             files.update(id_shards(public))
