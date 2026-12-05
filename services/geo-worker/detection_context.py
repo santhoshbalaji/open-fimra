@@ -1,4 +1,4 @@
-"""Private, versioned terrain, land-cover and fixed-heat footprint enrichment."""
+"""Private, versioned terrain, land cover, settlement and fixed-heat enrichment."""
 
 from datetime import datetime, timezone
 import hashlib
@@ -57,7 +57,7 @@ COLUMNS = (
     ("aspect_deg", "double precision"), ("flat", "boolean"),
     ("elevation_coverage", "double precision"), ("slope_coverage", "double precision"),
     ("land_cover_shares", "jsonb"), ("fixed_heat_distance_m", "double precision"),
-    ("fixed_heat_detector_version", "text"),
+    ("fixed_heat_detector_version", "text"), ("settlement_band", "smallint"),
 )
 COLUMN_NAMES = ", ".join(name for name, _ in COLUMNS)
 CONFLICT = "ON CONFLICT (detection_id, observed_at, reference_version)"

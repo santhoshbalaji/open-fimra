@@ -106,6 +106,7 @@ export async function buildDossiers(dir) {
         ] } : undefined,
         context: name === "tracked" ? undefined : {
           sampling_version: "synthetic-v1", sampled_footprints: 3,
+          settlement_band: name === "large" ? "2_to_5_km" : undefined,
           terrain: { elevation_m: [422, 768], slope_deg: [5.3, 27.3], aspect_deg: [348, 73] },
           land_cover_shares: { 10: .731, 20: .12, 30: .05, 40: .04, 50: 0, 60: .019,
             70: 0, 80: 0, 90: 0, 95: 0, 100: 0, unmapped: .04 },
@@ -125,6 +126,13 @@ export async function buildDossiers(dir) {
       },
     };
     if (tier === "large") summary.dossier.credits.push(meteosatCredit);
+    if (name === "large") summary.dossier.credits.push({
+      id: "ghsl", dataset: "Global Human Settlement Layer (GHSL)",
+      credit: "© European Union. GHS-BUILT-S R2023A, European Commission, Joint Research Centre (JRC).",
+      citation_url: "https://doi.org/10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA",
+      methodology_url: "https://doi.org/10.1080/17538947.2024.2390454",
+      license_url: "https://creativecommons.org/licenses/by/4.0/",
+    });
     if (name === "archive") {
       delete summary.dossier;
       summary.first_seen = "2025-01-07T08:23:00Z";

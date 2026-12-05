@@ -15,6 +15,7 @@ export type Tier = "sighting" | "tracked" | "large" | "persistent_stationary_hea
 export type Sensor = "VIIRS" | "MODIS" | "SLSTR";
 export type Revision = "initial" | "late_data" | "merge" | "split" | "correction" | "coverage";
 export type Band = "under_500_m" | "500_m_to_2_km" | "2_to_5_km" | "5_km_or_more";
+export type SettlementBand = "under_1_km" | "1_to_2_km" | "2_to_5_km" | "5_to_10_km" | "10_km_or_more";
 export interface Pass {
   observed_at: string;
   satellite: string | null;
@@ -68,6 +69,8 @@ interface Credit {
   acknowledgement?: string;
   changes?: string;
   url?: string;
+  citation_url?: string;
+  methodology_url?: string;
   license_url?: string;
   disclaimer_url?: string;
   consortium_url?: string;
@@ -93,6 +96,7 @@ export interface Detail {
     sampled_footprints: number;
     terrain?: { elevation_m?: Range; slope_deg?: Range; aspect_deg?: Range };
     land_cover_shares?: Record<string, number>;
+    settlement_band?: SettlementBand;
   };
   fixed_heat?: { band: Band; version: string | null };
   weather?: Weather;

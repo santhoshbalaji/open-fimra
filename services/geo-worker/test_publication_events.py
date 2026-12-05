@@ -24,7 +24,7 @@ from fire_clusters import VERSION
 from fire_event_state import allocation
 from publication_dossier import (
     MAX_FRP_ROWS, MAX_METEOSAT_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES,
-    footprint_context, products_detail,
+    event_context, footprint_context, products_detail,
 )
 from publication_events import (
     HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_detail, event_prefix, id_shards,
@@ -199,6 +199,17 @@ class EventPublicationUnitTests(unittest.TestCase):
         self.assertEqual(context["land_cover_shares"]["20"], .666667)
         self.assertEqual(len(context["land_cover_shares"]), 12)
         self.assertNotIn(PRIVATE_TOKEN, str(context))
+
+    def test_only_the_lowest_complete_settlement_band_is_public(self):
+        first = dict(sampled=True, settlement_band=3, area=100, elevation_min_m=None, elevation_max_m=None,
+                     slope_mean_deg=None, slope_max_deg=None, aspect_deg=None, land_cover_shares=None)
+        second = dict(first, settlement_band=1)
+        context = event_context([first, second], "synthetic-v2", True)
+        self.assertEqual(context, {"sampling_version": "synthetic-v2", "sampled_footprints": 2,
+                                   "settlement_band": "1_to_2_km"})
+        self.assertNotIn("settlement_band", event_context([first, second], "synthetic-v2", False))
+        for incomplete in (dict(second, settlement_band=None), dict(second, sampled=False, settlement_band=None)):
+            self.assertNotIn("settlement_band", event_context([first, incomplete], "synthetic-v2", True))
 
     def test_typed_allowlist_and_null_frp(self):
         core = event_core(dict(event_id=identity(1)[0], revision=1, reason="initial", parameter_version=VERSION,
@@ -527,7 +538,8 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             previous_file = resolve(root, new, survivor)
             with db.transaction():
                 seed_dossier_inputs(db, survivor)
-            with patch.dict(os.environ, {"FIMRA_CONTEXT_REFERENCE_VERSION": "synthetic-context"}):
+            with patch.dict(os.environ, {"FIMRA_CONTEXT_REFERENCE_VERSION": "synthetic-context",
+                                         "FIMRA_FIRE_SETTLEMENT_BANDS": "0"}):
                 run(later + timedelta(minutes=15), publish_events=True)
                 detail = core(pointer(), survivor)["dossier"]
                 self.assertEqual(len(detail["passes"]["rows"]), 2)
@@ -540,9 +552,9 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                     INSERT INTO detection_footprint_context (
                         detection_id, observed_at, reference_version, footprint_version, elevation_min_m, elevation_max_m,
                         slope_mean_deg, slope_max_deg, aspect_deg, flat, elevation_coverage, slope_coverage,
-                        land_cover_shares, fixed_heat_catalog_sha256)
+                        land_cover_shares, fixed_heat_catalog_sha256, settlement_band)
                     SELECT id, observed_at, 'synthetic-context', 'synthetic', 410, 640, 1.5, 18, 30, false, 1, 1,
-                           '{"10":0.7,"40":0.3}', decode(repeat('aa', 32), 'hex')
+                           '{"10":0.7,"40":0.3}', decode(repeat('aa', 32), 'hex'), 2
                     FROM detections WHERE source_key = 'dossier-synthetic'
                 """)
                 run(later + timedelta(minutes=15), publish_events=True)
@@ -551,3 +563,13 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                 self.assertEqual(updated["dossier"]["context"]["terrain"]["elevation_m"], [410, 640])
                 self.assertEqual(updated["dossier"]["context"]["land_cover_shares"]["40"], .3)
                 self.assertIn("glo90", read_json(root / pointer()["rights"])["datasets"]["fire_events"])
+                self.assertNotIn("settlement_band", updated["dossier"]["context"])
+                with patch.dict(os.environ, {"FIMRA_FIRE_SETTLEMENT_BANDS": "1"}):
+                    run(later + timedelta(minutes=15), publish_events=True)
+                    enabled = core(pointer(), survivor)["dossier"]
+                    self.assertEqual(enabled["context"]["settlement_band"], "2_to_5_km")
+                    self.assertTrue(any(credit.get("id") == "ghsl" for credit in enabled["credits"]))
+                    self.assertIn("ghsl", read_json(root / pointer()["rights"])["datasets"]["fire_events"])
+                run(later + timedelta(minutes=15), publish_events=True)
+                self.assertNotIn("settlement_band", core(pointer(), survivor)["dossier"]["context"])
+                self.assertNotIn("ghsl", read_json(root / pointer()["rights"])["datasets"]["fire_events"])

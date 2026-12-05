@@ -23,7 +23,7 @@ from publication_dossier import (
 )
 from publication_files import digest, read_json, sync, sync_tree
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
-from publication_rights import CLOUD_MASK_SOURCE, GIBS_SOURCE, event_credits
+from publication_rights import CLOUD_MASK_SOURCE, GHSL_SOURCE, GIBS_SOURCE, event_credits
 from publication_rows import POINT_SOURCES, compact, utc_text
 from tracking_geometry import PROJECTION, inverse
 
@@ -319,6 +319,8 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
             detail["context"] = context
             if context.get("terrain"):
                 sources.add("glo90")
+            if context.get("settlement_band"):
+                sources.add(GHSL_SOURCE["id"])
         if row["passes"] and core["tier"] != "sighting":
             detail["passes"] = pass_series(row["passes"], core["pass_count_by_sensor"].get("VIIRS", 0), mask, fixed)
         if row["first_footprint"]:
@@ -382,7 +384,7 @@ def member_keys(db, ids):
     return members
 
 
-def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year):
+def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year, settlement_bands):
     public, cached, merged, aliases = {}, {}, {}, {}
     recent, sources, sentinel_years = [], set(), set()
     public_aliases = {}
@@ -390,7 +392,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         cursor.execute(EVENT_ROWS)
         while batch := cursor.fetchmany(256):
             active = [row for row in batch if publishable(row["summary"]) and row["footprint_key"]]
-            contexts = read_context(db, [row["event_id"] for row in active], context_version)
+            contexts = read_context(
+                db, [row["event_id"] for row in active], context_version, settlement_bands=settlement_bands,
+                heat_ids={row["event_id"] for row in active if row["summary"]["tier"] == HEAT},
+            )
             tokens = {row["event_id"]: digest([
                 row["sequence"], row["input_digest"], contexts.get(row["event_id"]),
                 publication_year if row["has_meteosat"] else None,
@@ -471,12 +476,16 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     return public, cached, public_aliases, [row for _, row in recent], sources, sentinel_years
 
 
-def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None):
+def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
+                 settlement_bands=False):
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
-    policy = digest([SCHEMA, DETAIL_VERSION, ASSOCIATION_VERSION, IMAGERY_POLICY_VERSION,
-                     policy, context_version, catalog.digest.hex()])
+    policy_inputs = [SCHEMA, DETAIL_VERSION, ASSOCIATION_VERSION, IMAGERY_POLICY_VERSION,
+                     policy, context_version, catalog.digest.hex()]
+    if settlement_bands:
+        policy_inputs.append("settlement_bands")
+    policy = digest(policy_inputs)
     cache = {}
     if previous:
         state = read_json(versions / previous / "events/.refs.json")
@@ -487,7 +496,8 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
     with tempfile.TemporaryDirectory(prefix="stage-events-", dir=root / ".publisher") as directory:
         objects = EventObjects(versions, Path(directory))
         public, current, aliases, recent, sources, sentinel_years = event_rows(
-            db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year)
+            db, cache, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
+            settlement_bands)
         files = dict(id_shards(public))
         files["listing.json"] = listing(recent, 128, LISTING_BYTES)
         files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)

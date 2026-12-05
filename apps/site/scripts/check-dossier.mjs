@@ -80,6 +80,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.locator("a[href*='/fires/?']").count(), 0);
           await checkPublicNotice(page);
           assert.ok(await page.getByText("No agency ground report has been shared.").isVisible());
+          const settlement = page.getByText("Nearest mapped built-up area", { exact: true });
+          assert.equal(await settlement.count(), name === "large" ? 1 : 0);
+          if (name === "large") {
+            assert.ok(await settlement.locator("..").getByText(/^2 km to under 5 km\./).isVisible());
+            assert.match(await page.getByRole("link", { name: "GHSL methods and validation" }).getAttribute("href"),
+              /^https:\/\/doi.org\//);
+          }
           await page.getByRole("heading", { name: "History and revisions" }).waitFor();
           assert.equal(await page.getByRole("heading", { name: "Pass timeline" }).count(), name === "sighting" ? 0 : 1);
           assert.equal(await page.getByRole("heading", { name: "Apparent progression of detections" }).count(), name === "large" ? 1 : 0);
@@ -103,7 +110,8 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             assert.ok(await panel.getByText(/3–5 km across.*15 minutes.*Clouds can hide heat/).isVisible());
             assert.ok(await credit.isVisible());
             for (const label of ["LSA SAF product", "CC BY 4.0 licence", "Provider disclaimer", "LSA SAF consortium credits"]) {
-              assert.match(await page.getByRole("link", { name: label, exact: true }).getAttribute("href"), /^https:\/\//);
+              assert.match(await credit.locator("..").getByRole("link", { name: label, exact: true }).getAttribute("href"),
+                /^https:\/\//);
             }
             const toggle = panel.locator("summary");
             await toggle.press("Enter");

@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import datetime
 from operator import itemgetter
 
+from context_raster import SETTLEMENT_BANDS
 from fire_event_products import COMPASS, bearing_arc
 from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
 from publication_rows import POINT_SOURCES, utc_text
@@ -152,24 +153,39 @@ def products_detail(product, tier):
     return detail
 
 
-def read_context(db, event_ids, version):
+def read_context(db, event_ids, version, *, settlement_bands=False, heat_ids=()):
     """Summarize a single configured raster version, using current VIIRS members."""
     if not event_ids or not version:
         return {}
     rows = db.execute("""
         SELECT m.event_id, c.elevation_min_m, c.elevation_max_m, c.slope_mean_deg, c.slope_max_deg,
-               c.aspect_deg, c.land_cover_shares, ST_Area(e.generated_footprint::geography) AS area
+               c.aspect_deg, c.land_cover_shares, ST_Area(e.generated_footprint::geography) AS area,
+               c.footprint_version IS NOT NULL AS sampled, CASE WHEN %s THEN c.settlement_band END AS settlement_band
         FROM fire_event_members m
-        JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.detection_id, m.observed_at)
-        JOIN detection_footprint_context c ON (c.detection_id, c.observed_at) = (e.detection_id, e.observed_at)
+        LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.detection_id, m.observed_at)
+            AND e.generated_footprint IS NOT NULL
+        LEFT JOIN detection_footprint_context c ON (c.detection_id, c.observed_at) = (e.detection_id, e.observed_at)
             AND c.reference_version = %s AND c.footprint_version = e.footprint_version
-        WHERE m.event_id = ANY(%s)
+        WHERE m.event_id = ANY(%s) AND (c.footprint_version IS NOT NULL OR %s)
         ORDER BY m.event_id, m.detection_id, m.observed_at
-    """, (version, event_ids))
+    """, (settlement_bands, version, event_ids, settlement_bands))
     groups = defaultdict(list)
     for row in rows:
         groups[row["event_id"]].append(row)
-    return {event_id: footprint_context(samples, version) for event_id, samples in groups.items()}
+    return {event_id: context for event_id, members in groups.items()
+            if (context := event_context(members, version, settlement_bands and event_id not in heat_ids))}
+
+
+def event_context(members, version, settlement_bands):
+    samples = [row for row in members if row["sampled"]]
+    if not samples:
+        return None
+    context = footprint_context(samples, version)
+    if settlement_bands:
+        ranks = [row["settlement_band"] for row in members]
+        if all(rank is not None and 0 <= rank < len(SETTLEMENT_BANDS) for rank in ranks):
+            context["settlement_band"] = SETTLEMENT_BANDS[min(ranks)]
+    return context
 
 
 def footprint_context(rows, version):
