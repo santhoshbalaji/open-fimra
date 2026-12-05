@@ -1806,5 +1806,19 @@
   "Possible fire · Meteosat · ~4 km": "Possible fire · Meteosat · ~4 km",
   "Show search footprint": "Show search footprint",
   "Show search footprint from {0}": "Show search footprint from {0}",
-  "Median scan-to-listing time · {0}": "Median scan-to-listing time · {0}"
+  "Median scan-to-listing time · {0}": "Median scan-to-listing time · {0}",
+  "Fire Map links": "Fire Map links",
+  "All incidents": "All incidents",
+  "With a confirmed link": "With a confirmed link",
+  "Without a confirmed link": "Without a confirmed link",
+  "Public Fire Map events": "Public Fire Map events",
+  "Suggested link": "Suggested link",
+  "Confirmed link": "Confirmed link",
+  "Rejected link": "Rejected link",
+  "Shared observation": "Shared observation",
+  "Nearby in place and time": "Nearby in place and time",
+  "Confirm link": "Confirm link",
+  "Reject link": "Reject link",
+  "No public Fire Map events for this incident.": "No public Fire Map events for this incident.",
+  "Could not save the Fire Map link.": "Could not save the Fire Map link."
 }

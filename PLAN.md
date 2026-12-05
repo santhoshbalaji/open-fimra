@@ -678,8 +678,8 @@ The public agency demo runs on a separate stack with synthetic data. Merged in #
 
 | Slice | Delivers |
 |---|---|
-| 3.1 | Read the Open FIMRA Fire Map feed using original source keys. Fall back to direct polling and reconcile overlapping records and provisional IDs. Test both arrival orders. |
-| 3.2 | Link events and incidents. Each can link to multiple records of the other type. |
+| 3.1 | Read public observations and event revisions using original source keys. Store public event IDs as external references. Fall back to direct FIRMS and NODD polling when the feed is stale or unreachable. Reconcile both arrival orders. |
+| 3.2 | Suggest links from shared observations or overlap in place and time. Supervising officers confirm or reject suggestions with an audit entry. Show and filter links in the agency incident view. Carry decisions to public event successors. |
 | 3.3 | Support optional agency-approved sharing through existing agency exchanges. Use `source_feedback` for outcomes and signed state extracts for aggregates. |
 
 #### Phase 4. Imagery

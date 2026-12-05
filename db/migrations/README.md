@@ -34,6 +34,7 @@ Plain SQL migrations for PostgreSQL with PostGIS, run with [goose](https://githu
 | `00029_situation_report_snapshots` | Saves report views as drafts so the PDF uses the same data as the screen |
 | `00050_fire_map_admin` | Cached state and district assignments and backfill progress for versioned Fire Map publication |
 | `00051_fire_map_tracking_config` | Append-only parameter versions for the Fire Map calibration harness |
+| `00070_agency_public_feed` | Agency pull-feed checkpoints, external public events and incident link decisions |
 
 ## Commands
 

@@ -94,6 +94,7 @@ export function allowedParams(path: string, input: Params, workspace: WorkspaceS
   }
   if ((path === '/monitor/incidents' || path === '/monitor/map') && typeof incident === 'string' && recordId(incident)) params['incident'] = incident;
   if (path === '/monitor/incidents') {
+    if (input['publicEvents'] === 'linked' || input['publicEvents'] === 'unlinked') params['publicEvents'] = input['publicEvents'];
     if (params['incident'] && typeof input['member'] === 'string' && recordId(input['member'])) params['member'] = input['member'];
     if (input['sort'] === 'activity-asc' || input['sort'] === 'activity-desc') params['sort'] = input['sort'];
   }

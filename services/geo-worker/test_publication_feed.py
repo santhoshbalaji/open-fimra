@@ -17,14 +17,14 @@ from publication_feed_atom import ATOM, NOTICE, PATH as ATOM_PATH
 from publication_files import read_json, sha256
 from publish_fire_map import publish
 from test_publication_events import confirm_heat_site, identity, resolve, summary
-from test_publish_fire_map import MASK, NOW, POLICY, PRIVATE_TOKEN, database, threshold
+from test_publish_fire_map import MASK, NOW, POLICY, PRIVATE_TOKEN, database, insert, threshold
 
 POINTER = "events/changes/latest.json"
 FOOTPRINT = "a" * 64
 FIXED = "b" * 64
 FIELDS = {
     "schema_version", "sequence", "id", "revision", "reason", "recorded_at", "tracking_version",
-    "algorithm_version", "sources", "merged_into", "successors", "tombstone", "summary", "detail",
+    "algorithm_version", "sources", "merged_into", "successors", "tombstone", "summary", "detail", "association",
 }
 
 
@@ -139,11 +139,34 @@ class FeedPublicationTests(unittest.TestCase):
             self.assertFalse((root / POINTER).exists())
             self.assertFalse((root / ATOM_PATH).exists())
 
+            observed = base - timedelta(hours=1)
+            db.execute("SELECT ensure_detection_partition(%s)", (observed.date(),))
+            original_key = "firms:VIIRS_NOAA20_NRT:synthetic-member"
+            excluded_key = "firms:VIIRS_NOAA20_NRT:synthetic-low-tree-cover"
+            for key, tree_cover in ((original_key, 72), (excluded_key, 20)):
+                detection = insert(db, key, observed, 77.15, 22.15, tree_cover)
+                db.execute("""
+                    INSERT INTO fire_event_members (parameter_version,root_id,root_at,detection_id,observed_at,event_id)
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                """, (VERSION, detection, observed, detection, observed, fire))
+
             run()
             first, atom_first = pointer(), atom()
             self.assertEqual(first["cursor"], first["floor"])
             self.assertIsNone(first["head"])
-            self.assertEqual(checkpoint(first)["cursor"], first["cursor"])
+            initial = checkpoint(first)
+            self.assertEqual(initial["cursor"], first["cursor"])
+            snapshot = (root / first["checkpoints"][-1]["file"]).with_name(initial["agency_events"])
+            rows = {row["id"]: row for row in (json.loads(line) for line in gzip.decompress(snapshot.read_bytes()).splitlines())}
+            self.assertIn(fire, rows)
+            self.assertIsNotNone(rows[fire]["association"]["location"])
+            self.assertEqual(rows[fire]["association"]["source_keys"], [original_key])
+            map_pointer = read_json(root / "latest.json")
+            point_file = root / map_pointer["agency_observations"]
+            self.assertEqual(sha256(point_file), map_pointer["agency_observations_sha256"])
+            point_keys = {json.loads(line)["source_key"] for line in gzip.decompress(point_file.read_bytes()).splitlines()}
+            self.assertIn(original_key, point_keys)
+            self.assertNotIn(excluded_key, point_keys)
             self.assertEqual(atom_first.tag, f"{{{ATOM}}}feed")
             self.assertEqual(set(entry_ids(atom_first)), {fire})
             self.assertEqual(entry_ids(atom_first)[fire].findtext(f"{{{ATOM}}}title"),

@@ -229,8 +229,16 @@ type feedDB interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+func configuredPublicFeedBase() string {
+	base, _ := publicFeedBaseURL()
+	if base == nil {
+		return ""
+	}
+	return base.String()
+}
+
 func loadFeedFacts(ctx context.Context, db feedDB, workspaceID *string, now time.Time, liveProducts []string) ([]feedFacts, error) {
-	rows, err := db.Query(ctx, feedsSQL, workspaceID, now, liveProducts)
+	rows, err := db.Query(ctx, feedsSQL, workspaceID, now, liveProducts, configuredPublicFeedBase())
 	if err != nil {
 		return nil, fmt.Errorf("read feed health: %w", err)
 	}
@@ -271,9 +279,14 @@ func checkFeedHealth(ctx context.Context, db feedCheckDB, logger *slog.Logger, n
 		retired, err := tx.Exec(ctx, `
 			UPDATE feed_health_alerts
 			SET resolved_at = GREATEST(opened_at, $1), last_checked_at = GREATEST(last_checked_at, $1)
-			WHERE source = 'firms' AND NOT (product = ANY($2::text[])) AND resolved_at IS NULL`, now, liveProducts)
+			WHERE resolved_at IS NULL AND (
+				(source = 'firms' AND NOT (product = ANY($2::text[])))
+				OR (source IN ('firms','noaa_nodd') AND EXISTS (
+				    SELECT FROM agency_public_feed WHERE base_url=$3 AND fresh_until > clock_timestamp()
+				))
+			)`, now, liveProducts, configuredPublicFeedBase())
 		if err != nil {
-			return fmt.Errorf("resolve alerts for disabled FIRMS feeds: %w", err)
+			return fmt.Errorf("resolve alerts for paused or disabled feeds: %w", err)
 		}
 		result.Resolved = int(retired.RowsAffected())
 		facts, err := loadFeedFacts(ctx, tx, nil, now, liveProducts)

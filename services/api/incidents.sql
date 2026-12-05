@@ -43,7 +43,11 @@ filtered AS (
            ) AS activity_at
     FROM visible v
     JOIN workflow_instances wi ON wi.incident_id = v.id
-    WHERE $6 = '' OR wi.current_step = $6
+    WHERE ($6 = '' OR wi.current_step = $6)
+      AND ($13 = '' OR ($13 = 'linked') = EXISTS (
+          SELECT FROM incident_public_event_links l JOIN agency_public_events e ON e.id=l.event_id
+          WHERE l.incident_id=v.id AND l.decision='confirmed' AND e.status IS NOT NULL
+      ))
 ),
 ordered AS (
     SELECT *, CASE WHEN $12 = '' THEN last_time ELSE activity_at END AS cursor_time FROM filtered
@@ -78,6 +82,21 @@ details AS (
                ELSE alert_due_at(wi.template_id,wi.current_step,wi.entered_at) < now()
            END IS TRUE AS overdue,
            i.created_at, i.merged_into::text AS merged_into, i.merged_at,
+           CASE WHEN $3 IS NOT NULL THEN incident_public_event_reviewable($1,$2,p.id) END AS can_review_public_events,
+           CASE WHEN $3 IS NOT NULL THEN (
+               WITH suggestions AS MATERIALIZED (SELECT * FROM incident_public_event_suggestions($1,$2,p.id))
+               SELECT COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'status',e.status,'updatedAt',e.updated_at,
+                       'url',e.detail_url,'decision',COALESCE(l.decision,'suggested'),'evidence',s.evidence)
+                   ORDER BY CASE l.decision WHEN 'confirmed' THEN 0 WHEN 'rejected' THEN 2 ELSE 1 END,
+                            e.updated_at DESC,e.id),'[]')
+               FROM (
+                   SELECT event_id FROM incident_public_event_links WHERE incident_id=COALESCE(i.merged_into,i.id)
+                   UNION SELECT event_id FROM suggestions
+               ) ids
+               JOIN agency_public_events e ON e.id=ids.event_id AND e.status IS NOT NULL
+               LEFT JOIN incident_public_event_links l ON l.incident_id=COALESCE(i.merged_into,i.id) AND l.event_id=e.id
+               LEFT JOIN suggestions s ON s.event_id=e.id
+           ) END AS public_events,
            p.last_time AS last_observed_time, p.activity_at, p.cursor_time,
            floor(extract(epoch FROM p.last_time))::bigint AS last_observed_at,
            (SELECT floor(extract(epoch FROM min(observed_at)))::bigint FROM member_places WHERE incident_id = p.id) AS first_observed_at,

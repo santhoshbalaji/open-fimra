@@ -44,6 +44,7 @@ type ingestRun struct {
 	// Successful objects from a multipart poll can be ingested despite a fetch error.
 	AllowPartial bool
 	granules     *[]fireGranule
+	publicFeed   bool
 	// apply lets a scan feed commit its manifest, including valid empty scans, with its records.
 	apply func(context.Context, pgx.Tx, int64, *ingestCounts) (*time.Time, error)
 }
@@ -197,7 +198,7 @@ func (run ingestRun) installationBackfill() bool {
 
 func storeDetectionBatches(ctx context.Context, tx pgx.Tx, id int64, run ingestRun, observations []firms.Observation,
 	counts *ingestCounts, latest **time.Time, bySatellite *[]byte) error {
-	if !run.installationBackfill() {
+	if !run.installationBackfill() && !run.publicFeed {
 		return insertDetections(ctx, tx, id, run, observations, counts, latest, bySatellite)
 	}
 	// Keep the SQL working set bounded, and commit all batches with the
@@ -293,6 +294,11 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite)
 	if err != nil {
 		return fmt.Errorf("insert and link detections: %w", err)
+	}
+	if run.publicFeed {
+		if _, err := tx.Exec(ctx, publicObservationLinksSQL, batch, run.Source, run.Coverage, linkStart, linkEnd); err != nil {
+			return fmt.Errorf("link Fire Map observation provenance: %w", err)
+		}
 	}
 	counts.Duplicates = counts.Fetched - counts.Inserted
 	return nil

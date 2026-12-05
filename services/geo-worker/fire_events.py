@@ -429,11 +429,14 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 footprints[footprint_key] = footprint
             watermark.update(group_key=key, membership_hash=membership_key)
         watermark["as_of"] = as_of.isoformat()
-        if membership_key != (old["membership_key"] if old else None):
+        membership_changed = membership_key != (old["membership_key"] if old else None)
+        if membership_changed:
             membership_changes[event_id] = key
 
         lineage_changed = event_id in split_ids or event_id in merge_ids
         fields = revision_fields(old, summary, footprint_key, lineage_changed)
+        if old and membership_changed:
+            fields = sorted([*fields, "membership"])
         old_products = old["products_digest"] if old else None
         if products is not None and old_products is not None and products[0] != old_products:
             fields = sorted([*fields, "pass_products"])

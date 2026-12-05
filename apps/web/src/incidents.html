@@ -24,6 +24,14 @@
       }
       {{ scope() }}
     </p>
+    <label class="grid w-fit gap-1 text-label">
+      {{ msg('Fire Map links') }}
+      <select #publicEvents hlmInput [value]="publicEventsFilter()" (change)="filterPublicEvents(publicEvents.value)">
+        <option value="">{{ msg('All incidents') }}</option>
+        <option value="linked">{{ msg('With a confirmed link') }}</option>
+        <option value="unlinked">{{ msg('Without a confirmed link') }}</option>
+      </select>
+    </label>
     <fimra-incident-intake [endpoint]="endpoint()"
       (saved)="intakeSaved($event)" />
     <fimra-data-table [caption]=" msg('Incidents') " [phoneCards]="true" [columns]="columns()" [page]="page()" [state]="listState()"
@@ -65,6 +73,46 @@
                 [routerLink]="navigation.href('/monitor/map', { incident: row.id })">{{ msg('Show incident on map') }}</a>
               <a hlmBtn variant="outline" class="justify-self-start"
                 [routerLink]="navigation.href('/reports/operations', { operationCase: row.id })">{{ msg('Case referrals') }}</a>
+            </section>
+
+            <section aria-labelledby="public-fire-events" class="grid min-w-0 gap-2 border-t border-divider pt-4">
+              <h3 id="public-fire-events" class="text-base font-semibold">{{ msg('Public Fire Map events') }}</h3>
+              @if (publicEventError(); as error) { <p role="alert">{{ error }}</p> }
+              @if (row.public_events?.length) {
+                <ul role="list" class="grid gap-2">
+                  @for (event of row.public_events; track event.id) {
+                    <li class="grid gap-2 rounded-control border border-border p-3 wrap-anywhere">
+                      <a hlmBtn variant="link" class="h-auto min-h-9 justify-self-start px-0 whitespace-normal"
+                        [href]="event.url" target="_blank" rel="noopener noreferrer">{{ event.id }}</a>
+                      <div class="flex flex-wrap gap-2">
+                        <fimra-status-badge icon="step" [label]="event.status" />
+                        <fimra-status-badge [icon]="event.decision === 'confirmed' ? 'complete' : event.decision === 'rejected' ? 'failed' : 'pending'"
+                          [label]="publicEventLabels[event.decision]" />
+                      </div>
+                      <time class="text-label text-text-secondary" [attr.datetime]="event.updatedAt">
+                        {{ msg('Updated {0}', [format.dateTime(publicEventDate(event))]) }}
+                      </time>
+                      @if (event.decision === 'suggested') {
+                        <p class="text-label text-text-secondary">{{ msg(event.evidence === 'member' ? 'Shared observation' : 'Nearby in place and time') }}</p>
+                      }
+                      @if (row.can_review_public_events) {
+                        <div class="flex flex-wrap gap-2">
+                          @if (event.decision !== 'confirmed') {
+                            <button type="button" hlmBtn variant="outline" [disabled]="reviewingPublicEvent()"
+                              (click)="reviewPublicEvent(row, event, 'confirmed')">{{ msg('Confirm link') }}</button>
+                          }
+                          @if (event.decision !== 'rejected') {
+                            <button type="button" hlmBtn variant="ghost" [disabled]="reviewingPublicEvent()"
+                              (click)="reviewPublicEvent(row, event, 'rejected')">{{ msg('Reject link') }}</button>
+                          }
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p>{{ msg('No public Fire Map events for this incident.') }}</p>
+              }
             </section>
 
             <section aria-labelledby="member-alerts" class="grid min-w-0 gap-2 border-t border-divider pt-4">

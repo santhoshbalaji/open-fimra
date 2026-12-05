@@ -57,8 +57,9 @@ func (firmsPollArgs) Kind() string { return "firms_poll" }
 
 type firmsPollWorker struct {
 	river.WorkerDefaults[firmsPollArgs]
-	pool *pgxpool.Pool
-	keys *firmsKeys
+	pool       *pgxpool.Pool
+	keys       *firmsKeys
+	publicFeed *publicFeed
 
 	mu       sync.Mutex
 	previous map[pollFeed]time.Time
@@ -75,6 +76,10 @@ func (w *firmsPollWorker) Work(ctx context.Context, job *river.Job[firmsPollArgs
 		return nil
 	}
 	defer w.mu.Unlock()
+	if w.publicFeed.preferred(ctx, w.pool) {
+		w.previous = nil
+		return nil
+	}
 
 	conn, err := w.pool.Acquire(ctx)
 	if err != nil {

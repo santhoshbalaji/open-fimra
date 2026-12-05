@@ -17,7 +17,7 @@ SUMMARY_FIELDS = (
 REVISIONS = """
 SELECT r.event_id, r.revision, r.sequence, r.reason, r.summary, r.footprint_key, r.recorded_at,
        e.parameter_version, e.merged_into, r.input_watermark->>'algorithm' AS algorithm_version,
-       CASE WHEN r.reason = 'split' THEN ARRAY(
+       CASE WHEN r.reason IN ('split', 'merge') THEN ARRAY(
            SELECT DISTINCT l.successor_id FROM fire_event_lineage l
            WHERE l.predecessor_id = r.event_id AND l.predecessor_revision = r.revision - 1
              AND l.relation = 'split' ORDER BY l.successor_id
@@ -83,8 +83,11 @@ def changes(db, root, objects, after, previous, current, catalogue, mask, fixed)
                     key = alias_keys[event_id]
                     merged_into = read_json(root / detail_url(key, event_id))["survivor"]
                     tombstone = "merged"
+                association = None
                 if core is not None:
                     visible.add(event_id)
+                    if current.get(event_id, [None])[0] == seq:
+                        association = read_json(root / detail_url(key, event_id).replace("summary.json", "association.json"))
                 elif key is None:
                     if event_id not in visible:
                         continue
@@ -111,4 +114,5 @@ def changes(db, root, objects, after, previous, current, catalogue, mask, fixed)
                     "tombstone": tombstone,
                     "summary": {field: core[field] for field in SUMMARY_FIELDS} if core else None,
                     "detail": detail_url(key, event_id),
+                    "association": association,
                 }

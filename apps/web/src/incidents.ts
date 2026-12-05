@@ -1,10 +1,12 @@
 import { translate } from './language';
 import { Location } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, TemplateRef, afterRenderEffect, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, TemplateRef, afterRenderEffect, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { EMPTY, expand, reduce } from 'rxjs';
+import { HlmInput } from '@spartan-ng/helm/input';
+import { EMPTY, expand, finalize, reduce } from 'rxjs';
 import type { AlertRow } from './alert-queue';
 import { AuthService } from './auth';
 import { filterPeriodLabel } from './dashboard-filters';
@@ -21,6 +23,17 @@ import { IncidentMembership } from './incident-membership';
 import { Workflow } from './workflow';
 import { workspaceFormat } from './workspace-format';
 
+type PublicEventDecision = 'suggested' | 'confirmed' | 'rejected';
+
+interface IncidentPublicEvent {
+  id: string;
+  decision: PublicEventDecision;
+  evidence: 'member' | 'space_time' | null;
+  status: string;
+  updatedAt: string;
+  url: string;
+}
+
 export interface IncidentRow {
   id: string;
   status: string;
@@ -31,6 +44,8 @@ export interface IncidentRow {
   terminal: boolean;
   merged_into: string | null;
   alert_count: number;
+  public_events?: IncidentPublicEvent[] | null;
+  can_review_public_events?: boolean | null;
   first_observed_at: number;
   last_observed_at: number;
   beat_names: string[];
@@ -43,7 +58,7 @@ export interface IncidentFocus { id: string; points: [number, number][]; bounds:
 
 @Component({
   selector: 'fimra-incidents',
-  imports: [DataTable, HlmButton, RouterLink, ShellListScroll, SidePanel, StateRegion, StatusBadge, Timeline, IncidentIntake, IncidentMembership, Workflow],
+  imports: [DataTable, HlmButton, HlmInput, RouterLink, ShellListScroll, SidePanel, StateRegion, StatusBadge, Timeline, IncidentIntake, IncidentMembership, Workflow],
   templateUrl: './incidents.html',
   styleUrl: './incidents.css',
   host: { class: 'block h-full min-w-0' }
@@ -57,6 +72,7 @@ export class Incidents {
   protected readonly alertLink = (id: string) => this.navigation.href('/monitor/alerts', { alert: id });
   protected readonly incidentLink = (id: string) => this.navigation.href('/monitor/incidents', { incident: id });
   private readonly http = inject(HttpClient);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
   private readonly location = inject(Location);
   protected readonly incidentsUrl = computed(() => this.endpoint() + '/incidents');
@@ -68,10 +84,22 @@ export class Incidents {
   private readonly hours = computed(() => this.query().get('hours') ?? '168');
   private readonly forest = computed(() => this.query().get('class') as ForestClass | null);
   private readonly unit = computed(() => this.query().get('unitPath'));
+  protected readonly publicEventsFilter = computed(() => this.query().get('publicEvents') ?? '');
+  protected readonly publicEventLabels: Record<PublicEventDecision, string> = {
+    suggested: 'Suggested link', confirmed: 'Confirmed link', rejected: 'Rejected link'
+  };
+  protected readonly publicEventDate = (event: IncidentPublicEvent) => new Date(event.updatedAt);
+  protected readonly reviewingPublicEvent = signal(false);
+  private readonly reviewError = signal<{ url: string; message: string } | null>(null);
+  protected readonly publicEventError = computed(() => {
+    const error = this.reviewError();
+    return error?.url === this.incidentsUrl() + '/' + this.selectedId() ? error.message : null;
+  });
   private readonly params = computed(() => ({
     hours: this.hours(), sort: this.sort(), limit: 20,
     ...(this.forest() && { class: this.forest()! }),
     ...(this.unit() && { unitPath: this.unit()! }),
+    ...(this.publicEventsFilter() && { publicEvents: this.publicEventsFilter() }),
     ...(this.cursor() && { cursor: this.cursor()! })
   }));
   protected readonly tableKey = computed(() => this.listKey() + '/table');
@@ -244,6 +272,30 @@ export class Incidents {
       incident: null, member: null
     }, {
       state: { incidentCursor: position.cursor, incidentPrevious: position.previousCursors }
+    });
+  }
+
+  protected filterPublicEvents(value: string): void {
+    this.navigation.update({ publicEvents: value || null, cursor: null, incident: null, member: null });
+  }
+
+  protected reviewPublicEvent(row: IncidentRow, event: IncidentPublicEvent, decision: 'confirmed' | 'rejected'): void {
+    if (!row.can_review_public_events || this.reviewingPublicEvent()) return;
+    const url = this.incidentsUrl() + '/' + row.id;
+    this.reviewError.set(null);
+    this.reviewingPublicEvent.set(true);
+    this.http.put<void>(url + '/public-events/' + encodeURIComponent(event.id), { decision }).pipe(
+      takeUntilDestroyed(this.destroyRef), finalize(() => this.reviewingPublicEvent.set(false))
+    ).subscribe({
+      next: () => {
+        this.retryList();
+        this.retryDetail();
+      },
+      error: (error: HttpErrorResponse) => {
+        if (error.status === 401) this.auth.sessionEnded();
+        this.reviewError.set({ url, message: translate('Could not save the Fire Map link.') });
+        if (error.status === 409) this.retryDetail();
+      }
     });
   }
 

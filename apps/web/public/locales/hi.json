@@ -1806,5 +1806,19 @@
   "Possible fire · Meteosat · ~4 km": "संभावित आग · मेटियोसैट · लगभग 4 किमी",
   "Show search footprint": "खोज क्षेत्र दिखाएँ",
   "Show search footprint from {0}": "{0} का खोज क्षेत्र दिखाएँ",
-  "Median scan-to-listing time · {0}": "स्कैन से सूची में आने तक का मध्य समय · {0}"
+  "Median scan-to-listing time · {0}": "स्कैन से सूची में आने तक का मध्य समय · {0}",
+  "Fire Map links": "फ़ायर मैप के लिंक",
+  "All incidents": "सभी घटनाएँ",
+  "With a confirmed link": "पुष्टि किए गए लिंक वाली घटनाएँ",
+  "Without a confirmed link": "बिना पुष्टि किए गए लिंक वाली घटनाएँ",
+  "Public Fire Map events": "सार्वजनिक फ़ायर मैप की घटनाएँ",
+  "Suggested link": "सुझाया गया लिंक",
+  "Confirmed link": "पुष्टि किया गया लिंक",
+  "Rejected link": "अस्वीकृत लिंक",
+  "Shared observation": "साझा अवलोकन",
+  "Nearby in place and time": "स्थान और समय में पास",
+  "Confirm link": "लिंक की पुष्टि करें",
+  "Reject link": "लिंक अस्वीकार करें",
+  "No public Fire Map events for this incident.": "इस घटना के लिए सार्वजनिक फ़ायर मैप पर कोई घटना नहीं है।",
+  "Could not save the Fire Map link.": "फ़ायर मैप का लिंक सहेजा नहीं जा सका।"
 }

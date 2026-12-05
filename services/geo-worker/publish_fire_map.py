@@ -45,6 +45,7 @@ from shapely.geometry import shape
 # Bump when changing cached formats or publication selection.
 SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
+AGENCY_POINTS = "agency-observations.ndjson.gz"
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
 
 
@@ -253,6 +254,16 @@ def event_pointer_alias(root, enabled):
         sync(pointer.parent)
 
 
+def write_agency_observations(db, path, cutoff, threshold, sites, mask):
+    with path.open("wb") as file, gzip.GzipFile(fileobj=file, filename="", mode="wb", compresslevel=5, mtime=0) as stream:
+        rows = observations(db, cutoff - timedelta(days=1), cutoff, threshold, sites, mask, set(),
+                            include_inputs=True)
+        for _, _, _, _, _, point in rows:
+            if point:
+                for record in point["inputs"]:
+                    stream.write((compact(record) + "\n").encode())
+
+
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False):
     with publisher_lock(root), db.transaction(), ExitStack() as stack:
@@ -319,6 +330,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
         event_pointer, event_sources, feed_release = None, None, None
         if publish_events:
+            state_data["agency_observations"] = 1
             catalogue, event_pointer, event_sources, event_years = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
                 context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
@@ -365,6 +377,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 write_json(stage / "freshness.json", feeds)
                 write_json(stage / "rights.json", snapshot_rights)
                 files.update(inventory(stage, [*MAP_FILES, "rights.json", "freshness.json", changes["file"]]))
+                if publish_events:
+                    if retain_map and (previous_path / AGENCY_POINTS).is_file():
+                        os.link(previous_path / AGENCY_POINTS, stage / AGENCY_POINTS)
+                    else:
+                        write_agency_observations(db, stage / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
+                    files.update(inventory(stage, [AGENCY_POINTS]))
                 previous_files = read_json(previous_path / "manifest.json")["files"] if previous else {}
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
@@ -387,6 +405,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 sync(work)
         # Only the pointer varies at this location. The whole version is now
         # addressable even if a client reads the pointer during replacement.
+        manifest = read_json(published / "manifest.json")
         pointer = {
             "version": version, "generated_at": utc_text(cutoff), "map_as_of": utc_text(data_cutoff),
             **{key: f"v/{version}/{name}" for key, name in {
@@ -395,10 +414,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 "areas": "areas/index.json",
             }.items()},
             "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
-            "map_budget": read_json(published / "manifest.json")["map_budget"],
+            "map_budget": manifest["map_budget"],
         }
         if event_pointer is not None:
             pointer["events"] = event_pointer
+            pointer["agency_observations"] = f"v/{version}/{AGENCY_POINTS}"
+            pointer["agency_observations_sha256"] = manifest["files"][AGENCY_POINTS]["sha256"]
         else:
             event_pointer_alias(root, False)
         temporary_pointer = root / ".latest.json"

@@ -46,6 +46,11 @@ func (a api) incidents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Unknown incident sort order.")
 		return
 	}
+	eventFilter := r.URL.Query().Get("publicEvents")
+	if eventFilter != "" && eventFilter != "linked" && eventFilter != "unlinked" {
+		writeError(w, 400, "Unknown Fire Map event filter.")
+		return
+	}
 	var id *int64
 	if raw := chi.URLParam(r, "id"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
@@ -54,6 +59,7 @@ func (a api) incidents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id = &n
+		eventFilter = ""
 	}
 	caller := r.Context().Value(identityKey{}).(identity)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -61,7 +67,7 @@ func (a api) incidents(w http.ResponseWriter, r *http.Request) {
 	var allowed, knownStatus bool
 	var page incidentPage
 	err = a.reader.QueryRow(ctx, incidentsSQL, caller.Subject, chi.URLParam(r, "slug"), id, f.hours,
-		f.queue, f.status, f.class, f.path, f.before, f.beforeID, f.limit+1, sortOrder).Scan(&allowed, &knownStatus, &page.Total, &page.Items)
+		f.queue, f.status, f.class, f.path, f.before, f.beforeID, f.limit+1, sortOrder, eventFilter).Scan(&allowed, &knownStatus, &page.Total, &page.Items)
 	if err != nil {
 		a.logger.Error("Could not read incidents", "error", err)
 		writeError(w, 500, "Could not load incidents.")

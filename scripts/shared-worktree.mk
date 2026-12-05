@@ -62,7 +62,7 @@ worktree-db-owned:
 
 # Guard the worktree's main database before any recipe uses it. The disposable
 # tests claim/check their own namespace through recreate-db.
-db-shell db-migrate db-rollback db-status db-test seed-test api-run api-test-integration public-profile-test-integration ingest-fixture demo-detections demo-dispatch demo-incident-response demo-operations-records demo-response-forms \
+db-shell db-migrate db-rollback db-status db-test seed-test api-run api-test-integration public-profile-test-integration public-feed-test-integration ingest-fixture demo-detections demo-dispatch demo-incident-response demo-operations-records demo-response-forms \
 	demo-replay demo-replay-test noaa-nodd-test-integration cdse-test-integration lsasaf-test-integration \
 	backfill-firms backfill-demo backfill-queue feed-health rotate-settings-key geo-worker-up geo-test-integration event-calibration-export event-calibration-test pass-inventory-test event-products-test event-worker-benchmark event-weather-test \
 	export-test-integration situation-report-test-integration xlsform-test-integration shell-walkthrough \
