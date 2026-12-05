@@ -154,7 +154,7 @@ class OpticalTests(unittest.TestCase):
         rows = [dict(event_id=event_id, summary=dict(core, first_seen=stamp, last_seen=stamp), sequence=i,
                      merged_into=None, parameter_version="fixture", revision=1, reason="initial",
                      alias_footprint=None, footprint_key="fixture", has_meteosat=False, input_digest="fixture",
-                     recorded_at=NOW) for i, (event_id, core) in enumerate(zip(ids, summaries))]
+                     era5_weather=None, gfs_weather=None, recorded_at=NOW) for i, (event_id, core) in enumerate(zip(ids, summaries))]
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
         db = MagicMock()
         cursor = db.cursor.return_value.__enter__.return_value
