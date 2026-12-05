@@ -338,6 +338,24 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(local[2].first_received_at, self.end - minute)
         self.assertEqual(regional[2].evidence.key, "a-fire")
 
+        # A populated footprint takes precedence even if the point is inside
+        # the window. A detection without an enrichment row uses its point.
+        at_site = self.pixel("firms", "VIIRS_NOAA20_SP", "N20", when, "point-at-site")
+        self.db.execute("""
+            UPDATE detection_enrichment
+            SET generated_footprint = ST_Multi(ST_Translate(ST_GeomFromWKB(%s, 4326), 1, 0)),
+                footprint_method = 'fixture', footprint_version = 'fixture'
+            WHERE (detection_id, observed_at) = (%s, %s)
+        """, (footprint.wkb, at_site, when))
+        local, = self.check_receipt_batch([window], self.as_of)
+        regional, = self.check_receipt_batch([window], self.as_of, local=False)
+        self.assertIsNone(local[1].evidence)
+        self.assertEqual(regional[1].evidence.key, "point-at-site")
+        self.db.execute("DELETE FROM detection_enrichment WHERE (detection_id, observed_at) = (%s, %s)",
+                        (at_site, when))
+        local, = self.check_receipt_batch([window], self.as_of)
+        self.assertEqual(local[1].evidence.key, "point-at-site")
+
     def test_batch_matches_firms_standard_and_nrt_eligibility(self):
         window = ReceiptWindow("NOAA-20", self.start, self.end, Point(*SITE).wkb)
         nrt_due = self.end + GRACE["firms_nrt"]
