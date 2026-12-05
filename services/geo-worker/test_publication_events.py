@@ -92,8 +92,12 @@ class EventRebuildTests(unittest.TestCase):
         self.cursor.fetchmany.side_effect = [rows, []]
         shape = box(77.11, 22.12, 77.12, 22.13)
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
+
         def read_context(_, ids, *_args, **_options):
-            return dict.fromkeys(ids, {"sampling_version": context, "terrain": {"elevation_m": [10, 20]}}) if context else {}
+            sample = {"sampling_version": context}
+            if context == "synthetic-v1":
+                sample["terrain"] = {"elevation_m": [10, 20]}
+            return dict.fromkeys(ids, sample) if context else {}
 
         with (
             patch.multiple(events, read_context=read_context, member_keys=lambda *_: {},
@@ -138,7 +142,7 @@ class EventRebuildTests(unittest.TestCase):
         for count in range(1, 4):
             previous, pointer, sources, progress, rendered = self.rebuild(rows, previous, context="synthetic-v2")
             self.assertEqual((progress, rendered), ((count, 3), 1))
-            self.assertIn("glo90", sources)
+            self.assertEqual("glo90" in sources, count < 3)
             for index, event_id in enumerate(row_ids):
                 path = resolve(self.root, pointer, event_id)
                 expected = "synthetic-v2" if index < count else "synthetic-v1"
@@ -464,9 +468,9 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                 self.assertFalse(db.execute("SELECT has_column_privilege('ref_admin.units', 'geom', 'SELECT') AS allowed")
                                  .fetchone()["allowed"])
 
-            def run(cutoff=NOW, **options):
+            def run(cutoff=NOW, *, output=root, **options):
                 with database_role(db, role):
-                    return publish(db, root, cutoff, MASK, POLICY, keep=2, day_count=1, month_count=1, **options)
+                    return publish(db, output, cutoff, MASK, POLICY, keep=2, day_count=1, month_count=1, **options)
 
             def pointer():
                 return read_json(root / "events/latest.json")
@@ -521,13 +525,15 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertFalse((root / "events/latest.json").exists())
             self.assertNotIn("fire_events", read_json(root / "v" / baseline / "rights.json")["datasets"])
 
-            run(publish_events=True, events_per_cycle=2)
-            partial = pointer()
-            self.assertIsNotNone(resolve(root, partial, ids[3]))  # most recently observed
-            self.assertIsNone(resolve(root, partial, ids[4]))
-            for name in ("points_24h", "points_7d", "areas", "recurrence", "rights"):
-                self.assertTrue((root / partial[name]).is_file())
-            self.assertTrue((root / "events/changes/latest.json").is_file())
+            with tempfile.TemporaryDirectory() as partial_dir:
+                partial_root = Path(partial_dir)
+                run(output=partial_root, publish_events=True, events_per_cycle=2)
+                partial = read_json(partial_root / "events/latest.json")
+                self.assertIsNotNone(resolve(partial_root, partial, ids[3]))  # most recently observed
+                self.assertIsNone(resolve(partial_root, partial, ids[4]))
+                for name in ("points_24h", "points_7d", "areas", "recurrence", "rights"):
+                    self.assertTrue((partial_root / partial[name]).is_file())
+                self.assertTrue((partial_root / "events/changes/latest.json").is_file())
 
             run(publish_events=True)
             old = pointer()
