@@ -535,6 +535,17 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       assert.ok(bytes > 0 && bytes <= 250_000, `${name} phone uses ${bytes} bytes`);
       console.log(`${name} phone with published areas, ${colorScheme}: ${bytes} bytes`);
       await axe(page, `${name} with published areas, ${colorScheme}`);
+      if (name === "district" || name === "season") {
+        const recurrence = page.getByRole("region", { name: "Detection recurrence" });
+        const totals = recurrence.getByRole("table", { name: "Periods with at least one eligible VIIRS detection" });
+        await totals.waitFor();
+        await recurrence.getByText("VIIRS satellites by calendar year").press("Enter");
+        const coverage = recurrence.getByRole("table", { name: "Loaded VIIRS archive coverage" });
+        assert.ok(await coverage.getByRole("row", { name: "2022 No archive coverage" }).isVisible());
+        assert.ok(await coverage.getByRole("row", { name: "2023 NOAA-20, NOAA-21" }).isVisible());
+        assert.match(await totals.getByRole("row", { name: /^Calendar years/ }).innerText(), name === "district" ? /2/ : /4/);
+        await axe(page, `${name} detection recurrence with coverage open, ${colorScheme}`);
+      }
       const fallbacks = page.locator("details.chart-table");
       for (const fallback of await fallbacks.all()) {
         await fallback.locator("summary").press("Enter");

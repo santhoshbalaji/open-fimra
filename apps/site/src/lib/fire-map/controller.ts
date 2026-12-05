@@ -6,6 +6,8 @@ import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 import { feedIcons, feedLabels, feedState, newestObservation } from "./feed-status";
+import { recurrenceEnabled } from "./config";
+import type { bindRecurrence } from "./recurrence-map";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 const sourceName = (source: Source) => sourceLabels[publicSources[source]] ?? source;
@@ -107,6 +109,8 @@ export function startFireMap(root: HTMLElement) {
   const states = Array.from(root.querySelectorAll<HTMLElement>("[data-map-state]"));
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const theme = (): MapTheme => (document.documentElement.dataset.theme ?? (dark.matches ? "dark" : "light")) === "dark" ? "dark" : "light";
+  const recurrenceToggle = recurrenceEnabled ? root.querySelector<HTMLInputElement>("[data-recurrence-toggle]") : null;
+  let recurrence: Promise<ReturnType<typeof bindRecurrence>> | undefined;
   let state = readState(new URLSearchParams(location.search));
   let version: PublishedVersion | undefined;
   let cartography: Cartography | undefined;
@@ -122,6 +126,18 @@ export function startFireMap(root: HTMLElement) {
   let detailId = "";
   let loading = false;
   let settingView = false;
+
+  async function syncRecurrence() {
+    if (!recurrenceToggle || !mapReady || !version) return;
+    if (recurrenceToggle.checked) {
+      recurrence ??= import("./recurrence-map").then(({ bindRecurrence }) =>
+        bindRecurrence(root, cartography!.map, recurrenceToggle, theme));
+    }
+    if (recurrence) {
+      try { await (await recurrence).sync(version); }
+      catch { renderStatus("Detection recurrence data is unavailable."); recurrence = undefined; }
+    }
+  }
 
   function status(name: string, visible: boolean, text?: string) {
     const notice = states.find(node => node.dataset.mapState === name)!;
@@ -154,6 +170,7 @@ export function startFireMap(root: HTMLElement) {
       source: state.source,
       confidence: state.confidence,
       layers: defaultLayers.every(layer => state.layers.has(layer)) ? null : Array.from(state.layers).join(","),
+      ...(recurrenceToggle ? { recurrence: recurrenceToggle.checked ? "1" : "" } : {}),
       hotspot: state.id,
       view: state.camera ? `${state.camera.lng.toFixed(4)},${state.camera.lat.toFixed(4)},${state.camera.zoom.toFixed(2)}` : "",
     })) {
@@ -369,7 +386,8 @@ export function startFireMap(root: HTMLElement) {
         cartography!.setPoints(activePoints, cutoff, selected);
         cartography!.applyLayers(state.layers, wantDensity, pointsReady);
       }
-      find("[data-map-mode]").textContent = state.confidence ? "Confidence filter applies to tree-cover points" :
+      find("[data-map-mode]").textContent = recurrenceToggle?.checked ? "Detection recurrence · Archive grid at zoom 5 and above" :
+        state.confidence ? "Confidence filter applies to tree-cover points" :
         zoom >= 7.8 && pointsReady && state.layers.has("hotspots") ? "Tree-cover points · Other observations grouped in cells" :
         "Observations grouped in hexagons";
       const empty = wantDensity && density.length === 0 && points.length === 0 && !state.source;
@@ -422,6 +440,7 @@ export function startFireMap(root: HTMLElement) {
         mapReady = true;
         syncView();
         root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
+        void syncRecurrence();
         void refresh();
       });
     } catch {
@@ -444,6 +463,7 @@ export function startFireMap(root: HTMLElement) {
       ]);
       if (token !== attempt) return;
       version = next;
+      void syncRecurrence();
       const stale = Date.now() - Date.parse(next.snapshot.map_as_of) >= publicationStaleAfter;
       const delayed = metadata(freshness);
       const original = `Map cutoff ${snapshotLabel(next.snapshot.map_as_of)} (${elapsed(next.snapshot.map_as_of)}).`;
@@ -538,6 +558,8 @@ export function startFireMap(root: HTMLElement) {
   }
   addEventListener("popstate", () => {
     state = readState(new URLSearchParams(location.search));
+    if (recurrenceToggle) recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";
+    void syncRecurrence();
     settingView = true;
     if (cartography && state.camera) cartography.map.jumpTo({ center: [state.camera.lng, state.camera.lat], zoom: state.camera.zoom });
     else if (cartography) cartography.map.fitBounds(nationalBounds, { padding: nationalPadding, duration: 0 });
@@ -545,7 +567,19 @@ export function startFireMap(root: HTMLElement) {
     syncControls();
     void refresh();
   });
-  const updateTheme = () => { if (mapReady) cartography!.setTheme(theme()); };
+  if (recurrenceToggle) {
+    recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";
+    if (recurrenceToggle.checked) recurrenceToggle.closest("details")!.open = true;
+    recurrenceToggle.addEventListener("change", () => {
+      writeState(true);
+      void syncRecurrence();
+      void refresh();
+    });
+  }
+  const updateTheme = () => {
+    if (mapReady) cartography!.setTheme(theme());
+    void recurrence?.then(layer => layer.render(), () => {});
+  };
   new MutationObserver(updateTheme).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   dark.addEventListener("change", updateTheme);
   syncControls();

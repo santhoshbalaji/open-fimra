@@ -18,6 +18,7 @@ export interface Snapshot {
   rights: string;
   freshness: string;
   areas?: string;
+  recurrence?: string;
   points_24h: string;
   points_7d: string;
   h3: Record<number, string>;
@@ -67,6 +68,22 @@ interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
 interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
 export type TerrainLayer = "terrain" | "tree";
 export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
+export interface RecurrenceTotals { years: number; seasons: number }
+export interface RecurrenceIndex {
+  schema_version: number;
+  coverage: {
+    first_year: number | null;
+    last_year: number | null;
+    satellites_by_year: Record<string, string[]>;
+  };
+  india: RecurrenceTotals;
+  tiles: string | null;
+}
+
+export function recurrenceYears({ first_year, last_year }: RecurrenceIndex["coverage"]) {
+  if (first_year === null) return "No VIIRS archive coverage";
+  return first_year === last_year ? `Loaded archive year ${first_year}` : `Loaded archive years ${first_year}–${last_year}`;
+}
 
 function memoize<K, V>(load: (key: K) => Promise<V>, limit = 16) {
   const cache = new Map<K, Promise<V>>();
@@ -124,6 +141,21 @@ export function openPublication(setting: string, page: string, request = fetch) 
         const response = await read(new URL(`daily/${day}/points.csv`, versionRoot).href);
         return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
       }, 8);
+      const readRecurrence = memoize(async (href: string) => {
+        const index = await json<RecurrenceIndex>(href);
+        if (index.schema_version !== 1) throw new Error("Unsupported detection recurrence format");
+        if (index.tiles && index.tiles !== "areas/recurrence/grid.pmtiles") {
+          throw new Error("Invalid detection recurrence tiles");
+        }
+        return {
+          index,
+          tiles: index.tiles ? new URL(index.tiles, versionRoot).href : null,
+          district: (code: string) => {
+            if (!/^\d+$/.test(code)) throw new Error("Invalid district LGD code");
+            return json<RecurrenceTotals>(new URL(`areas/recurrence/district/${code}.json`, versionRoot).href);
+          },
+        };
+      }, 1);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
         async areas<T>() {
@@ -148,6 +180,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
             try { urls[layer] = url(path); } catch { /* Skip invalid optional archives. */ }
           }
           return urls;
+        },
+        async recurrence() {
+          const path = snapshot.recurrence;
+          if (!path || url(path) !== new URL("areas/recurrence/index.json", versionRoot).href) {
+            throw new Error("Detection recurrence is unavailable in this publication");
+          }
+          return readRecurrence(url(path));
         },
         async freshness() {
           const freshness = await json<Freshness>(url(snapshot.freshness));

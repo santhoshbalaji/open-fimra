@@ -2,11 +2,13 @@
 import BottomSheet from "./BottomSheet.astro";
 import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
+import RecurrenceLayer from "./RecurrenceLayer.astro";
 import SegmentedControl from "../ui/SegmentedControl.astro";
 import { blankMapNotice, fireMapNotice, sentinelCreditFallback } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
+import { recurrenceEnabled } from "../../lib/fire-map/config";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
@@ -32,6 +34,7 @@ const layers = [
           <summary>Layers</summary>
           <fieldset aria-label="Map layers">
             {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
+            {recurrenceEnabled && <RecurrenceLayer />}
             <p class="map-meta">Detailed relief and tree cover fade in as you zoom in.</p>
           </fieldset>
           <p class="map-meta map-boundaries">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
