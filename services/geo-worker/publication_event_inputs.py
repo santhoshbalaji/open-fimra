@@ -73,7 +73,9 @@ LARGE_ROWS = f"""
 SELECT r.event_id, r.sequence, r.footprint_key, {ELIGIBILITY} AS summary,
        r.revision = e.current_revision AND e.merged_into IS NULL AS current
 FROM fire_event_revisions r
-JOIN fire_events e USING (event_id)
+CROSS JOIN LATERAL (
+    SELECT current_revision, merged_into FROM fire_events WHERE event_id = r.event_id OFFSET 0
+) e
 WHERE r.summary->>'tier' = 'large'
 ORDER BY r.summary->>'last_seen' DESC NULLS LAST, r.event_id
 """

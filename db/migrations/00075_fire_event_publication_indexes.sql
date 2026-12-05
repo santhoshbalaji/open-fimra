@@ -11,7 +11,8 @@ CREATE INDEX CONCURRENTLY fire_event_publication_recent_idx
     WHERE summary->>'tier' IN ('sighting', 'tracked', 'large');
 DROP INDEX CONCURRENTLY IF EXISTS fire_event_publication_large_idx;
 CREATE INDEX CONCURRENTLY fire_event_publication_large_idx
-    ON fire_event_revisions (event_id, revision) WHERE summary->>'tier' = 'large';
+    ON fire_event_revisions ((summary->>'last_seen') DESC NULLS LAST, event_id)
+    WHERE summary->>'tier' = 'large';
 DROP INDEX CONCURRENTLY IF EXISTS fire_event_publication_merge_idx;
 CREATE INDEX CONCURRENTLY fire_event_publication_merge_idx
     ON fire_events (merged_into) WHERE merged_into IS NOT NULL;
