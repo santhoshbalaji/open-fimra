@@ -56,6 +56,12 @@ function setIn(values: Obj, path: EntryPath, key: string, value: unknown): Obj {
   return { ...values, [group]: entries };
 }
 
+function formatLocalDateTime(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, '0');
+  const day = `${year}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** A date and time from a datetime-local input, with the browser's offset from universal time. */
 function withOffset(local: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return null;
@@ -63,7 +69,10 @@ function withOffset(local: string): string | null {
   if (Number.isNaN(date.getTime())) return null;
   const minutes = -date.getTimezoneOffset();
   const sign = minutes >= 0 ? '+' : '-';
-  return local.slice(0, 16) + ':00' + sign + pad(Math.floor(Math.abs(minutes) / 60)) + ':' + pad(Math.abs(minutes) % 60);
+  const offsetHours = pad(Math.floor(Math.abs(minutes) / 60));
+  const offsetMinutes = pad(Math.abs(minutes) % 60);
+  // Both the local time and offset come from the resolved instant when clocks skip ahead.
+  return `${formatLocalDateTime(date)}:00${sign}${offsetHours}:${offsetMinutes}`;
 }
 
 /** The value for a datetime-local input, in the browser's time zone. */
@@ -71,7 +80,7 @@ export function toLocalInput(value: unknown): string {
   if (typeof value !== 'string') return '';
   const date = new Date(value.length === 16 ? value + ':00Z' : value);
   if (Number.isNaN(date.getTime())) return '';
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatLocalDateTime(date);
 }
 
 /**
@@ -335,8 +344,12 @@ export class FormFill {
     this.set(node, path, Math.round(next * 1e6) / 1e6);
   }
 
-  setDateTime(node: Node, path: Path, local: string): void {
-    this.set(node, path, local ? withOffset(local) ?? local : null);
+  setDateTime(node: Node, path: Path, input: HTMLInputElement): void {
+    const local = input.value;
+    const recorded = withOffset(local);
+    const resolved = recorded?.slice(0, 16);
+    if (resolved && resolved !== local) input.value = resolved;
+    this.set(node, path, recorded ?? (local || null));
   }
 
   choices(node: Node, path: Path): Choice[] {

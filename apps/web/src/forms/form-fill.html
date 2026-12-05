@@ -176,8 +176,8 @@
               (change)="set(f, path, $any($event.target).value)">
           }
           @case ('date-time') {
-            <input hlmInput [id]="id" type="datetime-local" [value]="toLocalInput(value(f, path))" [forceInvalid]="!!issues.length"
-              (change)="setDateTime(f, path, $any($event.target).value)">
+            <input #dateTimeInput hlmInput [id]="id" type="datetime-local" [value]="toLocalInput(value(f, path))" [forceInvalid]="!!issues.length"
+              (change)="setDateTime(f, path, dateTimeInput)">
           }
           @case ('single-choice') {
             @switch (widget(f)) {
