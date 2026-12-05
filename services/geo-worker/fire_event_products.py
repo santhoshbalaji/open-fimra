@@ -96,23 +96,34 @@ def edge_estimate(prior, new, pixel_m):
     return None, (bearing, first - uncertainty, first + span + uncertainty, distance)
 
 
+def daily_progression_passes(passes):
+    # Each comparison is assigned to its later pass's UTC date, with the
+    # earliest afternoon look chosen deterministically on each date.
+    daily = {}
+    for outline in passes:
+        if outline.daytime and afternoon(outline.observed_at, outline.shape.representative_point().x):
+            daily.setdefault(outline.observed_at.astimezone(UTC).date(), outline)
+    return list(daily.values())
+
+
+def adjacent_progression_days(earlier, later):
+    start, end = earlier.observed_at, later.observed_at
+    return ((end.astimezone(UTC).date() - start.astimezone(UTC).date()).days == 1
+            and end - start <= MAX_DAILY_GAP)
+
+
 def progression(tier, passes, has_gap):
     def suppressed(reason):
         return {"reason": reason, "steps": []}
 
     if tier != "large":
         return suppressed("not_large")
-    # Each comparison is assigned to its later pass's UTC date, with the
-    # earliest afternoon look chosen deterministically on each date.
-    daily = {}
-    for outline in passes:
-        if outline.daytime and afternoon(outline.observed_at, outline.shape.representative_point().x):
-            daily.setdefault(outline.observed_at.astimezone(UTC).date(), outline.pass_key)
+    daily = daily_progression_passes(passes)
     if len(daily) < 3:
         return suppressed("too_few_passes")
 
-    selected = set(daily.values())
-    last_key = next(reversed(daily.values()))
+    selected = {p.pass_key for p in daily}
+    last_key = daily[-1].pass_key
     prior = MultiPolygon()
     previous = None
     steps, bearings = [], []
@@ -124,9 +135,7 @@ def progression(tier, passes, has_gap):
         if outline.pass_key in selected:
             if previous is not None:
                 elapsed = outline.observed_at - previous.observed_at
-                utc_days = (outline.observed_at.astimezone(UTC).date()
-                            - previous.observed_at.astimezone(UTC).date()).days
-                if utc_days != 1 or elapsed > MAX_DAILY_GAP or has_gap(previous, outline):
+                if not adjacent_progression_days(previous, outline) or has_gap(previous, outline):
                     return suppressed("expected_pass_gap")
                 if previous.scan_edge or outline.scan_edge:
                     return suppressed("scan_edge_pixels")
@@ -246,8 +255,13 @@ def meteosat_series(pixels):
     }
 
 
-def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosat=()):
-    passes = sorted(outlines(clusters, viirs), key=lambda row: (row.observed_at, row.pass_key))
+def ordered_outlines(clusters, viirs):
+    return sorted(outlines(clusters, viirs), key=lambda row: (row.observed_at, row.pass_key))
+
+
+def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosat=(), passes=None):
+    if passes is None:
+        passes = ordered_outlines(clusters, viirs)
     rows = [(p.pass_key, p.observed_at, p.satellite, p.viirs_count, list(p.footprint_methods), geometry_hex(p.shape))
             for p in passes]
     movement = progression(tier, passes, has_gap)

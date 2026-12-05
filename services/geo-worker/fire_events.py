@@ -7,6 +7,7 @@ import os
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 
 import psycopg
 from psycopg.rows import dict_row
@@ -15,11 +16,12 @@ from shapely import from_wkb
 
 from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
                            use_backfill_timeout, utc_days)
-from fire_event_products import afternoon, coverage_metrics, derive_products, save_products
+from fire_event_products import (adjacent_progression_days, afternoon, coverage_metrics, daily_progression_passes,
+                                 derive_products, ordered_outlines, save_products)
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
                               identity_claims, revision_fields, subsequent_passes)
 from fire_links import parameters_for
-from fire_pass_evidence import expected_passes, point_inventory
+from fire_pass_evidence import expected_passes_batch, point_inventory
 from orbit_prediction import INDIA
 from publication_rows import as_datetime, satellite_name
 from tracking_observations import INVENTORY, Inventory, pass_identity
@@ -234,10 +236,31 @@ def coverage_window(clusters, members, as_of):
     return last_seen, min(last_seen + STATUS_HORIZON, as_of), location
 
 
-def coverage(db, clusters, window, inventory, as_of):
-    last_seen, cutoff, location = window
-    passes = (expected_passes(db, location, last_seen, cutoff, as_of, satellites=VIIRS_SATELLITES, inventory=inventory)
-              if inventory is not None else [])
+def preload_passes(db, windows, as_of, pass_outlines):
+    requests = {key: (start, end, point) for key, (start, end, point) in windows.items()
+                if end > start and INDIA.covers(point)}
+    satellites = dict.fromkeys(requests, VIIRS_SATELLITES)
+    for key, outlines in pass_outlines.items():
+        daily = daily_progression_passes(outlines)
+        if len(daily) < 3:
+            continue
+        for earlier, later in pairwise(daily):
+            if not adjacent_progression_days(earlier, later):
+                break
+            point = earlier.shape.representative_point()
+            if not INDIA.covers(point):
+                break
+            gap = key, earlier.pass_key, later.pass_key
+            requests[gap] = earlier.observed_at, later.observed_at, point
+            satellites[gap] = {earlier.satellite, later.satellite}
+    inventory = point_inventory(db, requests, sorted({sat for names in satellites.values() for sat in names}))
+    for key, rows in inventory.items():
+        inventory[key] = [row for row in rows if row["satellite"] in satellites[key]]
+    return expected_passes_batch(db, requests, as_of, inventory=inventory)
+
+
+def coverage(clusters, window, passes, as_of):
+    last_seen, cutoff, _ = window
     known_passes = {row["pass_key"] for row in clusters}
     status = event_status(passes, known_passes, last_seen, as_of)
     counts = coverage_metrics(subsequent_passes(passes, known_passes, last_seen, as_of), cutoff)
@@ -251,12 +274,10 @@ def coverage(db, clusters, window, inventory, as_of):
     return status, next_status, watermark, counts
 
 
-def progression_gap(db, known_passes, earlier, later, as_of):
+def progression_gap(passes, known_passes, earlier, later, as_of):
     location = earlier.shape.representative_point()
     if not INDIA.covers(location):
         return True
-    passes = expected_passes(db, location, earlier.observed_at, later.observed_at, as_of,
-                             satellites=sorted({earlier.satellite, later.satellite}))
     return any(p.pass_id not in known_passes and p.confidence == "fresh" and p.status == "data_not_received"
                and p.due_at <= as_of and earlier.observed_at < p.starts_at <= p.ends_at < later.observed_at
                and afternoon(p.starts_at, location.x) for p in passes)
@@ -353,10 +374,9 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
     chosen, allocations = allocate_groups(db, version, groups, members, survivors, prior)
     group_for = {event_id: key for key, event_id in chosen.items()}
     windows = {key: coverage_window(clusters[key], members[key], as_of) for key in groups}
-    inventory = point_inventory(
-        db, {key: (start, end, point) for key, (start, end, point) in windows.items()
-             if end > start and INDIA.covers(point)}, VIIRS_SATELLITES,
-    )
+    pass_outlines = {key: ordered_outlines(clusters[key], members[key])
+                     for key in groups if groups[key]["tier"] == "large"}
+    passes = preload_passes(db, windows, as_of, pass_outlines)
 
     edges, redirects, split_ids, merge_ids = set(), {}, set(), set()
     for event_id, match in parts.items():
@@ -388,7 +408,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 "lineage_state": "withdrawn"}
         else:
             status, next_status, watermark["delivery_passes"], counts = coverage(
-                db, clusters[key], windows[key], inventory.get(key), as_of,
+                clusters[key], windows[key], passes.get(key, ()), as_of,
             )
             polar = [row for row in coarse[key] if row["instrument"] != "SEVIRI"]
             if groups[key]["tier"] == "large":
@@ -397,8 +417,10 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
             known_passes = {row["pass_key"] for row in clusters[key]}
             products = derive_products(
                 summary["tier"], clusters[key], members[key], polar, counts,
-                lambda earlier, later: progression_gap(db, known_passes, earlier, later, as_of),
-                meteosat=meteosat,
+                lambda earlier, later: progression_gap(
+                    passes.get((key, earlier.pass_key, later.pass_key), ()), known_passes, earlier, later, as_of,
+                ),
+                meteosat=meteosat, passes=pass_outlines.get(key),
             )
             footprint_key = digest(footprint)
             membership_key = digest([[c["cluster_key"] for c in clusters[key]], [

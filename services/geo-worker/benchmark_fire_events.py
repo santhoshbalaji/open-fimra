@@ -3,14 +3,132 @@
 import argparse
 import hashlib
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+from shapely import unary_union
 
 from fire_clusters import VERSION, use_backfill_timeout
-from fire_events import connect, process_batch
+from fire_events import VIIRS_SATELLITES, connect, process_batch
 from fire_links import parameters_for, save_groups
+from fire_pass_evidence import PRODUCTS
+from fire_pass_inventory import UPSERT_PASS, save_elements
+from orbit_elements import BY_NAME, element_confidence, parse_element
+from orbit_prediction import INDIA, MODEL, orbits, regional_pass, regional_swath_slices
 
-FIXTURE = "event-benchmark-v1"
+FIXTURE = "event-benchmark-v2"
+START = datetime(2023, 1, 1, tzinfo=UTC)
+END = START + timedelta(days=14)
 AS_OF = datetime(2023, 3, 1, tzinfo=UTC)
+
+
+def seed_passes(db):
+    satellites = [BY_NAME[name] for name in VIIRS_SATELLITES]
+    # Three synthetic sun-synchronous tracks with an epoch in the middle
+    # of the fixture's observation and status windows.
+    elements = [parse_element({
+        "OBJECT_ID": "2022-001A", "EPOCH": (START + timedelta(days=7)).isoformat(),
+        "MEAN_MOTION": 14.1955, "ECCENTRICITY": 0.00015, "INCLINATION": 98.73,
+        "RA_OF_ASC_NODE": 268.0 - i * 2.0, "ARG_OF_PERICENTER": 117.0, "MEAN_ANOMALY": 243.0 + i * 18.0,
+        "EPHEMERIS_TYPE": 0, "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": satellite.norad_id,
+        "ELEMENT_SET_NO": 1, "REV_AT_EPOCH": 1000, "BSTAR": 3.3e-5, "MEAN_MOTION_DOT": 2.6e-7,
+        "MEAN_MOTION_DDOT": 0,
+    }) for i, satellite in enumerate(satellites)]
+    save_elements(db, elements, "celestrak-archive")
+    db.execute("""
+        CREATE TEMP TABLE benchmark_granules (
+            key text, satellite text, nrt text, standard text, direct text,
+            sensing_start timestamptz, sensing_end timestamptz, footprint geometry(Geometry, 4326)
+        ) ON COMMIT DROP
+    """)
+    passes = []
+    with db.cursor().copy("""
+        COPY benchmark_granules (key, satellite, nrt, standard, direct, sensing_start, sensing_end, footprint)
+        FROM STDIN
+    """) as stream:
+        for element in elements:
+            products = PRODUCTS[element.satellite.name]
+            direct = products[2].name if len(products) == 3 else None
+            for orbit in orbits([element], START, END):
+                if (predicted := regional_pass(orbit)) is None:
+                    continue
+                sat = element.satellite
+                passes.append((orbit.id, sat.norad_id, sat.name, sat.instrument, orbit.number, orbit.node,
+                               predicted.start, predicted.end, *predicted.bounds, element.epoch, element.digest,
+                               predicted.age.total_seconds() / 3600, element_confidence(predicted.age), MODEL))
+                strips = list(regional_swath_slices(orbit, predicted.start, predicted.end))
+                for offset in range(0, len(strips), 4):
+                    samples = strips[offset:offset + 4]
+                    area = INDIA.intersection(unary_union([strip for _, _, strip in samples]))
+                    if area.area:
+                        stream.write_row((f"{orbit.id}-{offset // 4}", element.satellite.name, products[0].name,
+                                          products[1].name, direct, samples[0][0], samples[-1][1],
+                                          "SRID=4326;" + area.wkt))
+    with db.cursor() as cursor:
+        cursor.executemany(UPSERT_PASS, passes)
+
+    db.execute("""
+        INSERT INTO fire_granule_receipts
+            (source, product, object_key, sensing_start, sensing_end, footprint, has_fire, received_at)
+        SELECT 'noaa_nodd', direct, key, sensing_start, sensing_end, ST_CollectionExtract(footprint, 3),
+               mod(extract(epoch FROM sensing_start)::bigint, 4) = 0, sensing_end + INTERVAL '45 minutes'
+        FROM benchmark_granules WHERE direct IS NOT NULL
+    """)
+    db.execute("""
+        INSERT INTO ingest_runs (source, product, kind, installation_poll, window_start, window_end,
+                                 status, started_at, finished_at, fetched_at, coverage_key)
+        SELECT 'firms', product, kind, kind = 'poll', start_at, end_at, 'succeeded', received, received, received,
+               sha256(ST_AsEWKB(ST_Normalize(ST_GeomFromWKB(%s, 4326))))
+        FROM (
+            SELECT DISTINCT nrt AS product, 'poll' AS kind, slot - INTERVAL '24 hours' AS start_at,
+                            slot AS end_at, slot + INTERVAL '10 minutes' AS received
+            FROM benchmark_granules
+            CROSS JOIN generate_series(%s::timestamptz, %s::timestamptz, INTERVAL '1 hour') AS slot
+            UNION ALL
+            SELECT DISTINCT standard, 'backfill', %s, %s, %s FROM benchmark_granules
+        ) runs
+        ORDER BY product, end_at
+    """, (INDIA.wkb, START, END + timedelta(days=1), START, END, AS_OF))
+
+    # Background pixels load the same detection partitions and enrichment join
+    # as the group members. Sample some pixels at event locations as well.
+    db.execute("""
+        WITH background AS (
+            SELECT g.*, p.path[1]::text AS pixel, p.geom
+            FROM benchmark_granules g
+            CROSS JOIN LATERAL ST_Dump(ST_GeneratePoints(ST_CollectionExtract(footprint, 3), 48, 1)) p
+        ), at_events AS (
+            SELECT g.*, 'event-' || c.i AS pixel, point.geom
+            FROM benchmark_clusters c
+            CROSS JOIN LATERAL (
+                SELECT ST_SetSRID(ST_MakePoint(longitude + 0.0015, latitude + 0.0015), 4326) AS geom
+            ) point
+            CROSS JOIN LATERAL (
+                SELECT * FROM benchmark_granules
+                WHERE sensing_start > c.observed_at + INTERVAL '6 hours' AND ST_Intersects(footprint, point.geom)
+                ORDER BY sensing_start, key LIMIT 1
+            ) g
+            WHERE mod(c.i, 16) = 1 AND c.pass_key = 'fixture-pass-' || c.i || '-1'
+        ), pixels AS (
+            SELECT * FROM background
+            UNION ALL SELECT * FROM at_events
+        )
+        INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, ingested_at, geom, raw)
+        SELECT CASE WHEN direct IS NULL THEN 'firms' ELSE 'noaa_nodd' END,
+               coalesce(direct, standard), satellite, 'VIIRS', 'fixture-' || key || '-' || pixel,
+               sensing_start, sensing_end + INTERVAL '45 minutes', geom,
+               jsonb_build_object('object_key', key, 'granule_start', sensing_start, 'granule_end', sensing_end)
+        FROM pixels ORDER BY key, pixel
+    """)
+    db.execute("""
+        INSERT INTO detection_enrichment (detection_id, observed_at, generated_footprint, footprint_method,
+                                          footprint_version)
+        SELECT id, observed_at, ST_Multi(ST_Expand(geom, 0.002)), 'fixture', 'fixture'
+        FROM detections
+        WHERE observed_at >= %s AND observed_at < %s AND workspace_id IS NULL AND ingested_at <= %s
+        ON CONFLICT (detection_id, observed_at) DO UPDATE SET
+            generated_footprint = excluded.generated_footprint, footprint_method = excluded.footprint_method,
+            footprint_version = excluded.footprint_version
+    """, (START, END, AS_OF))
 
 
 def seed(db, groups):
@@ -48,10 +166,10 @@ def seed(db, groups):
         db.execute("""
             WITH pixels AS (
                 INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at,
-                                        geom, frp_mw, scan_m, track_m, day_night)
+                                        geom, frp_mw, scan_m, track_m, day_night, ingested_at)
                 SELECT 'firms', 'VIIRS_NOAA20_NRT', 'N20', 'VIIRS', cluster_key, observed_at,
                        ST_SetSRID(ST_MakePoint(longitude + 0.0015, latitude + 0.0015), 4326), mod(i, 40) + 1,
-                       375, 375, 'D'
+                       375, 375, 'D', observed_at + INTERVAL '1 hour'
                 FROM benchmark_clusters ORDER BY cluster_key
                 RETURNING id, source_key, observed_at
             )
@@ -70,6 +188,7 @@ def seed(db, groups):
                    false, CASE WHEN count(*) = 1 THEN 'sighting' ELSE 'tracked' END, true
             FROM benchmark_clusters GROUP BY key
         """, (FIXTURE,))
+        seed_passes(db)
         # Keep the revision token in event watermarks fixed across databases.
         db.execute("""
             UPDATE fire_link_input_days SET revision = '1'::xid8 WHERE parameter_version = %s
@@ -79,7 +198,8 @@ def seed(db, groups):
             SELECT parameter_version, day, revision, false, 'fixture'
             FROM fire_link_input_days WHERE parameter_version = %s
         """, (FIXTURE,))
-    for table in ("detections", "fire_pass_clusters", "fire_cluster_members", "fire_provisional_cluster_links",
+    for table in ("detections", "detection_enrichment", "fire_passes", "fire_orbit_elements", "fire_granule_receipts",
+                  "ingest_runs", "fire_pass_clusters", "fire_cluster_members", "fire_provisional_cluster_links",
                   "fire_provisional_groups", "fire_event_dirty_groups"):
         db.execute(f"ANALYZE {table}")
 
@@ -128,6 +248,20 @@ def checksum(db):
     return digest.hexdigest()
 
 
+def report_evidence(db, groups):
+    counts = db.execute("""
+        SELECT count(*) AS passes,
+               count(*) FILTER (WHERE jsonb_array_length(pass->'receipts') > 0) AS with_receipts
+        FROM fire_event_revisions
+        CROSS JOIN LATERAL jsonb_array_elements(input_watermark->'delivery_passes') pass
+        WHERE revision = 1
+    """).fetchone()
+    print(f"{counts['passes'] / groups:.1f} expected passes per group in the watermark, "
+          f"{counts['with_receipts']:,} passes with receipts")
+    if not counts["with_receipts"]:
+        raise ValueError("The benchmark did not exercise pass evidence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--groups", type=int, default=2048)
@@ -151,6 +285,7 @@ def main():
         if revisions != args.groups:
             raise ValueError(f"Expected {args.groups} initial revisions, got {revisions}")
         print(f"{args.groups} groups in {batches} batches, {elapsed:.2f}s, {args.groups * 60 / elapsed:,.0f} groups/min")
+        report_evidence(db, args.groups)
         for merge in (True, False):
             correct_links(db, merge=merge)
             revisions, _ = drain(db, parameters)

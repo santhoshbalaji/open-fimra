@@ -5,15 +5,17 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache, partial
 from typing import Literal
 
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from shapely import unary_union
 from shapely.geometry import Point, Polygon
 
 from fire_pass_validation import MATCH_MARGIN, observed_window
 from orbit_elements import BY_NAME, element_confidence, parse_element
-from orbit_prediction import INDIA, Orbit, ascending_node, local_scan, regional_swath_slices
+from orbit_prediction import INDIA, Orbit, ascending_node, ground_point, local_scan, regional_swath_slices
 from publication_rows import satellite_name
 
 GRACE = {
@@ -22,6 +24,7 @@ GRACE = {
     "noaa_nodd": timedelta(hours=2),
     "cdse": timedelta(hours=4),
 }
+DETECTION_LOOKBACK = timedelta(minutes=3)
 NODD_TIMES = re.compile(r"_s(\d{15})_e(\d{15})_c\d{15}\.nc$")
 CloudState = Literal["unknown", "clear", "cloudy"]
 DeliveryState = Literal["received_with_fire", "received_no_fire", "pending", "missed"]
@@ -44,6 +47,19 @@ for satellite, code in (("NOAA-20", "NOAA20"), ("NOAA-21", "NOAA21")):
     PRODUCTS[satellite] += (Product("noaa_nodd", "noaa_nodd", f"VIIRS_{code}_EFIRE"),)
 for satellite, code in (("Sentinel-3A", "S3A"), ("Sentinel-3B", "S3B")):
     PRODUCTS[satellite] = (Product("cdse", "cdse", f"SLSTR_{code}_FRP"),)
+
+PRODUCT_FILTERS = {
+    sat: (sorted({p.source for p in products}), [p.name for p in products])
+    for sat, products in PRODUCTS.items()
+}
+
+
+@dataclass(frozen=True)
+class ReceiptWindow:
+    satellite: str
+    start: datetime
+    end: datetime
+    area: bytes
 
 
 @dataclass(frozen=True)
@@ -120,29 +136,90 @@ ORBIT_ELEMENTS_JOIN = """
 
 GRANULES = """
     SELECT product, object_key, received_at, has_fire FROM fire_granule_receipts
-    WHERE source = ANY(%s) AND product = ANY(%s) AND received_at <= %s
-      AND tstzrange(sensing_start, sensing_end, '[)') && tstzrange(%s, %s, '[)')
-      AND ST_Intersects(footprint, ST_GeomFromWKB(%s, 4326))
+    WHERE source = ANY({sources}) AND product = ANY({names}) AND received_at <= {as_of}
+      AND tstzrange(sensing_start, sensing_end, '[)') && tstzrange({left}, {right}, '[)')
+      AND ST_Intersects(footprint, {area})
 """
 
 DETECTIONS = """
     SELECT d.source, d.product, d.satellite, d.observed_at, d.source_key, d.ingested_at,
            d.raw->>'object_key' AS object_key, d.raw->>'granule_start' AS granule_start,
-           d.raw->>'granule_end' AS granule_end
+           d.raw->>'granule_end' AS granule_end {extra}
     FROM detections d {join}
-    WHERE d.workspace_id IS NULL AND d.source = ANY(%s) AND d.product = ANY(%s)
-      AND d.ingested_at <= %s AND d.observed_at >= %s AND d.observed_at < %s
-      AND ST_Intersects({footprint}, ST_GeomFromWKB(%s, 4326))
+    WHERE d.workspace_id IS NULL AND d.source = ANY({sources}) AND d.product = ANY({names})
+      AND d.ingested_at <= {as_of} AND d.observed_at >= {left} AND d.observed_at < {right}
+      {spatial}
 """
 
 FIRMS_RUN = """
     SELECT id, coalesce(fetched_at, finished_at) AS received_at FROM ingest_runs
     WHERE source = 'firms' AND workspace_id IS NULL AND status = 'succeeded'
-      AND (installation_poll OR kind = 'backfill') AND product = %s
-      AND tstzrange(window_start, window_end, '[]') @> tstzrange(%s, %s, '[)')
-      AND coverage_key = sha256(ST_AsEWKB(ST_Normalize(ST_GeomFromWKB(%s, 4326))))
-      AND coalesce(fetched_at, finished_at) BETWEEN %s AND %s
+      AND (installation_poll OR kind = 'backfill') AND product = {product}
+      AND tstzrange(window_start, window_end, '[]') @> tstzrange({start}, {end}, '[)')
+      AND coverage_key = {coverage_key}
+      AND coalesce(fetched_at, finished_at) BETWEEN {eligible} AND {as_of}
     ORDER BY received_at, id LIMIT 1
+"""
+
+SINGLE_PASS = dict(sources="%s", names="%s", as_of="%s", left="%s", right="%s", area="ST_GeomFromWKB(%s, 4326)")
+INDIA_COVERAGE_KEY = "sha256(ST_AsEWKB(ST_Normalize(ST_GeomFromWKB(%s, 4326))))"
+
+BATCH_GRANULES = """
+    WITH filters AS (
+        SELECT * FROM jsonb_to_recordset(%s) AS f(satellite text, sources text[], names text[])
+    )
+    SELECT w.key, r.* FROM unnest(%s::bigint[], %s::text[], %s::timestamptz[], %s::timestamptz[],
+                                %s::bytea[]) AS w(key, satellite, left_at, right_at, area)
+    JOIN filters f USING (satellite)
+    CROSS JOIN LATERAL (
+        {query}
+        OFFSET 0
+    ) r
+"""
+
+BATCH_PASS = dict(sources="f.sources", names="f.names", as_of="%s", left="w.left_at",
+                  right="w.right_at", area="ST_GeomFromWKB(w.area, 4326)")
+
+BATCH_DETECTIONS = """
+    WITH filters AS (
+        SELECT * FROM jsonb_to_recordset(%s) AS f(satellite text, sources text[], names text[])
+    ), windows AS MATERIALIZED (
+        SELECT w.key, w.satellite, w.left_at, w.right_at, ST_GeomFromWKB(w.area, 4326) AS geom, bin.start_at
+        FROM unnest(%s::bigint[], %s::text[], %s::timestamptz[], %s::timestamptz[], %s::bytea[])
+            AS w(key, satellite, left_at, right_at, area)
+        CROSS JOIN LATERAL generate_series(
+            date_bin(INTERVAL '10 minutes', w.left_at, TIMESTAMPTZ '2000-01-01 00:00+00'),
+            date_bin(INTERVAL '10 minutes', w.right_at - INTERVAL '1 microsecond', TIMESTAMPTZ '2000-01-01 00:00+00'),
+            INTERVAL '10 minutes'
+        ) bin(start_at)
+    ), spans AS (
+        SELECT satellite, start_at, greatest(start_at, min(left_at)) AS left_at,
+               least(start_at + INTERVAL '10 minutes', max(right_at)) AS right_at,
+               ST_SetSRID(ST_Extent(geom)::geometry, 4326) AS bounds
+        FROM windows GROUP BY satellite, start_at
+    ), candidates AS MATERIALIZED (
+        SELECT s.satellite AS requested_satellite, s.start_at, d.*
+        FROM spans s JOIN filters f USING (satellite)
+        CROSS JOIN LATERAL (
+            {query}
+            OFFSET 0
+        ) d
+    )
+    SELECT w.key, d.source, d.product, d.satellite, d.observed_at, d.source_key, d.ingested_at,
+           d.object_key, d.granule_start, d.granule_end
+    FROM windows w JOIN candidates d ON (w.satellite, w.start_at) = (d.requested_satellite, d.start_at)
+    WHERE w.left_at <= d.observed_at AND d.observed_at < w.right_at
+      AND ST_Intersects(d.footprint, w.geom)
+"""
+
+BATCH_FIRMS_RUN = """
+    WITH settings AS MATERIALIZED (
+        SELECT {coverage_key} AS coverage_key, %s::timestamptz AS as_of
+    )
+    SELECT w.key, w.product, r.* FROM unnest(%s::bigint[], %s::text[], %s::timestamptz[], %s::timestamptz[],
+                                            %s::timestamptz[]) AS w(key, product, start_at, end_at, eligible)
+    CROSS JOIN settings s
+    CROSS JOIN LATERAL ({query}) r
 """
 
 UPSERT = """
@@ -177,20 +254,21 @@ def point_inventory(db, windows, satellites):
     inventory = {key: [] for key in windows}
     if windows:
         starts, ends, points = zip(*windows.values())
+        keys = list(windows)
         sql = INVENTORY.format(
-            fields="w.key, e.omm",
+            fields="w.ordinality, e.omm",
             join=ORBIT_ELEMENTS_JOIN + """
-                CROSS JOIN unnest(%s::text[], %s::timestamptz[], %s::timestamptz[], %s::bytea[])
-                    AS w(key, start_at, end_at, point)
+                CROSS JOIN unnest(%s::timestamptz[], %s::timestamptz[], %s::bytea[]) WITH ORDINALITY
+                    AS w(start_at, end_at, point, ordinality)
             """,
             spatial="AND ST_Intersects(p.bounds, ST_GeomFromWKB(w.point, 4326))",
             window="tstzrange(w.start_at, w.end_at, '[)')",
-            order="w.key, ",
+            order="w.ordinality, ",
         )
         with db.cursor(row_factory=dict_row) as cursor:
-            for row in cursor.execute(sql, (list(windows), list(starts), list(ends),
+            for row in cursor.execute(sql, (list(starts), list(ends),
                                             [point.wkb for point in points], list(satellites))):
-                inventory[row.pop("key")].append(row)
+                inventory[keys[row.pop("ordinality") - 1]].append(row)
     return inventory
 
 
@@ -211,44 +289,111 @@ def detection_window(row):
     return (start, end) if timedelta(0) < end - start <= timedelta(minutes=3) else None
 
 
+def detection_receipt(row, satellite, left, right):
+    if satellite_name((row["satellite"] or "").strip()) != satellite:
+        return None
+    window = detection_window(row)
+    if window and window[0] < right and left < window[1]:
+        return Receipt("detection", row["object_key"] or row["source_key"], row["ingested_at"], True)
+    return None
+
+
+def detection_query(local, *, batch=False, **window):
+    if local:
+        match = "(e.detection_id, e.observed_at) = (d.id, d.observed_at)"
+        join = (f"""LEFT JOIN LATERAL (
+                        SELECT generated_footprint FROM detection_enrichment e WHERE {match} OFFSET 0
+                    ) e ON true"""
+                if batch else f"LEFT JOIN detection_enrichment e ON {match}")
+        footprint = "coalesce(e.generated_footprint, d.geom)"
+    else:
+        join, footprint = "", "d.geom"
+    if batch:
+        return DETECTIONS.format(join=join, extra=f", {footprint} AS footprint",
+                                 spatial=f"AND {footprint} && s.bounds", **window)
+    area = window.pop("area")
+    return DETECTIONS.format(join=join, extra="", spatial=f"AND ST_Intersects({footprint}, {area})", **window)
+
+
+def firms_queries(products, receipts, end, as_of):
+    for product in products:
+        if product.source == "firms" and not receipts[product.name]:
+            # Standard processing runs can cover a pass as soon as it ends.
+            eligible = end if product.feed == "firms_sp" else end + GRACE[product.feed]
+            if eligible <= as_of:
+                yield product.name, eligible
+
+
 def pass_receipts(db, satellite, start, end, area, as_of, *, local):
     products = PRODUCTS[satellite]
-    names = [p.name for p in products]
-    sources = sorted({p.source for p in products})
+    sources, names = PRODUCT_FILTERS[satellite]
     left, right = start - MATCH_MARGIN, end + MATCH_MARGIN
     receipts = defaultdict(list)
     if as_of < left:
         return tuple(delivery(product, end, as_of, ()) for product in products)
     with db.cursor(row_factory=dict_row) as cursor:
-        for row in cursor.execute(GRANULES, (sources, names, as_of, left, right, area)):
+        for row in cursor.execute(GRANULES.format(**SINGLE_PASS), (sources, names, as_of, left, right, area)):
             # Granules can include fire pixels outside a location being queried.
             receipts[row["product"]].append(Receipt("granule", row["object_key"], row["received_at"],
                                                     row["has_fire"] and not local))
-        if local:
-            join = "LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (d.id, d.observed_at)"
-            footprint = "coalesce(e.generated_footprint, d.geom)"
-        else:
-            join, footprint = "", "d.geom"
-        sql = DETECTIONS.format(join=join, footprint=footprint)
-        for row in cursor.execute(sql, (sources, names, as_of, left - timedelta(minutes=3), right, area)):
-            if satellite_name((row["satellite"] or "").strip()) != satellite:
-                continue
-            window = detection_window(row)
-            if window and window[0] < right and left < window[1]:
-                receipts[row["product"]].append(Receipt("detection", row["object_key"] or row["source_key"],
-                                                        row["ingested_at"], True))
-        for product in products:
-            if product.source != "firms" or receipts[product.name]:
-                continue
+        sql = detection_query(local, **SINGLE_PASS)
+        for row in cursor.execute(sql, (sources, names, as_of, left - DETECTION_LOOKBACK, right, area)):
+            if receipt := detection_receipt(row, satellite, left, right):
+                receipts[row["product"]].append(receipt)
+        for name, eligible in firms_queries(products, receipts, end, as_of):
             # Existing runs keep a hash of the normalized coverage shape. Only
             # the known public ingest envelope can prove this response applies.
-            eligible = end if product.feed == "firms_sp" else end + GRACE[product.feed]
-            if eligible > as_of:
-                continue
-            row = cursor.execute(FIRMS_RUN, (product.name, start, end, INDIA.wkb, eligible, as_of)).fetchone()
+            sql = FIRMS_RUN.format(product="%s", start="%s", end="%s", coverage_key=INDIA_COVERAGE_KEY,
+                                   eligible="%s", as_of="%s")
+            row = cursor.execute(sql, (name, start, end, INDIA.wkb, eligible, as_of)).fetchone()
             if row:
-                receipts[product.name].append(Receipt("ingest_run", str(row["id"]), row["received_at"], False))
+                receipts[name].append(Receipt("ingest_run", str(row["id"]), row["received_at"], False))
     return tuple(delivery(product, end, as_of, receipts[product.name]) for product in products)
+
+
+def pass_receipts_batch(db, windows, as_of, *, local):
+    """Return deliveries in window order, with one lookup per receipt kind."""
+    receipts = [defaultdict(list) for _ in windows]
+    active = [i for i, w in enumerate(windows) if as_of >= w.start - MATCH_MARGIN]
+    if active:
+        sats = [windows[i].satellite for i in active]
+        filters = Jsonb([dict(satellite=sat, sources=PRODUCT_FILTERS[sat][0], names=PRODUCT_FILTERS[sat][1])
+                         for sat in sorted(set(sats))])
+        lefts = [windows[i].start - MATCH_MARGIN for i in active]
+        rights = [windows[i].end + MATCH_MARGIN for i in active]
+        areas = [windows[i].area for i in active]
+        with db.cursor(row_factory=dict_row) as cursor:
+            sql = BATCH_GRANULES.format(query=GRANULES.format(**BATCH_PASS))
+            for row in cursor.execute(sql, (filters, active, sats, lefts, rights, areas, as_of)):
+                receipts[row["key"]][row["product"]].append(
+                    Receipt("granule", row["object_key"], row["received_at"], row["has_fire"] and not local))
+            # Overlapping location windows share the detection and enrichment
+            # lookup. The final join still uses each window's exact bounds.
+            sql = BATCH_DETECTIONS.format(query=detection_query(
+                local, batch=True, sources="f.sources", names="f.names", as_of="%s",
+                left="s.left_at", right="s.right_at",
+            ))
+            lower = [left - DETECTION_LOOKBACK for left in lefts]
+            for row in cursor.execute(sql, (filters, active, sats, lower, rights, areas, as_of)):
+                key = row["key"]
+                w = windows[key]
+                if receipt := detection_receipt(row, w.satellite, w.start - MATCH_MARGIN, w.end + MATCH_MARGIN):
+                    receipts[key][row["product"]].append(receipt)
+            runs = []
+            for i in active:
+                w = windows[i]
+                runs.extend((i, name, w.start, w.end, eligible)
+                            for name, eligible in firms_queries(PRODUCTS[w.satellite], receipts[i], w.end, as_of))
+            if runs:
+                sql = BATCH_FIRMS_RUN.format(coverage_key=INDIA_COVERAGE_KEY, query=FIRMS_RUN.format(
+                    product="w.product", start="w.start_at", end="w.end_at", coverage_key="s.coverage_key",
+                    eligible="w.eligible", as_of="s.as_of",
+                ))
+                for row in cursor.execute(sql, (INDIA.wkb, as_of, *map(list, zip(*runs)))):
+                    receipts[row["key"]][row["product"]].append(
+                        Receipt("ingest_run", str(row["id"]), row["received_at"], False))
+    return [tuple(delivery(p, w.end, as_of, receipts[i][p.name]) for p in PRODUCTS[w.satellite])
+            for i, w in enumerate(windows)]
 
 
 def delivery(product, end, as_of, receipts):
@@ -260,14 +405,18 @@ def delivery(product, end, as_of, receipts):
                     best, min(r.received_at for r in receipts))
 
 
-def local_window(row, area):
+def inventory_orbit(row):
     element = parse_element(row["omm"])
     node = row["ascending_node"]
     period = timedelta(minutes=2 * math.pi / element.record.no_kozai)
-    orbit = Orbit(element, row["orbit_number"], node, ascending_node(element, node + period, period))
+    return Orbit(element, row["orbit_number"], node, ascending_node(element, node + period, period))
+
+
+def local_window(row, area, orbit, coarse_point):
     left, right = row["pass_start"], row["pass_end"]
     if isinstance(area, Point):
-        scan = local_scan(orbit, area.x, area.y, left - MATCH_MARGIN, right + MATCH_MARGIN)
+        scan = local_scan(orbit, area.x, area.y, left - MATCH_MARGIN, right + MATCH_MARGIN,
+                          coarse_point=coarse_point)
         if scan:
             return scan.start, scan.end, scan.confidence, area
         return None
@@ -275,9 +424,44 @@ def local_window(row, area):
                      for start, end, strip in regional_swath_slices(orbit, left, right) if area.intersects(strip)]
     if intersections:
         first, last = intersections[0][0], intersections[-1][1]
-        age = max(abs(first - element.epoch), abs(last - element.epoch))
+        age = max(abs(first - orbit.element.epoch), abs(last - orbit.element.epoch))
         return first, last, element_confidence(age), unary_union([clip for _, _, clip in intersections])
     return None
+
+
+def validate_window(area, start, end, as_of):
+    if not all(t.utcoffset() is not None for t in (start, end, as_of)) or not timedelta(0) < end - start <= timedelta(days=31):
+        raise ValueError("Use an aware time range of up to 31 days")
+    if not isinstance(area, (Point, Polygon)) or area.is_empty or not area.is_valid or not INDIA.covers(area):
+        raise ValueError("Use a valid WGS 84 point or polygon inside the India ingest envelope")
+
+
+def local_windows(inventory, area, start, end, orbits, coarse_point=None):
+    for row in inventory:
+        pass_id = row["id"]
+        if pass_id not in orbits:
+            orbits[pass_id] = inventory_orbit(row)
+        cache = partial(coarse_point, pass_id) if coarse_point is not None else None
+        window = local_window(row, area, orbits[pass_id], cache)
+        if window and window[0] < end and start < window[1]:
+            begins, ends, confidence, covered_area = window
+            yield row, confidence, ReceiptWindow(row["satellite"], begins, ends, covered_area.wkb)
+
+
+def pass_evidence(row, confidence, window, deliveries, as_of):
+    due = max(d.due_at for d in deliveries if d.product.feed != "firms_sp")
+    if any(d.state == "received_with_fire" for d in deliveries):
+        status = "observed_with_fire"
+    elif any(d.state == "received_no_fire" for d in deliveries):
+        status = "observed_with_no_fire_detected"
+    else:
+        status = "not_yet_due" if as_of < due else "data_not_received"
+    return PassEvidence(row["id"], window.satellite, row["instrument"], window.start, window.end,
+                        confidence, status, due, deliveries)
+
+
+def pass_order(evidence):
+    return evidence.starts_at, evidence.pass_id
 
 
 def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, as_of: datetime, *,
@@ -288,31 +472,38 @@ def expected_passes(db, area: Point | Polygon, start: datetime, end: datetime, a
     rounded outward to the orbit model's 20-second sampling grid.
     Preloaded inventory must match the area, interval and satellites.
     """
-    if not all(t.utcoffset() is not None for t in (start, end, as_of)) or not timedelta(0) < end - start <= timedelta(days=31):
-        raise ValueError("Use an aware time range of up to 31 days")
-    if not isinstance(area, (Point, Polygon)) or area.is_empty or not area.is_valid or not INDIA.covers(area):
-        raise ValueError("Use a valid WGS 84 point or polygon inside the India ingest envelope")
-    passes = []
+    validate_window(area, start, end, as_of)
     if inventory is None:
         inventory = inventory_rows(db, start, end, satellites, area)
-    for row in inventory:
-        window = local_window(row, area)
-        if window is None:
-            continue
-        begins, ends, confidence, covered_area = window
-        if not (begins < end and start < ends):
-            continue
-        deliveries = pass_receipts(db, row["satellite"], begins, ends, covered_area.wkb, as_of, local=True)
-        due = max(d.due_at for d in deliveries if d.product.feed != "firms_sp")
-        if any(d.state == "received_with_fire" for d in deliveries):
-            status = "observed_with_fire"
-        elif any(d.state == "received_no_fire" for d in deliveries):
-            status = "observed_with_no_fire_detected"
-        else:
-            status = "not_yet_due" if as_of < due else "data_not_received"
-        passes.append(PassEvidence(row["id"], row["satellite"], row["instrument"], begins, ends,
-                                   confidence, status, due, deliveries))
-    return sorted(passes, key=lambda p: (p.starts_at, p.pass_id))
+    passes = []
+    for row, confidence, w in local_windows(inventory, area, start, end, {}):
+        deliveries = pass_receipts(db, w.satellite, w.start, w.end, w.area, as_of, local=True)
+        passes.append(pass_evidence(row, confidence, w, deliveries, as_of))
+    return sorted(passes, key=pass_order)
+
+
+def expected_passes_batch(db, windows, as_of, *, inventory):
+    """Resolve preloaded inventory and evidence for all location windows."""
+    orbits = {}
+
+    @lru_cache(maxsize=8192)
+    def coarse_point(pass_id, instant):
+        return ground_point(orbits[pass_id].element, instant)
+
+    candidates = []
+    for key, (start, end, area) in windows.items():
+        validate_window(area, start, end, as_of)
+        candidates.extend((key, row, confidence, window)
+                          for row, confidence, window in local_windows(
+                              inventory[key], area, start, end, orbits, coarse_point,
+                          ))
+    deliveries = pass_receipts_batch(db, [item[3] for item in candidates], as_of, local=True)
+    passes = {key: [] for key in windows}
+    for (key, row, confidence, window), receipts in zip(candidates, deliveries, strict=True):
+        passes[key].append(pass_evidence(row, confidence, window, receipts, as_of))
+    for evidence in passes.values():
+        evidence.sort(key=pass_order)
+    return passes
 
 
 def regional_deliveries(db, start, end, as_of, satellites=BY_NAME):

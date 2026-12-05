@@ -1243,11 +1243,14 @@ after that boundary can add revisions to the live ledger.
 ### Benchmark the event queue
 
 Use a fresh shared worktree database and the Python environment used for
-`event-products-test`. The benchmark generates linked VIIRS groups and
-times the committed drain, excluding fixture setup and the merge and split
-checks that follow. The ledger checksum covers IDs, revision sequence,
-summaries, geometries, products, membership and lineage. It excludes the
-time each revision was recorded.
+`event-products-test`. The benchmark seeds linked VIIRS groups, seven-day
+pass windows for all three VIIRS satellites, NOAA granule receipts, detections
+with footprint enrichment, and FIRMS poll and backfill runs. It times the
+committed drain and reports how many expected passes reached the event
+watermarks. Fixture setup and the merge and split checks run outside the timed
+drain. The ledger checksum covers IDs, revisions, summaries, watermarks
+including delivery passes, geometries, products, membership and lineage.
+It excludes the time each revision was recorded.
 
 ```sh
 make shared-up
@@ -1257,8 +1260,14 @@ make worktree-db-drop
 ```
 
 To compare two worker versions, use the same generator and group count on
-fresh databases and pass the first checksum as `BENCHMARK_FLAGS='--expect SHA256'`
-for the second run.
+fresh databases. Copy the updated generator into the baseline worker and run
+it with the same `--groups` setting. Pass the first checksum as
+`--expect SHA256` in `BENCHMARK_FLAGS` for the second run.
+
+On the shared worktree stack, a 64-group run averaged 47.4 expected passes
+per group. Batching increased throughput from 50 to 336 groups per minute
+and cut the receipt queries from 12,132 to three. The ledger checksum matched
+after the timed drain and the merge and split checks.
 
 ## GFS weather context for fire events
 
