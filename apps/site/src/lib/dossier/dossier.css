@@ -142,6 +142,10 @@
   gap: var(--space-16);
 }
 .dossier-imagery-dates section { min-width: 0; }
+.dossier-optical summary { cursor: pointer; padding-block: var(--space-8); }
+.dossier-optical > div > * + *, .dossier-estimate > * + * { margin-block-start: var(--space-8); }
+.dossier-optical figure img { background: var(--site-selected); max-inline-size: 100%; block-size: auto; }
+.dossier-optical a { display: inline-block; }
 .dossier-imagery-list { display: grid; gap: var(--space-8); padding: 0; list-style: none; }
 .dossier-imagery-list button { text-align: start; }
 .dossier-imagery-status { margin: 0; }

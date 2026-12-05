@@ -22,7 +22,7 @@ function extent(shapes: Outline[]): Bounds {
   return patch;
 }
 
-function draw(svg: SVGSVGElement, shape: Outline, bounds: Bounds) {
+export function drawOutline(svg: SVGSVGElement, shape: Outline, bounds: Bounds) {
   const [west, south, east, north] = bounds;
   const cos = Math.cos((south + north) / 2 * Math.PI / 180);
   const scale = Math.min(540 / ((east - west) * cos), 210 / (north - south));
@@ -71,7 +71,7 @@ export function outlinePanel(event: EventSummary, legacy?: Outline | null) {
     open.disabled = loading || !outline;
     if (!loading) status.textContent = "";
     if (outline) {
-      draw(fallback, outline, bounds);
+      drawOutline(fallback, outline, bounds);
       updateMap?.(outline);
     } else if (destroyMap) {
       restore();
