@@ -144,6 +144,24 @@ CLOUD_MASK_SOURCE = {
     "use": "Sky classifications at tracked fire locations.",
 }
 
+GFS_SOURCE = {
+    "id": "noaa_gfs", "dataset": "NOAA GFS", "terms": "Public domain",
+    "url": "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+    "credit": "NOAA/NCEP Global Forecast System via NOAA Open Data Dissemination (NODD). Processed by Open FIMRA.",
+    "use": "Modelled weather near fire detections.",
+}
+ERA5_LAND_SOURCE = {
+    "id": "era5_land", "dataset": "ERA5-Land reanalysis", "terms": LICENSE,
+    "url": "https://doi.org/10.24381/cds.e2161bac", "license_url": CC_BY,
+    "use": "Modelled weather near fire detections.",
+}
+
+
+def era5_land_credit(year):
+    return (f"Contains modified Copernicus Climate Change Service information {year}. "
+            "Neither the European Commission nor ECMWF is responsible for any use that may be made of "
+            "the Copernicus information or data it contains.")
+
 
 def sentinel_credit(years):
     if not years:
@@ -167,6 +185,10 @@ def event_credits(sources, sentinel_years, publication_year):
     ]
     if GHSL_SOURCE["id"] in sources:
         credits.append(GHSL_SOURCE)
+    if GFS_SOURCE["id"] in sources:
+        credits.append(GFS_SOURCE)
+    if ERA5_LAND_SOURCE["id"] in sources:
+        credits.append(dict(ERA5_LAND_SOURCE, credit=era5_land_credit(publication_year)))
     return credits
 
 
@@ -208,8 +230,10 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
             item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
         upstream.append(item)
     upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
-    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE, GHSL_SOURCE)
+    upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE, GHSL_SOURCE, GFS_SOURCE)
                     if item["id"] in (event_sources or ()))
+    if ERA5_LAND_SOURCE["id"] in (event_sources or ()):
+        upstream.append(dict(ERA5_LAND_SOURCE, credit=era5_land_credit(publication_year or datetime.now(UTC).year)))
     register = {
         "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},

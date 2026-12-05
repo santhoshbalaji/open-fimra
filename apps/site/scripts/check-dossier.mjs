@@ -127,6 +127,9 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             await toggle.press("Enter");
           }
           if (name === "tracked") await page.getByText("No weather summary is available for this revision.").waitFor();
+          if (name === "large") {
+            await page.getByText(/^Source: ERA5-Land reanalysis.*Contains modified Copernicus/).waitFor();
+          }
           if (name === "heat") assert.equal(await page.getByRole("heading", { name: "Satellites cannot tell how a fire started" }).count(), 0);
           await page.waitForLoadState("networkidle");
           assert.equal(await page.locator("canvas").count(), 0);

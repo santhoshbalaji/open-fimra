@@ -1,0 +1,19 @@
+# Add to the public data Compose files to enable ERA5-Land.
+services:
+  public-fire-era5-weather:
+    extends:
+      file: compose.public.yml
+      service: public-fire-weather
+    environment:
+      FIMRA_CDS_API_KEY_FILE: /run/secrets/cds_api_key
+    command: ["python", "fire_event_era5_weather.py", "watch"]
+    volumes: !override
+      - type: bind
+        source: ${FIMRA_CDS_API_KEY_FILE:?set the absolute path to the CDS token file}
+        target: /run/secrets/cds_api_key
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: 1g
+    tmpfs: !override
+      - /tmp:size=512m
