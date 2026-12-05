@@ -1,7 +1,7 @@
 """Public projections of the committed Fire Map revision ledger."""
 
 from publication_events import (
-    SCHEMA as DETAIL_SCHEMA, eligible, event_core, event_prefix, json_bytes, outline, read_footprints, scoped_footprint,
+    SCHEMA as DETAIL_SCHEMA, catalogued_key, eligible, event_core, json_bytes, outline, read_footprints, scoped_footprint,
 )
 from publication_files import read_json
 from publication_rows import SOURCES, utc_text
@@ -23,23 +23,13 @@ SELECT r.event_id, r.revision, r.sequence, r.reason, r.summary, r.footprint_key,
              AND l.relation = 'split' ORDER BY l.successor_id
        ) ELSE '{}' END AS successors
 FROM fire_event_revisions r JOIN fire_events e USING (event_id)
-WHERE r.sequence > %s
+WHERE r.sequence > %s AND r.sequence <= %s
 ORDER BY r.sequence
 """
 
 
 def detail_url(key, event_id):
     return f"v/{key}/events/{event_id}/summary.json"
-
-
-def catalogued_key(root, catalogue, event_id):
-    prefix = event_prefix(event_id)
-    index = root / "v" / catalogue / "events" / "id"
-    for length in range(2, len(prefix) + 1, 2):
-        shard = read_json(index / f"{prefix[:length]}.json")
-        if "ids" in shard:
-            return shard["ids"].get(event_id)
-    raise ValueError("Invalid Fire Map event index")
 
 
 def historical_detail(objects, row, shape):
@@ -53,12 +43,12 @@ def historical_detail(objects, row, shape):
     return objects.add(files), core
 
 
-def changes(db, root, objects, after, previous, current, catalogue, mask, fixed):
+def changes(db, root, objects, after, through, previous, current, catalogue, mask, fixed):
     visible = set(previous)
     known = previous.keys() | current.keys()
     alias_keys = {}
     with db.cursor("fire_map_event_feed") as cursor:
-        cursor.execute(REVISIONS, (after,))
+        cursor.execute(REVISIONS, (after, through))
         while rows := cursor.fetchmany(256):
             for row in rows:
                 event_id = row["event_id"]

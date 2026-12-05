@@ -93,11 +93,27 @@ def checkpoint_events(root, catalogue, cutoff):
     return data.getvalue()
 
 
-def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
+def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
     policy = digest([mask_version, sites, AGENCY_EVENTS])
-    cursor = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
+    head_sequence = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
+    continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
+                            and prior["cursor"] <= head_sequence)
+    cursor = head_sequence
+    if (deferred := current.get("deferred_sequence")) is not None:
+        # Clients skip revisions at or below their saved cursor. Hold it
+        # behind dossiers still queued for publication under this policy.
+        cursor = max(prior["cursor"] if continuing else 0, min(cursor, deferred - 1))
+    if continuing and cursor - prior["cursor"] > limit:
+        # The blocked range can open all at once when an older event is
+        # published. Bound the replay work even after the catalogue catches up.
+        boundary = db.execute("""
+            SELECT sequence FROM fire_event_revisions WHERE sequence > %s AND sequence <= %s
+            ORDER BY sequence OFFSET %s LIMIT 1
+        """, (prior["cursor"], cursor, limit - 1)).fetchone()
+        if boundary:
+            cursor = boundary["sequence"]
 
     # Keep an extra UTC day so the referenced batches age at least 30 full
     # days, including clients that fetched the pointer around midnight.
@@ -105,8 +121,6 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
     keep_from = (cutoff.date() - RETENTION - timedelta(days=1)).isoformat()
     batches = [batch for batch in prior["batches"] if batch["day"] >= keep_from] if prior else []
     checkpoints = [item for item in prior["checkpoints"] if item["day"] >= keep_from] if prior else []
-    continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
-                            and prior["cursor"] <= cursor)
     epoch = prior["epoch"] if continuing else digest([FEED_SCHEMA, policy, utc_text(cutoff),
                                                        prior["epoch"] if prior else None, cursor])
     floor = max([prior["floor"], *(batch["through"] for batch in prior["batches"]
@@ -117,8 +131,8 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
         versions = root / "v"
         objects = EventObjects(versions, Path(stage))
         if continuing and prior["cursor"] < cursor:
-            previous_current = catalogue_refs(root, prior["catalogue"])["current"]
-            records = changes(db, root, objects, prior["cursor"], previous_current, current["current"],
+            previous_current = (current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"]))["current"]
+            records = changes(db, root, objects, prior["cursor"], cursor, previous_current, current["current"],
                               catalogue, mask, fixed_heat_index(sites))
             added = list(batch_files(objects, records, head, latest["through"] if latest else floor, cutoff, epoch))
             batches.extend(added)
@@ -146,7 +160,7 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites):
         atom = atom_bytes(entries, cutoff.replace(hour=0, minute=0, second=0, microsecond=0))
         release = objects.add({"changes/latest.json": json_bytes(pointer), "changes/summary.atom": atom,
                                f"changes/{STATE}": json_bytes(state)})
-        sync(versions)
+        objects.commit()
     return release
 
 

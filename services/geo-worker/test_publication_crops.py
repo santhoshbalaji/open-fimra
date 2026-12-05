@@ -85,6 +85,7 @@ class OpticalTests(unittest.TestCase):
                 objects = EventObjects(versions, stage)
                 first = objects.add({"event/summary.json": b"first"}, storage.publication_assets("event", manifest)[0])
                 second = objects.add({"event/summary.json": b"second"}, storage.publication_assets("event", manifest)[0])
+                objects.commit()
                 self.assertEqual((storage.pool / file).stat().st_nlink, 3)
                 (versions / first / "events/event/imagery" / file).unlink()
                 count, used = prune_crop_pool(root)
@@ -175,8 +176,10 @@ class OpticalTests(unittest.TestCase):
 
             def run(crops=None, prior=None):
                 cursor.fetchmany.side_effect = [rows, []]
-                return event_rows(db, prior or {}, box(78, 21, 79, 22), STRtree([]), None, objects, NOW,
-                                  None, NOW.year, crops, prior or {})[:2]
+                result = event_rows(db, {"current": prior or {}}, box(78, 21, 79, 22), STRtree([]), None,
+                                    objects, NOW, None, NOW.year, crops=crops)
+                objects.commit()
+                return result[:2]
 
             def detail(event_id, public):
                 return read_json(versions / public[event_id] / "events" / event_id / "summary.json")["dossier"]

@@ -1,5 +1,6 @@
 """Deterministic serialization and durable publication writes."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -42,3 +43,18 @@ def sync_tree(path):
             if entry.stat().st_nlink == 1:
                 sync(entry)
         sync(folder)
+
+
+def sync_batch(path):
+    """Flush staged files and directory entries on the publication filesystem."""
+    syncfs = getattr(ctypes.CDLL(None, use_errno=True), "syncfs", None)
+    if syncfs is None:
+        sync_tree(path)
+        return
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if syncfs(fd) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), path)
+    finally:
+        os.close(fd)
