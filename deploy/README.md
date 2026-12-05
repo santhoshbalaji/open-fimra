@@ -40,11 +40,15 @@ Set these overrides in `.env.public` if the public database needs different sett
 | `FIMRA_PUBLIC_DB_WORK_MEM` | `8MB` | `work_mem` |
 | `FIMRA_PUBLIC_DB_MAINTENANCE_WORK_MEM` | `128MB` | `maintenance_work_mem` |
 | `FIMRA_PUBLIC_DB_RANDOM_PAGE_COST` | `1.1` | `random_page_cost` for SSD storage |
+| `FIMRA_PUBLIC_DB_TEMP_FILE_LIMIT` | `20GB` | `temp_file_limit` for each session |
+| `FIMRA_PUBLIC_DB_LOG_TEMP_FILES` | `512MB` | `log_temp_files` |
 
 Size these values for the memory available to Docker. PostgreSQL uses `effective_cache_size`
 only to estimate the cost of a plan. Each sort or hash can use its own `work_mem`
 allocation, including in parallel workers. Applying a change to these settings through
 Compose recreates the database container using its existing data volume.
+
+The temporary file limit stops a query whose sorts or hashes spill to disk before it fills the host. That query fails with an error and the database keeps running. The log records each temporary file over the logged size, with the statement that wrote it. Raise the limit only if you have the disk space.
 
 The default project name is `open-fimra-public`. Caddy is the only service
 with a published host port. It listens at `127.0.0.1:18205` by default.

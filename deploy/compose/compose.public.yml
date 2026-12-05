@@ -33,6 +33,11 @@ services:
       - maintenance_work_mem=${FIMRA_PUBLIC_DB_MAINTENANCE_WORK_MEM:-128MB}
       - -c
       - random_page_cost=${FIMRA_PUBLIC_DB_RANDOM_PAGE_COST:-1.1}
+      # Stop a runaway query before its temporary files fill the host disk.
+      - -c
+      - temp_file_limit=${FIMRA_PUBLIC_DB_TEMP_FILE_LIMIT:-20GB}
+      - -c
+      - log_temp_files=${FIMRA_PUBLIC_DB_LOG_TEMP_FILES:-512MB}
     environment:
       POSTGRES_DB: fimra_public
       POSTGRES_USER: fimra_public
