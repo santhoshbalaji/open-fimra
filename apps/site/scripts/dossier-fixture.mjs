@@ -84,8 +84,8 @@ export async function buildDossiers(dir) {
       district_name: "Example", district_lgd_code: 9123, state_name: "Demo State", state_lgd_code: 9001,
       viirs_count: passes.reduce((sum, row) => sum + row.viirs_count, 0),
       tree_cover_share: .75, pass_count_by_sensor: { VIIRS: count }, frp_by_sensor: {},
-      status: tier === "large" ? { key: "firePass.notSeen.other", count: 3 } :
-        tier === "tracked" ? { key: "firePass.noData.one", count: 1 } : { key: "fireEvent.seenLastPass", count: 0 },
+      status: tier === "large" ? { key: "firePass.notSeenClear.other", count: 2 } :
+        tier === "tracked" ? { key: "firePass.notSeen.other", count: 3 } : { key: "fireEvent.seenLastPass", count: 0 },
       footprint: { file: "outline.geojson", partial: false },
       dossier: {
         version: 1,
@@ -95,7 +95,9 @@ export async function buildDossiers(dir) {
           slot_minutes: 15, pixel_count: 100, first_detected_at: "2026-11-10T07:30:00Z",
           last_detected_at: meteosatRows.at(-1).observed_at, rows: meteosatRows, partial: true,
         } : undefined,
-        coverage: { cloud: "unknown", delivered_no_detection: tier === "large" ? 3 : 0, missed_or_not_delivered: 1 },
+        coverage: tier === "large"
+          ? { sky_counts: { clear: 2, cloudy: 1, unknown: 1 }, delivered_no_detection: 4, missed_or_not_delivered: 1 }
+          : { cloud: "unknown", delivered_no_detection: tier === "tracked" ? 3 : 0, missed_or_not_delivered: 1 },
         progression: tier === "large" ? { steps: [
           { from_at: date(7), to_at: date(8), sector: "E", bearing_deg: [64, 109],
             distance_km: [1.7, 2.56], rate_km_per_day: [1.7, 2.56] },

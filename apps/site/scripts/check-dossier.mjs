@@ -85,14 +85,19 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.getByRole("heading", { name: "Apparent progression of detections" }).count(), name === "large" ? 1 : 0);
           assert.equal(await page.getByRole("heading", { name: "Imagery", exact: true }).count(),
             name === "tracked" || name === "large" ? 1 : 0);
-          if (name === "tracked") await page.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).first().waitFor();
+          if (name === "tracked") {
+            await page.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).first().waitFor();
+            assert.ok(await page.getByText("Not seen in 3 expected passes · cloud unknown", { exact: true }).first().isVisible());
+          }
           const meteosat = page.getByRole("heading", { name: "Meteosat-9 heat detections" });
           const credit = page.getByText("Contains modified EUMETSAT Meteosat-9 MSG-IODC FRP-PIXEL data 2026.", { exact: true });
           assert.equal(await meteosat.count(), name === "large" ? 1 : 0);
           assert.equal(await credit.count(), name === "large" ? 1 : 0);
           if (name === "large") {
             await page.getByText("3.2–7.4 m/s", { exact: true }).waitFor();
-            assert.ok(await page.getByText("Not seen in 3 expected passes · cloud unknown", { exact: true }).first().isVisible());
+            assert.ok(await page.getByText("Not seen in 2 clear-sky passes", { exact: true }).first().isVisible());
+            assert.ok(await page.getByText("Not seen in 1 expected pass · cloudy", { exact: true }).isVisible());
+            assert.ok(await page.getByText("Not seen in 1 expected pass · cloud unknown", { exact: true }).isVisible());
             const panel = meteosat.locator("..");
             assert.ok(await panel.getByText("Demonstration", { exact: true }).isVisible());
             assert.ok(await panel.getByText(/3–5 km across.*15 minutes.*Clouds can hide heat/).isVisible());

@@ -79,7 +79,12 @@ export interface Detail {
   overview_partial?: boolean;
   frp?: { rows: Frp[]; partial: boolean };
   meteosat?: Meteosat;
-  coverage?: { cloud: "unknown"; delivered_no_detection?: number; missed_or_not_delivered?: number };
+  coverage?: {
+    cloud?: "unknown";
+    sky_counts?: { clear: number; cloudy: number; unknown: number };
+    delivered_no_detection?: number;
+    missed_or_not_delivered?: number;
+  };
   progression?: { reason?: string; partial?: boolean; steps?: {
     from_at: string; to_at: string; sector: string; bearing_deg: Range; distance_km: Range; rate_km_per_day: Range;
   }[] };

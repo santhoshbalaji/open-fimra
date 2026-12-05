@@ -53,6 +53,8 @@ function header(event: EventSummary, title: string, merged: boolean) {
   const badges = element("div", "", "dossier-badges");
   const { key, count } = event.status;
   const status = key === "fireEvent.seenLastPass" ? badge("●", c.seen)
+    : key.startsWith("firePass.notSeenClear.") ? badge("○", c.notSeenClear(formatCount(count), count === 1))
+    : key.startsWith("firePass.notSeenCloudy.") ? badge("▧", c.notSeenCloudy(formatCount(count), count === 1), "dossier-unknown")
     : key.startsWith("firePass.notSeen.") ? badge("▧", c.notSeen(formatCount(count), count === 1), "dossier-unknown")
     : key.startsWith("firePass.noData.") ? badge("○", c.noData(formatCount(count), count === 1), "dossier-unknown")
     : badge("○", c.statusUnknown);
@@ -96,11 +98,14 @@ function timeline(event: EventSummary) {
     panel.append(element("p", c.passesUnavailable));
   }
   const coverage = detail?.coverage;
-  const notSeen = coverage?.delivered_no_detection ?? 0;
+  const sky = coverage?.sky_counts;
+  const notSeen = sky?.unknown ?? coverage?.delivered_no_detection ?? 0;
   const noData = coverage?.missed_or_not_delivered ?? 0;
+  if (sky?.clear) panel.append(element("p", c.notSeenClear(formatCount(sky.clear), sky.clear === 1), "dossier-note"));
+  if (sky?.cloudy) panel.append(element("p", c.notSeenCloudy(formatCount(sky.cloudy), sky.cloudy === 1), "dossier-note dossier-unknown"));
   if (notSeen) panel.append(element("p", c.notSeen(formatCount(notSeen), notSeen === 1), "dossier-note dossier-unknown"));
   if (noData) panel.append(element("p", c.noData(formatCount(noData), noData === 1), "dossier-note dossier-unknown"));
-  panel.append(element("p", c.coverageLimit, "dossier-muted"));
+  panel.append(element("p", sky ? c.skyCoverageLimit : c.coverageLimit, "dossier-muted"));
   return panel;
 }
 

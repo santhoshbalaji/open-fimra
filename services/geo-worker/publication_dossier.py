@@ -6,7 +6,7 @@ from datetime import datetime
 from operator import itemgetter
 
 from fire_event_products import COMPASS, bearing_arc
-from fire_pass_evidence import no_data_wording, not_seen_wording
+from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
 from publication_rows import POINT_SOURCES, utc_text
 
 SUMMARY_BYTES = 60_000
@@ -120,6 +120,13 @@ def coverage(raw):
             result[key] = value
             if value:
                 result[field] = wording(value).text
+    if isinstance(raw.get("sky_counts"), dict):
+        counts = {state: count(raw["sky_counts"].get(state)) for state in ("clear", "cloudy", "unknown")}
+        if (None not in counts.values() and (counts["clear"] or counts["cloudy"])
+                and sum(counts.values()) == result.get("delivered_no_detection")):
+            result.pop("cloud")
+            result["sky_counts"] = counts
+            result["not_seen"] = " · ".join(sky_wording(n, state).text for state, n in counts.items() if n)
     return result
 
 
