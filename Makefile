@@ -558,7 +558,7 @@ endif
 event-products-test: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 event-products-test: ## Test event ledger and pass products on the shared worktree database
 ifeq ($(FIMRA_SHARED),1)
-	@cd services/geo-worker && FIMRA_EVENT_LEDGER_TEST=1 "$(PASS_PYTHON)" -m unittest -v test_fire_events test_fire_event_products
+	@cd services/geo-worker && FIMRA_EVENT_LEDGER_TEST=1 "$(PASS_PYTHON)" -m unittest -v test_fire_events test_fire_event_products test_fire_pass_sky
 else
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
 	@exit 2
