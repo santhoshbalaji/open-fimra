@@ -5,7 +5,7 @@ import { fixtureTime } from "./fire-map-fixture.mjs";
 const pages = [
   ["/", "[data-home-kpis] [data-kpi-trend]:not([data-empty])", 10, 250_000],
   ["/map/", "[data-map-tools]:not([hidden])", 5, 650_000],
-  ["/places/", "[data-place-content] tbody tr", 2, 250_000],
+  ["/places/", "[data-directory-results] tbody tr", 2, 250_000],
   ["/fires/?id=" + dossierIds.large, ".dossier-weather .dossier-facts", 4, 220_000],
 ];
 
