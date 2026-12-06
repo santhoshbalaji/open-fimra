@@ -7,7 +7,7 @@ import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { checkDelivery } from "./check-delivery.mjs";
-import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { buildPublication, fixtureRecurrenceLabel, fixtureTime } from "./fire-map-fixture.mjs";
 import { addressPublication } from "./object-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -205,13 +205,16 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await menu.press("Enter");
         const layer = page.getByRole("checkbox", { name: "Detection recurrence" });
         await layer.press("Space");
-        const coverage = page.getByText("Loaded archive years 2020–2023.", { exact: true });
+        const coverage = page.getByText(fixtureRecurrenceLabel, { exact: true });
         await coverage.waitFor();
+        const key = page.getByRole("list", { name: "Periods per 5 km cell" });
+        assert.deepEqual((await key.locator("li:visible").allTextContents()).map(label => label.trim()), ["0", "1", "2–3", "4"]);
         await page.waitForLoadState("networkidle");
         assert.ok(fetched.some(response => response.url().endsWith("/grid.pmtiles") && response.status() === 206));
         await page.getByText("Map centre · 2 fire seasons · 4 calendar years", { exact: true }).waitFor();
         const metric = page.getByRole("combobox", { name: "Periods with detections" });
         await metric.selectOption("years");
+        assert.ok(await key.getByText("7+", { exact: true }).isVisible());
         assert.equal(new URL(page.url()).searchParams.get("recurrence"), "1");
         await axe(page, `Detection recurrence layer, ${color}`);
         await capture(page, `recurrence-${color}`);

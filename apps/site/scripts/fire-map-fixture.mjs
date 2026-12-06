@@ -6,6 +6,7 @@ import { csvFormat } from "d3-dsv";
 import { buildAreas } from "./area-fixture.mjs";
 
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
+export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from February, partial) to 2025-26 (in progress). 2 complete seasons.";
 const hour = 3_600_000;
 const ages = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"];
 const sources = ["firms", "noaa_nodd", "cdse"];
@@ -159,9 +160,15 @@ export async function buildPublication(dir, mode = "live") {
     await mkdir(join(recurrence, "district"), { recursive: true });
     await writeFile(join(recurrence, "index.json"), JSON.stringify({
       schema_version: 1, tiles: "areas/recurrence/grid.pmtiles", india: { seasons: 2, years: 4 },
-      coverage: { first_year: 2020, last_year: 2023, satellites_by_year: {
+      coverage: { first_year: 2020, last_year: 2026, satellites_by_year: {
         2020: ["Suomi NPP"], 2021: ["Suomi NPP", "NOAA-20"], 2023: ["NOAA-20", "NOAA-21"],
-      } },
+        2024: ["NOAA-20"], 2025: ["NOAA-21"], 2026: ["NOAA-21"],
+      }, seasons: [
+        { id: 2019, label: "2019-20", first_day: "2020-02-01", last_day: "2020-06-30", complete: false, status: "partial" },
+        { id: 2020, label: "2020-21", first_day: "2020-11-01", last_day: "2021-06-30", complete: true, status: "complete" },
+        { id: 2023, label: "2023-24", first_day: "2023-11-01", last_day: "2024-06-30", complete: true, status: "complete" },
+        { id: 2025, label: "2025-26", first_day: "2025-11-01", last_day: "2026-04-13", complete: false, status: "in progress" },
+      ], complete_seasons: 2 },
     }));
     await writeFile(join(recurrence, "district/9999.json"), JSON.stringify({ seasons: 1, years: 2 }));
     await copyFile(new URL("./fixtures/synthetic-recurrence.pmtiles", import.meta.url), join(recurrence, "grid.pmtiles"));

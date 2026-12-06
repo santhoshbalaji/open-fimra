@@ -1,19 +1,21 @@
 import type { ExpressionSpecification, Map as MapLibreMap } from "maplibre-gl";
 import type { MapTheme } from "../map-symbols";
 import { openTileArchive } from "./pmtiles";
-import { recurrenceYears, type PublishedVersion } from "./publication";
+import { recurrenceCoverageLabel, type PublishedVersion } from "./publication";
 import { recurrenceColours } from "./recurrence-colours";
 
 export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTMLInputElement, theme: () => MapTheme) {
   const panel = root.querySelector<HTMLElement>("[data-recurrence-map-panel]")!;
   const metric = panel.querySelector<HTMLSelectElement>("select")!;
   const status = panel.querySelector<HTMLElement>("[data-recurrence-map-status]")!;
+  const key = panel.querySelectorAll<HTMLLIElement>("[data-recurrence-key] li");
   const zoomHint = panel.querySelector<HTMLElement>("[data-recurrence-map-zoom]")!;
   const centre = panel.querySelector<HTMLElement>("[data-recurrence-map-cell]")!;
   const layer = "recurrence";
   let url: string | null = null;
   let minZoom = 5;
   let request = 0;
+  let seasonCount: number | undefined;
 
   function colours(): ExpressionSpecification {
     const [empty, ...steps] = recurrenceColours;
@@ -26,6 +28,15 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
       map.setLayoutProperty(layer, "visibility", toggle.checked ? "visible" : "none");
     }
     zoomHint.hidden = !url || map.getZoom() >= minZoom;
+  }
+  function renderKey() {
+    const maximum = metric.value === "seasons" ? seasonCount : undefined;
+    key.forEach((item, index) => {
+      const { min, label } = recurrenceColours[index];
+      item.hidden = maximum !== undefined && min > maximum;
+      const end = Math.min(maximum ?? Infinity, (recurrenceColours[index + 1]?.min ?? Infinity) - 1);
+      item.lastElementChild!.textContent = maximum === undefined ? label : end > min ? `${min}–${end}` : String(min);
+    });
   }
   function clearGrid() {
     if (map.getLayer(layer)) map.removeLayer(layer);
@@ -44,7 +55,10 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
       : "Map centre · No eligible detections shown";
     centre.hidden = false;
   }
-  metric.addEventListener("change", render);
+  metric.addEventListener("change", () => {
+    renderKey();
+    render();
+  });
   map.on("zoomend", render);
   map.on("idle", showCentre);
 
@@ -69,8 +83,11 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
           url = data.tiles;
         }
       }
-      status.textContent = recurrenceYears(data.index.coverage) +
-        (data.index.coverage.first_year !== null && !url ? ". No eligible detections in the loaded archive." : ".");
+      const { coverage } = data.index;
+      seasonCount = coverage.seasons?.length;
+      status.textContent = recurrenceCoverageLabel(coverage) +
+        (coverage.first_year !== null && !url ? " No eligible detections in the loaded archive." : "");
+      renderKey();
       render();
     } catch {
       if (token === request) {
