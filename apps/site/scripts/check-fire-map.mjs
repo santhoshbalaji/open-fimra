@@ -19,10 +19,11 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
-      PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_IMAGERY_CROPS: optical },
+      PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_IMAGERY_CROPS: optical,
+      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -62,11 +63,16 @@ export async function checkPagesNotice(browser) {
     assert.equal(await page.locator("canvas").count(), 0);
     assert.deepEqual(published, []);
     assert.equal((await page.request.get(site.url + "fires/")).status(), 404, "Dossier defaults off");
-    for (const path of ["map/", "methods/", "season/"]) {
+    for (const path of ["map/", "methods/", "data/", "places/", "season/"]) {
       const response = await page.request.get(site.url + path);
-      assert.doesNotMatch(await response.text(), /data-recurrence-toggle|id="detection-recurrence"/);
+      assert.doesNotMatch(await response.text(), /data-recurrence-toggle|id="detection-recurrence"|data-outlook-toggle|id="fire-weather-outlook"/);
     }
     console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
+
+    await buildRootSite(dist, site.url + "published/");
+    const liveMarkup = await (await page.request.get(site.url + "map/")).text();
+    assert.match(liveMarkup, /data-fire-map/);
+    assert.doesNotMatch(liveMarkup, /<input[^>]+data-outlook-toggle/);
   } finally {
     await page?.close();
     if (site) await new Promise(resolve => site.server.close(resolve));
@@ -95,7 +101,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl, "", "1", "1", "1");
+    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1");
     await checkDelivery(browser, url, dataUrl);
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
@@ -154,6 +160,32 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       assert.ok(paths.some(path => /^o\/.*-id-index\.json$/.test(path)));
       assert.ok(paths.some(path => /^o\/.*-id\.json$/.test(path)));
       assert.ok(paths.every(path => !path.includes("/events/id/") && !path.endsWith("/manifest.json")));
+      assert.ok(!paths.some(path => /-fwi-.*\.pmtiles$/.test(path)), "The outlook waits for the toggle");
+      await page.goto(mapUrl + "?outlook=1&view=78.38,22.46,8");
+      await ready(page);
+      const outlook = page.locator("[data-outlook-panel]");
+      await outlook.getByText(/Model run .* IST · 0.5° model grid/).waitFor();
+      const valid = outlook.getByRole("combobox", { name: "Valid date (IST)" });
+      assert.equal(await valid.locator("option").count(), 3);
+      assert.equal(await outlook.getByRole("link", { name: "FSI Van Agni" }).getAttribute("href"),
+        "https://vanagniportal.fsiforestfire.gov.in/");
+      const nextDay = new Date(+fixtureTime + 86_400_000).toISOString().slice(0, 10);
+      const nextTile = page.waitForResponse(response => response.url().endsWith(`-fwi-${nextDay}.pmtiles`) && response.status() === 206);
+      await valid.selectOption({ index: 1 });
+      await nextTile;
+      await page.getByRole("checkbox", { name: "Fire weather outlook" }).press("Space");
+      assert.ok(!await outlook.isVisible());
+      for (const place of ["demo-state-999", "demo-state-999/demo-district-9999"]) {
+        await page.goto(url + "places/?place=" + place);
+        const region = page.locator("[data-regional-outlook]");
+        await region.getByText("Model-based regional summary").waitFor();
+        await region.getByRole("cell", { name: "19.4", exact: true }).first().waitFor();
+        assert.equal(await region.getByRole("link", { name: "Synthetic forecast credit" }).count(), 1);
+      }
+      await page.clock.setFixedTime(new Date(+fixtureTime + 2 * 86_400_000));
+      await page.goto(mapUrl + "?outlook=1");
+      await outlook.getByText("Outlook unavailable", { exact: true }).waitFor();
+
     } finally {
       await objectPage.context.close();
       mode = "live";

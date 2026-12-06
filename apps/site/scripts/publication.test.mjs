@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confidenceClass, initialLayers, openPublication, pointerUrl } from "../src/lib/fire-map/publication.ts";
+import { forecastDays, outlookExpiry } from "../src/lib/fire-map/outlook.ts";
 
 const page = "https://site.test/open-fimra/map/";
 const cutoff = "2026-04-14T00:15:00Z";
@@ -131,4 +132,14 @@ test("maps confidence and defers data beyond the actual initial byte limit", () 
     { overview: true, points: false });
   assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, overview_initial: false } }),
     { overview: false, points: false });
+});
+
+test("outlook drops elapsed IST dates and expires with the model run", () => {
+  const days = ["2026-04-13", "2026-04-14", "2026-04-15"].map(day => ({ valid_at: day + "T00:00:00Z" }));
+  const index = { days, expires_at: "2026-04-14T19:00:00Z" };
+  const now = Date.parse("2026-04-14T18:00:00Z");
+  assert.deepEqual(forecastDays(index, now), days.slice(1));
+  assert.equal(outlookExpiry(index, now), 30 * 60_000);
+  assert.deepEqual(forecastDays(index, now + 30 * 60_000), days.slice(2));
+  assert.deepEqual(forecastDays(index, Date.parse(index.expires_at)), []);
 });

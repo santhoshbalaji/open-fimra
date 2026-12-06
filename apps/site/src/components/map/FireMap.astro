@@ -2,13 +2,14 @@
 import BottomSheet from "./BottomSheet.astro";
 import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
+import OutlookLayer from "./OutlookLayer.astro";
 import RecurrenceLayer from "./RecurrenceLayer.astro";
 import SegmentedControl from "../ui/SegmentedControl.astro";
 import { blankMapNotice, fireMapNotice, sentinelCreditFallback } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
-import { recurrenceEnabled } from "../../lib/fire-map/config";
+import { outlookEnabled, recurrenceEnabled } from "../../lib/fire-map/config";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
@@ -34,6 +35,7 @@ const layers = [
           <summary>Layers</summary>
           <fieldset aria-label="Map layers">
             {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
+            {outlookEnabled && <OutlookLayer />}
             {recurrenceEnabled && <RecurrenceLayer />}
             <p class="map-meta">Detailed relief and tree cover fade in as you zoom in.</p>
           </fieldset>
@@ -166,6 +168,7 @@ const layers = [
   .fire-map .map-tools { z-index: 2; position: absolute; inset: 12px 12px auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding-inline-end: 62px; pointer-events: none; }
   .fire-map .map-tools > * { pointer-events: auto; }
   .fire-map .layer-menu { background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary); padding-inline: 12px; border-radius: var(--site-radius-control); max-width: min(290px, 100%); }
+  .fire-map .layer-menu:has([data-outlook-toggle]:checked) { max-height: 70dvh; overflow-y: auto; }
   .fire-map .layer-menu > summary { min-height: var(--site-touch); align-content: center; cursor: pointer; font-weight: 600; }
   .fire-map .layer-menu fieldset { border: 0; padding: 0 0 12px; margin: 0; min-width: 0; }
   .fire-map .map-boundaries { margin-block: 0 var(--space-12); }

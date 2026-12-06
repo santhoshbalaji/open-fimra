@@ -1,6 +1,6 @@
 ---
 import AtlasPage from "../../layouts/AtlasPage.astro";
-import { publication, recurrenceEnabled } from "../../lib/fire-map/config";
+import { outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
 import Recurrence from "./Recurrence.astro";
 import { pageHref } from "../../lib/pages";
 import type { Place } from "../../lib/portal/areas";
@@ -29,6 +29,13 @@ const description = place
     </header>
     <p class="portal-status" role="status" data-place-status>Published place data is unavailable.</p>
     <div class="portal-stack" data-place-content></div>
+    {outlookEnabled && <section class="portal-section" id="fire-weather-outlook" aria-labelledby="place-outlook-heading" data-regional-outlook hidden>
+      <h2 class="section-title" id="place-outlook-heading">Fire weather outlook</h2>
+      <p class="reference-note">Model-based regional summary</p>
+      <p class="portal-status" data-regional-outlook-status role="status">Loading outlook.</p>
+      <div data-regional-outlook-data></div>
+      <a href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook on the map</a>
+    </section>}
   </div>
   {recurrenceEnabled && district && <Recurrence districtCode={district.lgd_code} />}
 </AtlasPage>

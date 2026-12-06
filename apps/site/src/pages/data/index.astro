@@ -8,7 +8,7 @@ import SpecTable from "../../components/ui/SpecTable.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy } from "../../lib/credits";
-import { publication } from "../../lib/fire-map/config";
+import { outlookEnabled, publication } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
@@ -93,6 +93,11 @@ const fields: [string[], string][] = [
       </tr>)}
     </SpecTable>
   </AtlasSection>
+
+  {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
+    <p class="reference-note">The publication’s <code>outlook</code> index links to one PMTiles grid per valid day. Each cell carries a dimensionless Fire Weather Index value and class. Regional JSON summaries carry the state or district name, LGD code, area-weighted mean, class shares and coverage.</p>
+    <p>The index records the model run, issue, retrieval and valid times in UTC. Keep the source credit with reused grids and summaries. <Link href="#rights">Rights and credits</Link> · <Link href={pageHref("methods") + "#fire-weather-outlook"}>Outlook method</Link></p>
+  </AtlasSection>}
 
   <AtlasSection id="rights" title="Rights and credits">
     <p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p>

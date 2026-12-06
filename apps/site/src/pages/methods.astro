@@ -11,7 +11,7 @@ import SatellitePass from "../components/illustration/SatellitePass.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 import PublishedCounts from "../components/PublishedCounts.astro";
 import { blankMapNotice, wc } from "../lib/credits";
-import { publication, recurrenceEnabled } from "../lib/fire-map/config";
+import { outlookEnabled, publication, recurrenceEnabled } from "../lib/fire-map/config";
 import { publicSources, type Source } from "../lib/fire-map/publication";
 import { sourceLabels } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
@@ -130,6 +130,14 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
         <p>The 5 km grid keeps the map compact while showing local patterns. Calendar years use UTC. Fire seasons run from November through June in IST. A hotspot in July through October only contributes to the calendar year count.</p>
         <p>The counts use completed windows from the loaded archive. Suomi NPP records start in 2012, NOAA-20 in 2018 and NOAA-21 in 2023. Archive windows can cover part of a year. More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
         <p><Link href={pageHref("season") + "#detection-recurrence"}>See the satellite mix by year</Link> · <Link href={pageHref("data") + "#rights"}>Data licences and credits</Link></p>
+      </div>
+    </AtlasSection>}
+    {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
+      <div class="reference-card rule-card">
+        <p>The outlook uses NOAA CPC’s 0.5° GEFS ensemble mean for the Canadian Fire Weather Index (FWI). It displays the first three lead days to focus on short-range conditions. We select cells whose centres fall inside the country view mask and show their full footprints on the map.</p>
+        <p>We use the <Link href="https://gwis.jrc.ec.europa.eu/about-gwis/technical-background/fire-danger-forecast">GWIS global FWI classes</Link>. In order, the class breaks are 11.2, 21.3, 38, 50 and above 70. The fixed classes describe modeled fire weather and fuel dryness.</p>
+        <p>State and district means weight each cell by its overlapping area. Class shares use the part of the region with model values. Coverage is reported separately, and missing readings are left blank. Run time and valid dates are shown in IST. The outlook expires 60 hours after the model run.</p>
+        <p><Link href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook</Link> · <Link href={pageHref("data") + "#fire-weather-outlook"}>Outlook files and credits</Link></p>
       </div>
     </AtlasSection>}
     <AtlasSection id="limits" title="Limits of satellite observations">

@@ -696,5 +696,5 @@ The public agency demo runs on a separate stack with synthetic data. Merged in #
 | 5.1 | Publish area notices through ntfy and Atom/RSS after legal review. |
 | 5.2 | Use validated NOAA VIIRS Enterprise Cloud Mask evidence to split expected pass counts by sky condition. Merged in #160. |
 | 5.3 | Publish detection recurrence from the loaded VIIRS archive by equal-area grid cell and district. Report the satellite mix for each calendar year. |
-| 5.4 | Calibrate a fire-danger outlook locally using GFS. Check GWIS rights before use. |
+| 5.4 | Pilot a three-day fire weather outlook from CPC with a swappable source, grid tiles and regional summaries. Keep publication off pending wording review. Confirm GWIS live-layer rights and model run metadata before switching. |
 | 5.5 | Identify priority areas for preparedness and publish prevention briefs. |

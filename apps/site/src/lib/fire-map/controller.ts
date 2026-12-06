@@ -7,7 +7,8 @@ import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPaddin
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 import { feedIcons, feedLabels, feedState, newestObservation } from "./feed-status";
-import { recurrenceEnabled } from "./config";
+import { outlookEnabled, recurrenceEnabled } from "./config";
+import type { bindOutlook } from "./outlook-map";
 import type { bindRecurrence } from "./recurrence-map";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
@@ -111,6 +112,8 @@ export function startFireMap(root: HTMLElement) {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const theme = (): MapTheme => (document.documentElement.dataset.theme ?? (dark.matches ? "dark" : "light")) === "dark" ? "dark" : "light";
   const recurrenceToggle = recurrenceEnabled ? root.querySelector<HTMLInputElement>("[data-recurrence-toggle]") : null;
+  const outlookToggle = outlookEnabled ? root.querySelector<HTMLInputElement>("[data-outlook-toggle]") : null;
+  let outlook: Promise<ReturnType<typeof bindOutlook>> | undefined;
   let recurrence: Promise<ReturnType<typeof bindRecurrence>> | undefined;
   let state = readState(new URLSearchParams(location.search));
   let version: PublishedVersion | undefined;
@@ -129,6 +132,24 @@ export function startFireMap(root: HTMLElement) {
   let detailId = "";
   let loading = false;
   let settingView = false;
+
+  async function syncOutlook() {
+    if (!outlookToggle || !mapReady || !version) return;
+    if (outlookToggle.checked) {
+      outlook ??= import("./outlook-map").then(({ bindOutlook }) => bindOutlook(root, cartography!.map, outlookToggle));
+    }
+    if (outlook) {
+      const current = version;
+      try {
+        const layer = await outlook;
+        if (current === version) await layer.sync(current);
+      } catch {
+        outlook = undefined;
+        find("[data-outlook-panel]").hidden = !outlookToggle.checked;
+        find("[data-outlook-status]").textContent = "Outlook unavailable";
+      }
+    }
+  }
 
   async function syncRecurrence() {
     if (!recurrenceToggle || !mapReady || !version) return;
@@ -173,6 +194,7 @@ export function startFireMap(root: HTMLElement) {
       source: state.source,
       confidence: state.confidence,
       layers: layers.every(layer => state.layers.has(layer)) ? null : Array.from(state.layers).join(","),
+      ...(outlookToggle ? { outlook: outlookToggle.checked ? "1" : "" } : {}),
       ...(recurrenceToggle ? { recurrence: recurrenceToggle.checked ? "1" : "" } : {}),
       hotspot: state.id,
       view: state.camera ? `${state.camera.lng.toFixed(4)},${state.camera.lat.toFixed(4)},${state.camera.zoom.toFixed(2)}` : "",
@@ -447,6 +469,7 @@ export function startFireMap(root: HTMLElement) {
       syncView();
       root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
       void syncRecurrence();
+      void syncOutlook();
       void refresh();
     } catch {
       renderStatus("The interactive map needs WebGL. Use the hotspot list to browse observations.");
@@ -471,6 +494,7 @@ export function startFireMap(root: HTMLElement) {
         next.freshness().catch(() => undefined), next.rights().catch(() => undefined),
       ]);
       void syncRecurrence();
+      void syncOutlook();
       find("[data-map-cutoff]").replaceChildren("Map cutoff ", time(next.snapshot.map_as_of), ` · ${elapsed(next.snapshot.map_as_of)}`);
       detailId = "";
       form.hidden = false;
@@ -568,6 +592,8 @@ export function startFireMap(root: HTMLElement) {
   }
   addEventListener("popstate", () => {
     state = readState(new URLSearchParams(location.search));
+    if (outlookToggle) outlookToggle.checked = new URLSearchParams(location.search).get("outlook") === "1";
+    void syncOutlook();
     if (recurrenceToggle) recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";
     void syncRecurrence();
     settingView = true;
@@ -584,6 +610,14 @@ export function startFireMap(root: HTMLElement) {
       writeState(true);
       void syncRecurrence();
       void refresh();
+    });
+  }
+  if (outlookToggle) {
+    outlookToggle.checked = new URLSearchParams(location.search).get("outlook") === "1";
+    if (outlookToggle.checked) outlookToggle.closest("details")!.open = true;
+    outlookToggle.addEventListener("change", () => {
+      writeState(true);
+      void syncOutlook();
     });
   }
   const updateTheme = () => {

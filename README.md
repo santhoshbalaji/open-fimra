@@ -31,6 +31,11 @@ The full plan is in [PLAN.md](PLAN.md): modules, tech stack, deployment, roadmap
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start the development stack and the rules for changes, including the rule that all demo data is synthetic.
 
+## Public Fire Map operation
+
+See the [fire weather outlook runbook](services/geo-worker/README.md#fire-weather-outlook)
+for publication flags, freshness and source switching.
+
 ## Tech stack
 
 | Layer | Choice |
