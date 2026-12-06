@@ -13,6 +13,7 @@ export interface Place {
   url: string;
   state_lgd_code?: string;
   state_name?: string;
+  map_bounds?: [west: number, south: number, east: number, north: number];
 }
 export type RankedCount = [code: string, count: number];
 export interface Power {
@@ -20,6 +21,7 @@ export interface Power {
   with_frp: number;
   min_mw: number | null;
   max_mw: number | null;
+  median_mw?: number | null;
 }
 interface Counts {
   map_detections: number;
@@ -159,4 +161,12 @@ export async function collect<T, R>(items: readonly T[], read: (item: T) => Prom
     }
   }));
   return results;
+}
+
+export function displayPlace(name: string) {
+  return name.replace(/\p{L}+/gu, (word, offset: number) => {
+    const lower = word.toLocaleLowerCase("en-IN");
+    if (offset && ["and", "of", "the", "in"].includes(lower)) return lower;
+    return word === word.toUpperCase() || word === lower ? lower[0].toUpperCase() + lower.slice(1) : word;
+  });
 }

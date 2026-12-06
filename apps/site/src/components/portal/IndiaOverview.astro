@@ -1,4 +1,7 @@
 ---
+import PublicationPanel from "./PublicationPanel.astro";
+import { publication } from "../../lib/fire-map/config";
+import { pageHref } from "../../lib/pages";
 import SurfaceCard from "../ui/SurfaceCard.astro";
 import { asset } from "../../lib/paths";
 import placement from "../../assets/fire-map/etopo-placement.json";
@@ -12,29 +15,36 @@ const [[west, north], [east], [, south]] = placement;
 const x = (lon: number) => (lon - west) / (east - west) * 680;
 const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) - mercator(south)) * 680;
 ---
-<SurfaceCard as="figure" class="overview-card">
-  <figcaption class="chart-title">India overview</figcaption>
-  <p class="chart-note">Tree-cover hotspots in the last 24 hours</p>
-  <div class="overview-stage">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset={asset("fire-map/etopo-dark.webp")} />
-      <img src={asset("fire-map/etopo-light.webp")} data-overview-image alt="" width="680" height="680" />
-    </picture>
-    <svg viewBox="0 0 680 680" aria-hidden="true">
-      <g class="physical-labels">
-        {labels.map(([label, lon, lat]) => <text x={x(lon)} y={y(lat)} text-anchor="middle">{label}</text>)}
-      </g>
-      <g data-overview-symbols></g>
-    </svg>
+<SurfaceCard as="section" class="overview-card">
+  <div class="overview-caption">
+    <h2 class="chart-title">India overview</h2>
+    <p class="chart-note">Tree-cover hotspots in the last 24 hours</p>
+    <p class="chart-note">Physical relief from NOAA ETOPO. Clouds can hide heat from satellites.</p>
+    <a href={pageHref("map")}>Explore on Fire Map</a>
+    {publication && <PublicationPanel name="overview" loading="Loading hotspot locations…" error="Couldn’t load hotspot locations.">
+      <p class="chart-note" data-overview-status hidden></p>
+      <div data-overview-table></div>
+    </PublicationPanel>}
   </div>
-  <div class="overview-key chart-key">
-    <span>Hotspots per cluster</span>
-    {[["1–3", 1], ["4–9", 2], ["10–19", 3], ["20+", 4]].map(([label, band]) =>
-      <span><i data-band={band} aria-hidden="true"></i>{label}</span>)}
+  <div>
+    <div class="overview-stage">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset={asset("fire-map/etopo-dark.webp")} />
+        <img loading="lazy" src={asset("fire-map/etopo-light.webp")} data-overview-image alt="" width="680" height="680" />
+      </picture>
+      <svg viewBox="0 0 680 680" aria-hidden="true">
+        <g class="physical-labels">
+          {labels.map(([label, lon, lat]) => <text x={x(lon)} y={y(lat)} text-anchor="middle">{label}</text>)}
+        </g>
+        <g data-overview-symbols></g>
+      </svg>
+    </div>
+    <div class="overview-key chart-key">
+      <span>Hotspots per cluster</span>
+      {[["1–3", 1], ["4–9", 2], ["10–19", 3], ["20+", 4]].map(([label, band]) =>
+        <span><i data-band={band} aria-hidden="true"></i>{label}</span>)}
+    </div>
   </div>
-  <p class="chart-note">Physical relief from NOAA ETOPO. Cloud coverage is unknown.</p>
-  <p class="portal-status" role="status" data-overview-status>Hotspot locations are unavailable.</p>
-  <div data-overview-table></div>
 </SurfaceCard>
 
 <script>
@@ -44,6 +54,7 @@ const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) 
     function selectTheme() {
       if (!image) return;
       const theme = document.documentElement.dataset.theme;
+      image.dataset.basemapTheme = theme ?? "system";
       source.media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
     }
     selectTheme();
@@ -52,7 +63,17 @@ const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) 
 </script>
 
 <style>
-  .overview-stage { position: relative; isolation: isolate; aspect-ratio: 1; overflow: hidden; margin-block: var(--space-12); background: var(--map-canvas); border-radius: var(--site-radius-control); }
+  .overview-card { display: grid; gap: var(--space-16); }
+  .overview-caption { display: grid; align-content: start; gap: var(--space-8); }
+  .overview-caption a { justify-self: start; }
+  [data-basemap-theme="dark"] { filter: brightness(1.38) contrast(.91); }
+  @media (prefers-color-scheme: dark) {
+    [data-basemap-theme="system"] { filter: brightness(1.38) contrast(.91); }
+  }
+  @media (width >= 800px) {
+    .overview-card { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); }
+  }
+  .overview-stage { position: relative; isolation: isolate; aspect-ratio: 1; overflow: hidden; margin-block: 0 var(--space-12); background: var(--map-canvas); border-radius: var(--site-radius-control); }
   .overview-stage img, .overview-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .physical-labels { fill: var(--map-physical-label); stroke: var(--map-label-halo); stroke-width: 3.5; stroke-linejoin: round; paint-order: stroke fill; font: 600 17px var(--type-family); }
   .overview-card :global([data-band]) { --cluster: var(--map-density-1); }

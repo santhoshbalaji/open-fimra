@@ -4,14 +4,16 @@ import ChartTable from "./ChartTable.astro";
 import { densitySteps, densityThresholds } from "../../lib/map-symbols";
 import { formatCount } from "../../lib/numbers";
 
-interface Props {
+interface SampleProps {
   id: string;
   title: string;
   start: string;
   // A null cell represents an expected observation with unknown cloud coverage.
   counts: readonly (number | null)[];
 }
-const { id, title, start, counts } = Astro.props;
+type Props = (SampleProps & { live?: false }) | { live: true; title: string };
+const { live, title } = Astro.props;
+const { id, start, counts } = live ? { id: "", start: "2000-01-01", counts: [] } : Astro.props;
 const dateLabel = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
 const first = new Date(start);
@@ -34,7 +36,18 @@ const days = counts.map((count, index) => {
 const months = days.filter(({ date, week }, index) => index === 0 || date.getUTCDate() === 1 && week >= 2);
 const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
 ---
-<SurfaceCard as="figure">
+{live ? <SurfaceCard as="figure">
+  <figcaption class="chart-title">{title}</figcaption>
+  <p class="chart-note" data-calendar-note></p>
+  <div class="calendar-grid" data-calendar-months aria-hidden="true"></div>
+  <div class="chart-key">
+    <span><i class="date-swatch" data-level="0"></i>0</span>
+    {densitySteps.map((label, index) => <span><i class="date-swatch" data-level={index + 1}></i>{label}</span>)}
+    <span><i class="date-swatch" data-gap></i>Known source gap</span>
+    <span><i class="date-swatch" data-partial></i>Day in progress</span>
+  </div>
+  <div data-calendar-details></div>
+</SurfaceCard> : <SurfaceCard as="figure">
   <figcaption class="chart-title">{title}</figcaption>
   <p class="chart-note">Hotspots per day · India Standard Time</p>
   <div class="calendar-scroll" role="region" aria-label={`${title} chart`} tabindex="0">
@@ -62,9 +75,24 @@ const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
   <ChartTable caption={title} columns={["Day (IST)", "Hotspots"]} rows={days.map(({ date, count }) => [
     dateLabel.format(date), count === null ? "Cloud unknown" : formatCount(count),
   ])} />
-</SurfaceCard>
+</SurfaceCard>}
 
 <style>
+  .calendar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
+  .calendar-grid :global(.calendar-days) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-4); margin-block-start: var(--space-4); }
+  .date-swatch, .calendar-grid :global(.calendar-day) {
+    display: block; aspect-ratio: 1; border-radius: var(--radius-xs); border: var(--site-rule) solid var(--site-divider); background: var(--site-subtle);
+  }
+  .calendar-grid :global(.calendar-day) { max-block-size: var(--space-32); }
+  .date-swatch { inline-size: var(--space-16); }
+  .date-swatch[data-level="1"], .calendar-grid :global([data-level="1"]) { background-color: var(--map-density-1); }
+  .date-swatch[data-level="2"], .calendar-grid :global([data-level="2"]) { background-color: var(--map-density-2); }
+  .date-swatch[data-level="3"], .calendar-grid :global([data-level="3"]) { background-color: var(--map-density-3); }
+  .date-swatch[data-level="4"], .calendar-grid :global([data-level="4"]) { background-color: var(--map-density-4); }
+  .date-swatch[data-gap], .calendar-grid :global([data-gap]) {
+    background-image: repeating-linear-gradient(-45deg, transparent 0 2px, var(--site-boundary) 2px 3px, transparent 3px 5px);
+  }
+  .date-swatch[data-partial], .calendar-grid :global([data-partial]) { border: var(--site-rule) dashed var(--site-boundary); }
   .calendar-scroll { overflow-x: auto; }
   .calendar-scroll svg { display: block; max-inline-size: none; }
   .swatch { inline-size: 13px; block-size: 13px; border: var(--site-rule) solid var(--site-boundary); background: var(--swatch); }

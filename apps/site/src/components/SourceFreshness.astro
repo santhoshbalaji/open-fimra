@@ -1,28 +1,39 @@
 ---
+import AsyncState from "./ui/AsyncState.astro";
 import Freshness from "./ui/Freshness.astro";
 import { sourceLabels } from "../lib/map-symbols";
 import { publicSources, type Source } from "../lib/fire-map/publication";
 import { publication } from "../lib/fire-map/config";
-interface Props { liveOnly?: boolean; showPoll?: boolean }
-const { liveOnly = false, showPoll = false } = Astro.props;
+interface Props { liveOnly?: boolean; showPoll?: boolean; compact?: boolean }
+const { liveOnly = false, showPoll = false, compact = false } = Astro.props;
 ---
-<div data-source-freshness={publication}>
+<div data-source-freshness={publication} data-compact-feeds={compact || undefined}>
+  {compact && publication && <AsyncState state="loading" description="Loading feed status…" />}
+  {compact && !publication && <p class="chart-note">Live feed status is not configured for this preview.</p>}
+  <div data-feed-rows hidden={compact}>
   {(Object.keys(publicSources) as Source[]).map(source =>
-    <Freshness source={sourceLabels[publicSources[source]]} state="unavailable" liveSource={source} {showPoll} />
+    <Freshness source={sourceLabels[publicSources[source]]} state="unavailable" liveSource={source} {showPoll} {compact} />
   )}
   {!liveOnly && <>
     <Freshness source="Suomi NPP" state="retired" detail="2 Nov 2026 · Past observations remain in the archive." />
     <Freshness source="Terra" state="retired" detail="1 Dec 2026 · Past observations remain in the archive." />
   </>}
+  </div>
+  {compact && <AsyncState state="error" description="Couldn’t load satellite feed status." hidden />}
 </div>
 
 <script>
+  import { elapsed } from "../lib/portal/panels";
   import { setStatusTone } from "./ui/icons";
   import { feedIcon, feedTone, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../lib/fire-map/feed-status";
   import { pagePublication, type Source } from "../lib/fire-map/publication";
   import { snapshotLabel } from "../lib/timestamps";
 
   async function showFreshness(panel: HTMLElement, endpoint: string) {
+    const loading = panel.querySelector<HTMLElement>("[data-async=loading]");
+    const error = panel.querySelector<HTMLElement>("[data-async=error]");
+    if (loading) loading.hidden = false;
+    if (error) error.hidden = true;
     try {
       const version = await pagePublication(endpoint);
       const { feeds, enabled_sources: enabled } = await version.freshness();
@@ -42,17 +53,24 @@ const { liveOnly = false, showPoll = false } = Astro.props;
           if (!line || !date) continue;
           const time = line.querySelector("time")!;
           time.dateTime = date;
-          time.textContent = snapshotLabel(date);
+          time.textContent = panel.dataset.compactFeeds ? elapsed(date) : snapshotLabel(date);
+          if (panel.dataset.compactFeeds) time.title = snapshotLabel(date);
           line.hidden = false;
         }
       }
+      panel.querySelector<HTMLElement>("[data-feed-rows]")!.hidden = false;
     } catch {
-      // The static rows already show that live status is unavailable.
+      if (error) error.hidden = false;
+    } finally {
+      if (loading) loading.hidden = true;
     }
   }
 
   for (const panel of document.querySelectorAll<HTMLElement>("[data-source-freshness]")) {
     const endpoint = panel.dataset.sourceFreshness;
-    if (endpoint) void showFreshness(panel, endpoint);
+    if (endpoint) {
+      panel.querySelector("[data-async-retry]")?.addEventListener("click", () => void showFreshness(panel, endpoint));
+      void showFreshness(panel, endpoint);
+    }
   }
 </script>

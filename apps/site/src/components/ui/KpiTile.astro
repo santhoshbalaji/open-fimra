@@ -2,31 +2,35 @@
 import SurfaceCard from "./SurfaceCard.astro";
 import ChartTable from "../data/ChartTable.astro";
 import { formatCount } from "../../lib/numbers";
+import { sparkPoints } from "./spark";
 
 interface Props {
   label: string;
-  value: number;
-  scope: string;
+  value?: number;
+  scope?: string;
   trend?: readonly { period: string; count: number }[];
+  trendLabel?: string;
+  live?: boolean;
 }
-const { label, value, scope, trend = [] } = Astro.props;
-const maximum = Math.max(1, ...trend.map(point => point.count));
-const points = trend.map(({ count }, index) => [4 + 64 * index / Math.max(1, trend.length - 1), 22 - 18 * count / maximum]);
+const { label, value, scope, trend = [], trendLabel, live } = Astro.props;
+const points = sparkPoints(trend.map(point => point.count));
 const last = points.at(-1);
 ---
-<SurfaceCard as="figure">
-  <div class="tile">
-    <div><figcaption class="chart-note">{label}</figcaption><p class="kpi-number">{formatCount(value)}</p><p class="chart-note">{scope}</p></div>
-    {last && <svg width="72" height="26" viewBox="0 0 72 26" aria-hidden="true">
-      <path d="M0 22H72" stroke="var(--site-divider)" />
-      <polyline points={points.map(point => point.join(",")).join(" ")} fill="none" stroke="currentColor" stroke-width="2" />
-      <circle cx={last[0]} cy={last[1]} r="2.5" fill="currentColor" />
-    </svg>}
-  </div>
+<SurfaceCard as="figure" class="kpi-tile">
+  <figcaption class="chart-note" data-kpi-label>{label}</figcaption>
+  <p class="kpi-number" data-kpi-value>{value === undefined ? "—" : formatCount(value)}</p>
+  <p class="chart-note" data-kpi-scope hidden={!scope}>{scope}</p>
+  {(live || last) && <svg class="trend" width="200" height="36" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true" data-empty={!last || undefined} data-kpi-trend>
+    <path d="M0 32H200" class="chart-gridline" vector-effect="non-scaling-stroke" />
+    <polyline points={points.map(point => point.join(",")).join(" ")} fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
+  </svg>}
+  {(live || trendLabel) && <p class="chart-note" data-kpi-caption hidden={!trendLabel}>{trendLabel}</p>}
+  {live && <div data-kpi-table></div>}
   {trend.length > 0 && <ChartTable caption={`${label} trend`} columns={["Period", label]} rows={trend.map(({ period, count }) => [period, formatCount(count)])} />}
 </SurfaceCard>
 
 <style>
-  .tile { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); }
-  svg { color: var(--site-accent); flex: none; }
+  .kpi-tile { display: flex; flex-direction: column; gap: var(--space-4); }
+  .trend[data-empty] { display: none; }
+  .trend { display: block; width: 100%; color: var(--site-accent); margin-block-start: auto; }
 </style>
