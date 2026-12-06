@@ -37,6 +37,7 @@ from publication_formats import (
     monthly,
 )
 from publication_objects import ObjectStore, Retirement, snapshot_file
+from publication_ogc import DEFAULT_URL as OGC_URL, LAYOUT as OGC_LAYOUT, promote_ogc, prune_bundles, publication_url, write_ogc
 from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
@@ -264,11 +265,13 @@ def prune(root, latest, keep, crops=None):
     expired = set(retirement.expired("versions", (name for name, path in snapshots.items() if path not in retained)))
     survivors = [path for name, path in snapshots.items() if name not in expired]
     paths = set()
+    ogc_bundles = set()
     feed_objects, event_catalogues = retained_feed(root)
     for version in survivors:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
         paths.update(state["months"].values())
+        ogc_bundles.update(state.get("ogc_bundles", ()))
         if "event_catalogue" in state:
             event_catalogues.add(state["event_catalogue"])
     expired_events = retirement.expired("events", (
@@ -281,8 +284,12 @@ def prune(root, latest, keep, crops=None):
                 (versions / name).rename(Path(trash) / name)
             sync(versions)
 
+    ogc_bundles = prune_bundles(root, retirement, ogc_bundles)
+
     def references():
         live = set()
+        for bundle in ogc_bundles:
+            live.update(read_json(versions / bundle / ".objects.json"))
         for version in survivors:
             live.update(info["path"] for info in read_json(version / "manifest.json")["files"].values()
                         if "path" in info)
@@ -338,7 +345,9 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
-            events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE):
+            events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE, ogc_url=None):
+    if ogc_url is not None:
+        ogc_url = publication_url(ogc_url)
     with publisher_lock(root), db.transaction(), ExitStack() as stack:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
@@ -405,6 +414,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
             "recurrence_inputs": digest([RECURRENCE_SCHEMA, recurrence, places]),
         }
+        if ogc_url:
+            state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
         sentinel_years.update(int(year) for (year,) in area_cache.execute(
             "SELECT DISTINCT substr(utc_day, 1, 4) FROM daily WHERE family = 'slstr'"))
@@ -428,6 +439,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
+            promote_ogc(root, previous, ogc_url is not None)
             promote_feed(root, feed_release)
             prune(root, previous, keep, crops)
             if publish_events:
@@ -474,6 +486,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 changes = write_changes(scratch, previous, old_downloads, downloads)
                 output.put("freshness.json", 100_000, feeds)
                 output.put("rights.json", 100_000, snapshot_rights)
+                if ogc_url:
+                    state_data["ogc_bundles"] = write_ogc(
+                        stage, root, ogc_url, data_cutoff, days, snapshot_rights,
+                        output.files["rights.json"]["path"], state_data.get("event_catalogue"), cutoff, event_scope,
+                    )
                 output.move(changes["file"], scratch / changes["file"])
                 if publish_events:
                     if retain_map and AGENCY_POINTS in previous_files:
@@ -534,6 +551,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["agency_observations_sha256"] = files[AGENCY_POINTS]["sha256"]
         else:
             event_pointer_alias(root, False)
+        if ogc_url:
+            pointer["ogc"] = "ogc"
         temporary_pointer = root / ".latest.json"
         write_json(temporary_pointer, pointer)
         sync(temporary_pointer)
@@ -551,6 +570,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         sync(root)
         if publish_events:
             event_pointer_alias(root, True)
+        promote_ogc(root, version, ogc_url is not None)
         promote_feed(root, feed_release)
         prune(root, version, keep, crops)
         if publish_events:
@@ -624,6 +644,7 @@ def main():
     enabled_sources = configured_sources()
     admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
     publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
+    ogc_url = os.environ.get("FIMRA_PUBLISH_OGC_URL", OGC_URL) if os.environ.get("FIMRA_PUBLISH_OGC", "0") == "1" else None
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
@@ -651,7 +672,7 @@ def main():
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
                                   enabled_sources=enabled_sources, admin_source_version=admin_source_version,
                                   publish_events=publish_events, crop_options=crop_options,
-                                  events_per_cycle=events_per_cycle, event_scope=event_scope)
+                                  events_per_cycle=events_per_cycle, event_scope=event_scope, ogc_url=ogc_url)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])

@@ -455,6 +455,8 @@ async function checkReferencePages(portalUrl, pointer) {
         if (referenceCaptures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`, referenceCaptures);
 
         if (route === "data") {
+          const gis = page.getByRole("region", { name: "Add Fire Map data to GIS" });
+          assert.equal(await gis.getByRole("link").getAttribute("href"), "https://data.fimra.cloud/published/ogc");
           const snapshot = page.getByRole("link", { name: "Last 24 hours (GeoJSON)" });
           assert.ok((await snapshot.getAttribute("href")).endsWith(pointer.points_24h));
           assert.match(await snapshot.locator("..").innerText(), /KB gzip/);

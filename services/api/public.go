@@ -27,6 +27,29 @@ func publicationObjectName(name string) string {
 	return parts[3]
 }
 
+// Map the extensionless OGC resources to their prebuilt files. Query
+// parameters play no part in selecting the file.
+func ogcPublicationFile(name string) string {
+	switch name {
+	case "ogc":
+		return "ogc/index.json"
+	case "ogc/api", "ogc/conformance", "ogc/collections":
+		return name + ".json"
+	}
+	if resource, ok := strings.CutPrefix(name, "ogc/collections/"); ok {
+		parts := strings.Split(resource, "/")
+		switch {
+		case len(parts) == 1 && path.Ext(name) == "":
+			return name + ".json"
+		case len(parts) == 2 && parts[1] == "items":
+			return name + ".geojson"
+		case len(parts) == 3 && parts[1] == "items" && path.Ext(name) == "":
+			return name + ".geojson"
+		}
+	}
+	return name
+}
+
 func checkPublicDatabase(ctx context.Context, db rowQuerier) error {
 	var hasWorkspaces bool
 	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM workspaces)").Scan(&hasWorkspaces); err != nil {
@@ -61,10 +84,15 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
 		name := chi.URLParam(r, "*")
+		if name == "ogc/" {
+			name = "ogc"
+		}
 		if name == "." || !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
 			http.NotFound(w, r)
 			return
 		}
+		name = ogcPublicationFile(name)
+		ogc := strings.HasPrefix(name, "ogc/")
 		filename := path.Base(name)
 		object := publicationObjectName(name)
 		if strings.HasPrefix(name, "o/") {
@@ -123,6 +151,9 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		switch {
 		case object != "" || strings.HasPrefix(name, "v/") && strings.Contains(name[2:], "/"):
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		case ogc:
+			h.Set("Cache-Control", "public, max-age=60, stale-while-revalidate=30, stale-if-error=300")
+			modified = time.Time{}
 		case path.Base(name) == "latest.json":
 			digest := sha256.New()
 			if _, err := io.Copy(digest, file); err != nil {
@@ -142,6 +173,12 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		}
 		h.Set("ETag", etag)
 		switch strings.ToLower(path.Ext(name)) {
+		case ".json":
+			if name == "ogc/api.json" {
+				h.Set("Content-Type", "application/vnd.oai.openapi+json;version=3.0")
+			} else if ogc {
+				h.Set("Content-Type", "application/json")
+			}
 		case ".atom":
 			h.Set("Content-Type", "application/atom+xml; charset=utf-8")
 		case ".csv":
