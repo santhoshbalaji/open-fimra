@@ -1,134 +1,170 @@
 ---
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
 import Icon from "../ui/Icon.astro";
+import Link from "../ui/Link.astro";
+import SegmentedControl from "../ui/SegmentedControl.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import Toggle from "../ui/Toggle.astro";
 import BottomSheet from "./BottomSheet.astro";
 import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
 import OutlookLayer from "./OutlookLayer.astro";
 import RecurrenceLayer from "./RecurrenceLayer.astro";
-import SegmentedControl from "../ui/SegmentedControl.astro";
 import { blankMapNotice, fireMapNotice, sentinelCreditFallback } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
 import { outlookEnabled, recurrenceEnabled } from "../../lib/fire-map/config";
+import "./fire-map.css";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
 const layers = [
+  ["tree", treeLayerLabel],
   ["density", "Hotspot density"],
   ["hotspots", "Tree-cover hotspots"],
   ["hillshade", "Hillshade"],
-  ["tree", treeLayerLabel],
 ];
 ---
 <div class="fire-map" data-fire-map data-endpoint={endpoint}>
   <div class="map-title">
     <h1>Fire Map</h1>
-    <p data-map-cutoff class="cutoff"></p>
-    <details class="feed-details" data-map-feed-details hidden>
-      <summary><span data-feed-summary></span></summary>
-      <ul class="feed-strip" aria-label="Source freshness" data-map-feeds></ul>
+    <p class="cutoff"><span class="cutoff-prefix">Data as of </span><time data-map-cutoff>Loading data</time></p>
+    <details class="map-feed-details" data-map-feed-details>
+      <summary>
+        <StatusPill label="Checking feeds" />
+        <span class="map-feed-link">Feed details</span>
+      </summary>
+      <div class="map-float map-feed-panel">
+        <p class="map-meta" data-feed-newest hidden></p>
+        <p class="map-meta" data-feed-loading>Checking source freshness.</p>
+        <ul aria-label="Source freshness" data-map-feeds></ul>
+        <a href={pageHref("data")}>Data and credits</a>
+      </div>
     </details>
-    <a href={pageHref("data")}>Data &amp; credits</a>
+    <a class="map-data-link" href={pageHref("data")}>Data and credits</a>
+    <aside class="map-independence" aria-label="Public safety notice" data-public-notice>
+      <span class="map-independence-full">Not an official government service.</span>
+      <span class="map-independence-short" aria-hidden="true">Not official ·</span>
+      <a href="tel:112" aria-label="112">112</a>
+    </aside>
   </div>
   <div class="workspace">
-    <section class="map-stage" aria-label="Fire Map viewer">
-      <div class="map-surface" data-map-surface></div>
-      <div class="map-tools" data-map-tools hidden>
-        <details class="layer-menu" name="fire-map-tools">
-          <summary>Layers</summary>
-          <div class="layer-options">
-          <SegmentedControl name="hexagons" label="Hexagons count" value="tree"
-            options={[{ value: "tree", label: "Tree cover only" }, { value: "all", label: "All land" }]} />
-          <p class="map-meta">All land includes detections outside tree cover. The list shows tree-cover hotspots and excludes known fixed heat sites.</p>
-          <fieldset aria-label="Map layers">
-            {layers.map(([value, label]) => <label><input type="checkbox" name="layer" {value} checked />{label}</label>)}
-            {outlookEnabled && <OutlookLayer />}
-            {recurrenceEnabled && <RecurrenceLayer />}
-            <p class="map-meta">Detailed relief and tree cover fade in as you zoom in.</p>
-          </fieldset>
-          <p class="map-meta map-boundaries">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
-          </div>
-        </details>
-        <div class="map-legend"><Legend name="fire-map-tools" open={false} show={["density", "source", "age", "confidence"]} /></div>
-        <div class="zoom-controls" aria-label="Map navigation" role="group">
-          <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-          <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
-          <button type="button" data-zoom="india">India</button>
+    <aside class="results-sheet" aria-label="Hotspot list" data-results-sheet>
+      <BottomSheet id="fire-map-results" headingLevel={2} title="Hotspot list" initial="half" variant="rail">
+        <Fragment slot="header">
+          <h2 class="map-list-count"><strong data-list-count>Hotspot list</strong><span data-list-scope></span></h2>
+          <p class="map-meta" data-list-caption></p>
+        </Fragment>
+        <div data-phone-list-caption></div>
+        <div class="map-list-sort" role="group" aria-label="Sort hotspots">
+          <span>Sort:</span>
+          <Button variant="quiet" data-sort="newest" aria-pressed="true">Newest</Button>
+          <Button variant="quiet" data-sort="hottest" aria-pressed="false">Hottest</Button>
+          <Button variant="quiet" data-sort="district" aria-pressed="false">By district</Button>
         </div>
-      </div>
-      <div class="map-status" aria-live="polite">
         <MapState state="loading" />
         <MapState state="empty" hidden />
-        <MapState state="delayed" hidden />
         <MapState state="no-results" hidden />
         <MapState state="error" hidden />
-        <p class="map-meta map-render-status" data-map-render-status hidden></p>
+        <Button variant="quiet" data-load-layers hidden>Load the tree-cover hotspot list</Button>
+        <ol data-map-results aria-label="Tree-cover hotspots"></ol>
+        <Button variant="quiet" data-more-results hidden>Load more tree-cover hotspots</Button>
+        <details class="region-summary" data-region-summary hidden>
+          <summary>State and district counts in view</summary>
+          <ul></ul>
+        </details>
+      </BottomSheet>
+    </aside>
+    <section class="map-stage" aria-label="Fire Map viewer">
+      <div class="map-surface" data-map-surface></div>
+      <div class="map-shimmer" data-map-shimmer aria-hidden="true"></div>
+      <div class="map-toolset" data-map-tools hidden>
+        <Button class="map-layer-trigger map-float" data-panel="layers" aria-expanded="false" aria-controls="fire-map-layers">Layers</Button>
+        <section class="map-layer-panel map-float" id="fire-map-layers" aria-labelledby="fire-map-layers-title" hidden>
+          <header class="map-panel-heading">
+            <h2 id="fire-map-layers-title">Layers</h2>
+            <Button variant="quiet" data-close-panel="layers" aria-label="Close layers"><Icon name="close" /></Button>
+          </header>
+          <SegmentedControl name="hexagons" label="Hexagons count" value="tree" solid
+            options={[{ value: "tree", label: "Tree cover only" }, { value: "all", label: "All land" }]} />
+          <p class="map-meta">All land includes detections on cropland, open ground and in towns. The list keeps hotspots where ESA WorldCover maps at least half the pixel as tree cover and excludes known fixed heat sites.</p>
+          <div class="map-layer-switches" role="group" aria-label="Map layers">
+            {layers.map(([value, label]) => <Toggle name="layer" {value} {label} align="end" checked />)}
+            {recurrenceEnabled && <RecurrenceLayer />}
+            {outlookEnabled && <OutlookLayer />}
+          </div>
+          <div data-phone-legend></div>
+          <details class="map-boundaries">
+            <summary>About the basemap</summary>
+            <p class="map-meta">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
+          </details>
+          <Button class="map-phone-reset" variant="quiet" data-zoom="india">Reset to India</Button>
+        </section>
+        <div class="zoom-controls map-float" aria-label="Map navigation" role="group">
+          <Button data-zoom="in" aria-label="Zoom in">+</Button>
+          <Button data-zoom="out" aria-label="Zoom out">−</Button>
+          <Button data-zoom="india" aria-label="Reset to India">India</Button>
+        </div>
+      </div>
+      <p class="map-render-status map-float" role="status" data-map-render-status hidden></p>
+      <div class="map-freshness">
+        <MapState state="delayed" hidden />
+      </div>
+      <section class="inspector map-float" data-map-detail aria-labelledby="map-inspector-title" hidden>
+        <header class="map-panel-heading">
+          <h2 id="map-inspector-title">Selected hotspot</h2>
+          <Button variant="quiet" data-clear-selection aria-label="Clear selected hotspot"><Icon name="close" /></Button>
+        </header>
+        <div data-detail-content></div>
+      </section>
+      <template data-detection-pill><StatusPill label="Satellite detection · not confirmed" /></template>
+      <template data-place-action><Link variant="primary" href={pageHref("places")}>District page</Link></template>
+      <template data-fire-action><Link variant="secondary" href={pageHref("dossier")}>Fire page</Link></template>
+      <div class="map-timebar map-float" data-map-filters hidden>
+        <SegmentedControl name="window" label="Time window" value="24" compact solid
+          options={[{ value: "24", label: "24 h" }, { value: "168", label: "7 days" }]} />
+        <div class="map-scrubber" data-map-scrubber>
+          <label for="fire-map-age">Showing hotspots from the last</label>
+          <output for="fire-map-age" data-map-age aria-live="off">24 hours</output>
+          <input type="range" min="0" max="1" value="1" aria-valuetext="24 hours" name="age" id="fire-map-age" />
+        </div>
+        <Button class="map-filter-trigger" data-panel="filters" aria-expanded="false" aria-controls="fire-map-filters">
+          Filters<span data-filter-summary></span>
+        </Button>
+        <div class="map-legend" data-desktop-legend><Legend title="Legend" open={false} show={["density", "source", "age", "confidence"]} /></div>
+        <section class="map-filter-panel map-float" id="fire-map-filters" aria-labelledby="fire-map-filter-title" hidden>
+          <header class="map-panel-heading">
+            <h2 id="fire-map-filter-title">Filters</h2>
+            <Button variant="quiet" data-close-panel="filters" aria-label="Close filters"><Icon name="close" /></Button>
+          </header>
+          <div data-phone-scrub></div>
+          <Field kind="select" id="map-source" name="source" label="Source"
+            options={[{ value: "", label: "All sources" }, ...Object.entries(publicSources).map(([value, symbol]) => ({ value, label: sourceLabels[symbol] }))]} />
+          <Field kind="select" id="map-confidence" name="confidence" label="Hotspot confidence"
+            options={[{ value: "", label: "All confidence levels" }, { value: "high", label: "High" }, { value: "nominal", label: "Nominal" }, { value: "low", label: "Low" }]} />
+          <p class="map-meta">Confidence is the data provider's rating of how likely the heat is a fire. It filters tree-cover hotspots. All-land hexagons use every confidence level.</p>
+        </section>
       </div>
       <div class="map-foot">
-        <div class="map-scale">
-          <span data-map-view></span>
-          <span data-map-mode></span>
-        </div>
-        <p>Natural Earth · ETOPO · Copernicus DEM · WorldCover</p>
+        <span data-map-view></span>
+        <span data-map-mode></span>
+        <span>Natural Earth · ETOPO · Copernicus DEM · WorldCover</span>
       </div>
     </section>
-    <div class="results-sheet">
-      <BottomSheet id="fire-map-results" headingLevel={2} title="Hotspot list">
-        <div class="results-content">
-          <p class="map-meta" role="status" data-list-count></p>
-          <p class="map-meta list-empty" data-list-empty hidden>Zoom out or change the time window to see more observations.</p>
-          <section class="inspector" data-map-detail aria-label="Selected hotspot" hidden>
-            <div class="inspector-heading">
-              <h2>Selected hotspot</h2>
-              <button type="button" data-clear-selection aria-label="Clear selected hotspot"><Icon name="close" /></button>
-            </div>
-            <div data-detail-content></div>
-          </section>
-          <ol data-map-results aria-label="Tree-cover hotspots"></ol>
-          <button type="button" data-more-results hidden>Show more hotspots</button>
-          <details class="region-summary" data-region-summary hidden>
-            <summary>State and district tree-cover counts in view</summary>
-            <ul></ul>
-          </details>
-        </div>
-      </BottomSheet>
-    </div>
   </div>
-  <form class="map-filters" data-map-filters hidden>
-    <SegmentedControl name="window" label="Time window" value="24"
-      options={[{ value: "24", label: "24 h" }, { value: "168", label: "7 d" }]} />
-    <div class="scrub-label">
-      <label for="fire-map-age">Oldest observation</label>
-      <div class="scrub-control">
-        <input type="range" min="0" max="1" value="1" aria-valuetext="24 hours" name="age" id="fire-map-age" />
-        <output for="fire-map-age" data-map-age>24 h</output>
-      </div>
-    </div>
-    <label><span>Source</span>
-      <select name="source" aria-label="Source">
-        <option value="">All sources</option>
-        {Object.entries(publicSources).map(([id, symbol]) => <option value={id}>{sourceLabels[symbol]}</option>)}
-      </select>
-    </label>
-    <label><span>Hotspot confidence</span>
-      <select name="confidence" aria-label="Hotspot confidence">
-        <option value="">All confidence levels</option><option value="high">High</option>
-        <option value="nominal">Nominal</option><option value="low">Low or unknown</option>
-      </select>
-    </label>
-    <button type="button" data-load-layers hidden>Load additional observations</button>
-  </form>
   <div class="map-notices">
-    <p data-map-notice>{fireMapNotice}</p>
-    <p>{blankMapNotice}</p>
+    <p data-map-notice>{fireMapNotice} {blankMapNotice} <span class="map-phone-independence">Not an official government service.</span></p>
     <details data-map-rights>
       <summary>Observation rights</summary>
-      <ul><li>{sentinelCreditFallback}</li></ul>
-      <a href={pageHref("data") + "#rights"}>Data licences and credits</a>
+      <div class="map-float map-rights-panel">
+        <ul><li>{sentinelCreditFallback}</li></ul>
+        <a href={pageHref("data") + "#rights"}>Data licences and credits</a>
+      </div>
     </details>
   </div>
-  <noscript><style>.fire-map [data-map-state="loading"]{display:none}</style>
+  <noscript><style>.fire-map :is([data-map-state="loading"], [data-map-shimmer]){display:none}</style>
     <p class="map-noscript">The live map and list need JavaScript. <a href={pageHref("data")}>Find published files on the data page.</a></p>
   </noscript>
 </div>
@@ -136,157 +172,5 @@ const layers = [
 <script>
   import { startFireMap } from "../../lib/fire-map/controller";
   const root = document.querySelector<HTMLElement>("[data-fire-map]");
-  if (root) {
-    startFireMap(root);
-    const chrome = [...document.querySelectorAll(".official-strip, .site-header")];
-    function measureChrome() {
-      root!.style.setProperty("--map-chrome-height", `${chrome.reduce((height, item) => height + item.getBoundingClientRect().height, 0)}px`);
-    }
-    const observer = new ResizeObserver(measureChrome);
-    chrome.forEach(item => observer.observe(item));
-    measureChrome();
-  }
+  if (root) startFireMap(root);
 </script>
-
-<style is:global>
-  .fire-main { --map-chrome: var(--site-surface); }
-  .fire-map {
-    --map-chrome-height: 100px;
-    display: grid;
-    grid-template-rows: auto minmax(360px, 1fr) auto auto;
-    min-block-size: calc(100svh - var(--map-chrome-height));
-    color: var(--site-ink); background: var(--map-chrome);
-    font-size: var(--type-control-size);
-  }
-  .fire-map .map-title, .fire-map .map-notices { border-bottom: var(--site-rule) solid var(--site-divider); }
-  .fire-map .map-title {
-    grid-row: 1;
-    display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-16);
-    padding-inline: var(--space-16); min-height: var(--site-touch);
-  }
-  .fire-map h1 { font-size: var(--type-subhead-size); margin: 0; letter-spacing: -.025em; }
-  .fire-map .map-title a { margin-inline-start: auto; }
-  .fire-map .map-meta, .fire-map .cutoff { color: var(--site-secondary); font-size: var(--type-meta-size); }
-  .fire-map .feed-details { position: relative; }
-  .fire-map .feed-details summary { cursor: pointer; color: var(--site-accent); }
-  .fire-map .feed-strip {
-    position: absolute;
-    inset: 100% auto auto 0;
-    z-index: 4;
-    inline-size: min(19rem, calc(100vw - 2 * var(--grid-margin)));
-    background: var(--site-raised);
-    border: var(--site-rule) solid var(--site-divider);
-    border-radius: var(--radius-md);
-    box-shadow: var(--site-shadow-float);
-    list-style: none; margin: 0; padding: var(--space-4) var(--space-16);
-    display: grid; gap: var(--space-8);
-    font-size: var(--type-meta-size); color: var(--site-secondary);
-  }
-  .fire-map .feed-strip li { display: flex; align-items: center; gap: var(--space-4); }
-  .fire-map .feed-strip strong { color: var(--site-ink); }
-  .fire-map [data-status=delayed] { color: var(--site-warning-ink); }
-  .fire-map .feed-strip time { font-variant-numeric: tabular-nums; }
-  .fire-map .workspace { grid-row: 2; display: grid; grid-template-columns: minmax(255px, 23vw) minmax(0, 1fr); min-height: 0; position: relative; }
-  .fire-map .map-stage {
-    grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; position: relative;
-    display: grid; grid-template-rows: minmax(0, 1fr) auto;
-    isolation: isolate; background: var(--map-canvas);
-  }
-  .fire-map .map-surface { position: relative; grid-row: 1; }
-  .fire-map .map-tools { z-index: 2; position: absolute; inset: var(--space-12) var(--space-12) var(--space-48); align-content: flex-start; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding-inline-end: 62px; pointer-events: none; }
-  .fire-map .map-tools > * { pointer-events: auto; }
-  .fire-map .layer-menu { background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary); padding-inline: 12px; border-radius: var(--radius-md); max-width: min(320px, 100%); box-shadow: var(--site-shadow-float); }
-  .fire-map .layer-menu[open], .fire-map .map-legend:has(details[open]) { max-block-size: 100%; overflow: auto; }
-  .fire-map .layer-options { padding-block-end: var(--space-8); }
-  .fire-map .layer-menu > summary { min-height: var(--site-touch); align-content: center; cursor: pointer; font-weight: 600; }
-  .fire-map .layer-menu fieldset { border: 0; padding: 0 0 12px; margin: 0; min-width: 0; }
-  .fire-map .map-boundaries { margin-block: 0 var(--space-12); }
-  .fire-map .layer-menu fieldset[aria-label="Map layers"] > label { display: flex; align-items: center; gap: var(--space-8); min-height: var(--site-touch); }
-  .fire-map .map-legend { max-width: min(290px, 100%); }
-  .fire-map .map-legend details { border-color: var(--site-boundary); }
-  .fire-map .zoom-controls { position: absolute; inset-inline-end: 0; display: grid; }
-  .fire-map button {
-    background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary);
-    border-radius: var(--site-radius-control); padding-inline: var(--space-12); min-height: var(--site-touch);
-  }
-  .fire-map button:hover { background: var(--role-surface-hover); }
-  .fire-map .zoom-controls button + button { margin-top: -1px; }
-  .fire-map .zoom-controls button:not(:last-child) { border-end-start-radius: 0; border-end-end-radius: 0; font-size: 1rem; }
-  .fire-map .zoom-controls button:not(:first-child) { border-start-start-radius: 0; border-start-end-radius: 0; }
-  .fire-map .map-foot {
-    grid-row: 2; display: flex; flex-wrap: wrap; justify-content: space-between;
-    align-items: center; gap: 0 var(--space-12); padding: var(--space-4) var(--space-12);
-    background: var(--map-chrome); border-block-start: var(--site-rule) solid var(--site-divider);
-    font-size: var(--type-meta-size); color: var(--site-secondary);
-  }
-  .fire-map .map-scale { display: flex; flex-wrap: wrap; gap: 0 var(--space-12); }
-  .fire-map [data-map-view] { font-variant-numeric: tabular-nums; }
-  .fire-map .map-status { z-index: 1; position: absolute; max-width: 27rem; inset: 62px auto auto 0; pointer-events: none; }
-  .fire-map [data-map-state], .fire-map .map-render-status { pointer-events: auto; }
-  .fire-map .map-render-status { background: var(--map-chrome); padding: var(--space-8); margin: var(--space-12); }
-  .fire-map .map-status [data-map-state] { padding-block-end: 0; }
-  .fire-map .results-sheet { grid-column: 1; grid-row: 1; min-width: 0; overflow: auto; border-inline-end: var(--site-rule) solid var(--site-divider); }
-  .fire-map .results-sheet [data-sheet] { border: 0; }
-  .fire-map .results-content { padding: var(--space-8) var(--space-12); }
-  .fire-map .list-empty { margin-block-start: var(--space-4); }
-  .fire-map .inspector { background: var(--site-raised); border-block: var(--site-rule) solid var(--site-divider); margin-top: var(--space-8); padding: var(--space-8); }
-  .fire-map .inspector-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); }
-  .fire-map .inspector h2 { font: 600 1rem/1.2 var(--type-family); margin: 0; }
-  .fire-map .inspector dl { display: grid; grid-template-columns: minmax(0,4fr) minmax(0,6fr); gap: var(--space-4) var(--space-8); margin: var(--space-8) 0; }
-  .fire-map .inspector dt { color: var(--site-secondary); }
-  .fire-map .inspector dd { margin: 0; }
-  .fire-map .inspector ul, .fire-map .region-summary ul { margin: 4px 0 0; padding-inline-start: 16px; }
-  .fire-map [data-map-results] { margin: var(--space-8) 0; padding: 0; list-style: none; }
-  .fire-map [data-map-results] button {
-    text-align: start; width: 100%; display: grid; grid-template-columns: 24px minmax(0,1fr);
-    align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-4);
-    border-width: var(--site-rule) 0 0; border-color: var(--site-divider); border-radius: 0;
-  }
-  .fire-map [data-map-results] button[aria-pressed="true"] { background: var(--site-selected); }
-  .fire-map [data-map-results] :is(time, small) { display: block; color: var(--site-secondary); font-size: var(--type-meta-size); }
-  .fire-map .region-summary summary, .fire-map .map-notices summary { cursor: pointer; }
-  .fire-map .map-notices { align-items: center; }
-  .fire-map .map-filters {
-    grid-row: 3; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8) var(--space-16);
-    padding: var(--space-8) var(--space-16); border-top: var(--site-rule) solid var(--site-divider);
-  }
-  .fire-map .map-filters > label { min-width: 0; display: grid; gap: var(--space-4); font-weight: 600; }
-  .fire-map .map-filters select {
-    min-height: var(--site-touch); background: var(--map-chrome); border: var(--site-rule) solid var(--site-boundary);
-    border-radius: var(--site-radius-control); width: 100%; max-width: 14rem; font-weight: 400;
-  }
-  .fire-map .scrub-label { display: grid; gap: var(--space-4); flex: 1; min-width: 8rem; font-weight: 600; }
-  .fire-map .scrub-control { display: flex; align-items: center; min-height: var(--site-touch); gap: var(--space-8); }
-  .fire-map .scrub-control input { min-width: 0; flex: 1; min-height: var(--site-touch); margin: 0; accent-color: var(--site-accent); }
-  .fire-map .scrub-control output { min-width: 3em; text-align: end; font-variant-numeric: tabular-nums; }
-  .fire-map .map-notices { grid-row: 4; display: flex; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-16); font-size: var(--type-meta-size); }
-  .fire-map .map-notices details[open] { width: min(28rem, 55%); }
-  .fire-map .map-noscript { padding: var(--space-12); }
-  .fire-map .maplibregl-popup { pointer-events: none; }
-  .fire-map .maplibregl-popup-content { padding: 5px 10px; color: var(--site-ink); background: var(--site-surface); }
-  .fire-map .maplibregl-popup-tip { display: none; }
-  @media (width >= 768px) and (height >= 770px) {
-    .fire-map { block-size: calc(100svh - var(--map-chrome-height)); }
-    .fire-map:has([data-map-rights][open]) { block-size: auto; }
-  }
-  @media (width < 768px) {
-    .fire-map { grid-template-rows: auto minmax(390px, 1fr) auto auto; }
-    .fire-map .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; }
-    .fire-map .map-stage { grid-column: 1; }
-    .fire-map .map-foot { min-height: var(--space-48); }
-    .fire-map .results-sheet { grid-row: 2; border-inline-end: 0; overflow: visible; }
-    .fire-map .results-sheet [data-sheet] { border-top: var(--site-rule) solid var(--site-divider); }
-    .fire-map .results-sheet [data-snap="half"], .fire-map .results-sheet [data-snap="full"] { position: fixed; z-index: 3; inset: auto 0 0; }
-    .fire-map:has([data-snap="half"], [data-snap="full"]) .map-filters { visibility: hidden; }
-    .fire-map .results-sheet:has([data-snap="half"], [data-snap="full"]) { min-height: var(--space-48); }
-    .fire-map .map-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .fire-map .map-notices { flex-wrap: wrap; }
-    .fire-map .map-notices details[open] { width: 100%; }
-    .fire-map .feed-strip { inset-inline: auto 0; }
-    .fire-map .map-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--space-8); }
-    .fire-map .map-title .cutoff { grid-row: 2; grid-column: 1 / -1; padding-block-end: var(--space-4); }
-    .fire-map .map-title a { margin-inline-start: 0; }
-    .fire-map .map-tools { padding-inline-end: var(--space-64); inset-block-end: var(--space-64); gap: var(--space-4); }
-    .fire-map .map-tools:has(.layer-menu[open]) .map-legend { display: none; }
-  }
-</style>

@@ -126,6 +126,26 @@ def database_role(db, role):
 
 
 class PublicationUnitTests(unittest.TestCase):
+    def test_hotspot_links_require_a_public_point_and_published_event_membership(self):
+        from publication_map_links import hotspot_events
+
+        observed = NOW - timedelta(hours=1)
+        event = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE"
+        names = {event: [42, "published-key"]}
+        db = Mock()
+        db.execute.return_value = [
+            {"root_id": 1, "root_at": observed, "event_id": event, "sequence": 42, "source_key": "published"},
+            {"root_id": 2, "root_at": observed, "event_id": event, "sequence": 42, "source_key": "clipped"},
+            {"root_id": 3, "root_at": observed, "event_id": event, "sequence": 43, "source_key": "published"},
+            {"root_id": 4, "root_at": observed, "event_id": event, "sequence": 42, "source_key": "published"},
+        ]
+        points = [{"hotspot_id": str(i), "observed_at": observed} for i in (1, 2, 3)]
+        with patch("publication_map_links.parquet_rows", return_value=points), \
+                patch("publication_map_links.catalogue_refs", return_value={"current": names}), \
+                patch("publication_map_links.read_json", return_value={"source_keys": ["published"]}):
+            self.assertEqual(hotspot_events(db, Path("/synthetic"), "catalogue", [Path("day")], NOW),
+                             {"1": event})
+
     def test_recurrence_coverage_grows_with_older_archive_windows(self):
         def receipt(stem, first, last):
             return {"stem": stem, "start": datetime.fromisoformat(first), "stop": datetime.fromisoformat(last)}
@@ -235,7 +255,8 @@ class PublicationUnitTests(unittest.TestCase):
             fields = {field: None for field in POINTS.names}
             fields.update(hotspot_id="41", observed_at=observed, source="firms",
                           longitude=78, latitude=22, tree_cover_share=74, confidence="n",
-                          state="Demo State", state_lgd_code="999")
+                          state="Demo State", state_lgd_code="999", frp_mw=18.6,
+                          satellite="Synthetic platform", instrument="VIIRS")
             daily(day, iter([
                 (observed, 22, 78, "in_tree_cover", "firms", fields),
                 (observed, 22, 79, "outside_tree_cover", "firms", None),
@@ -247,10 +268,13 @@ class PublicationUnitTests(unittest.TestCase):
             self.assertEqual((props["confidence"], props["state"], props["state_lgd_code"]),
                              ("n", "Demo State", "999"))
             self.assertNotIn("district", props)
+            self.assertEqual((props["frp_mw"], props["satellite"], props["instrument"]),
+                             (18.6, "Synthetic platform", "VIIRS"))
             with gdal.OpenEx(str(root / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
                 feature = flat.GetLayer().GetNextFeature()
                 self.assertEqual(feature.GetField("confidence"), "n")
                 self.assertEqual(feature.GetField("state_lgd_code"), "999")
+                self.assertAlmostEqual(feature.GetField("frp_mw"), 18.6)
                 self.assertIsNone(feature.GetField("district"))
 
 

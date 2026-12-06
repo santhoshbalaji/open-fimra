@@ -1,7 +1,8 @@
 ---
 import { outlookClasses, outlookColours, outlookRanges } from "../../lib/fire-map/outlook";
+import Toggle from "../ui/Toggle.astro";
 ---
-<label><input type="checkbox" data-outlook-toggle />Fire weather outlook</label>
+<Toggle label="Fire weather outlook" align="end" data-outlook-toggle />
 <div class="outlook-panel" data-outlook-panel hidden>
   <p class="map-meta" role="status" data-outlook-status>Loading outlook.</p>
   <div data-outlook-facts hidden>

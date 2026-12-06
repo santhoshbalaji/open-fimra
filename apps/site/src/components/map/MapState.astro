@@ -15,9 +15,13 @@ const [title, body] = copy[state];
 ---
 <div class="map-state" data-map-state={state} {hidden}>
   <AsyncState {title} description={description ?? body} state={state === "no-results" ? "empty" : state} />
+  {state === "loading" && <div class="loading-rows" aria-hidden="true"><i></i><i></i><i></i><i></i></div>}
 </div>
 
 <style>
   .map-state { padding: var(--space-12); }
+  .loading-rows { display: grid; gap: var(--space-24); padding: var(--space-16) var(--space-8); }
+  .loading-rows i { block-size: var(--space-12); inline-size: 90%; background: var(--site-subtle); border-radius: var(--radius-pill); }
+  .loading-rows i:nth-child(even) { inline-size: 70%; }
   p + :global(button) { margin-block-start: var(--space-8); }
 </style>
