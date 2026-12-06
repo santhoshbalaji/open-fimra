@@ -777,7 +777,7 @@ try {
   const stillPass = staticPage.locator("[data-satellite-pass]");
   assert.equal(await stillPass.getByRole("button", { name: "Play pass" }).count(), 0);
   assert.ok(await stillPass.locator("[data-pass-poster] img").isVisible());
-  await stillPass.locator("summary").click();
+  await stillPass.locator("summary", { hasText: "View pass in still frames" }).click();
   assert.equal(await stillPass.locator("[data-tab-panel]:visible img").count(), 3);
   assert.deepEqual(await sceneTransfers(staticPage), []);
   assert.equal(await staticPage.getByRole("combobox", { name: "Colour theme" }).count(), 0);
