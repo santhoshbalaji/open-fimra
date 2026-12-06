@@ -24,7 +24,7 @@ function fileSize(bytes: number) {
 function fileRow(label: string, href: string, size: string) {
   const row = element("li");
   const anchor = link(label, href);
-  anchor.download = new URL(href).pathname.split("/").at(-1)!;
+  anchor.download = new URL(href).pathname.split("/").at(-1)!.replace(/^[a-f0-9]{64}-/, "");
   row.append(anchor, element("span", size, "mono"));
   return row;
 }
@@ -90,14 +90,14 @@ function loadCurrent(panel: HTMLElement, version: PublishedVersion) {
 async function archivePeriods(version: PublishedVersion) {
   const periods = { daily: new Map(), monthly: new Map() } as Record<"daily" | "monthly", ArchivePeriods>;
   const files = await version.downloadInventory();
-  for (const [path, bytes] of Object.entries(files)) {
+  for (const [path, { bytes, sha256 }] of Object.entries(files)) {
     const entry = /^(daily|monthly)\/(\d{4}-\d{2}(?:-\d{2})?)\/([^/]+)$/.exec(path);
     if (!entry) continue;
     const [, kind, date, name] = entry;
     const label = archiveLabels[name as keyof typeof archiveLabels];
     if (!Object.hasOwn(archiveLabels, name)) continue;
     let href: string;
-    try { href = version.download(path); } catch { continue; }
+    try { href = version.download(path, sha256); } catch { continue; }
     const byDate = periods[kind as keyof typeof periods];
     if (!byDate.has(date)) byDate.set(date, []);
     byDate.get(date)!.push({ label, href, bytes });
@@ -192,16 +192,21 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
     const place = districts.find(item => item.lgd_code === district.value)
       ?? index.states.find(item => item.lgd_code === state.value);
     const name = place?.name ?? "India";
-    const summary = areas.href(place ? areas.summaryPath(place) : index.india);
-    const summaryRow = fileRow(`${name} summary (JSON)`, summary, "Checking size…");
     const stamp = year.value;
-    files.replaceChildren(summaryRow);
-    void measure(summaryRow, summary, "GET");
-    if (!stamp) return;
+    try {
+      const summary = await areas.href(place ? areas.summaryPath(place) : index.india);
+      if (choice !== periodSelection) return;
+      const summaryRow = fileRow(`${name} summary (JSON)`, summary, "Checking size…");
+      files.replaceChildren(summaryRow);
+      void measure(summaryRow, summary, "GET");
+    } catch {
+      if (choice === periodSelection) files.replaceChildren(element("li", "○ Summary file unavailable.", "reference-meta"));
+    }
+    if (!stamp || choice !== periodSelection) return;
     try {
       const path = place ? areas.areaSeasonPath(place, await areas.season(stamp)) : index.seasons[stamp];
+      const href = await areas.href(path);
       if (choice !== periodSelection) return;
-      const href = areas.href(path);
       const seasonRow = fileRow(`${name} ${seasonLabel(stamp)} season (JSON)`, href, "Checking size…");
       files.append(seasonRow);
       void measure(seasonRow, href, "GET");

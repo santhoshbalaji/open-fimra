@@ -67,6 +67,9 @@ jobs:
         with:
           go-version: stable
           cache: false
+      - name: Test publication file and pointer caching
+        working-directory: services/api
+        run: go test -run '^TestPublishedFiles$' .
       - run: |
           make FIMRA_SHARED=1 shared-up
           trap 'make FIMRA_SHARED=1 worktree-db-drop' EXIT

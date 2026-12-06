@@ -181,8 +181,8 @@ func (f *publicFeed) sync(ctx context.Context, db ingestDB, now time.Time) error
 }
 
 func immutablePublicationPath(file string) bool {
-	return fs.ValidPath(file) && strings.HasPrefix(file, "v/") && strings.Count(file, "/") >= 2 &&
-		!strings.ContainsAny(file, "\\%?#")
+	return publicationObjectName(file) != "" || fs.ValidPath(file) &&
+		strings.HasPrefix(file, "v/") && strings.Count(file, "/") >= 2 && !strings.ContainsAny(file, "\\%?#")
 }
 
 func (f *publicFeed) get(ctx context.Context, file string) (io.ReadCloser, error) {

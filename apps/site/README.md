@@ -44,9 +44,14 @@ The map loads the recurrence archive on demand using HTTP byte ranges.
 | `hotspots-24h.geojson` | Lightweight tree-cover points for the 24 h list and map. |
 | `hotspots-7d.fgb` | Spatially indexed tree-cover points. Load on zoom or request, in the visible area, using HTTP ranges. |
 | `daily/<UTC day>/points.csv` | On selection, join by `hotspot_id` on the original UTC observation day. Carries FRP, scan and track, satellite and linked source records. |
-| `manifest.json` | Direct link on Data. Load when browsing the daily and monthly archive. |
+| `manifest.json` | Direct link on Data. Maps logical file names to their published paths, lengths and checksums. |
 | `areas/recurrence/index.json` | National detection recurrence counts and loaded VIIRS satellites by UTC calendar year. |
 | `areas/recurrence/grid.pmtiles`, `areas/recurrence/district/<LGD>.json` | Counts of distinct seasons and years per 5 km EPSG:6933 cell or district. District files carry names and LGD codes. |
+
+The site reads content-addressed objects through the snapshot pointer and
+its area and download indexes. It also reads legacy version-local files while
+those snapshots remain available. The archive picker fetches the download
+inventory when opened.
 
 The compact map point formats carry optional `confidence`, `state`,
 `state_lgd_code`, `district` and `district_lgd_code` fields. Older files

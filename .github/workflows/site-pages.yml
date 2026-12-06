@@ -44,6 +44,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/site/pnpm-lock.yaml
       - run: pnpm --dir apps/site install --frozen-lockfile
+      - run: pnpm --dir apps/site test
       - run: pnpm --dir apps/site build
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:

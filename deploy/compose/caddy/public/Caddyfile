@@ -1,4 +1,10 @@
 :8080 {
+	@privatePublished path_regexp ^/published/(?:[^/]+/)*\.
+	handle @privatePublished {
+		header Cache-Control no-store
+		respond 404
+	}
+
 	handle /published/* {
 		@fullResponse {
 			not header Range *

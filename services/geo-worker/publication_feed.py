@@ -9,7 +9,7 @@ from pathlib import Path
 
 from shapely import STRtree, box, transform
 
-from publication_events import EventObjects, GRID_TO_WGS84, json_bytes
+from publication_events import EventObjects, GRID_TO_WGS84, catalogue_index, json_bytes
 from publication_feed_atom import PATH as ATOM_PATH, SITE, atom_bytes, atom_entries
 from publication_feed_changes import FEED_SCHEMA, SUMMARY_FIELDS, changes, detail_url
 from publication_files import digest, read_json, sync
@@ -142,7 +142,7 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
         if not continuing or not checkpoints or checkpoints[-1]["day"] != day:
             checkpoint = objects.add({"changes/checkpoint.json": json_bytes({
                 "schema_version": FEED_SCHEMA, "epoch": epoch, "day": day, "cursor": str(cursor),
-                "id_index": f"v/{catalogue}/events/id/", "agency_events": AGENCY_EVENTS,
+                "id_index": catalogue_index(root, catalogue), "agency_events": AGENCY_EVENTS,
             }), f"changes/{AGENCY_EVENTS}": checkpoint_events(root, current, cutoff)})
             checkpoints.append({"key": checkpoint, "day": day, "epoch": epoch, "catalogue": catalogue})
         pointer = {

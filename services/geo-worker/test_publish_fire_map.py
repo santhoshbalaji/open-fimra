@@ -4,6 +4,7 @@ import csv
 import gzip
 import json
 import os
+import shutil
 import struct
 import tempfile
 import time
@@ -22,11 +23,12 @@ from psycopg.sql import Identifier, SQL
 
 import publish_fire_map as publisher
 from admin_assignment import admin_available, assign_admin_day
+from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_recurrence import DISTRICT, INDEX, TILES
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import product_satellites, satellite_name
-from publish_fire_map import configured_sources, publish, read_json, sha256
+from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
 from shapely import box, from_wkb, prepare
 
 NOW = datetime(2026, 1, 16, 12, tzinfo=UTC)
@@ -88,8 +90,12 @@ def link(db, alias, stamp, primary, anchor):
     """, (alias, stamp, primary, anchor))
 
 
+def asset(version, name):
+    return snapshot_file(version, read_json(version / "manifest.json")["files"], name)
+
+
 def changes(version):
-    with gzip.open(version / "changes.ndjson.gz", "rt", encoding="utf-8") as file:
+    with gzip.open(asset(version, "changes.ndjson.gz"), "rt", encoding="utf-8") as file:
         return [json.loads(line) for line in file]
 
 
@@ -245,7 +251,7 @@ class PublicationIntegration(unittest.TestCase):
 
             def map_properties(version):
                 return {p["properties"]["hotspot_id"]: p["properties"]
-                        for p in read_json(version / "hotspots-24h.geojson")["features"]}
+                        for p in read_json(asset(version, "hotspots-24h.geojson"))["features"]}
 
             baseline = run(cutoff, "synthetic-admin-1")
             self.assertNotIn("state", map_properties(baseline)[str(inside)])
@@ -299,17 +305,17 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(read_json(root / read_json(root / "areas/latest.json")["areas"])["timezone"],
                              "Asia/Kolkata")
             directory = read_json(root / read_json(root / "latest.json")["state_directory"])
-            state_summary = read_json(v1 / "areas/state/9001/summary.json")
+            state_summary = read_json(asset(v1, "areas/state/9001/summary.json"))
             self.assertIn([state_summary["place"], *[state_summary["periods"][period]["map_detections"]
                                                      for period in directory["periods"]]], directory["rows"])
-            national = read_json(v1 / "areas/india/summary.json")
+            national = read_json(asset(v1, "areas/india/summary.json"))
             self.assertEqual(national["top_districts"]["last_24h"][0][0]["lgd_code"], "9101")
-            empty = read_json(v1 / "areas/district/9102/summary.json")
+            empty = read_json(asset(v1, "areas/district/9102/summary.json"))
             self.assertEqual(empty["periods"]["season_to_date"]["map_detections"], 0)
             self.assertEqual(empty["place"]["url"], "/places/demo-state-9001/empty-demo-district-9102")
             self.assertEqual(empty["place"]["name_hi"], None)
-            self.assertEqual(read_json(v1 / "areas/search/em.json")["places"], [empty["place"]])
-            self.assert_private_boundary_absent(v1)
+            self.assertEqual(read_json(asset(v1, "areas/search/em.json"))["places"], [empty["place"]])
+            self.assert_private_boundary_absent(root / "o")
             self.assert_private_boundary_absent(root / "areas")
 
             # A newer preferred member lies on the other side of the district.
@@ -336,14 +342,14 @@ class PublicationIntegration(unittest.TestCase):
                              ("Demo State", "9001", "Revised Demo District", "9101"))
             self.assertIsNone(props[str(state_only)].get("district"))
             self.assertIsNone(props[str(outside)].get("state"))
-            metadata = read_json(v2 / "rights.json")
+            metadata = read_json(asset(v2, "rights.json"))
             self.assertEqual(metadata["administrative_assignment"]["source_version"], "synthetic-admin-2")
             self.assertIn("survey_of_india", metadata["datasets"]["hotspot_points"])
             self.assertIn("lgd", metadata["datasets"]["point_changes"])
             self.assertIn("survey_of_india", metadata["datasets"]["area_summaries"])
             self.assertIn("lgd", metadata["datasets"]["season_summaries"])
             self.assertEqual(metadata["datasets"]["place_search"], ["lgd"])
-            self.assert_private_boundary_absent(v2)
+            self.assert_private_boundary_absent(root / "o")
             self.assertEqual({item["op"] for item in changes(v2)}, {"updated", "added"})
 
             assign("synthetic-admin-2")
@@ -352,9 +358,9 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(changes(idle), [])
             for period in ("daily/2026-02-16", "monthly/2026-02"):
                 for name in ("points.csv", "README.txt"):
-                    self.assertFalse((v1 / period / name).samefile(v2 / period / name))
-                    self.assertTrue((v2 / period / name).samefile(idle / period / name))
-                readme = (v2 / period / "README.txt").read_text()
+                    self.assertNotEqual(asset(v1, f"{period}/{name}"), asset(v2, f"{period}/{name}"))
+                    self.assertEqual(asset(v2, f"{period}/{name}"), asset(idle, f"{period}/{name}"))
+                readme = asset(v2, f"{period}/README.txt").read_text()
                 self.assertIn("No Survey of India geometry is published", readme)
                 self.assertIn("reported under their former district", readme)
 
@@ -366,9 +372,9 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual([item["point"]["hotspot_id"] for item in changes(incremental)], [str(late)])
             for name in ("areas/district/9102/summary.json", "areas/district/9102/seasons/2025.json",
                          "areas/search/em.json", "seasons/2023/summary.json"):
-                self.assertTrue((idle / name).samefile(incremental / name), name)
-            self.assertFalse((idle / "areas/district/9101/summary.json").samefile(
-                incremental / "areas/district/9101/summary.json"))
+                self.assertEqual(asset(idle, name), asset(incremental, name), name)
+            self.assertNotEqual(asset(idle, "areas/district/9101/summary.json"),
+                                asset(incremental, "areas/district/9101/summary.json"))
             self.assertEqual(db.execute("""
                 SELECT detection_id, district_name, state_name, xmin::text FROM fire_map_admin_assignments
                 WHERE source_version = %s AND observed_at = %s AND detection_id <> %s ORDER BY detection_id
@@ -380,6 +386,66 @@ class PublicationIntegration(unittest.TestCase):
             name = Identifier(role)
             db.execute(SQL("DROP OWNED BY {}").format(name))
             db.execute(SQL("DROP ROLE {}").format(name))
+
+    def test_migrates_legacy_snapshot_and_collects_unreferenced_assets(self):
+        with tempfile.TemporaryDirectory() as tmp, database() as db:
+            root = Path(tmp)
+            cutoff = NOW.replace(month=1, day=5)
+            threshold(db, "legacy-layout")
+            db.execute("SELECT ensure_detection_partition(%s)", (cutoff.date(),))
+            insert(db, "legacy-layout", cutoff - timedelta(hours=1), 79, 22, 85)
+
+            def run(minutes):
+                return root / "v" / publish(db, root, cutoff + timedelta(minutes=minutes), MASK, POLICY,
+                                             keep=2, day_count=2, month_count=1)
+
+            legacy = run(0)
+            pointer = read_json(root / "latest.json")
+            manifest = read_json(legacy / "manifest.json")
+            old_names = {}
+            for name, info in manifest["files"].items():
+                path = legacy / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.hardlink_to(root / info.pop("path"))
+                old_names[name] = f"v/{legacy.name}/{name}"
+            manifest.pop("asset_layout")
+            write_json(legacy / "manifest.json", manifest)
+            pointer.pop("asset_layout")
+            pointer.pop("daily_points")
+            for key, name in (("points_24h", "hotspots-24h.geojson"), ("points_7d", "hotspots-7d.fgb"),
+                              ("freshness", "freshness.json"), ("areas", "areas/index.json"), ("rights", "rights.json"),
+                              ("state_directory", "areas/states.json"), ("recurrence", INDEX),
+                              ("downloads", "downloads.json"), ("changes", "changes.ndjson.gz")):
+                pointer[key] = old_names[name]
+            pointer["h3"] = {str(r): old_names[f"h3-r{r}.json"] for r in range(3, 7)}
+            write_json(root / "latest.json", pointer)
+            shutil.rmtree(root / "o")
+            poll(db, cutoff, None, False)
+
+            first = run(5)
+            adopted = read_json(root / "latest.json")
+            self.assertEqual(adopted["asset_layout"], 1)
+            self.assertTrue((root / pointer["points_24h"]).exists())
+            self.assertEqual(sha256(root / pointer["points_24h"]), sha256(root / adopted["points_24h"]))
+            second = run(10)
+            latest = run(15)
+            live = asset(latest, "rights.json")
+            old_freshness = asset(first, "freshness.json")
+            self.assertEqual(live, asset(second, "rights.json"))
+            self.assertTrue(old_freshness.is_file())
+            self.assertTrue(legacy.exists())
+
+            start = time.time()
+            for elapsed in (GRACE_SECONDS - 1, GRACE_SECONDS + SWEEP_SECONDS,
+                            2 * GRACE_SECONDS + SWEEP_SECONDS):
+                with patch.object(publisher.time, "time", return_value=start + elapsed):
+                    publisher.prune(root, latest.name, 2)
+                self.assertTrue(live.is_file())
+                if elapsed < 2 * GRACE_SECONDS:
+                    self.assertTrue(old_freshness.is_file())
+            self.assertFalse(old_freshness.exists())
+            self.assertFalse(legacy.exists())
+            self.assertTrue(second.exists())
 
     def test_policy_revisions_and_atomic_retention(self):
         with tempfile.TemporaryDirectory() as tmp, database() as db:
@@ -424,29 +490,32 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(root / pointer["manifest"], v1 / "manifest.json")
             manifest = read_json(v1 / "manifest.json")
             for name, record in manifest["files"].items():
-                self.assertEqual(sha256(v1 / name), record["sha256"])
+                self.assertEqual(sha256(root / record["path"]), record["sha256"])
+            self.assertEqual({path.name for path in v1.iterdir()}, {"manifest.json", ".state.json", ".areas.json"})
             downloads = read_json(root / pointer["downloads"])
-            self.assertEqual(downloads, {name: record["bytes"] for name, record in manifest["files"].items()
+            self.assertEqual(downloads, {name: {key: record[key] for key in ("sha256", "bytes")}
+                                         for name, record in manifest["files"].items()
                                          if name.startswith(("daily/", "monthly/"))})
             self.assertEqual(manifest["derived_data"]["license"], "CC BY 4.0")
 
-            month = v1 / "monthly" / "2026-01"
-            day = v1 / "daily" / "2026-01-15"
+            month = "monthly/2026-01"
+            day = "daily/2026-01-15"
             for folder in (day, month):
-                readme_path = folder / "README.txt"
-                record = manifest["files"][str(readme_path.relative_to(v1))]
+                readme = f"{folder}/README.txt"
+                readme_path = asset(v1, readme)
+                record = manifest["files"][readme]
                 self.assertEqual(record["bytes"], readme_path.stat().st_size)
                 self.assertIn(NOTICE, readme_path.read_text(encoding="utf-8"))
                 for name in ("points.geoparquet", "aggregates.parquet"):
-                    metadata = pq.read_metadata(folder / name).metadata
+                    metadata = pq.read_metadata(asset(v1, f"{folder}/{name}")).metadata
                     self.assertEqual(metadata[b"notice"], NOTICE.encode())
                     self.assertEqual(metadata[b"license"], b"CC BY 4.0")
                     self.assertEqual(metadata[b"license_url"], CC_BY.encode())
                     self.assertEqual(metadata[b"credits_url"], RIGHTS_URL.encode())
 
-            with (month / "points.csv").open(newline="", encoding="utf-8") as file:
+            with asset(v1, f"{month}/points.csv").open(newline="", encoding="utf-8") as file:
                 csv_rows = list(csv.DictReader(file))
-            parquet = pq.ParquetFile(month / "points.geoparquet")
+            parquet = pq.ParquetFile(asset(v1, f"{month}/points.geoparquet"))
             rows = parquet.read().to_pylist()
             self.assertEqual([row["hotspot_id"] for row in rows], [str(primary), str(pending)])
             self.assertEqual([row["hotspot_id"] for row in csv_rows], [str(primary), str(pending)])
@@ -455,23 +524,23 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(len(json.loads(rows[0]["source_records"])), 2)
             self.assertEqual(json.loads(parquet.schema_arrow.metadata[b"geo"])["primary_column"], "geometry")
             self.assertEqual(from_wkb(rows[0]["geometry"]).coords[:], [(79, 21)])
-            with gdal.OpenEx(str(v1 / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
+            with gdal.OpenEx(str(asset(v1, "hotspots-7d.fgb")), gdal.OF_VECTOR) as flat:
                 self.assertEqual(flat.GetLayer().GetFeatureCount(), 2)
-            self.assertEqual(len(read_json(v1 / "hotspots-24h.geojson")["features"]), 2)
-            area = read_json(v1 / "areas/india/summary.json")
+            self.assertEqual(len(read_json(asset(v1, "hotspots-24h.geojson"))["features"]), 2)
+            area = read_json(asset(v1, "areas/india/summary.json"))
             for key in ("last_24h", "last_7d", "season_to_date"):
                 self.assertEqual(area["periods"][key]["map_detections"], 2)
                 self.assertEqual(area["periods"][key]["all_land_detections"], 4)
-            coverage = read_json(v1 / "seasons/2023/summary.json")["coverage"]
+            coverage = read_json(asset(v1, "seasons/2023/summary.json"))["coverage"]
             self.assertEqual([gap["from"] for gap in coverage["known_source_gaps"]],
                              ["2024-02-10T00:00:00Z", "2024-02-15T00:00:00Z"])
             self.assertTrue(coverage["partial"])
             for resolution in (3, 4, 5, 6):
-                agg = read_json(v1 / f"h3-r{resolution}.json")["rows"]
+                agg = read_json(asset(v1, f"h3-r{resolution}.json"))["rows"]
                 self.assertEqual(sum(row[-1] for row in agg), 5)
                 self.assertEqual(sum(row[-1] for row in agg if row[1] == "in_tree_cover"), 3)
                 self.assertEqual(sum(row[-1] for row in agg if row[1] == "unclassified"), 1)
-            all_agg = pq.read_table(month / "aggregates.parquet").to_pylist()
+            all_agg = pq.read_table(asset(v1, f"{month}/aggregates.parquet")).to_pylist()
             self.assertEqual(sum(row["count"] for row in all_agg), 20)
             self.assertEqual({change["op"] for change in changes(v1)}, {"added"})
 
@@ -495,12 +564,12 @@ class PublicationIntegration(unittest.TestCase):
                               for item in changes(v2)], [("updated", str(primary), "VIIRS_NOAA20_SP")])
             poll(db, second_time, None, False)
             v3 = run(second_time + timedelta(minutes=5))
-            self.assertFalse(v1.exists())
+            self.assertTrue(v1.exists())
             self.assertTrue(v2.exists())
             self.assertTrue(v3.exists())
             for name in ("daily/2026-01-16/points.csv", "daily/2026-01-16/README.txt", "monthly/2026-01/README.txt"):
-                self.assertTrue((v2 / name).samefile(v3 / name))
-            freshness = read_json(v3 / "freshness.json")
+                self.assertEqual(asset(v2, name), asset(v3, name))
+            freshness = read_json(asset(v3, "freshness.json"))
             self.assertEqual(freshness["enabled_sources"], {"firms": True, "noaa_nodd": False, "cdse": False,
                                                            "lsasaf": False})
             data = freshness["feeds"][0]
@@ -510,7 +579,7 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(data["known_gaps"][0]["reason"], "poll_failed")
             self.assertEqual(data["satellites"][0]["delay_seconds"], 7800)
             self.assertEqual(read_json(v3 / "manifest.json")["map_as_of"], "2026-01-16T12:05:00Z")
-            self.assertEqual(sha256(v3 / "hotspots-24h.geojson"), sha256(v2 / "hotspots-24h.geojson"))
+            self.assertEqual(sha256(asset(v3, "hotspots-24h.geojson")), sha256(asset(v2, "hotspots-24h.geojson")))
 
             threshold(db, "tc80-india-v1", 80)
             classify(db, primary, anchor, 60)
@@ -518,7 +587,7 @@ class PublicationIntegration(unittest.TestCase):
             classify(db, pending, other, 90)
             v4 = run(second_time + timedelta(minutes=10))
             self.assertEqual(changes(v4), [{"op": "removed", "hotspot_id": str(primary)}])
-            self.assertFalse(v2.exists())
+            self.assertTrue(v2.exists())
             self.assertEqual(read_json(root / "latest.json")["version"], v4.name)
 
             # The aliases can cross midnight. An update on the alias day can
@@ -530,7 +599,7 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(changes(v5), [])
 
             tomorrow = run(NOW + timedelta(hours=12, minutes=5))
-            self.assertTrue((tomorrow / "daily/2026-01-17/points.csv").is_file())
+            self.assertTrue(asset(tomorrow, "daily/2026-01-17/points.csv").is_file())
             self.assertEqual(read_json(tomorrow / "manifest.json")["map_as_of"],
                              read_json(v5 / "manifest.json")["map_as_of"])
 
@@ -539,17 +608,17 @@ class PublicationIntegration(unittest.TestCase):
             insert(db, "older-sentinel", december, 78, 22, 90, source="cdse", product="SLSTR_S3A_FRP")
             insert(db, "newer-sentinel", other, 80, 22, source="cdse", product="SLSTR_S3B_FRP")
             current = run(NOW + timedelta(hours=12, minutes=10))
-            published_rights = read_json(current / "rights.json")
+            published_rights = read_json(asset(current, "rights.json"))
             sentinel = next(item for item in published_rights["upstream"] if item["id"] == "cdse")
             self.assertEqual(sentinel["credit"], "Contains modified Copernicus Sentinel data 2025–2026.")
             manifest = read_json(current / "manifest.json")
             self.assertEqual({key: manifest[key] for key in published_rights}, published_rights)
             for period, year in [("daily/2025-12-31", 2025), ("monthly/2025-12", 2025),
                                  ("daily/2026-01-16", 2026), ("monthly/2026-01", 2026)]:
-                readme = (current / period / "README.txt").read_text(encoding="utf-8")
+                readme = asset(current, f"{period}/README.txt").read_text(encoding="utf-8")
                 self.assertIn(f"Contains modified Copernicus Sentinel data {year}.", readme)
             self.assertNotIn("modified Copernicus Sentinel data 20",
-                             (current / "daily/2026-01-17/README.txt").read_text(encoding="utf-8"))
+                             asset(current, "daily/2026-01-17/README.txt").read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
@@ -626,7 +695,7 @@ class RecurrencePublicationIntegration(unittest.TestCase):
                                              day_count=1, month_count=1, admin_source_version=admin)
 
             before = run(0)
-            self.assertEqual(read_json(before / INDEX)["india"], {"seasons": 2, "years": 3})
+            self.assertEqual(read_json(asset(before, INDEX))["india"], {"seasons": 2, "years": 3})
             with db.transaction():
                 db.execute("""
                     INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
@@ -643,7 +712,7 @@ class RecurrencePublicationIntegration(unittest.TestCase):
                 """, (stationary, winter, stationary, winter, event_id))
 
             version = run(5)
-            index = read_json(version / INDEX)
+            index = read_json(asset(version, INDEX))
             self.assertEqual(index["india"], {"seasons": 1, "years": 3})
             self.assertEqual(index["coverage"], {
                 "first_year": 2012, "last_year": 2023,
@@ -651,22 +720,22 @@ class RecurrencePublicationIntegration(unittest.TestCase):
                                        "2023": ["NOAA-20", "NOAA-21"]},
             })
             district = DISTRICT.format(lgd="9101")
-            self.assertEqual(read_json(version / district), {
+            self.assertEqual(read_json(asset(version, district)), {
                 "name": "Demo Recurrence District", "state_name": "Demo State", "lgd_code": "9101",
                 "state_lgd_code": "9001", "seasons": 1, "years": 3, "coverage": INDEX, "rights": "rights.json",
             })
-            self.assertEqual(read_json(version / DISTRICT.format(lgd="9102"))["years"], 0)
-            with gdal.OpenEx(str(version / TILES), gdal.OF_VECTOR) as grid:
+            self.assertEqual(read_json(asset(version, DISTRICT.format(lgd="9102")))["years"], 0)
+            with gdal.OpenEx(str(asset(version, TILES)), gdal.OF_VECTOR) as grid:
                 features = grid.GetLayerByName("recurrence")
                 self.assertEqual({(f.GetField("years"), f.GetField("seasons")) for f in features}, {(2, 1), (1, 0)})
-            self.assertEqual(read_json(root / "latest.json")["recurrence"], f"v/{version.name}/{INDEX}")
+            self.assertEqual(read_json(root / "latest.json")["recurrence"], str(asset(version, INDEX).relative_to(root)))
             manifest = read_json(version / "manifest.json")
             self.assertIn("lgd", manifest["datasets"]["recurrence_districts"])
             self.assertNotIn("survey_of_india", manifest["datasets"]["recurrence_grid"])
             unchanged = run(10)
             for name in (TILES, INDEX, district):
-                self.assertEqual(sha256(version / name), manifest["files"][name]["sha256"])
-                self.assertTrue((version / name).samefile(unchanged / name))
+                self.assertEqual(sha256(asset(version, name)), manifest["files"][name]["sha256"])
+                self.assertEqual(asset(version, name), asset(unchanged, name))
 
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-benchmark", "optional scale benchmark")

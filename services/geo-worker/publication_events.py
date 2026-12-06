@@ -29,6 +29,7 @@ from publication_event_inputs import (
 )
 from publication_files import digest, read_json, sha256, sync, sync_batch
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
+from publication_objects import ObjectStore, object_path
 from publication_rights import (CLOUD_MASK_SOURCE, ERA5_LAND_SOURCE, GFS_SOURCE, GHSL_SOURCE, GIBS_SOURCE,
                                 era5_land_credit, event_credits)
 from publication_rows import POINT_SOURCES, compact, utc_text
@@ -174,32 +175,92 @@ def listing(rows, cap, limit):
     return json_bytes({"schema_version": SCHEMA, "items": items, "truncated": False})
 
 
-def id_shards(entries, weather=()):
-    def write(prefix, rows):
-        shard = {"ids": {event_id: key for _, event_id, key in rows}}
-        with_weather = [event_id for event_id in shard["ids"] if event_id in weather]
-        if with_weather:
-            shard["weather"] = with_weather
-        data = json_bytes(shard)
-        if len(gzip.compress(data, compresslevel=5, mtime=0)) <= SHARD_GZIP_BYTES:
-            yield f"id/{prefix}.json", data
-        else:
-            yield f"id/{prefix}.json", json_bytes({"split": True})
-            branches = defaultdict(list)
-            for token, event_id, key in rows:
-                branches[token[:len(prefix) + 2]].append((token, event_id, key))
-            for child, group in sorted(branches.items()):
-                yield from write(child, group)
-
+def prefix_rows(entries):
     prefixes = defaultdict(list)
     for event_id, key in entries.items():
         token = event_prefix(event_id)
         prefixes[token[:2]].append((token, event_id, key))
     for byte in range(256):
         prefix = f"{byte:02x}"
-        rows = prefixes.pop(prefix, [])
-        rows.sort(key=lambda row: row[1])
+        yield prefix, sorted(prefixes.get(prefix, ()), key=lambda row: row[1])
+
+
+def shard_payload(rows, weather):
+    shard = {"ids": {event_id: key for _, event_id, key in rows}}
+    with_weather = [event_id for event_id in shard["ids"] if event_id in weather]
+    if with_weather:
+        shard["weather"] = with_weather
+    return json_bytes(shard)
+
+
+def split_rows(prefix, rows):
+    branches = defaultdict(list)
+    for token, event_id, key in rows:
+        branches[token[:len(prefix) + 2]].append((token, event_id, key))
+    return sorted(branches.items())
+
+
+def id_shards(entries, weather=()):
+    """Render the legacy index format for compatibility fixtures."""
+    def write(prefix, rows):
+        data = shard_payload(rows, weather)
+        if len(gzip.compress(data, compresslevel=5, mtime=0)) <= SHARD_GZIP_BYTES:
+            yield f"id/{prefix}.json", data
+        else:
+            yield f"id/{prefix}.json", json_bytes({"split": True})
+            for child, group in split_rows(prefix, rows):
+                yield from write(child, group)
+
+    for prefix, rows in prefix_rows(entries):
         yield from write(prefix, rows)
+
+
+def write_event_index(store, entries, weather, previous):
+    def write(prefix, rows, data, paths):
+        if len(prefix) < 32 and len(gzip.compress(data, compresslevel=5, mtime=0)) > SHARD_GZIP_BYTES:
+            children = {child[-2:]: write(child, group, shard_payload(group, weather), paths)
+                        for child, group in split_rows(prefix, rows)}
+            data = json_bytes({"prefixes": children})
+        path = store.bytes("id.json", data)["path"]
+        paths.add(path)
+        return path
+
+    branches = {}
+    for prefix, rows in prefix_rows(entries):
+        data = shard_payload(rows, weather)
+        token = hashlib.sha256(data).hexdigest()
+        prior = previous.get(prefix)
+        if prior and prior[0] == token:
+            branches[prefix] = prior
+        else:
+            paths = set()
+            path = write(prefix, rows, data, paths)
+            branches[prefix] = [token, path, sorted(paths)]
+    index = store.bytes("id-index.json", json_bytes({
+        "prefixes": {prefix: branch[1] for prefix, branch in branches.items()},
+    }))["path"]
+    return index, branches
+
+
+def indexed_event(root, index, event_id):
+    token = event_prefix(event_id)
+    if index.endswith("/"):
+        for length in range(2, len(token) + 1, 2):
+            path = root / index / f"{token[:length]}.json"
+            if not path.is_file():
+                return None
+            shard = read_json(path)
+            if "ids" in shard:
+                return shard["ids"].get(event_id)
+    else:
+        for offset in range(0, len(token) + 1, 2):
+            shard = read_json(root / index)
+            if "ids" in shard:
+                return shard["ids"].get(event_id)
+            index = shard["prefixes"].get(token[offset:offset + 2])
+            if index is None:
+                return None
+    raise ValueError("Invalid Fire Map event index")
 
 
 class EventObjects:
@@ -240,13 +301,12 @@ class EventObjects:
 
 
 def catalogued_key(root, catalogue, event_id):
-    prefix = event_prefix(event_id)
-    index = root / "v" / catalogue / "events" / "id"
-    for length in range(2, len(prefix) + 1, 2):
-        shard = read_json(index / f"{prefix[:length]}.json")
-        if "ids" in shard:
-            return shard["ids"].get(event_id)
-    raise ValueError("Invalid Fire Map event index")
+    return indexed_event(root, catalogue_index(root, catalogue), event_id)
+
+
+def catalogue_index(root, catalogue):
+    assets = root / "v" / catalogue / "events/.assets.json"
+    return read_json(assets)["id_index"] if assets.is_file() else f"v/{catalogue}/events/id/"
 
 
 def read_footprints(db, keys):
@@ -699,9 +759,10 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         public, current, aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint = event_rows(
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
             policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan)
-        files = {}
-        files["listing.json"] = listing(recent, 128, LISTING_BYTES)
-        files["home.json"] = listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)
+        lists = {"listing": listing(recent, 128, LISTING_BYTES),
+                 "home": listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)}
+        list_paths = {name: object_path(f"{name}.json", hashlib.sha256(data).hexdigest())
+                      for name, data in lists.items()}
         state = {"policy": policy, "ids": sorted(set(public.values())), "current": current,
                  "aliases": aliases, **checkpoint}
         if excluded:
@@ -713,30 +774,33 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
             sequence = 1
         if sequence is not None:
             state["deferred_sequence"] = sequence
-        files[".refs.json"] = json_bytes(state)
+        refs = json_bytes(state)
         prior_events = versions / previous / "events" if previous else None
-        if (prior_events and (prior_events / ".id-splits.json").is_file() and not objects.pending
-                and all(sha256(prior_events / name) == hashlib.sha256(data).hexdigest()
-                        for name, data in files.items())):
+        prior_assets = (read_json(prior_events / ".assets.json")
+                        if prior_events and (prior_events / ".assets.json").is_file() else {})
+        if (prior_assets and not objects.pending and all(prior_assets[name] == path for name, path in list_paths.items())
+                and sha256(prior_events / ".refs.json") == hashlib.sha256(refs).hexdigest()):
             catalogue = previous
-            splits = read_json(prior_events / ".id-splits.json")
+            assets = prior_assets
         else:
             weather_sources = {ERA5_LAND_SOURCE["id"], GFS_SOURCE["id"]}
             weather = {event_id for event_id, entry in current.items() if weather_sources.intersection(entry[4])}
-            shards = dict(id_shards(public, weather))
-            splits = [name[3:5] for name, data in shards.items() if len(name) == len("id/00.json")
-                      and data == json_bytes({"split": True})]
-            files.update(shards)
-            files[".id-splits.json"] = json_bytes(splits)
-            catalogue = objects.add(files)
+            branches = read_json(prior_events / ".index.json") if prior_assets else {}
+            known = {*prior_assets.values(), *(path for branch in branches.values() for path in branch[2])}
+            store = ObjectStore(root, Path(directory) / "assets", known)
+            index, branches = write_event_index(store, public, weather, branches)
+            assets = {"id_index": index, **list_paths}
+            for name, data in lists.items():
+                store.bytes(f"{name}.json", data)
+            store.commit()
+            catalogue = objects.add({
+                ".refs.json": refs, ".assets.json": json_bytes(assets), ".index.json": json_bytes(branches),
+            })
             objects.commit()
             sync(root)
-    base = f"v/{catalogue}/events"
     carried = sum(event_id in public for event_id in deferred)
-    return catalogue, {
-        "schema_version": SCHEMA, "id_index": f"{base}/id/", "id_split_prefixes": splits, "listing": f"{base}/listing.json",
-        "home": f"{base}/home.json",
-    }, sources, sentinel_years, (len(public) - carried, len(public) + len(deferred) - carried)
+    return catalogue, {"schema_version": SCHEMA, **assets}, sources, sentinel_years, (
+        len(public) - carried, len(public) + len(deferred) - carried)
 
 
 def expired_event_objects(versions, catalogues):

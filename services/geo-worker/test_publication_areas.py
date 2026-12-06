@@ -12,9 +12,10 @@ from unittest.mock import patch
 
 from publication_area_cache import SCHEMA, replace_day, refreshed_cache, rolling, scan_day
 from publication_areas import (
-    search_shards, season_bins, shard_parts, write_areas, year_metadata,
+    AreaFiles, search_shards, season_bins, shard_parts, write_areas, year_metadata,
 )
-from publish_fire_map import read_json
+from publication_files import read_json
+from publication_objects import ObjectStore
 
 CUTOFF = datetime(2026, 3, 4, 18, 30, tzinfo=UTC)
 NO_GAPS = {"feeds": []}
@@ -59,10 +60,11 @@ class AreaTests(unittest.TestCase):
                 with patch("publication_area_cache.observations", side_effect=synthesize(rows)):
                     daily, timeline = scan_day(None, day, {}, True)
                 replace_day(cache, day, day, daily, timeline, True)
-            first = root / "first"
-            files, state = write_areas(first, None, {}, {}, cache, PLACES, CUTOFF, NO_GAPS)
+            first = AreaFiles(ObjectStore(root, root / ".first"), None, {})
+            state = write_areas(first, {}, cache, PLACES, CUTOFF, NO_GAPS)
+            first.store.commit()
             cache.execute("DELETE FROM dirty")
-            summary = read_json(first / "areas/state/90/summary.json")
+            summary = read_json(root / first.files["areas/state/90/summary.json"]["path"])
             self.assertEqual(summary["daily"], [["2026-03-04", [3, 4, 2]], ["2026-03-05", [1, 1, 0]]])
             last_day = summary["periods"]["last_24h"]
             self.assertEqual((last_day["map_detections"], last_day["all_land_detections"],
@@ -73,14 +75,15 @@ class AreaTests(unittest.TestCase):
                 "viirs": {"observations": 1, "with_frp": 1, "min_mw": 10.0, "max_mw": 10.0},
             })
             self.assertEqual(summary["top_areas"]["last_24h"], [["902", 2], ["901", 1]])
-            empty = read_json(first / "areas/district/903/summary.json")
+            empty = read_json(root / first.files["areas/district/903/summary.json"]["path"])
             self.assertEqual(empty["daily"], [])
             self.assertEqual(empty["periods"]["last_7d"]["observed_fire_days"], 0)
-            second_path = root / "next"
-            write_areas(second_path, first, files, state, cache, PLACES, CUTOFF + second, NO_GAPS)
-            self.assertTrue((first / "areas/district/901/summary.json").samefile(
-                second_path / "areas/district/901/summary.json"))
-            national = read_json(second_path / "areas/india/summary.json")
+            second_output = AreaFiles(ObjectStore(root, root / ".next"), root / "v" / "first", first.files)
+            write_areas(second_output, state, cache, PLACES, CUTOFF + second, NO_GAPS)
+            second_output.store.commit()
+            self.assertEqual(first.files["areas/district/901/summary.json"],
+                             second_output.files["areas/district/901/summary.json"])
+            national = read_json(root / second_output.files["areas/india/summary.json"]["path"])
             self.assertEqual(national["daily"][-1], ["2026-03-05", [2, 2, 1]])
             self.assertEqual(national["top_areas"]["last_24h"], [["90", 4]])
 
@@ -163,8 +166,11 @@ class AreaTests(unittest.TestCase):
                                   ((day, day, area, offset + j + 10, j % 7 + offset % 13 + 1)
                                    for j, area in enumerate(places)))
             cutoff = datetime(2026, 7, 1, tzinfo=UTC)
-            files, _ = write_areas(root, None, {}, {}, cache, places, cutoff, NO_GAPS)
-            sizes = {name: len(gzip.compress((root / name).read_bytes(), compresslevel=5)) for name in files}
+            output = AreaFiles(ObjectStore(root, root / ".stage"), None, {})
+            write_areas(output, {}, cache, places, cutoff, NO_GAPS)
+            output.store.commit()
+            sizes = {name: len(gzip.compress((root / record["path"]).read_bytes(), compresslevel=5))
+                     for name, record in output.files.items()}
             self.assertLessEqual(sizes["areas/index.json"], 15_000)
             self.assertLessEqual(sum(sizes.values()), 65_000_000)
             for name, size in sizes.items():

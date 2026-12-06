@@ -2,8 +2,6 @@
 
 import gzip
 import hashlib
-import json
-import os
 import re
 import unicodedata
 from collections import defaultdict
@@ -13,6 +11,8 @@ from publication_area_cache import (
     ARCHIVE_START, COMPARISON_SATELLITES, DAY, INDIA, IST, add_metrics, comparable_viirs,
     empty_metrics, load_history, partial_day, rolling,
 )
+from publication_files import read_json, sha256
+from publication_objects import snapshot_file
 from publication_rows import compact, utc_text
 
 AREA_SCHEMA = 1
@@ -235,30 +235,62 @@ def season_path(area, year):
 
 
 class AreaFiles:
-    def __init__(self, stage, previous_path, previous_files):
-        self.stage = stage
+    def __init__(self, store, previous_path, previous_files):
+        self.store = store
         self.previous_path = previous_path
         self.previous_files = previous_files
         self.files = {}
 
-    def put(self, path, limit, value=None):
-        target = self.stage / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        previous = self.previous_files.get(path)
-        if value is not None:
-            payload = (compact(value) + "\n").encode()
-            info = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
-            if info != previous:
-                if len(gzip.compress(payload, compresslevel=5, mtime=0)) > limit:
-                    raise ValueError(f"Compressed publication budget exceeded for {path}")
-                target.write_bytes(payload)
-                self.files[path] = info
-                return
-        os.link(self.previous_path / path, target)
-        self.files[path] = previous
+    def previous(self, name):
+        return snapshot_file(self.previous_path, self.previous_files, name)
+
+    def reuse(self, name):
+        prior = self.previous_files[name]
+        self.files[name] = prior if "path" in prior else self.store.add(
+            name, prior, lambda target: target.hardlink_to(self.previous(name)))
+
+    def put(self, name, limit, value=None):
+        if value is None:
+            self.reuse(name)
+            return
+        payload = (compact(value) + "\n").encode()
+        info = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+        if info["sha256"] == self.previous_files.get(name, {}).get("sha256"):
+            self.reuse(name)
+            return
+        if limit is not None and len(gzip.compress(payload, compresslevel=5, mtime=0)) > limit:
+            raise ValueError(f"Compressed publication budget exceeded for {name}")
+        self.files[name] = self.store.add(name, info, lambda target: target.write_bytes(payload))
+
+    def move(self, name, path):
+        info = {"bytes": path.stat().st_size, "sha256": sha256(path)}
+        self.files[name] = self.store.add(name, info, path.rename)
+
+    def indexes(self, national):
+        direct = {}
+        groups = defaultdict(dict)
+        for name, info in self.files.items():
+            parts = name.split("/")
+            if name in national or name.endswith("/districts.json"):
+                direct[name] = info["path"]
+            elif parts[0] != "areas":
+                continue
+            elif parts[:3] == ["areas", "recurrence", "district"]:
+                groups["recurrence-" + parts[3].removesuffix(".json")[:2]][name] = info["path"]
+            elif parts[1] == "district":
+                groups["district-" + parts[2][:2]][name] = info["path"]
+            elif parts[1] in ("state", "search"):
+                groups[parts[1]][name] = info["path"]
+        indexes = {}
+        for group, paths in groups.items():
+            name = f"areas/files/{group}.json"
+            self.put(name, 60_000, dict(sorted(paths.items())))
+            indexes[group] = self.files[name]["path"]
+        return {"objects": direct, "file_indexes": indexes}
 
 
-def write_areas(stage, previous_path, previous_files, prior, cache, places, cutoff, feeds):
+def write_areas(output, prior, cache, places, cutoff, feeds):
+    previous_files = output.previous_files
     today = cutoff.astimezone(IST).date()
     current = current_season(today)
     start, end = bounds(current)
@@ -304,7 +336,6 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
             "SELECT DISTINCT area FROM daily WHERE comparable = 1 AND eligible > 0 "
             "AND local_day IN (SELECT value FROM json_each(?))", (compact(sorted(changed)),)
         )} if changed else set()
-    output = AreaFiles(stage, previous_path, previous_files)
     previous_totals = prior.get("season_counts", {})
     season_counts = {}
     summaries = {}
@@ -343,7 +374,7 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
             if year in dirty_years or area == INDIA:
                 # National coverage can change without changing aggregate data.
                 if year not in dirty_years:
-                    value = json.loads((previous_path / path).read_text(encoding="utf-8"))
+                    value = read_json(output.previous(path))
                 else:
                     value = {"area": area, "start_year": int(year),
                              **season_bins(int(year), today, days, cohort, pairs, int(year) == current)}
@@ -371,7 +402,7 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
     for area in places:
         value = summaries.get(area)
         if area in parents and value is None:
-            value = json.loads((previous_path / summary_path(area)).read_text(encoding="utf-8"))
+            value = read_json(output.previous(summary_path(area)))
         if value is not None and not area.startswith("district/"):
             value["top_areas"] = {
                 name: [[places[child]["lgd_code"], -count] for count, child in rank(children[area], index, name, 10)]
@@ -410,6 +441,7 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
         output.put(f"areas/state/{code}/districts.json", 12_000, {"places": members} if directory_changed else None)
 
     visible_start = max(start, ARCHIVE_START.astimezone(IST).date())
+    national = {year: season_path(INDIA, year) for year in metadata}
     output.put("areas/index.json", 15_000, {
         "schema_version": AREA_SCHEMA, "as_of": utc_text(cutoff), "timezone": IST.key,
         "current_season": current, "archive_starts_at": utc_text(ARCHIVE_START),
@@ -419,10 +451,11 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
         "district_summary_template": "areas/district/{lgd}/summary.json",
         "district_registry_template": "areas/state/{lgd}/districts.json",
         "search": search_files,
-        "seasons": {year: season_path(INDIA, year) for year in metadata},
+        "seasons": national,
         "rights": "rights.json",
+        **output.indexes({summary_path(INDIA), *national.values()}),
     })
-    return output.files, {
+    return {
         "today": today.isoformat(), "current": current, "places": place_keys, "seasons": season_keys,
         "rolling": rolling_keys, "partial": partial_keys, "season_counts": season_counts,
         "comparison_dates": comparison_dates, "search": search_files,

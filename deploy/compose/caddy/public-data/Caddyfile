@@ -7,6 +7,12 @@
 		?Cache-Control no-store
 	}
 
+	@privatePublished path_regexp ^/published/(?:[^/]+/)*\.
+	handle @privatePublished {
+		header Cache-Control no-store
+		respond 404
+	}
+
 	@published {
 		path /published/*
 		method GET HEAD

@@ -5,9 +5,10 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
-import { buildDossiers } from "./dossier-fixture.mjs";
+import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { checkDelivery } from "./check-delivery.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { addressPublication } from "./object-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 export async function checkPublicNotice(page) {
@@ -86,6 +87,10 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       await buildPublication(join(root, variant), variant);
     }
     await buildDossiers(join(root, "live"));
+    const addressed = join(root, "objects");
+    await buildPublication(addressed, "live");
+    await addressPublication(addressed);
+    await buildDossiers(addressed, true);
     site = await serveDist({ base: "/", directory: dist });
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
@@ -120,6 +125,38 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       await page.locator("[data-map-tools]").first().waitFor();
       await page.locator("[data-map-state=loading]").waitFor({ state: "hidden" });
       await page.waitForLoadState("networkidle");
+    }
+
+    mode = "objects";
+    const objectPage = await newPage();
+    try {
+      const paths = [];
+      objectPage.page.on("request", request => {
+        if (request.url().startsWith(dataUrl)) paths.push(request.url().slice(dataUrl.length));
+      });
+      const page = objectPage.page;
+      await page.goto(mapUrl);
+      await ready(page);
+      assert.ok(paths.some(path => /^o\/.*-h3-r3\.json$/.test(path)));
+      await page.goto(mapUrl + "?view=78.38,22.46,12&hotspot=2");
+      await ready(page);
+      await page.getByText("18.6 MW", { exact: true }).waitFor();
+      assert.ok(paths.some(path => /^o\/.*-points\.csv$/.test(path)));
+      await page.goto(url + "data/");
+      await page.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
+      const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
+      await csv.waitFor();
+      assert.match(await csv.getAttribute("href"), /\/o\/.*-points\.csv$/);
+      await page.getByRole("link", { name: "India summary (JSON)" }).waitFor();
+      await page.goto(url + "fires/?id=" + dossierIds.alias);
+      await page.getByText("The record you requested was merged into this one.").waitFor();
+      await page.getByText("3.2–7.4 m/s", { exact: true }).waitFor();
+      assert.ok(paths.some(path => /^o\/.*-id-index\.json$/.test(path)));
+      assert.ok(paths.some(path => /^o\/.*-id\.json$/.test(path)));
+      assert.ok(paths.every(path => !path.includes("/events/id/") && !path.endsWith("/manifest.json")));
+    } finally {
+      await objectPage.context.close();
+      mode = "live";
     }
 
     for (const color of ["light", "dark"]) {

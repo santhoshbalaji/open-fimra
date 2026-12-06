@@ -1032,26 +1032,21 @@ switching database installations or restoring a database to an earlier point.
 
 ### Layout and retention
 
-| Path under `/published/` | Content |
+| Publication path or logical filename | Content |
 |---|---|
-| `latest.json` | Small pointer with relative paths, version, generated time, map cutoff and compressed map sizes. Cache lifetime is 15 seconds. |
-| `v/<version>/manifest.json` | Schema and policy versions, rights and non-official notice, file paths, lengths in bytes and SHA-256 of each public file except the manifest itself. |
-| `v/<version>/downloads.json` | Archive file paths and byte lengths for the daily and monthly download picker. The pointer exposes it as `downloads`. |
-| `v/<version>/rights.json` | Licence and attribution for derived data and each upstream dataset. Applies to the map and downloads. |
-| `v/<version>/freshness.json` | Feed status, last successful poll or archive fetch, newest observation, delay in seconds at `as_of`, known gaps and satellite details. |
-| `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source, confidence, optional administrative names and codes, and tree-cover share. Caddy serves gzip to clients that accept it. |
-| `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Full responses support gzip. Use the spatial index and HTTP byte ranges to fetch visible points from the original encoding. |
-| `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
-| `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and a `README.txt` with the safety notice, licence and source credits. Days and months start at midnight UTC. |
-| `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
-| `areas/latest.json` | Alias of `latest.json`. Its `areas` field points to the area index in the same immutable version. |
-| `v/<version>/areas/index.json` | Area schema version, cutoff, season dates, state directory, file templates, search shard paths, season files and rights link. |
-| `v/<version>/areas/states.json` | State and union territory metadata with tree-cover hotspot counts in period order. The pointer exposes it as `state_directory`. |
-| `v/<version>/areas/india/summary.json`, `areas/state/<lgd>/summary.json` and `areas/district/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. The national summary includes the five leading districts for each period. |
-| `v/<version>/areas/state/<lgd>/districts.json` | District directory for one state. |
-| `v/<version>/areas/search/<prefix>.json` | Place search records. A large prefix can have numbered parts. |
-| `v/<version>/seasons/<start-year>/summary.json` | National monthly bins, comparison periods, source coverage and links to per-area season files. |
-| `v/<version>/areas/<kind>/<lgd>/seasons/<start-year>.json` | State or district monthly bins and comparison counts. Read the national season file for the coverage dates and comparison windows. |
+| `latest.json` | Publication-root-relative URLs, version, generated time, map cutoff and compressed map sizes. The origin sends `max-age=60, stale-while-revalidate=30, stale-if-error=300`. |
+| `v/<version>/manifest.json` | Version metadata and a `files` dictionary keyed by logical filename. Each entry has a publication-root-relative `path`, length in `bytes` and `sha256` of the original bytes. |
+| `o/<first-two-hex>/<sha256>-<basename>` | Immutable public object. The final filename preserves the extension for HTTP content types, download names and range handling. |
+| `downloads.json` | Daily and monthly logical names with byte lengths and checksums. The pointer exposes its URL as `downloads`. Resolve an archive download using its checksum and logical basename. |
+| `rights.json` and `freshness.json` | Data terms, attribution, feed status, observation times, delays and known gaps. Both URLs are on the pointer. |
+| `hotspots-24h.geojson`, `hotspots-7d.fgb` and `h3-r{3,4,5,6}.json` | Point and grid products. Use byte ranges against the original FlatGeobuf encoding or GET the full file with gzip. |
+| `daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and `README.txt`. Days and months start at midnight UTC. The pointer's `daily_points` gives the recent UTC-day CSV URLs for map details. |
+| `changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. Resolve `manifest.changes.file` through `manifest.files`, or use the pointer's `changes` URL. |
+| `areas/latest.json` | Alias of `latest.json` with the same `areas` and `state_directory` URLs. |
+| `areas/index.json` and `areas/states.json` | Area index with cutoff, season dates, path templates and place metadata. The state directory includes tree-cover hotspot counts in period order. |
+| `areas/india/summary.json`, `areas/{state,district}/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. |
+| `areas/state/<lgd>/districts.json` and `areas/search/<prefix>.json` | District directory for a state and place search shards. A large prefix can have numbered parts. |
+| `seasons/<start-year>/summary.json` and `areas/<kind>/<lgd>/seasons/<start-year>.json` | National and per-area monthly bins and comparison counts. Read the national season for coverage dates and comparison windows. |
 
 The site resolves links from `latest.json` relative to the publication
 directory. The `map_budget.overview_initial` and `map_budget.points_24h_initial`
@@ -1080,26 +1075,64 @@ original cutoff carry forward. A successful empty poll advances only the
 successful poll time. Archive gaps summarize unresolved failed fetch windows.
 Cloud and pass coverage are unknown.
 
-Each version is immutable. The pointer swaps after all files have been written
-and synced. The default retention is 12 versions, 1,096 UTC days and 36 UTC
-months, including the current partial day and month. Set
-`FIMRA_PUBLISH_KEEP_VERSIONS`, `FIMRA_PUBLISH_DAILY_DAYS` and
-`FIMRA_PUBLISH_MONTHLY_MONTHS` to adjust them. Unchanged versions share download
-inodes. Disk use depends on observation volume and the amount of history that
-changes at once. A complete policy change can retain two full archives until
-the older versions expire. Each additional policy change in the retention
-window can keep another archive. Interrupted builds retain completed files
-for the next attempt. The initial change file contains all published points.
-The publisher keeps its internal filenames under hidden paths which are blocked
-by the file server.
+The pointer and manifest declare `asset_layout: 1`. The publisher durably
+promotes objects and the immutable manifest before swapping the pointer.
+Unchanged files keep their URL, including after an idle cycle that publishes
+new freshness. The default retention is 12 versions, 1,096 UTC days and 36 UTC
+months. Set `FIMRA_PUBLISH_KEEP_VERSIONS`, `FIMRA_PUBLISH_DAILY_DAYS` and
+`FIMRA_PUBLISH_MONTHLY_MONTHS` to adjust them. The publisher retains expired
+versions for at least another ten minutes. It periodically marks and removes
+unreferenced objects after a separate ten-minute grace period. Retained
+snapshots and event-feed checkpoints pin their objects. A full policy change
+can keep multiple archives until those references expire. Interrupted builds
+can reuse completed objects. The initial change file contains all published
+points. The API and both Caddy configurations block hidden paths.
+
+### Deploying content-addressed publication
+
+1. Deploy the dual-format site and upgrade the public API and both applicable
+   Caddy configurations before enabling the new publisher. Upgrade agency feed
+   consumers to a build that understands `o/` observation URLs. Confirm the
+   site still loads map, portal and dossier data from the current legacy pointer.
+2. Check the CDN rule on the data hostname. It should make `/published/o/*`
+   and `/published/v/*` eligible for cache and honor origin cache headers.
+   Cloudflare does not cache JSON by default. Keep pointer TTLs governed by
+   their origin headers. Validate an object with two GETs through the CDN and
+   check `CF-Cache-Status` and `Cache-Control` on the repeat request.
+   [Cloudflare cache behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
+3. Stop the continuous publisher and preserve a filesystem backup of the
+   publication directory, including its private state and the legacy pointer.
+   Build the new publisher and run it once against the existing directory.
+   Verify `asset_layout: 1`, follow the manifest and several object URLs, and
+   verify that the old pointer still resolves. Restart the continuous
+   publisher. The first run creates the stable URLs and reuses cached day and
+   month artifacts and the event checkpoint.
+4. To warm common objects after promotion, set `FIMRA_PUBLISH_WARM_URL` to
+   the CDN URL ending in `/published/` in the private publisher environment.
+   Warming is off by default. It issues up to four concurrent GETs for newly
+   referenced common assets under 4 MiB with two-second socket timeouts.
+   Warming failures leave the published snapshot available.
+
+For rollback, leave the dual-format API and site running. Stop the new
+publisher and start the previous publisher against the saved legacy directory
+or a fresh publication directory after building a complete legacy snapshot.
+Keep the addressed directory available through the pointer cache window when
+switching origins so clients with an already cached addressed pointer can
+finish their reads. During an in-place rollback, restore the backed-up legacy
+publish state and pointer atomically and leave the addressed `o/` and `v/`
+files in place through that window. The legacy publisher expects version-local
+map and area files in its current snapshot.
 
 ### Area and season file contract
 
-Use the `areas` URL from either latest pointer. Resolve paths in that index
-from the immutable version directory above `areas/`. The index pins every
-request in a view to the same release. Its `as_of` is `map_as_of` from the
-snapshot. A retained map during a feed outage retains this cutoff as well.
-Clients use the snapshot's `rights.json` for credits, terms and the notice.
+Use the `areas` URL from either latest pointer. In addressed snapshots,
+resolve logical names through the index's `objects` dictionary or the
+root-relative object URL in `file_indexes`. The group is `state`, `search`,
+`district-<first two LGD digits>` or `recurrence-<first two LGD digits>`.
+Every group is pinned to the same release. Legacy snapshots resolve logical
+paths from their version directory. The index's `as_of` is the snapshot's
+`map_as_of`, including during a feed outage. Use the pointer's `rights`
+URL for credits, terms and the notice.
 
 The directory covers the active administrative reference, including areas with
 zero observations. Its only geographic identifiers are names and LGD codes.
@@ -1620,10 +1653,13 @@ the VIIRS observation window extended by one day at either end.
 Keep one checkpoint throughout a lookup.
 
 1. Decode the base32 token after `IN-YYYY-` in the ledger ID as 16 bytes and
-   express it as lowercase hex. Start with the first two digits, or the
-   first four if `events.id_split_prefixes` lists the two-digit prefix.
-   Read `<id_index>/<prefix>.json`.
-   If the shard has `"split":true`, append two more hex digits and read again.
+   express it as lowercase hex. Fetch the `events.id_index` JSON and choose
+   the object in its `prefixes` dictionary for the first two digits. When
+   that object also has `prefixes`, consume the next two digits and repeat.
+   A missing branch has no public dossier. In a legacy checkpoint,
+   `id_index` ends in a slash. Read `<id_index>/<prefix>.json` using two hex
+   digits, or four if `events.id_split_prefixes` lists the two-digit prefix.
+   If a legacy shard has `"split":true`, append two more digits and read again.
 2. In the leaf shard, look up the full ID in `ids`. Read
    `v/<returned hash>/events/<id>/summary.json`. A missing entry has no public
    dossier in this checkpoint. A merged record has `kind: "merged"` and a
@@ -1671,8 +1707,9 @@ on demand. ID lookup covers older eligible events as well.
 The publisher promotes the content-addressed objects before replacing the
 checkpoint. Retained snapshots pin the catalogues and every immutable object
 they reference, using the same `FIMRA_PUBLISH_KEEP_VERSIONS` window as hotspot
-snapshots. Current eligible revisions and merge aliases stay reachable while
-the catalogue is live. If a client has an expired checkpoint and a referenced
+snapshots plus the retirement grace period. Each branch and leaf keeps its
+URL while its bytes stay the same. Current eligible revisions and merge
+aliases stay reachable while the catalogue is live. If a client has an expired checkpoint and a referenced
 file returns 404, fetch the latest checkpoint and retry the lookup. Use origin
 and CDN removal for an exposure correction where old immutable URLs must be
 withdrawn sooner.
