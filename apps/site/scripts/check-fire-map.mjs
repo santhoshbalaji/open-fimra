@@ -273,6 +273,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       assert.equal(await page.locator("[data-source-freshness]").getByText("Status unavailable", { exact: true }).count(), 4);
       await page.goto(mapUrl);
       await ready(page);
+      await page.locator("[data-map-feed-details] summary").click();
       assert.equal(await page.getByRole("list", { name: "Source freshness" }).getByText("Status unavailable", { exact: true }).count(), 4);
       assert.ok(await page.locator("[data-map-results] button").count(), "Map points still load without feed status");
     } finally {
@@ -549,6 +550,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     mode = "stale";
     await pageStates.goto(mapUrl);
     await pageStates.locator("[data-map-state=delayed]").getByText(/1 d 7 h ago/).waitFor();
+    await pageStates.locator("[data-map-feed-details] summary").click();
     await pageStates.getByRole("list", { name: "Source freshness" }).getByText("Delayed", { exact: true }).first().waitFor();
     mode = "oversize";
     let dayRequests = 0;
