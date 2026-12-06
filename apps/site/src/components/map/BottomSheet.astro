@@ -1,14 +1,17 @@
 ---
-interface Props { id: string; title: string; headingLevel?: 2 | 3; initial?: "peek" | "half" | "full" }
-const { id, title, headingLevel = 3, initial = "peek" } = Astro.props;
+interface Props { id: string; title: string; headingLevel?: 2 | 3; initial?: "peek" | "half" | "full"; variant?: "rail" }
+const { id, title, headingLevel = 3, initial = "peek", variant } = Astro.props;
 const Heading = headingLevel === 2 ? "h2" : "h3";
 ---
-<section class="sheet" data-sheet data-snap={initial} aria-labelledby={`${id}-title`}>
+<section class="sheet" data-sheet data-snap={initial} data-variant={variant} aria-labelledby={`${id}-title`}>
   <div class="sheet-header">
-    <Heading id={`${id}-title`} data-sheet-title>{title}</Heading>
+    <Heading id={`${id}-title`} class:list={[variant === "rail" && "sr-only"]} data-sheet-title>{title}</Heading>
+    {variant === "rail" && <div class="rail-header"><slot name="header" /></div>}
     <button type="button" hidden data-sheet-handle aria-controls={id}>
       <span class="grip" aria-hidden="true"></span>
-      <span data-sheet-position></span>
+      {variant === "rail" ?
+        <span class="handle-content"><span data-sheet-count><strong></strong><span></span></span><span data-sheet-position></span></span> :
+        <span data-sheet-position></span>}
     </button>
   </div>
   <div class="body" {id} data-sheet-body><slot /></div>
@@ -21,6 +24,7 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
   for (const sheet of document.querySelectorAll<HTMLElement>("[data-sheet]")) {
     const handle = sheet.querySelector<HTMLButtonElement>("[data-sheet-handle]")!;
     const label = handle.querySelector<HTMLElement>("[data-sheet-position]")!;
+    const count = handle.querySelector<HTMLElement>("[data-sheet-count]");
     const title = sheet.querySelector("[data-sheet-title]")!.textContent;
     let countLabel = "";
     const body = sheet.querySelector<HTMLElement>("[data-sheet-body]")!;
@@ -38,7 +42,12 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
       handle.hidden = !compact;
       handle.setAttribute("aria-expanded", String(snap > 0));
       const action = snap > 0 ? "Hide list" : "Show list";
-      label.textContent = countLabel ? `${countLabel} · ${action}` : `${title} · ${action}`;
+      if (count) {
+        const [value, scope] = /^([\d,]+) (.+)$/.exec(countLabel)?.slice(1) ?? ["", countLabel || title];
+        count.querySelector("strong")!.textContent = value;
+        count.querySelector("span")!.textContent = value ? ` ${scope}` : scope;
+        label.textContent = action;
+      } else label.textContent = countLabel ? `${countLabel} · ${action}` : `${title} · ${action}`;
       sheet.dispatchEvent(new CustomEvent("sheet-change", { bubbles: true, detail: compact && snap > 0 }));
     }
     show(snap);
@@ -102,6 +111,16 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
   button:hover { background: var(--role-surface-hover); }
   button:active { background: var(--site-selected); }
   .grip { width: var(--space-32); height: var(--space-4); border-radius: var(--site-radius-tag); background: var(--site-boundary); }
+  [data-variant=rail] {
+    block-size: 100%; min-block-size: 0; display: flex; flex-direction: column;
+    border: 0; border-radius: 0;
+  }
+  [data-variant=rail] .sheet-header { flex: none; padding: var(--space-12) var(--space-16); }
+  [data-variant=rail] .body { overflow: auto; overscroll-behavior: contain; }
+  .handle-content { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-8); text-align: start; }
+  .handle-content [data-sheet-count] { font-size: var(--type-control-size); font-weight: 600; font-variant-numeric: var(--type-numeric); }
+  .handle-content [data-sheet-count] strong { font-size: 1.375rem; }
+  .handle-content [data-sheet-position] { color: var(--site-accent); font-weight: 600; flex: none; }
   @media (width < 768px) {
     .sheet { box-shadow: var(--site-shadow-float); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
     .sheet:has([data-sheet-handle]:not([hidden])) [data-sheet-title] { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
@@ -109,5 +128,14 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
     .body { overflow-y: auto; transition: max-block-size var(--motion-dialog) var(--ease-panel); }
     [data-snap="half"] .body { max-block-size: 30svh; }
     [data-snap="full"] .body { max-block-size: 65svh; }
+    [data-variant=rail] {
+      background: var(--site-raised); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    }
+    [data-variant=rail] .sheet-header:has(button:not([hidden])) { padding: 0; }
+    [data-variant=rail] .sheet-header:has(button:not([hidden])) .rail-header { display: none; }
+    [data-variant=rail] button[data-sheet-handle] { justify-items: stretch; padding: var(--space-8) var(--space-16); border-radius: inherit; }
+    [data-variant=rail] .grip { justify-self: center; inline-size: 40px; }
+    [data-variant=rail][data-snap=half] .body { max-block-size: 30svh; }
+    [data-variant=rail][data-snap=full] .body { max-block-size: 55svh; }
   }
 </style>

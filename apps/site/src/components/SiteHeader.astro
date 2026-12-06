@@ -4,16 +4,16 @@ import GlobalSearch from "./GlobalSearch.astro";
 import NonOfficialStrip from "./NonOfficialStrip.astro";
 import { pageHref, pages, primaryPages, type Page } from "../lib/pages";
 
-interface Props { current: Page }
-const { current } = Astro.props;
+interface Props { current: Page; mapWorkspace?: boolean }
+const { current, mapWorkspace } = Astro.props;
 const agencyGuide = current === "deploy" || current === "integrate";
 const links = primaryPages.map(key => ({ ...pages[key], href: pageHref(key), active: key === current }));
 const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" : undefined;
 ---
-<NonOfficialStrip />
-<header class="site-header">
+{!mapWorkspace && <NonOfficialStrip />}
+<header class="site-header" data-map-workspace={mapWorkspace || undefined}>
   <div class="wrap header-inner">
-    <Brand href={pageHref("home")} />
+    <Brand href={pageHref("home")} compactTitle={mapWorkspace ? "Fire Map" : undefined} />
     <nav class="primary-nav" aria-label="Main">
       {links.map(({ href, label, active }) => <a href={href} aria-current={active ? "page" : undefined}>{label}</a>)}
     </nav>
@@ -70,6 +70,8 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
 <style>
   .site-header { position: sticky; inset-block-start: 0; }
   .header-inner { display: flex; align-items: center; gap: var(--space-12); min-block-size: 55px; }
+  [data-map-workspace] { background: var(--site-surface); }
+  [data-map-workspace] .header-inner { width: calc(100% - 2 * var(--space-24)); }
   .primary-nav { display: flex; align-items: center; margin-inline-end: auto; }
   a, summary { font-size: var(--type-control-size); font-weight: 500; text-decoration: none; }
   a { color: var(--site-secondary); padding-inline: var(--space-8); border-radius: var(--radius-sm); }
@@ -100,6 +102,10 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
     .mobile-menu { display: block; }
     .header-inner > :global(.brand) { margin-inline-end: auto; }
     .header-inner { min-block-size: 51px; gap: var(--space-8); }
+  }
+  @media (width < 768px) {
+    [data-map-workspace] .header-inner { width: calc(100% - 2 * var(--space-12)); }
+    [data-map-workspace] .header-inner > :global(.brand) { margin-inline-end: 0; }
   }
   @media (max-height: 480px) { .site-header { position: relative; } }
 </style>

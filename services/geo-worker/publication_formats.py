@@ -19,6 +19,7 @@ BATCH_SIZE = 8192
 RESOLUTIONS = (3, 4, 5, 6)
 MAP_INITIAL_BYTES = 110_000
 MAP_POINT_TEXT = ("hotspot_id", "source", "confidence", "state", "state_lgd_code", "district", "district_lgd_code")
+MAP_DETAIL_TEXT = ("satellite", "instrument")
 POINTS = pa.schema([
     ("hotspot_id", pa.string()), ("observed_at", pa.timestamp("us", tz="UTC")),
     ("longitude", pa.float64()), ("latitude", pa.float64()),
@@ -161,9 +162,10 @@ def map_layers(path, days, cutoff):
         flat = ogr.GetDriverByName("FlatGeobuf").CreateDataSource(str(path / "hotspots-7d.fgb"))
         stack.callback(flat.Close)
         layer = flat.CreateLayer("hotspots", crs, ogr.wkbPoint)
-        for field in (*MAP_POINT_TEXT, "observed_at"):
+        for field in (*MAP_POINT_TEXT, *MAP_DETAIL_TEXT, "observed_at"):
             layer.CreateField(ogr.FieldDefn(field, ogr.OFTString))
         layer.CreateField(ogr.FieldDefn("tree_cover_share", ogr.OFTReal))
+        layer.CreateField(ogr.FieldDefn("frp_mw", ogr.OFTReal))
         first = True
         for day in days:
             for row in parquet_rows(day / "activity.parquet"):
@@ -172,12 +174,15 @@ def map_layers(path, days, cutoff):
                     age = age_bucket(cutoff - observed)
                     for res, cell in cells(row["cell"]):
                         counts[res, cell, row["tree_cover_class"], row["source"], age] += 1
-            fields = [*MAP_POINT_TEXT, "observed_at", "longitude", "latitude", "tree_cover_share"]
+            details = (*MAP_POINT_TEXT, *MAP_DETAIL_TEXT, "tree_cover_share", "frp_mw")
+            fields = [*details, "observed_at", "longitude", "latitude"]
             for row in parquet_rows(day / "points.geoparquet", fields):
                 observed = row["observed_at"]
                 if not week < observed <= cutoff:
                     continue
-                props = {key: row[key] for key in (*MAP_POINT_TEXT, "tree_cover_share") if row[key] is not None}
+                props = {key: row[key] for key in details if row[key] is not None}
+                if "frp_mw" in props:
+                    props["frp_mw"] = round(props["frp_mw"], 2)
                 props["observed_at"] = utc_text(observed)
                 coords = [row["longitude"], row["latitude"]]
                 feature = ogr.Feature(layer.GetLayerDefn())

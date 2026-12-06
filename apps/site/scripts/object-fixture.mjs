@@ -81,7 +81,7 @@ export async function addressPublication(root) {
   files["downloads.json"] = await writeObject(root, "downloads.json", JSON.stringify(archive));
   pointer.asset_layout = 1;
   const lookup = path => files[path.slice(directory.length + 1)].path;
-  for (const field of ["freshness", "rights", "points_24h", "points_7d", "areas", "state_directory", "downloads", "recurrence"]) {
+  for (const field of ["freshness", "rights", "points_24h", "points_7d", "areas", "state_directory", "downloads", "recurrence", "hotspot_events"]) {
     pointer[field] = lookup(pointer[field]);
   }
   pointer.h3 = Object.fromEntries(Object.entries(pointer.h3).map(([r, path]) => [r, lookup(path)]));

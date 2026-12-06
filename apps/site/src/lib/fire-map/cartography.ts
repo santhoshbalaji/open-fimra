@@ -9,9 +9,9 @@ import { mapSymbolImage, sourceLabels, type MapTheme } from "../map-symbols";
 import { openTileArchive } from "./pmtiles";
 import { confidenceClass, publicSources, type HotspotFeature, type Source,
   type TerrainLayer, type TerrainUrls } from "./publication";
-import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, pointZoom,
+import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, placePadding, pointZoom,
   type Camera, type Cell, type Layer } from "./map-view";
-import "maplibre-gl/dist/maplibre-gl.css";
+import type { MapBounds } from "./map-links";
 
 type CellProperties = { id: string; total: number; other: number };
 const imageCoordinates = placement as [[number, number], [number, number], [number, number], [number, number]];
@@ -66,13 +66,13 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   moved: () => void;
   select: (id: string) => void;
   status: (message: string) => void;
-}) {
+}, bounds?: MapBounds) {
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false,
     touchPitch: false, maxPitch: 0, minZoom: 2, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false,
     pixelRatio: Math.min(devicePixelRatio, 2),
     ...(camera ? { center: [camera.lng, camera.lat], zoom: camera.zoom } :
-      { bounds: nationalBounds, fitBoundsOptions: { padding: nationalPadding } }),
+      { bounds: bounds ?? nationalBounds, fitBoundsOptions: { padding: bounds ? placePadding() : nationalPadding } }),
     style: {
       version: 8,
       ...(matchMedia("(prefers-reduced-motion: reduce)").matches ? { transition: { duration: 0 } } : {}),
