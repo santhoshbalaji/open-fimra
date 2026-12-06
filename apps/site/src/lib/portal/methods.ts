@@ -1,5 +1,5 @@
 import { feedIcons, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../fire-map/feed-status";
-import { pagePublication, publicSources, type Freshness, type Source } from "../fire-map/publication";
+import { pagePublication, publicSources, recurrenceCoverageLabel, type Freshness, type Source } from "../fire-map/publication";
 import { sourceLabels } from "../map-symbols";
 import { snapshotLabel } from "../timestamps";
 import { tableFallback } from "./dom";
@@ -74,8 +74,14 @@ export async function loadMethods(panel: HTMLElement, endpoint: string) {
     const version = await pagePublication(endpoint);
     stageTime(panel, "publish", version.snapshot.generated_at);
     stageTime(panel, "enrichment", version.snapshot.map_as_of);
-    showAges(panel, await version.freshness());
+    const recurrence = panel.querySelector("[data-recurrence-methods]");
+    await Promise.all([
+      version.freshness().then(freshness => showAges(panel, freshness)),
+      recurrence && version.recurrence().then(({ index }) => {
+        recurrence.textContent = recurrenceCoverageLabel(index.coverage);
+      }),
+    ]);
   } catch {
-    // Missing stages and feeds keep their visible unavailable states.
+    // Missing data keeps its visible unavailable state.
   }
 }

@@ -9,7 +9,7 @@
 
 Open FIMRA is an open-source platform for fire monitoring in India. One codebase supports two editions.
 
-- **Open FIMRA Fire Map** is the planned public service, hosted by the project. It will provide read-only satellite detection, monitoring and prevention intelligence without login or field data.
+- **Open FIMRA Fire Map** is the planned public service, hosted by the project. It will provide read-only satellite detection, monitoring and prevention intelligence without login.
 - **Agency edition** is the existing system for field reporting, fire monitoring and geospatial analysis. National and state agencies run it on their own servers and keep their internal data there. They can poll satellite sources directly and will be able to use the Open FIMRA Fire Map feed.
 
 > **Agency edition status — early development. Not ready for real use.** A working skeleton runs end to end on synthetic data: sign-in, a map of a made-up demo state, NASA FIRMS ingestion, matching of each detection to forest and beat, and a fire map with alert queues and a control-room dashboard filtered by each user's grants. State administrators can import, review and publish layers. Publishing re-matches recent detections while keeping past alert routing and workflow history. Users can export what they may see to GeoPackage, Shapefile, KML, GeoJSON, FlatGeobuf, CSV or Excel. Responsible officers receive in-app notifications, with optional email. A first-run wizard takes a fresh install to a working alert map: hierarchy, layers, an encrypted NASA FIRMS key and officer invitations. See [CONTRIBUTING.md](CONTRIBUTING.md) to run it.
@@ -38,6 +38,12 @@ the publisher and site switches, archive coverage rules, and rollout checks.
 
 See the [fire weather outlook runbook](services/geo-worker/README.md#fire-weather-outlook)
 for publication flags, freshness and source switching.
+
+Ground outcomes are opt-in. Agency administrators can enable and withdraw
+sharing in the agency edition. The Fire Map operator controls which
+installations appear on public dossiers. See the
+[agency sharing guide](services/api/README.md#share-ground-outcomes-with-the-public-fire-map)
+and [publisher registration guide](services/geo-worker/README.md#publish-agency-ground-outcomes).
 
 ## Tech stack
 

@@ -2173,6 +2173,68 @@ wording in staging before setting `FIMRA_OUTLOOK_SOURCE=gwis` and restarting
 the fetcher and publisher together. In the current build, the fetch job rejects
 that setting and the publisher reports the outlook as unavailable.
 
+## Publish agency ground outcomes
+
+The Fire Map can pull agency-owned static feeds. Set
+`FIMRA_GROUND_REPORT_REGISTRY` to a private registry JSON file that only the
+publisher can read. Keep it outside the repository and published directory.
+With Compose, use a private override to mount its containing directory
+read-only in `public-publisher` and set the environment variable to the
+container path of the file. The publisher reads it each cycle, so the
+operator can replace the file atomically. An unset variable disables
+collection and clears report references on the next cycle.
+
+The registry schema is an object with `version: 1` and an `agencies` object.
+Each property name is the installation ID agreed with the agency and included
+in its signed feeds. This example uses an intentionally invalid key placeholder.
+
+```json
+{
+  "version": 1,
+  "agencies": {
+    "example-agency": {
+      "display_name": "Example Agency",
+      "feed_url": "https://reports.example.invalid/ground-outcomes.json",
+      "status": "active",
+      "keys": [
+        { "public_key": "<Base64 raw Ed25519 public key>", "status": "active" }
+      ]
+    }
+  }
+}
+```
+
+Verify the agency's public display name and key through a trusted channel.
+Feeds require a public HTTPS destination on port 443. The publisher pins
+the resolved address for the download, validates the HTTPS certificate, takes
+no redirects and allows up to 1 MiB and four seconds per feed. It verifies
+the Ed25519 signature, installation ID, timestamp, snapshot sequence and report
+schema. During a failed pull it can use the last valid snapshot for up to
+48 hours from signing, provided the key is still trusted. Preserve the private
+`.publisher/ground-reports/` directory with the publication volume to retain
+sequence protection across restarts. If a compromised key advanced the sequence
+past the agency database, revoke that key first and clear only that agency's
+private cached file before enrolling a fresh key.
+
+Reports attach only to the exact current public dossier ID and respect
+`FIMRA_PUBLISH_EVENT_SCOPE`. Signed snapshots remain in the private cache even
+when some event IDs have no published page. Merged IDs do not carry their
+reports to the survivor. Report objects contain only the operator-approved
+agency name and the signed outcome fields. New reports and withdrawals change
+the dossier index independently of the event rebuild queue. The publisher
+uses its existing public catalogue reads and needs no agency database access.
+
+To stop displaying an agency's reports, set its registry status to `disabled`
+or remove its entry. To revoke a key, set its status to `revoked` or remove it.
+Rotation can use overlapping active keys. Removal, revocation and retractions
+take effect in the next successful catalogue publication. Previously published
+immutable files can remain in saved snapshots and CDN or browser caches.
+
+The site also requires `FIRE_GROUND_REPORTS=1` in the Public site workflow, or
+`PUBLIC_FIRE_GROUND_REPORTS=1` in a local build, with dossiers enabled. The site
+flag controls visibility and fetching from the browser. Registry removal or
+withdrawal removes references from the current static data.
+
 ## Fire briefs
 
 The briefs and repeated-detection ranking ship off. After wording review, set

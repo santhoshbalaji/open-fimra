@@ -16,7 +16,7 @@ from publication_area_cache import COMPARISON_SATELLITES, DAY, IST
 from publication_briefs import (
     INDEX, PRIORITY_INDEX, complete_archive_days, full_seasons, period_details, periods, week_key,
 )
-from publication_recurrence import CACHE, TILES, repeated_districts
+from publication_recurrence import CACHE, INDEX as RECURRENCE_INDEX, TILES, repeated_districts
 from publish_fire_map import publish, read_json
 from test_publish_fire_map import MASK, POLICY, asset, database, insert, synthetic_admin_version, threshold
 
@@ -147,6 +147,9 @@ class BriefPublicationIntegration(unittest.TestCase):
             self.assertFalse(season["in_progress"])
             ranking = read_json(asset(version, PRIORITY_INDEX))
             self.assertEqual(ranking["seasons_used"], [2025, 2026])
+            recurrence = read_json(asset(version, RECURRENCE_INDEX))
+            self.assertEqual(recurrence["coverage"]["complete_seasons"], 2)
+            self.assertEqual(recurrence["priority_seasons"], ranking["seasons_used"])
             self.assertEqual([(row["lgd_code"], row["seasons_with_detections"]) for row in ranking["districts"]],
                              [("9101", 2)])
             with gdal.OpenEx(str(asset(version, TILES)), gdal.OF_VECTOR) as grid:

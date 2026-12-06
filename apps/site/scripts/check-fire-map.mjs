@@ -7,7 +7,7 @@ import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { checkDelivery } from "./check-delivery.mjs";
-import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { buildPublication, fixtureRecurrenceLabel, fixtureTime } from "./fire-map-fixture.mjs";
 import { addressPublication } from "./object-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -19,11 +19,11 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0", groundReports = "0") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
       PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_IMAGERY_CROPS: optical,
-      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook },
+      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook, PUBLIC_FIRE_GROUND_REPORTS: groundReports },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -101,7 +101,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1");
+    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1", "1");
     await checkDelivery(browser, url, dataUrl);
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
@@ -205,13 +205,16 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await menu.press("Enter");
         const layer = page.getByRole("checkbox", { name: "Detection recurrence" });
         await layer.press("Space");
-        const coverage = page.getByText("Loaded archive years 2020–2023.", { exact: true });
+        const coverage = page.getByText(fixtureRecurrenceLabel, { exact: true });
         await coverage.waitFor();
+        const key = page.getByRole("list", { name: "Periods per 5 km cell" });
+        assert.deepEqual((await key.locator("li:visible").allTextContents()).map(label => label.trim()), ["0", "1", "2–3", "4"]);
         await page.waitForLoadState("networkidle");
         assert.ok(fetched.some(response => response.url().endsWith("/grid.pmtiles") && response.status() === 206));
         await page.getByText("Map centre · 2 fire seasons · 4 calendar years", { exact: true }).waitFor();
         const metric = page.getByRole("combobox", { name: "Periods with detections" });
         await metric.selectOption("years");
+        assert.ok(await key.getByText("7+", { exact: true }).isVisible());
         assert.equal(new URL(page.url()).searchParams.get("recurrence"), "1");
         await axe(page, `Detection recurrence layer, ${color}`);
         await capture(page, `recurrence-${color}`);
@@ -559,6 +562,22 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       .getAttribute("href"), "/data/#rights");
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
+
+    const offDist = join(root, "without-ground-reports");
+    await buildRootSite(offDist, "/published/", "", "1");
+    const offSite = await serveDist({ base: "/", directory: offDist, published: () => addressed });
+    const off = await browser.newPage();
+    try {
+      const requests = [];
+      off.on("request", request => requests.push(request.url()));
+      await off.goto(offSite.url + "fires/?id=" + dossierIds.large);
+      await off.getByRole("heading", { level: 1, name: new RegExp(dossierIds.large) }).waitFor();
+      assert.equal(await off.locator(".dossier-ground").count(), 0);
+      assert.ok(!requests.some(path => path.endsWith("-ground-reports.json")));
+    } finally {
+      await off.close();
+      await new Promise(resolve => offSite.server.close(resolve));
+    }
   } finally {
     await Promise.all([site, data].filter(Boolean).map(({ server }) => new Promise(resolve => server.close(resolve))));
     await rm(root, { recursive: true, force: true });

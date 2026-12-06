@@ -6,6 +6,7 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
 import { firstValueFrom } from 'rxjs';
 import { WEB_CONFIG } from './config';
 import { translate } from './language';
+import { OutcomeSharingSettings } from './outcome-sharing-settings';
 import { LiveStatus } from './ui/live-status';
 import { StateRegion, type DataState } from './ui/state-region';
 import { WorkspaceService } from './workspace';
@@ -21,16 +22,24 @@ interface Settings { extended: boolean; targets: Target[] }
 
 @Component({
   selector: 'fimra-incident-response-settings',
-  imports: [FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion],
+  imports: [FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion, OutcomeSharingSettings],
   templateUrl: './incident-response-settings.html'
 })
 export class IncidentResponseSettings {
   private readonly http = inject(HttpClient);
   private readonly workspace = inject(WorkspaceService);
   private readonly config = inject(WEB_CONFIG);
-  private readonly endpoint = computed(() => {
+  private readonly settingsBase = computed(() => {
     const workspace = this.workspace.current();
-    return workspace && this.config.apiBaseUrl.replace(/\/$/, '') + '/api/v1/workspaces/' + workspace.slug + '/settings/incident-response';
+    return workspace && this.config.apiBaseUrl.replace(/\/$/, '') + '/api/v1/workspaces/' + workspace.slug + '/settings/';
+  });
+  private readonly endpoint = computed(() => {
+    const base = this.settingsBase();
+    return base && base + 'incident-response';
+  });
+  protected readonly outcomeEndpoint = computed(() => {
+    const base = this.settingsBase();
+    return base && base + 'outcome-sharing';
   });
   private readonly revision = signal(0);
   protected readonly msg = translate;

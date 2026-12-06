@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, Map as MapLibreMap } from "maplibre-gl";
 import type { MapTheme } from "../map-symbols";
 import { openTileArchive } from "./pmtiles";
-import { recurrenceYears, type PublishedVersion } from "./publication";
+import { recurrenceCoverageLabel, type PublishedVersion } from "./publication";
 import { recurrenceColours } from "./recurrence-colours";
 
 export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTMLInputElement, theme: () => MapTheme) {
@@ -9,6 +9,7 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
   const metric = panel.querySelector<HTMLSelectElement>("select")!;
   const priority = metric.querySelector<HTMLOptionElement>('[value="repeated_seasons"]');
   const status = panel.querySelector<HTMLElement>("[data-recurrence-map-status]")!;
+  const key = panel.querySelectorAll<HTMLLIElement>("[data-recurrence-key] li");
   const zoomHint = panel.querySelector<HTMLElement>("[data-recurrence-map-zoom]")!;
   const centre = panel.querySelector<HTMLElement>("[data-recurrence-map-cell]")!;
   const layer = "recurrence";
@@ -17,6 +18,7 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
   let pastSeasons = 0;
   let minZoom = 5;
   let request = 0;
+  let seasonCount: number | undefined;
 
   function colours(): ExpressionSpecification {
     const [empty, ...steps] = recurrenceColours;
@@ -33,6 +35,16 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
     zoomHint.hidden = !url || map.getZoom() >= minZoom;
     if (coverage) status.textContent = metric.value === "repeated_seasons"
       ? `The count uses ${pastSeasons} fully covered past seasons.` : coverage;
+  }
+  function renderKey() {
+    const repeated = metric.value === "repeated_seasons";
+    const maximum = repeated ? pastSeasons : metric.value === "seasons" ? seasonCount : undefined;
+    key.forEach((item, index) => {
+      const { min, label } = recurrenceColours[index];
+      item.hidden = (repeated && min < 2) || (maximum !== undefined && min > maximum);
+      const end = Math.min(maximum ?? Infinity, (recurrenceColours[index + 1]?.min ?? Infinity) - 1);
+      item.lastElementChild!.textContent = maximum === undefined ? label : end > min ? `${min}–${end}` : String(min);
+    });
   }
   function clearGrid() {
     if (map.getLayer(layer)) map.removeLayer(layer);
@@ -58,6 +70,7 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
     if (metric.value === "repeated_seasons") href.searchParams.set("metric", metric.value);
     else href.searchParams.delete("metric");
     history.replaceState(null, "", href);
+    renderKey();
     render();
   });
   map.on("zoomend", render);
@@ -92,8 +105,11 @@ export function bindRecurrence(root: HTMLElement, map: MapLibreMap, toggle: HTML
           url = data.tiles;
         }
       }
-      coverage = recurrenceYears(data.index.coverage) +
-        (data.index.coverage.first_year !== null && !url ? ". No eligible detections in the loaded archive." : ".");
+      const archive = data.index.coverage;
+      seasonCount = archive.seasons?.length;
+      coverage = recurrenceCoverageLabel(archive) +
+        (archive.first_year !== null && !url ? " No eligible detections in the loaded archive." : "");
+      renderKey();
       render();
     } catch {
       if (token === request) {

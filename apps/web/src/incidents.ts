@@ -25,9 +25,16 @@ import { workspaceFormat } from './workspace-format';
 
 type PublicEventDecision = 'suggested' | 'confirmed' | 'rejected';
 
+interface PublicOutcome {
+  outcome: string;
+  verified_on: string;
+  area_class?: string | null;
+}
+
 interface IncidentPublicEvent {
   id: string;
   decision: PublicEventDecision;
+  publicOutcome?: PublicOutcome | null;
   evidence: 'member' | 'space_time' | null;
   status: string;
   updatedAt: string;
@@ -45,6 +52,7 @@ export interface IncidentRow {
   merged_into: string | null;
   alert_count: number;
   public_events?: IncidentPublicEvent[] | null;
+  public_outcome_sharing?: boolean | null;
   can_review_public_events?: boolean | null;
   first_observed_at: number;
   last_observed_at: number;
@@ -88,6 +96,19 @@ export class Incidents {
   protected readonly publicEventLabels: Record<PublicEventDecision, string> = {
     suggested: 'Suggested link', confirmed: 'Confirmed link', rejected: 'Rejected link'
   };
+  protected readonly groundOutcomes = [
+    { value: 'vegetation_fire', label: 'Vegetation fire confirmed' },
+    { value: 'not_vegetation_fire', label: 'Not a vegetation fire' },
+    { value: 'agricultural_or_controlled', label: 'Agricultural or controlled burning' },
+    { value: 'unverified', label: 'Could not be verified' },
+  ];
+  protected readonly groundAreaClasses = [
+    { value: 'under_1_ha', label: 'Under 1 ha' },
+    { value: '1_to_under_10_ha', label: '1 to under 10 ha' },
+    { value: '10_to_under_100_ha', label: '10 to under 100 ha' },
+    { value: '100_ha_or_more', label: '100 ha or more' },
+  ];
+  protected readonly verificationDateLimit = computed(() => new Date(this.now()).toISOString().slice(0, 10));
   protected readonly publicEventDate = (event: IncidentPublicEvent) => new Date(event.updatedAt);
   protected readonly reviewingPublicEvent = signal(false);
   private readonly reviewError = signal<{ url: string; message: string } | null>(null);
@@ -295,6 +316,27 @@ export class Incidents {
         if (error.status === 401) this.auth.sessionEnded();
         this.reviewError.set({ url, message: translate('Could not save the Fire Map link.') });
         if (error.status === 409) this.retryDetail();
+      }
+    });
+  }
+
+  protected savePublicOutcome(row: IncidentRow, event: IncidentPublicEvent, outcome: PublicOutcome | null): void {
+    if (!row.public_outcome_sharing || !row.can_review_public_events || this.reviewingPublicEvent()) return;
+    const url = this.incidentsUrl() + '/' + row.id;
+    const endpoint = url + '/public-events/' + encodeURIComponent(event.id) + '/outcome';
+    if (outcome && outcome.outcome !== 'vegetation_fire' && outcome.outcome !== 'agricultural_or_controlled') {
+      delete outcome.area_class;
+    }
+    this.reviewError.set(null);
+    this.reviewingPublicEvent.set(true);
+    const request = outcome ? this.http.put<void>(endpoint, outcome) : this.http.delete<void>(endpoint);
+    request.pipe(
+      takeUntilDestroyed(this.destroyRef), finalize(() => this.reviewingPublicEvent.set(false))
+    ).subscribe({
+      next: () => this.retryDetail(),
+      error: (error: HttpErrorResponse) => {
+        if (error.status === 401) this.auth.sessionEnded();
+        this.reviewError.set({ url, message: translate('Could not update the public ground outcome.') });
       }
     });
   }

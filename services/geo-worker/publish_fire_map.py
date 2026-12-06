@@ -32,6 +32,7 @@ from publication_event_inputs import oldest_writer
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
+from publication_ground_reports import ground_reports
 from publication_formats import (
     FILES,
     changed_points,
@@ -47,7 +48,7 @@ from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outloo
 from publication_rights import MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
-    stationary_roots, write_recurrence,
+    season_coverage, stationary_roots, write_recurrence,
 )
 from publication_rows import (
     POINT_SOURCES, SOURCES,
@@ -338,17 +339,20 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
-            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, publish_briefs=False, publish_priority=False):
+            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None,
+            publish_briefs=False, publish_priority=False):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
-    with publisher_lock(root), db.transaction(), ExitStack() as stack:
+    with publisher_lock(root), ExitStack() as stack:
+        work = root / ".publisher"
+        reports = ground_reports(ground_registry, work, int(time.time())) if publish_events else {}
+        stack.enter_context(db.transaction())
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL TIME ZONE 'UTC'")
         db.execute("SET LOCAL work_mem = '16MB'")
         db.execute("SET LOCAL jit = off")
         if db.execute("SELECT EXISTS (SELECT FROM workspaces) AS agency").fetchone()["agency"]:
             raise ValueError("The publisher requires a dedicated database with no agency workspaces")
-        work = root / ".publisher"
         for abandoned in work.glob("stage-*"):
             shutil.rmtree(abandoned)
         for kind in ("days", "months"):
@@ -389,9 +393,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         places = place_registry(db, admin_version)
         stationary = stationary_roots(db, archive)
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
+        recurrence_seasons = season_coverage(archive, cutoff)
         covered = complete_archive_days(archive) if publish_briefs else set()
         priority_seasons = None
-        recurrence_identity = [RECURRENCE_SCHEMA, recurrence, places]
+        recurrence_identity = [RECURRENCE_SCHEMA, recurrence, places, recurrence_seasons]
         if publish_briefs and publish_priority:
             priority_seasons = full_seasons(covered, cutoff.astimezone(IST).date())
             recurrence_identity.append([BRIEFS_SCHEMA, priority_seasons])
@@ -430,7 +435,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
                 publication_year=cutoff.year, crops=crops,
                 settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
-                limit=events_per_cycle, event_scope=event_scope,
+                limit=events_per_cycle, event_scope=event_scope, ground_reports=reports,
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
@@ -508,7 +513,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 write_recurrence(
                     output, scratch,
                     state.get("recurrence_inputs") == state_data["recurrence_inputs"],
-                    work, db, recurrence, archive, stationary, places, threshold=threshold, sites=sites,
+                    work, db, recurrence, archive, stationary, places, recurrence_seasons,
+                    threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version, priority_seasons=priority_seasons,
                 )
                 if outlook_status:
@@ -672,6 +678,7 @@ def main():
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
     marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
+    ground_registry = os.environ.get("FIMRA_GROUND_REPORT_REGISTRY")
 
     outlook_cache, outlook_source = None, CPC_ID
     if os.environ.get("FIMRA_FIRE_WEATHER_OUTLOOK") == "1":
@@ -701,7 +708,8 @@ def main():
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope,
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
-                                  outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url)
+                                  outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
+                                  ground_registry=Path(ground_registry) if ground_registry else None)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])

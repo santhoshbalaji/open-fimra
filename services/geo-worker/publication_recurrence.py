@@ -4,7 +4,7 @@ import math
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from osgeo import gdal, ogr, osr
 from pyproj import Transformer
@@ -62,6 +62,37 @@ def archive_days(db, cutoff):
                               min(stop, as_datetime(day + DAY))))
             day += DAY
     return dict(sorted(days.items()))
+
+
+def season_coverage(days, cutoff):
+    """Combine satellite coverage and measure seasons at IST midnight boundaries."""
+    windows = sorted((first, last) for spans in days.values() for _, first, last in spans)
+    merged = []
+    for first, last in windows:
+        if merged and first <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+
+    seasons = {}
+    for first, last in merged:
+        first, last = first.astimezone(IST), last.astimezone(IST)
+        for year in range(current_season(first.date()), current_season(last.date()) + 1):
+            start, end = (datetime.combine(day, time.min, IST) for day in bounds(year))
+            covered_from, covered_to = max(start, first), min(end, last)
+            if covered_from >= covered_to:
+                continue
+            if year not in seasons:
+                # A complete season fits inside a single merged window, with no gaps.
+                complete = covered_from == start and covered_to == end
+                status = "in progress" if cutoff < end else "partial"
+                seasons[year] = {
+                    "id": year, "label": f"{year}-{(year + 1) % 100:02}",
+                    "first_day": covered_from.date().isoformat(), "complete": complete,
+                    "status": "complete" if complete else status,
+                }
+            seasons[year]["last_day"] = (covered_to - timedelta(microseconds=1)).date().isoformat()
+    return list(seasons.values())
 
 
 def stationary_roots(db, days):
@@ -179,7 +210,7 @@ def repeated_districts(cache, places, qualifying):
     } for area, count in ranked]
 
 
-def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary, places,
+def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary, places, seasons,
                      *, priority_seasons=None, **selection):
     if reuse:
         for name in output.previous_files:
@@ -204,6 +235,7 @@ def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary
             "coverage": {
                 "first_year": min(coverage, default=None), "last_year": max(coverage, default=None),
                 "satellites_by_year": {str(year): sorted(coverage[year]) for year in sorted(coverage)},
+                "seasons": seasons, "complete_seasons": sum(season["complete"] for season in seasons),
             },
             "india": totals.get(INDIA, empty), "district_template": DISTRICT,
             "tiles": TILES if has_grid else None, "rights": "rights.json",

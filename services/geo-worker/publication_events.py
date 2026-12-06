@@ -4,6 +4,7 @@ import base64
 import gzip
 import hashlib
 import json
+import logging
 import re
 import tempfile
 from collections import defaultdict
@@ -203,11 +204,15 @@ def prefix_rows(entries):
         yield prefix, sorted(prefixes.get(prefix, ()), key=lambda row: row[1])
 
 
-def shard_payload(rows, weather):
+def shard_payload(rows, weather, reports=None):
     shard = {"ids": {event_id: key for _, event_id, key in rows}}
     with_weather = [event_id for event_id in shard["ids"] if event_id in weather]
     if with_weather:
         shard["weather"] = with_weather
+    if reports:
+        with_reports = {event_id: reports[event_id] for event_id in shard["ids"] if event_id in reports}
+        if with_reports:
+            shard["ground_reports"] = with_reports
     return json_bytes(shard)
 
 
@@ -233,19 +238,21 @@ def id_shards(entries, weather=()):
         yield from write(prefix, rows)
 
 
-def write_event_index(store, entries, weather, previous):
+def write_event_index(store, entries, weather, previous, reports=None):
     def write(prefix, rows, data, paths):
         if len(prefix) < 32 and len(gzip.compress(data, compresslevel=5, mtime=0)) > SHARD_GZIP_BYTES:
-            children = {child[-2:]: write(child, group, shard_payload(group, weather), paths)
+            children = {child[-2:]: write(child, group, shard_payload(group, weather, reports), paths)
                         for child, group in split_rows(prefix, rows)}
             data = json_bytes({"prefixes": children})
+        elif reports:
+            paths.update(reports[event_id] for _, event_id, _ in rows if event_id in reports)
         path = store.bytes("id.json", data)["path"]
         paths.add(path)
         return path
 
     branches = {}
     for prefix, rows in prefix_rows(entries):
-        data = shard_payload(rows, weather)
+        data = shard_payload(rows, weather, reports)
         token = hashlib.sha256(data).hexdigest()
         prior = previous.get(prefix)
         if prior and prior[0] == token:
@@ -809,9 +816,26 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     return public, cached, public_aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint
 
 
+def scoped_ground_reports(db, reports, current, season_start):
+    if not reports:
+        return {}
+    kept, unknown = {}, len(reports)
+    for batch in batches(sorted(reports)):
+        for row in db.execute(CANDIDATE_ROWS, (batch,)):
+            event = row["event_id"]
+            if row["merged_into"] or not row["footprint_key"] or not publishable(row["summary"]):
+                continue
+            unknown -= 1
+            if event in current and in_page_scope(row["summary"], season_start):
+                kept[event] = {"schema_version": 1, "event_id": event, "reports": reports[event]}
+    if unknown:
+        logging.getLogger(__name__).warning("Ground reports did not match %d eligible catalogue events", unknown)
+    return kept
+
+
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
                  crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False,
-                 event_scope=DEFAULT_EVENT_SCOPE):
+                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None):
     season_start = event_season_start(cutoff, event_scope)
     versions = root / "v"
     versions.mkdir(exist_ok=True)
@@ -837,6 +861,9 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
                       for name, data in lists.items()}
         state = {"policy": policy, "ids": sorted(set(public.values())), "current": current,
                  "aliases": aliases, **checkpoint}
+        reports = scoped_ground_reports(db, ground_reports, current, season_start)
+        if reports:
+            state["ground_reports"] = digest(reports)
         if excluded:
             state["excluded"] = dict(sorted(excluded.items()))
         sequence = min((seq for seq in deferred.values() if seq is not None), default=None)
@@ -860,7 +887,9 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
             branches = read_json(prior_events / ".index.json") if prior_assets else {}
             known = {*prior_assets.values(), *(path for branch in branches.values() for path in branch[2])}
             store = ObjectStore(root, Path(directory) / "assets", known)
-            index, branches = write_event_index(store, public, weather, branches)
+            report_paths = {event: store.bytes("ground-reports.json", json_bytes(record))["path"]
+                            for event, record in reports.items()}
+            index, branches = write_event_index(store, public, weather, branches, report_paths)
             assets = {"id_index": index, **list_paths}
             for name, data in lists.items():
                 store.bytes(f"{name}.json", data)

@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
+import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
@@ -485,6 +486,7 @@ async function checkReferencePages(portalUrl, pointer) {
           await page.getByRole("link", { name: /Demo District .* season \(JSON\)/ }).waitFor();
           await axe(page, "Archive and district picker");
         } else {
+          await page.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
           assert.equal(await page.locator("[data-stage] time:visible").count(), 5);
           assert.equal(await page.locator("[data-stage=publish] time").getAttribute("datetime"), pointer.generated_at);
           assert.equal(await page.locator("[data-stage=enrichment] time").getAttribute("datetime"), pointer.map_as_of);
@@ -540,6 +542,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       await axe(page, `${name} with published areas, ${colorScheme}`);
       if (name === "district" || name === "season") {
         const recurrence = page.getByRole("region", { name: "Detection recurrence" });
+        await recurrence.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
         const totals = recurrence.getByRole("table", { name: "Periods with at least one eligible VIIRS detection" });
         await totals.waitFor();
         await recurrence.getByText("VIIRS satellites by calendar year").press("Enter");
@@ -593,6 +596,22 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       assert.deepEqual(errors, []);
       await context.close();
     }
+  }
+
+  const legacy = await browser.newPage({ viewport: sizes.phone });
+  try {
+    await legacy.route("**/areas/recurrence/index.json", async route => {
+      const response = await route.fetch();
+      const index = await response.json();
+      delete index.coverage.seasons;
+      delete index.coverage.complete_seasons;
+      await route.fulfill({ response, json: index });
+    });
+    await load(legacy, portalUrl + paths.season);
+    await legacy.getByText("Loaded archive years 2020–2026.", { exact: true }).waitFor();
+    await legacy.getByRole("table", { name: "Periods with at least one eligible VIIRS detection" }).waitFor();
+  } finally {
+    await legacy.close();
   }
 
   const search = await browser.newPage({ viewport: sizes.phone });

@@ -12,7 +12,7 @@ import FireSourceCredits from "../components/FireSourceCredits.astro";
 import PublishedCounts from "../components/PublishedCounts.astro";
 import { blankMapNotice, wc } from "../lib/credits";
 import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from "../lib/fire-map/config";
-import { publicSources, type Source } from "../lib/fire-map/publication";
+import { publicSources, recurrenceComparisonNote, type Source } from "../lib/fire-map/publication";
 import { sourceLabels } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
 import { sensorColour, type Sensor } from "../lib/sensors";
@@ -126,9 +126,11 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
 
     {recurrenceEnabled && <AtlasSection id="detection-recurrence" title="Detection recurrence">
       <div class="reference-card rule-card">
+        <p class="reference-note" data-recurrence-methods role="status">Detection recurrence data is unavailable.</p>
         <p>We count distinct fire seasons and calendar years with at least one eligible VIIRS hotspot in each 5 km equal-area grid cell and district. We use the map’s current tree-cover threshold and exclude confirmed fixed heat and persistent stationary heat in the event ledger.</p>
         <p>The 5 km grid keeps the map compact while showing local patterns. Calendar years use UTC. Fire seasons run from November through June in IST. A hotspot in July through October only contributes to the calendar year count.</p>
-        <p>The counts use completed windows from the loaded archive. Suomi NPP records start in 2012, NOAA-20 in 2018 and NOAA-21 in 2023. Archive windows can cover part of a year. More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
+        <p>A complete season has loaded archive coverage for every IST day from November 1 through June 30. Counts include detections from partial seasons and the season in progress. {recurrenceComparisonNote}</p>
+        <p>More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
         <p><Link href={pageHref("season") + "#detection-recurrence"}>See the satellite mix by year</Link> · <Link href={pageHref("data") + "#rights"}>Data licences and credits</Link></p>
       </div>
     </AtlasSection>}
