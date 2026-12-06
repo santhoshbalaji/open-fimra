@@ -7,6 +7,7 @@ import os
 import time
 from collections import defaultdict
 from datetime import UTC, date, datetime
+from itertools import groupby, islice
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -17,6 +18,7 @@ from era5_land import (
 )
 from fire_event_weather import DAY, HOUR, RETENTION_DAYS, connect, in_india_crop, interpolate_surface, midnight, summarize_passes
 from gfs_weather import floor_hour
+from publication_event_inputs import add_event_scope_argument, current_page_event, event_season_start
 from publication_rights import CC_BY
 
 LOGGER = logging.getLogger(__name__)
@@ -24,6 +26,8 @@ DATA_START = midnight(date(1950, 1, 1))
 LATENCY_DAYS = 5
 WATCH_SECONDS = 6 * 3600
 METHOD = "era5-land-event-weather-v1"
+MAX_BATCH_PASSES = 16_384
+PASS_FETCH_SIZE = 1024
 
 
 def available_until(now):
@@ -135,13 +139,14 @@ def event_weather(passes, values, versions):
     }
 
 
-def pending_events(db, start, end):
-    """Load all passes of each unsampled revision whose latest pass is in the batch."""
-    events = defaultdict(list)
-    for row in db.execute("""
+def pending_events(cursor, start, end, season_start):
+    """Stream all passes of unsampled revisions whose latest pass is in the window."""
+    scope_filter = f"AND {current_page_event('m.event_id')}" if season_start is not None else ""
+    scope_params = (season_start,) if season_start is not None else ()
+    cursor.execute(f"""
         WITH candidates AS (
-            SELECT DISTINCT event_id, revision FROM fire_event_pass_metrics
-            WHERE observed_at >= %s AND observed_at < %s
+            SELECT DISTINCT m.event_id, m.revision FROM fire_event_pass_metrics m
+            WHERE m.observed_at >= %s AND m.observed_at < %s {scope_filter}
         )
         SELECT m.event_id, m.revision, m.pass_key, m.observed_at,
                (ST_XMin(footprint) + ST_XMax(footprint)) / 2 AS lon,
@@ -154,17 +159,29 @@ def pending_events(db, start, end):
             WHERE (later.event_id, later.revision) = (c.event_id, c.revision) AND later.observed_at >= %s
         )
         ORDER BY m.event_id, m.revision, m.observed_at, m.pass_key
-    """, (start, end, end)):
-        events[row["event_id"], row["revision"]].append(row)
-    return events
+    """, (start, end, *scope_params, end))
 
 
-def refresh_window(db, client, start, end):
-    events = pending_events(db, start, end)
-    if not events:
-        return 0
+def sampling_batches(rows, max_passes):
+    events = {}
+    size = 0
+    for key, passes in groupby(rows, lambda row: (row["event_id"], row["revision"])):
+        revision = list(islice(passes, max_passes + 1))
+        if events and size + len(revision) > max_passes:
+            yield events
+            events = {}
+            size = 0
+        if len(revision) > max_passes:
+            raise ValueError(f"ERA5-Land revision {key[0]}/{key[1]} exceeds the {max_passes:,} pass batch limit")
+        events[key] = revision
+        size += len(revision)
+    if events:
+        yield events
+
+
+def store_batch(db, client, events):
     values, versions = sample_batches(client, *sampling_points(events))
-    # Commit the monthly batch together. A missing CDS field leaves the batch
+    # Commit the sampling batch together. A missing CDS field leaves the batch
     # pending, while a sampled land-mask miss is a completed attempt.
     rows = (event_weather(passes, values, versions) for passes in events.values())
     with db.transaction(), db.cursor() as cursor:
@@ -172,20 +189,33 @@ def refresh_window(db, client, start, end):
             INSERT INTO fire_event_era5_weather (event_id, revision, summary, provenance)
             VALUES (%s, %s, %s, %s) ON CONFLICT (event_id, revision) DO NOTHING
         """, ((*key, Jsonb(summary), Jsonb(provenance)) for key, (summary, provenance) in zip(events, rows)))
-    return len(events)
 
 
-def backfill(db, client, start, end):
+def refresh_window(db, client, start, end, *, season_start=None):
+    written = 0
+    with db.cursor(name="era5_pending_passes", withhold=True) as passes:
+        passes.itersize = PASS_FETCH_SIZE
+        # The held cursor materializes on the server at commit. No snapshot
+        # or read locks stay open while waiting on CDS or writing batches.
+        with db.transaction():
+            pending_events(passes, start, end, season_start)
+        for events in sampling_batches(passes, MAX_BATCH_PASSES):
+            store_batch(db, client, events)
+            written += len(events)
+    return written
+
+
+def backfill(db, client, start, end, *, season_start=None):
     while start < end:
         next_month = midnight(start.date().replace(day=28) + 4 * DAY).replace(day=1)
         stop = min(next_month, end)
-        count = refresh_window(db, client, start, stop)
+        count = refresh_window(db, client, start, stop, season_start=season_start)
         if count:
             LOGGER.info("Stored ERA5-Land weather for %s revisions with latest pass in [%s, %s) UTC", count, start, stop)
         start = stop
 
 
-def run(start=None, end=None):
+def run(start=None, end=None, *, event_scope="all"):
     now = datetime.now(UTC)
     cutoff = available_until(now)
     if start is None:
@@ -196,7 +226,8 @@ def run(start=None, end=None):
     with connect() as db:
         if not db.execute("SELECT pg_try_advisory_lock(hashtextextended('fire-event-era5-land', 0)) AS locked").fetchone()["locked"]:
             raise RuntimeError("Another ERA5-Land worker is running. Stop the watcher before a backfill")
-        backfill(db, open_client(os.getenv("FIMRA_CDS_API_KEY_FILE")), start, end)
+        backfill(db, open_client(os.getenv("FIMRA_CDS_API_KEY_FILE")), start, end,
+                 season_start=event_season_start(now, event_scope))
 
 
 def main():
@@ -206,6 +237,7 @@ def main():
     replay = commands.add_parser("backfill", help="sample revisions by latest pass in the UTC date range")
     replay.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
     replay.add_argument("--to", dest="end", type=date.fromisoformat, required=True, help="exclusive UTC date")
+    add_event_scope_argument(replay)
     args = parser.parse_args()
     if args.mode == "backfill" and not DATA_START.date() <= args.start < args.end:
         parser.error("Use an increasing UTC date range within the ERA5-Land record")
@@ -213,7 +245,7 @@ def main():
     while True:
         try:
             if args.mode == "backfill":
-                run(midnight(args.start), midnight(args.end))
+                run(midnight(args.start), midnight(args.end), event_scope=args.event_scope)
                 return
             run()
         except psycopg.Error as error:

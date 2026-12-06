@@ -24,6 +24,7 @@ from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
 from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, AreaFiles, place_registry, write_areas
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
+from publication_event_inputs import oldest_writer
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
@@ -217,6 +218,41 @@ def retained_versions(root, latest, keep):
         retained.append(path)
         latest = read_json(path / ".state.json")["previous_version"]
     return retained
+
+
+def marker_retention_bound(root):
+    versions = root / "v"
+    latest = read_json(root / "latest.json")["version"]
+    if not VERSION.fullmatch(latest) or not (versions / latest / ".state.json").is_file():
+        raise ValueError("Publication marker pruning requires a valid current snapshot")
+    catalogues = set()
+    for path in versions.iterdir():
+        if VERSION.fullmatch(path.name) and (path / ".state.json").is_file():
+            if catalogue := read_json(path / ".state.json").get("event_catalogue"):
+                catalogues.add(catalogue)
+    marks = [read_json(versions / catalogue / "events/.refs.json").get("watermark") for catalogue in catalogues]
+    # Retained snapshots without a watermark still need the legacy markers.
+    return min((oldest_writer(mark) if mark else 0 for mark in marks), default=None)
+
+
+def prune_markers(db, roots):
+    roots = sorted({root.resolve() for root in roots})
+    with ExitStack() as locks:
+        # Keep every registered directory stable until the DB transaction commits.
+        for root in roots:
+            if not root.is_dir():
+                raise ValueError(f"Missing publication directory {root}")
+            locks.enter_context(publisher_lock(root))
+        bounds = [bound for root in roots if (bound := marker_retention_bound(root)) is not None]
+        retain_from = min(bounds, default=0)
+        if not retain_from:
+            return None
+        with db.transaction():
+            db.execute("SET LOCAL lock_timeout = '250ms'")
+            db.execute("SET LOCAL statement_timeout = '5s'")
+            return db.execute(
+                "SELECT * FROM prune_fire_publication_markers(%s::text::xid8)", (str(retain_from),)
+            ).fetchone()
 
 
 def prune(root, latest, keep, crops=None):
@@ -591,6 +627,7 @@ def main():
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
+    marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
 
     crop_options = None
     if publish_events and os.environ.get("FIMRA_FIRE_IMAGERY_CROPS", "0") == "1":
@@ -615,6 +652,17 @@ def main():
                                   enabled_sources=enabled_sources, admin_source_version=admin_source_version,
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope)
+                if marker_roots and publish_events:
+                    try:
+                        counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])
+                    except psycopg.Error as error:
+                        print(f"Publication marker pruning skipped (SQLSTATE {error.sqlstate})", flush=True)
+                    except (OSError, ValueError, TypeError, KeyError) as error:
+                        print(f"Publication marker pruning skipped ({error})", flush=True)
+                    else:
+                        if counts and any(counts.values()):
+                            print(f"Pruned publication markers: {counts['event_rows']} event, "
+                                  f"{counts['context_rows']} context", flush=True)
             if crop_options:
                 imagery_health = read_json(root / ".publisher" / "imagery-health.json")
                 print(f"Fire Map imagery storage {compact(imagery_health)}", flush=True)
