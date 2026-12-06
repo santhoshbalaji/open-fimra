@@ -550,7 +550,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
     await early.locator("[data-curve-plot] rect").first().waitFor({ state: "attached" });
     await axe(early, "early-season comparison");
     const comparison = await early.getByRole("heading", { name: "Early season compared" }).boundingBox();
-    const calendar = await early.locator("figcaption").filter({ hasText: "Days with detections" }).boundingBox();
+    const calendar = await early.getByText("Days with detections", { exact: true }).boundingBox();
     assert.ok(calendar.x > comparison.x && Math.abs(calendar.y - comparison.y) < 2);
     assert.ok(await early.locator(".calendar-day").evaluateAll(days => days.every(day => day.offsetWidth <= 32)));
     if (captures) await capturePage(early, "early-season-1440-light.png");
