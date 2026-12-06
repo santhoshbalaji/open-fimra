@@ -636,7 +636,7 @@ def warm_targets(root, pointer):
     areas = read_json(root / pointer["areas"])
     targets.add(areas.get("objects", {}).get(areas["india"]))
     events = pointer.get("events", {})
-    targets.update(events.get(key) for key in ("listing", "home", "id_index"))
+    targets.update(events.get(key) for key in ("directory", "listing", "home", "id_index"))
     return {path for path in targets if path and (root / path).is_file() and (root / path).stat().st_size <= 4 << 20}
 
 

@@ -1,26 +1,35 @@
 ---
 import AtlasPage from "../../layouts/AtlasPage.astro";
 import PublicationHead from "../../components/PublicationHead.astro";
+import FireDirectory from "../../components/fires/FireDirectory.astro";
+import Dossier from "../../components/fires/Dossier.astro";
 import { dossierPublication } from "../../lib/fire-map/config";
 import { dossierCopy as copy } from "../../lib/dossier/copy";
-import "../../lib/portal/portal.css";
 import "../../lib/dossier/dossier.css";
 
 export function getStaticPaths() {
   return import.meta.env.PUBLIC_FIRE_DOSSIER === "1" ? [{ params: { dossier: undefined } }] : [];
 }
 ---
-<AtlasPage page="dossier" title={copy.pageTitle} description={copy.description} mainClass="wrap portal dossier" noindex>
-  <PublicationHead slot="head" endpoint={dossierPublication} dossier />
-  <div data-dossier>
-    <h1>{copy.pageTitle}</h1>
-    <p role="status" data-dossier-status></p>
-    <noscript><p>{copy.noScript}</p></noscript>
-  </div>
+<AtlasPage page="dossier" title="Fire pages" description={copy.description} mainClass="wrap fires" noindex>
+  <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
+  <FireDirectory />
+  <Dossier />
 </AtlasPage>
 
+<script is:inline>
+  if (new URLSearchParams(location.search).has("id")) {
+    document.querySelector("[data-fire-directory]").hidden = true;
+    document.querySelector("[data-dossier]").hidden = false;
+  }
+</script>
 <script>
-  import { showDossier } from "../../lib/dossier/render";
-  const root = document.querySelector<HTMLElement>("[data-dossier]");
-  if (root) void showDossier(root);
+  const requested = new URLSearchParams(location.search).get("id");
+  const directory = document.querySelector<HTMLElement>("[data-fire-directory]")!;
+  const dossier = document.querySelector<HTMLElement>("[data-dossier]")!;
+  if (requested === null) {
+    void import("../../lib/dossier/directory").then(({ showDirectory }) => showDirectory(directory));
+  } else {
+    void import("../../lib/dossier/render").then(({ showDossier }) => showDossier(dossier, requested));
+  }
 </script>

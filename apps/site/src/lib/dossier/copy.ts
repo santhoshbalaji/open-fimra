@@ -1,15 +1,14 @@
+import { firePageTitle } from "../pages";
+
 // Dossier text is kept together for wording review and translation.
 export const dossierCopy = {
-  pageTitle: "Fire dossier",
   description: "Satellite observations, pass history and setting for a mapped event in India.",
-  noScript: "Enable JavaScript to open a dossier from its event link.",
   loading: "Loading satellite observations…",
-  missingId: "Open a dossier using its event link.",
   missing: "No public fire page is available for this ID. We publish pages for current-season fires and large fires from any season. Detections still appear on the map and in place and season totals.",
   unavailable: "The dossier could not load. Try again in a moment.",
   merged: "The record you requested was merged into this one.",
-  title: (district: string | null, id: string) => district ? `Fire in ${district} district · ${id}` : `Fire · ${id}`,
-  heatTitle: (district: string | null, id: string) => district ? `Persistent heat in ${district} district · ${id}` : `Persistent heat · ${id}`,
+  title: firePageTitle,
+  heatTitle: (district: string | null) => district ? `Persistent heat in ${district} district` : "Persistent heat",
   districtUnknown: "District unavailable",
   lgdCode: "LGD code",
   tier: { sighting: "Sighting", tracked: "Tracked fire", large: "Large fire", persistent_stationary_heat: "Persistent heat" },

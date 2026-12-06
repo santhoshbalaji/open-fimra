@@ -421,6 +421,10 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       console.log(`${name} ${viewport.width} with published areas, ${colorScheme}: ${bytes} bytes`);
       await axe(page, `${name} ${viewport.width} with published areas, ${colorScheme}`);
       if (captures) await capturePage(page, `published-${name}-${viewport.width}-${colorScheme}.png`);
+      if (["home", "state", "district"].includes(name)) {
+        const tiers = await page.locator("[data-tracked-list] .status-pill").evaluateAll(pills => pills.map(pill => pill.dataset.tone));
+        assert.ok(tiers.length > 0 && tiers.every(tone => tone === "neutral"), `${name} uses neutral fire tiers`);
+      }
       if (["state", "district", "season"].includes(name)) {
         const recurrence = page.getByRole("region", { name: "Repeat detections" });
         await recurrence.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();

@@ -1,0 +1,45 @@
+---
+import { dossierCopy as copy } from "../../lib/dossier/copy";
+import { pageHref } from "../../lib/pages";
+import AsyncState from "../ui/AsyncState.astro";
+import Button from "../ui/Button.astro";
+import KpiTile from "../ui/KpiTile.astro";
+import PageHeader from "../ui/PageHeader.astro";
+import StatusPill from "../ui/StatusPill.astro";
+
+const tiles = [
+  { label: copy.first, scope: "VIIRS · India time (IST)" },
+  { label: copy.last, scope: "VIIRS · India time (IST)" },
+  { label: "Hotspots in this group", scope: "VIIRS satellite detections" },
+  { label: "Area the hotspots cover", scope: "Combined VIIRS pixel outlines" },
+];
+---
+<div data-dossier hidden>
+  <PageHeader title="Fire" dynamicTitle crumbs={[{ label: "Fire pages", href: pageHref("dossier") }]}>
+    <div slot="status" class="dossier-badges" data-dossier-header hidden>
+      <span data-fire-tier></span>
+      <StatusPill label="Satellite detections · not confirmed on the ground" />
+    </div>
+    <div slot="metadata" class="dossier-id" data-dossier-header hidden>
+      <span>ID <code class="mono"></code></span>
+      <Button data-copy-id aria-label="Copy fire ID">Copy</Button>
+      <span data-copy-feedback role="status" hidden></span>
+      <span data-dossier-place></span>
+      <span class="fire-meta" data-dossier-as-of hidden></span>
+    </div>
+  </PageHeader>
+  <AsyncState state="loading" description={copy.loading} />
+  <AsyncState state="delayed" description="The satellite observations are taking longer to load." hidden>
+    <Button data-fire-retry>Retry</Button>
+  </AsyncState>
+  <AsyncState state="empty" description={copy.missing} hidden />
+  <AsyncState state="error" description={copy.unavailable} hidden />
+  <template data-outline-loading><AsyncState state="loading" description="Reading the published pixel outline…" /></template>
+  <div data-fire-content hidden>
+    <p data-dossier-notice hidden></p>
+    <section aria-label="Summary" class="dossier-summary">
+      {tiles.map(({ label, scope }) => <KpiTile {label} {scope} value="" compact />)}
+    </section>
+    <div data-dossier-sections></div>
+  </div>
+</div>

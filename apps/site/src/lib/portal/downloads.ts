@@ -1,5 +1,4 @@
 import { pagePublication, pointerUrl, type PublishedVersion } from "../fire-map/publication";
-import { stackKeyValueTable } from "../../components/ui/table-scroll";
 import { formatCount, formatMeasurement } from "../numbers";
 import { openAreas, type Place } from "./areas";
 import { element, link, table } from "./dom";
@@ -262,7 +261,7 @@ async function loadRights(version: PublishedVersion) {
     `Credit ${derived.credit} for derived data (`, safeLink(derived.license, derived.url),
     "). Keep source credits and terms with reused data.",
   );
-  target.replaceChildren(stackKeyValueTable(table("Published source terms and credits", ["Dataset", "Terms and credit"], rows)));
+  target.replaceChildren(table("Published source terms and credits", ["Dataset", "Terms and credit"], rows, [], { stacked: "key-value" }));
   target.hidden = false;
   document.querySelector("[data-rights-state]")!.textContent = "";
 }

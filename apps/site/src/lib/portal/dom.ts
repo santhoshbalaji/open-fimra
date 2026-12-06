@@ -24,14 +24,24 @@ export function link(label: string, href: string) {
   return node;
 }
 
-export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: readonly (readonly (string | number | HTMLElement)[])[], numeric: readonly number[] = numericColumns(rows, headings.length), options?: { stacked?: readonly string[]; rowLinks?: boolean }) {
+type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
+
+interface TableOptions {
+  stacked?: "cards" | "sortable" | "key-value";
+  rowLinks?: boolean;
+}
+
+export function table(
+  caption: string, headings: readonly (string | HTMLElement)[], rows: TableRows,
+  numeric: readonly number[] = numericColumns(rows, headings.length), options?: TableOptions,
+) {
   const scroll = element("div", "", "data-table");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", caption);
   const data = element("table");
   if (options?.stacked) {
-    scroll.dataset.stacked = "";
+    scroll.dataset.stacked = options.stacked;
     data.setAttribute("role", "table");
   }
   data.createCaption().textContent = caption;
@@ -49,20 +59,20 @@ export function table(caption: string, headings: readonly (string | HTMLElement)
     cell.append(heading);
     header.append(cell);
   }
-  fillTableRows(data.createTBody(), rows, numeric, options);
   scroll.append(data);
+  fillTableRows(data.createTBody(), rows, numeric, options);
   watchTable(scroll);
   return scroll;
 }
 
 export function fillTableRows(
-  body: HTMLTableSectionElement, rows: readonly (readonly (string | number | HTMLElement)[])[],
-  numeric: readonly number[], options?: { stacked?: readonly string[]; rowLinks?: boolean },
+  body: HTMLTableSectionElement, rows: TableRows, numeric: readonly number[], options?: TableOptions,
 ) {
-  body.replaceChildren();
+  const content = document.createDocumentFragment();
+  const headings = options?.stacked && options.stacked !== "key-value" ? body.closest("table")?.tHead?.rows[0]?.cells : undefined;
   if (options?.stacked) body.setAttribute("role", "rowgroup");
   for (const values of rows) {
-    const row = body.insertRow();
+    const row = element("tr");
     if (options?.stacked) row.setAttribute("role", "row");
     if (options?.rowLinks && values[0] instanceof HTMLAnchorElement) row.dataset.rowLink = "";
     values.forEach((value, i) => {
@@ -71,8 +81,8 @@ export function fillTableRows(
       if (numeric.includes(i)) cell.className = "numeric-cell";
       if (options?.stacked) {
         cell.setAttribute("role", i === 0 ? "rowheader" : "cell");
-        if (i) {
-          const label = element("span", options.stacked[i], "stacked-label");
+        if (i && headings?.[i]) {
+          const label = element("span", headings[i].textContent ?? "", "stacked-label");
           label.setAttribute("aria-hidden", "true");
           cell.append(label);
         }
@@ -80,7 +90,9 @@ export function fillTableRows(
       cell.append(typeof value === "number" ? String(value) : value);
       row.append(cell);
     });
+    content.append(row);
   }
+  body.replaceChildren(content);
 }
 
 export function tableFallback(caption: string, columns: readonly string[], rows: readonly (readonly string[])[]) {

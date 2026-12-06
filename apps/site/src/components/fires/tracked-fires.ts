@@ -1,5 +1,6 @@
+import { statusPill } from "../ui/icons";
 import { eventPointerUrl, objectFilename } from "../../lib/fire-map/publication";
-import { pageHref } from "../../lib/pages";
+import { firePageHref, firePageTitle } from "../../lib/pages";
 import { timeLabel } from "../../lib/timestamps";
 import { displayPlace, type Place } from "../../lib/portal/areas";
 import { loadPanel } from "../../lib/portal/panels";
@@ -53,14 +54,13 @@ export async function showTrackedFires(board: HTMLElement, endpoint: string, opt
     const template = content.querySelector<HTMLTemplateElement>("[data-tracked-row]")!;
     content.querySelector("[data-tracked-list]")!.replaceChildren(...rows.map(item => {
       const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-      row.querySelector("a")!.href = pageHref("dossier") + "?" + new URLSearchParams({ id: item.id });
+      row.querySelector("a")!.href = firePageHref(item.id);
       row.querySelector("[data-fire-heading]")!.textContent = item.district_name
-        ? `Fire in ${displayPlace(item.district_name)} district` : "Fire page";
+        ? firePageTitle(displayPlace(item.district_name)) : "Fire page";
       row.querySelector("[data-fire-detail]")!.textContent =
         !place && item.state_name ? displayPlace(item.state_name) : item.id;
       row.querySelector("[data-fire-when]")!.textContent = "Last seen " + timeLabel(item.last_seen);
-      const pill = row.querySelector(".status-pill")!;
-      pill.querySelector("[data-feed-label]")!.textContent = item.tier === "large" ? "Large" : "Tracked";
+      row.querySelector("[data-fire-tier]")!.replaceWith(statusPill(item.tier === "large" ? "Large" : "Tracked"));
       return row;
     }));
   });
