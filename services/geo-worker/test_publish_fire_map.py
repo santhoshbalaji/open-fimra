@@ -388,9 +388,20 @@ class PublicationIntegration(unittest.TestCase):
             db.execute(SQL("DROP ROLE {}").format(name))
 
     def test_migrates_legacy_snapshot_and_collects_unreferenced_assets(self):
+        cutoff = NOW.replace(month=1, day=5)
+
+        def clean_fixture():
+            with database() as db, db.transaction():
+                db.execute("DELETE FROM detections WHERE source_key = 'legacy-layout' AND observed_at = %s",
+                           (cutoff - timedelta(hours=1),))
+                db.execute("""
+                    DELETE FROM ingest_runs WHERE source = 'firms' AND product = 'VIIRS_NOAA20_NRT'
+                    AND kind = 'poll' AND started_at = %s AND error_message = 'synthetic failure'
+                """, (cutoff,))
+
+        self.addCleanup(clean_fixture)
         with tempfile.TemporaryDirectory() as tmp, database() as db:
             root = Path(tmp)
-            cutoff = NOW.replace(month=1, day=5)
             threshold(db, "legacy-layout")
             db.execute("SELECT ensure_detection_partition(%s)", (cutoff.date(),))
             insert(db, "legacy-layout", cutoff - timedelta(hours=1), 79, 22, 85)
