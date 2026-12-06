@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
@@ -70,9 +70,9 @@ export async function checkPagesNotice(browser) {
     console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
 
     await buildRootSite(dist, site.url + "published/");
-    const liveMarkup = await (await page.request.get(site.url + "map/")).text();
-    assert.match(liveMarkup, /data-fire-map/);
-    assert.doesNotMatch(liveMarkup, /<input[^>]+data-outlook-toggle/);
+    const liveMarkup = await readFile(join(dist, "map", "index.html"), "utf8");
+    assert.ok(/data-fire-map/.test(liveMarkup), "The rebuilt page includes the live map");
+    assert.ok(!/<input[^>]+data-outlook-toggle/.test(liveMarkup), "The live map defaults the outlook off");
   } finally {
     await page?.close();
     if (site) await new Promise(resolve => site.server.close(resolve));
