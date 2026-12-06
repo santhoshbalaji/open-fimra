@@ -96,7 +96,10 @@ def checkpoint_events(root, catalogue, cutoff):
 def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
-    policy = digest([mask_version, sites, AGENCY_EVENTS])
+    policy_inputs = [mask_version, sites, AGENCY_EVENTS]
+    if recovery := current.get("marker_recovery"):
+        policy_inputs.append(recovery)
+    policy = digest(policy_inputs)
     head_sequence = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
     continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
                             and prior["cursor"] <= head_sequence)

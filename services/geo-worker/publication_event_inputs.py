@@ -1,9 +1,14 @@
 """Indexed input queries for the event catalogue's repeatable-read snapshot."""
 
+import os
+from datetime import datetime
 from itertools import islice
+
+from publication_areas import IST, bounds, current_season
 
 
 BATCH = 256
+DEFAULT_EVENT_SCOPE = "all"
 ELIGIBILITY = """jsonb_build_object(
     'lineage_state', r.summary->'lineage_state', 'tier', r.summary->'tier',
     'stationary_heat', r.summary->'stationary_heat', 'viirs_count', r.summary->'viirs_count',
@@ -18,6 +23,32 @@ LISTING_FIELDS = """jsonb_build_object(
 def page_scope(revision):
     return f"""(scope.season_start IS NULL OR {revision}.summary->>'tier' = 'large'
           OR fire_event_seen_at({revision}.summary->>'last_seen') >= scope.season_start)"""
+
+
+def event_season_start(cutoff, scope):
+    if scope == "all":
+        return None
+    if scope == "season-large":
+        first, _ = bounds(current_season(cutoff.astimezone(IST).date()))
+        return datetime.combine(first, datetime.min.time(), IST)
+    raise ValueError("FIMRA_PUBLISH_EVENT_SCOPE must be 'season-large' or 'all'")
+
+
+def add_event_scope_argument(parser):
+    parser.add_argument("--event-scope", choices=("all", "season-large"),
+                        default=os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE),
+                        help="limit archive sampling to events in the current page scope")
+
+
+def current_page_event(event_id):
+    # Revisions inherit the current event's scope. Merged IDs serve redirects
+    # and do not display weather or detection context.
+    return f"""EXISTS (
+        SELECT 1 FROM fire_events e
+        JOIN fire_event_revisions r ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+        CROSS JOIN (SELECT %s::timestamptz AS season_start) scope
+        WHERE e.event_id = {event_id} AND e.merged_into IS NULL AND {page_scope('r')}
+    )"""
 
 
 # The prior revision of a merged event can supply a footprint for its redirect.
@@ -150,13 +181,20 @@ CROSS JOIN LATERAL (
 
 WATERMARK = """
 WITH bound AS (
-    SELECT greatest(%s::text::xid8,
+    SELECT greatest(floor, %s::text::xid8,
         (SELECT writer FROM fire_event_publication_changes ORDER BY writer DESC LIMIT 1),
-        (SELECT writer FROM fire_context_publication_changes ORDER BY writer DESC LIMIT 1)) AS seen
+        (SELECT writer FROM fire_context_publication_changes ORDER BY writer DESC LIMIT 1)) AS seen,
+        floor
+    FROM fire_publication_marker_retention
 )
-SELECT seen::text, ARRAY(SELECT x::text FROM pg_snapshot_xip(pg_current_snapshot()) AS x
+SELECT floor::text, seen::text, ARRAY(SELECT x::text FROM pg_snapshot_xip(pg_current_snapshot()) AS x
                          WHERE x <= seen ORDER BY x) AS pending FROM bound
 """
+
+
+def oldest_writer(watermark):
+    seen, pending = watermark
+    return min(int(seen), min(map(int, pending), default=int(seen)))
 
 
 def read_changes(db, previous, context_version):
@@ -166,14 +204,17 @@ def read_changes(db, previous, context_version):
     # transactions do not advance an idle catalogue's state.
     seen = previous[0] if previous else "0"
     mark = db.execute(WATERMARK, (seen,)).fetchone()
+    watermark = [mark["seen"], mark["pending"]]
     dirty = set()
+    if previous and oldest_writer(previous) < int(mark["floor"]):
+        return dirty, watermark, mark["floor"]
     if previous:
         dirty.update(row["event_id"] for row in db.execute(EVENT_CHANGES, previous))
         if context_version:
             seen, pending = previous
             dirty.update(row["event_id"] for row in db.execute(
                 CONTEXT_CHANGES, (seen, context_version, pending, context_version)))
-    return dirty, [mark["seen"], mark["pending"]]
+    return dirty, watermark, None
 
 
 def batches(items):

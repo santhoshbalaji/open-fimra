@@ -10,3 +10,5 @@ GRANT SELECT (event_id, detection_id, observed_at) ON fire_event_members TO fimr
 GRANT SELECT ON fire_event_products, fire_event_pass_metrics TO fimra_public_publisher;
 GRANT SELECT (event_id, revision, summary) ON fire_event_weather, fire_event_era5_weather TO fimra_public_publisher;
 GRANT SELECT ON fire_event_publication_changes, fire_context_publication_changes TO fimra_public_publisher;
+GRANT SELECT ON fire_publication_marker_retention TO fimra_public_publisher;
+GRANT EXECUTE ON FUNCTION prune_fire_publication_markers(xid8) TO fimra_public_publisher;

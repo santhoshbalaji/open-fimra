@@ -1462,12 +1462,23 @@ public_compose stop public-fire-weather
 weather_from="$(python3 -c 'from datetime import UTC, datetime, timedelta; print(datetime.now(UTC).date() - timedelta(days=29))')"
 weather_to="$(python3 -c 'from datetime import UTC, datetime, timedelta; print(datetime.now(UTC).date() + timedelta(days=1))')"
 public_compose run --rm --build --no-deps -T public-fire-weather \
-  python fire_event_weather.py backfill --from "$weather_from" --to "$weather_to"
+  python fire_event_weather.py backfill --event-scope season-large \
+  --from "$weather_from" --to "$weather_to"
 public_compose up -d --build --wait public-fire-weather
 ```
 
 Repeat the backfill after an interruption. Stored revisions are skipped
 and the command rejects date ranges outside the trailing 30 UTC dates.
+Both weather backfills default to the public publisher's `FIMRA_PUBLISH_EVENT_SCOPE`.
+With `season-large`, they use the current season at job start and the event's
+current revision to select large fires of any age and fires last seen in
+that season. They sample all matching revisions in the requested UTC window,
+including superseded revisions of eligible events. Use `--event-scope all` for
+a full replay. Apply the updated weather grants before running a scoped replay.
+The live watchers still sample all revisions in their rolling windows. A fire
+that grows into the large tier with new observations gets weather on its new
+revision through the live path. For late archive additions or revisions whose
+passes fall outside those windows, rerun the applicable scoped backfill.
 
 Use `make event-weather-test` after `make worktree-db` for the synthetic
 GRIB2 and ledger integration checks. For a direct NODD smoke test use an
@@ -1511,8 +1522,11 @@ stable.
 
 Each backfill date refers to the latest VIIRS pass of a revision. The worker
 samples all passes in that revision, even if some precede the range. It
-uses UTC dates and an exclusive end. Each monthly batch commits after all
-of its downloads have been sampled. Rerun the same command to resume.
+uses UTC dates and an exclusive end. It reads each month through a held
+database cursor, which releases its transaction before waiting on CDS. It
+commits batches of up to 16,384 passes without splitting revisions. Rerun the
+same command to resume. If an individual revision exceeds the pass cap, the
+job reports its ID and stops with that revision pending.
 Already sampled revisions are skipped. The live service checks a rolling
 30-day window of archive-eligible passes every six hours. It allows about
 five days for CDS data to arrive. Rerun a date-range backfill when upstream
@@ -1527,13 +1541,11 @@ month. It requests four surface variables together and precipitation
 separately, since rain needs fewer hours. Each job reads the India crop
 (67–98°E, 6–38°N). [CDS request limit](https://forum.ecmwf.int/t/request-too-large-item-limit-for-era5-land-data/1488/5)
 
-The worker uses at most 512 MiB of temporary download space, with one
-GRIB file at a time and a 512 MiB container tmpfs. It removes each file
-after sampling. PostGIS holds event summaries and provenance. A full
-archive of about 35 months is estimated at 210–770 jobs and 3–12 GB of
-downloads. This assumes 6–12 surface hours and 3–8 rain hours per active
-day, 6–22 jobs per month and 1–2 packed bytes per grid point. Actual use
-depends on pass coverage and GRIB packing.
+The 1 GiB container uses a disk-backed `public-era5-scratch` volume for GRIB
+downloads. Allow up to 512 MiB of scratch space. One temporary GRIB file
+and one decoded grid are needed at a time, and point samples are kept only
+for the current batch. Busy months can require the same field in multiple
+batches. PostGIS stores the resulting event summaries and provenance.
 
 ### Upgrade and backfill on the public data host
 
@@ -1557,7 +1569,7 @@ public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
 public_compose up -d --build --wait public-fire-weather public-publisher
 public_compose stop public-fire-era5-weather
 public_compose run --rm --build --no-deps -T public-fire-era5-weather \
-  python fire_event_era5_weather.py backfill --from 2024-02-01 \
+  python fire_event_era5_weather.py backfill --event-scope season-large --from "$archive_from" \
   --to "$(date -u +%F)"
 public_compose up -d --wait public-fire-era5-weather
 ```
@@ -1758,13 +1770,75 @@ To restore the full catalogue, set `FIMRA_PUBLISH_EVENT_SCOPE=all` and recreate
 the publisher. It restarts the bounded archive traversal and reuses the
 unchanged dossiers still in the catalogue.
 
+### Prune consumed event and context markers
+
+Take a dev database dump before applying migration `00076`. It creates the
+retention floor and pruning function and uses the existing writer indexes.
+Apply the migration and rerun `deploy/compose/public/event-publisher-grants.sql`
+before recreating publishers. Upgrade every publisher on the same database
+before enabling cleanup. Older binaries cannot detect expired marker history.
+
+Set `FIMRA_PUBLISH_MARKER_ROOTS=/published` for one directory. If other
+publishers share the database, give the publisher doing cleanup read access
+to every publication directory and write access to its `.publisher.lock`.
+List their container paths in the same setting, separated by colons. Leave
+the setting empty until all active and rollback directories are accounted for.
+
+After a successful cycle, the publisher locks those directories and looks
+at every retained snapshot, including ones waiting out the retirement grace
+period. A legacy event snapshot without a watermark prevents cleanup until
+it retires. A directory kept for rollback can continue to pin old markers.
+The change feed uses ledger sequences and retained catalogue objects, so its
+older feed checkpoints do not pin database markers.
+
+The database removes up to 10,000 rows per marker table per cycle, strictly
+below the oldest retained watermark, pending writer ID, or active transaction
+boundary, whichever is earliest. The boundary preserves late commits and
+the deletion query skips locked marker rows. Autovacuum can reclaim the
+deleted space for reuse as the backlog drains. Check publisher logs for
+prune counts or errors. An unavailable directory or a lock conflict defers
+cleanup to a later cycle.
+
+When a restored catalogue needs history below the recorded floor, the
+publisher reports it in the log and rebuilds from the ledger with the usual
+per-cycle limit. The change feed starts a new epoch. Older event pages can
+take several cycles to return. Restore the paired database backup if you
+need to run a publisher binary that predates marker retention.
+
+### Enable GHSL settlement bands
+
+1. Build the immutable v2 context reference with the GHSL mask and keep the
+   earlier reference available. Follow the [reference build instructions](../../tools/reference-data/README.md).
+2. Apply the migrations and the updated `deploy/compose/public/admin-runtime-grants.sql`.
+   Set `FIMRA_CONTEXT_REFERENCE_VERSION` to the built v2 manifest version
+   with `FIMRA_FIRE_SETTLEMENT_BANDS=0`. Recreate the enrichment service so
+   its watcher starts sampling new and revised footprints for v2.
+3. Backfill historical footprints of current in-scope event members.
+
+   ```sh
+   public_compose run --rm --no-deps -T public-enrichment \
+     python detection_enrichment.py --batch-size 500 context --event-scope season-large
+   ```
+
+4. When the backfill finishes and the settlement wording is cleared, set
+   `FIMRA_FIRE_SETTLEMENT_BANDS=1` and recreate the publisher with the same
+   v2 reference version. Its bounded catalogue rebuild publishes the bands
+   with their source credit.
+
+Repeat the scoped context backfill after archive imports or scope promotions
+to fill older, unchanged member footprints. The live footprint queue covers
+new and changed footprints. Bands require coverage for all canonical
+members, so incomplete events omit the band until their context is filled.
+Use `context --event-scope all` when sampling every historical footprint
+for a reference version.
+
 ### Enable on the public data host
 
 Complete and validate the authoritative event ledger using the runbook above.
 Use the existing dedicated `fimra_public_publisher` login and
 `FIMRA_PUBLIC_PUBLISHER_DATABASE_URL` from the administrative publication
 setup. The new grants give it read access to the ledger fields used by this
-publisher. This slice has no database migration.
+publisher. Apply migration `00076` before updating those grants.
 
 Run these commands from the deployment checkout after deploying the merged code.
 
