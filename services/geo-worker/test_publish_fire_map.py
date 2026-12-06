@@ -12,7 +12,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import psycopg
@@ -26,7 +26,7 @@ from admin_assignment import admin_available, assign_admin_day
 from publication_events import event_season_start, in_page_scope
 from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
 from publication_formats import POINTS, age_bucket, daily, map_layers
-from publication_recurrence import DISTRICT, INDEX, TILES
+from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_coverage
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import product_satellites, satellite_name
 from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
@@ -126,6 +126,44 @@ def database_role(db, role):
 
 
 class PublicationUnitTests(unittest.TestCase):
+    def test_recurrence_coverage_grows_with_older_archive_windows(self):
+        def receipt(stem, first, last):
+            return {"stem": stem, "start": datetime.fromisoformat(first), "stop": datetime.fromisoformat(last)}
+
+        # These UTC receipts touch at IST midnight, even when the satellite changes.
+        newer = [receipt("NOAA20", "2021-01-31T18:30Z", "2022-10-31T18:30Z"),
+                 receipt("NOAA21", "2022-10-31T18:30Z", "2023-11-13T18:30Z")]
+        db = Mock()
+        db.execute.return_value = newer
+        cutoff = datetime.fromisoformat("2023-11-15T00:00Z")
+        days = archive_days(db, cutoff)
+        seasons = season_coverage(days, cutoff)
+        self.assertEqual(seasons, [
+            {"id": 2020, "label": "2020-21", "first_day": "2021-02-01", "last_day": "2021-06-30",
+             "complete": False, "status": "partial"},
+            {"id": 2021, "label": "2021-22", "first_day": "2021-11-01", "last_day": "2022-06-30",
+             "complete": True, "status": "complete"},
+            {"id": 2022, "label": "2022-23", "first_day": "2022-11-01", "last_day": "2023-06-30",
+             "complete": True, "status": "complete"},
+            {"id": 2023, "label": "2023-24", "first_day": "2023-11-01", "last_day": "2023-11-13",
+             "complete": False, "status": "in progress"},
+        ])
+        self.assertEqual(season_coverage(days, datetime.fromisoformat("2024-06-30T18:30Z"))[-1]["status"], "partial")
+
+        db.execute.return_value = [receipt("SNPP", "2019-10-31T18:30Z", "2021-01-31T18:30Z"), *newer]
+        extended = season_coverage(archive_days(db, cutoff), cutoff)
+        self.assertEqual([season["id"] for season in extended], [2019, 2020, 2021, 2022, 2023])
+        self.assertEqual(sum(season["complete"] for season in extended), 4)
+
+        # One missing archive day makes a season partial even with both endpoints covered.
+        db.execute.return_value = [receipt("SNPP", "2023-10-31T18:30Z", "2024-02-28T18:30Z"),
+                                   receipt("SNPP", "2024-02-29T18:30Z", "2024-06-30T18:30Z")]
+        cutoff = datetime.fromisoformat("2024-07-01T00:00Z")
+        self.assertEqual(season_coverage(archive_days(db, cutoff), cutoff), [
+            {"id": 2023, "label": "2023-24", "first_day": "2023-11-01", "last_day": "2024-06-30",
+             "complete": False, "status": "partial"},
+        ])
+
     def test_event_page_scope_uses_the_publish_cutoff_in_ist(self):
         november = datetime(2026, 10, 31, 18, 30, tzinfo=UTC)
         last_november = november.replace(year=2025)
@@ -752,6 +790,15 @@ class RecurrencePublicationIntegration(unittest.TestCase):
                 "first_year": 2012, "last_year": 2023,
                 "satellites_by_year": {"2012": ["Suomi NPP"], "2013": ["Suomi NPP"], "2018": ["NOAA-20"],
                                        "2023": ["NOAA-20", "NOAA-21"]},
+                "seasons": [
+                    {"id": 2012, "label": "2012-13", "first_day": "2012-12-31", "last_day": "2013-01-02",
+                     "complete": False, "status": "partial"},
+                    {"id": 2017, "label": "2017-18", "first_day": "2018-01-01", "last_day": "2018-01-02",
+                     "complete": False, "status": "partial"},
+                    {"id": 2023, "label": "2023-24", "first_day": "2023-12-08", "last_day": "2023-12-09",
+                     "complete": False, "status": "in progress"},
+                ],
+                "complete_seasons": 0,
             })
             district = DISTRICT.format(lgd="9101")
             self.assertEqual(read_json(asset(version, district)), {

@@ -77,20 +77,51 @@ interface SourceRecord { id: string; source: Source; product: string; satellite:
 export type TerrainLayer = "terrain" | "tree";
 export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
 export interface RecurrenceTotals { years: number; seasons: number }
+interface RecurrenceSeason {
+  id: number;
+  label: string;
+  first_day: string;
+  last_day: string;
+  complete: boolean;
+  status: "partial" | "complete" | "in progress";
+}
 export interface RecurrenceIndex {
   schema_version: number;
   coverage: {
     first_year: number | null;
     last_year: number | null;
     satellites_by_year: Record<string, string[]>;
+    seasons?: RecurrenceSeason[];
+    complete_seasons?: number;
   };
   india: RecurrenceTotals;
   tiles: string | null;
 }
 
-export function recurrenceYears({ first_year, last_year }: RecurrenceIndex["coverage"]) {
-  if (first_year === null) return "No VIIRS archive coverage";
-  return first_year === last_year ? `Loaded archive year ${first_year}` : `Loaded archive years ${first_year}–${last_year}`;
+export const recurrenceComparisonNote = "While archive coverage is short, counts are best compared within the same area.";
+
+export function recurrenceCoverageLabel(coverage: RecurrenceIndex["coverage"]) {
+  const { first_year, last_year, seasons } = coverage;
+  if (first_year === null) return "No VIIRS archive coverage.";
+  if (!seasons) {
+    return first_year === last_year ? `Loaded archive year ${first_year}.` : `Loaded archive years ${first_year}–${last_year}.`;
+  }
+  const [first] = seasons;
+  const last = seasons.at(-1);
+  if (!first || !last) return "No fire seasons in the loaded VIIRS archive.";
+
+  function seasonLabel(season: RecurrenceSeason) {
+    if (season.complete) return season.label;
+    if (season === first && !season.first_day.endsWith("-11-01")) {
+      const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(new Date(season.first_day));
+      return `${season.label} (from ${month}, ${season.status})`;
+    }
+    return `${season.label} (${season.status})`;
+  }
+  const count = coverage.complete_seasons ?? seasons.filter(season => season.complete).length;
+  const period = first === last ? `fire season ${seasonLabel(first)}` :
+    `fire seasons from ${seasonLabel(first)} to ${seasonLabel(last)}`;
+  return `Based on ${period}. ${count} complete ${count === 1 ? "season" : "seasons"}.`;
 }
 
 function memoize<K, V>(load: (key: K) => Promise<V>, limit = 16) {

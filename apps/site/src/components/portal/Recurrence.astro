@@ -1,5 +1,6 @@
 ---
 import { publication } from "../../lib/fire-map/config";
+import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
 import { pageHref } from "../../lib/pages";
 
 interface Props { districtCode?: string }
@@ -11,7 +12,7 @@ const { districtCode } = Astro.props;
   <div class="portal-stack reference-card">
     <p class="portal-status" data-recurrence-status role="status">Detection recurrence data is unavailable.</p>
     <div data-recurrence-totals></div>
-    <p class="reference-note" data-recurrence-caveat hidden>Archive coverage can be partial. Different satellite mixes give different chances to detect heat.</p>
+    <p class="reference-note" data-recurrence-caveat hidden>{recurrenceComparisonNote} Different satellite mixes give different chances to detect heat.</p>
     <details class="reading-note" data-recurrence-coverage hidden>
       <summary>VIIRS satellites by calendar year</summary>
       <div data-recurrence-years></div>
@@ -24,7 +25,7 @@ const { districtCode } = Astro.props;
 </section>
 
 <script>
-  import { pagePublication, recurrenceYears } from "../../lib/fire-map/publication";
+  import { pagePublication, recurrenceCoverageLabel } from "../../lib/fire-map/publication";
   import { table } from "../../lib/portal/dom";
 
   const panel = document.querySelector<HTMLElement>("[data-recurrence-publication]");
@@ -37,7 +38,7 @@ const { districtCode } = Astro.props;
       const version = await pagePublication(setting);
       const { index, district } = await version.recurrence();
       const { coverage } = index;
-      status.textContent = recurrenceYears(coverage);
+      status.textContent = recurrenceCoverageLabel(coverage);
       if (coverage.first_year === null) return;
       const code = panel.dataset.recurrenceDistrict;
       const { seasons, years } = code ? await district(code) : index.india;

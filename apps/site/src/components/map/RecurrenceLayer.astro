@@ -1,6 +1,7 @@
 ---
 import { pageHref } from "../../lib/pages";
 import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
+import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
 ---
 <label><input type="checkbox" data-recurrence-toggle />Detection recurrence</label>
 <div class="recurrence-map-panel" data-recurrence-map-panel hidden>
@@ -12,12 +13,13 @@ import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
       <option value="years">Calendar years</option>
     </select>
   </label>
-  <ul class="recurrence-key" aria-label="Periods per 5 km cell" role="list">
+  <ul class="recurrence-key" data-recurrence-key aria-label="Periods per 5 km cell" role="list">
     {recurrenceColours.map(({ label, light, dark }) => <li>
-      <span style={`--swatch-light:${light};--swatch-dark:${dark}`} aria-hidden="true"></span>{label}
+      <span class="swatch" style={`--swatch-light:${light};--swatch-dark:${dark}`} aria-hidden="true"></span><span>{label}</span>
     </li>)}
   </ul>
   <p class="map-meta" data-recurrence-map-cell hidden></p>
+  <p class="map-meta">{recurrenceComparisonNote}</p>
   <p class="map-meta">Years can have different satellite coverage. <a href={pageHref("season") + "#detection-recurrence"}>Check the satellite mix</a>.</p>
 </div>
 
@@ -33,12 +35,13 @@ import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
     margin-block: var(--space-8); list-style: none; font-variant-numeric: tabular-nums;
   }
   .recurrence-key li { display: grid; justify-items: center; font-size: var(--type-meta-size); }
-  .recurrence-key span {
+  .recurrence-key li[hidden] { display: none; }
+  .recurrence-key .swatch {
     width: var(--space-20); height: var(--space-12); border: 1px solid var(--site-boundary);
     background: var(--swatch-light);
   }
-  :global([data-theme=dark]) .recurrence-key span { background: var(--swatch-dark); }
+  :global([data-theme=dark]) .recurrence-key .swatch { background: var(--swatch-dark); }
   @media (prefers-color-scheme: dark) {
-    :global(html:not([data-theme=light])) .recurrence-key span { background: var(--swatch-dark); }
+    :global(html:not([data-theme=light])) .recurrence-key .swatch { background: var(--swatch-dark); }
   }
 </style>

@@ -44,7 +44,7 @@ from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outloo
 from publication_rights import MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
-    stationary_roots, write_recurrence,
+    season_coverage, stationary_roots, write_recurrence,
 )
 from publication_rows import (
     POINT_SOURCES, SOURCES,
@@ -386,6 +386,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         places = place_registry(db, admin_version)
         stationary = stationary_roots(db, archive)
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
+        recurrence_seasons = season_coverage(archive, cutoff)
         area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
         area_cache = stack.enter_context(refreshed_cache(
             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
@@ -402,7 +403,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
-            "recurrence_inputs": digest([RECURRENCE_SCHEMA, recurrence, places]),
+            "recurrence_inputs": digest([RECURRENCE_SCHEMA, recurrence, places, recurrence_seasons]),
         }
         if ogc_url:
             state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
@@ -496,7 +497,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 write_recurrence(
                     output, scratch,
                     state.get("recurrence_inputs") == state_data["recurrence_inputs"],
-                    work, db, recurrence, archive, stationary, places, threshold=threshold, sites=sites,
+                    work, db, recurrence, archive, stationary, places, recurrence_seasons, threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version,
                 )
                 if outlook_status:
