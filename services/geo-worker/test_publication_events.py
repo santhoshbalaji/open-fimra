@@ -722,10 +722,17 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                     self.assertTrue((partial_root / partial[name]).is_file())
                 self.assertTrue((partial_root / "events/changes/latest.json").is_file())
 
-            run(publish_events=True)
+            run(publish_events=True, ogc_url="https://gis.example.test/published/ogc")
             old = pointer()
             sizes(old)
             sighting, archived, first, second, survivor = ids[3], ids[4], *ids[6:9]
+            gis = read_json(root / "ogc/collections/fire-events/items.geojson")
+            event_ids = {feature["id"] for feature in gis["features"]}
+            self.assertIn(sighting, event_ids)
+            self.assertTrue(gis["truncated"])
+            self.assertTrue(all(feature["geometry"]["type"] == "Point" for feature in gis["features"]))
+            self.assertFalse((root / f"ogc/collections/fire-events/items/{archived}.geojson").exists())
+            self.assertFalse((root / f"ogc/collections/fire-events/items/{ids[2]}.geojson").exists())
             old_revision = resolve(root, old, first)
             for index in (0, 1, 5):
                 self.assertIsNone(resolve(root, old, ids[index]))

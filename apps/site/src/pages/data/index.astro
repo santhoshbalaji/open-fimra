@@ -14,6 +14,7 @@ import "../../lib/portal/publication-pages.css";
 
 const title = "Download Fire Map data";
 const description = "Download recent satellite hotspots, daily and monthly archives, or counts by place and season.";
+const gisUrl = "https://data.fimra.cloud/published/ogc";
 const fields: [string[], string][] = [
   [["hotspot_id", "observed_at"], "Stable hotspot ID and satellite observation time (UTC)."],
   [["longitude", "latitude", "geometry"], "Pixel centre (WGS 84 decimal degrees). GeoParquet also carries point geometry."],
@@ -30,6 +31,7 @@ const fields: [string[], string][] = [
   <PageHeading {title} {description}>
     <nav class="page-actions" aria-label="Data and methods">
       <Link href={pageHref("methods")}>How the data is made</Link>
+      <Link href="#gis">GIS layers</Link>
       <Link href="#rights">Rights and credits</Link>
     </nav>
   </PageHeading>
@@ -75,6 +77,17 @@ const fields: [string[], string][] = [
     </article>
     <p class="reference-meta save-state" data-save-state role="status"></p>
   </section>
+
+  <AtlasSection id="gis" title="Add Fire Map data to GIS">
+    <p>In QGIS, open <strong>Data Source Manager → WFS / OGC API - Features</strong> and create a connection to
+      <Link href={gisUrl}>{gisUrl}</Link>. Keep paging enabled, choose a collection and clear
+      <strong>Only request features overlapping the view extent</strong> before adding the layer.</p>
+    <p>Collections cover the last 24 hours, the last 7 days and the previous 7 complete UTC days.
+      Each contains up to 1,000 tree-cover hotspots. The fire event collection contains up to 500 published events when available.
+      Pages hold up to 250 features. Snapshots normally refresh every five minutes. Export a layer to apply custom spatial or time filters locally.</p>
+    <p>In ArcGIS Pro, download the 24-hour GeoJSON above and import it with <strong>JSON To Features</strong> using point geometry.
+      Live connections in ArcGIS Pro require server-side map extent filtering.</p>
+  </AtlasSection>
 
   <AtlasSection id="freshness" title="Snapshot and feed freshness">
     <div class="reference-columns">

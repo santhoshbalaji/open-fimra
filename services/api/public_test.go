@@ -46,6 +46,65 @@ func TestPublicConfig(t *testing.T) {
 	}
 }
 
+func TestPublishedOGCFiles(t *testing.T) {
+	dir := t.TempDir()
+	bundle := "v/ogc-" + strings.Repeat("a", 64)
+	for _, name := range []string{
+		"v/snapshot/ogc/index.json", "v/snapshot/ogc/api.json", "v/snapshot/ogc/conformance.json",
+		"v/snapshot/ogc/collections.json", "v/snapshot/ogc/collections/points.json",
+		bundle + "/items.geojson", bundle + "/page-2.geojson", bundle + "/items/1.geojson", bundle + "/.objects.json",
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{
+		"ogc":                               "v/snapshot/ogc",
+		"v/snapshot/ogc/collections/points": "../../../" + filepath.Base(bundle),
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	handler := newPublicHandler(nil, root, "*")
+	for _, tc := range []struct {
+		path, media, cache string
+	}{
+		{"ogc", "application/json", "max-age=60"},
+		{"ogc/", "application/json", "max-age=60"},
+		{"ogc/api", "application/vnd.oai.openapi+json;version=3.0", "max-age=60"},
+		{"ogc/conformance", "application/json", "max-age=60"},
+		{"ogc/collections", "application/json", "max-age=60"},
+		{"ogc/collections/points", "application/json", "max-age=60"},
+		{"ogc/collections/points/items?limit=20&bbox=0,0,1,1", "application/geo+json", "max-age=60"},
+		{"ogc/collections/points/items.geojson", "application/geo+json", "max-age=60"},
+		{"ogc/collections/points/items/1", "application/geo+json", "max-age=60"},
+		{bundle + "/page-2.geojson", "application/geo+json", "immutable"},
+		{bundle + "/.objects.json", "text/plain; charset=utf-8", "no-store"},
+		{"ogc/collections/points/items/2", "text/plain; charset=utf-8", "no-store"},
+	} {
+		r := httptest.NewRecorder()
+		handler.ServeHTTP(r, httptest.NewRequest(http.MethodGet, "/published/"+tc.path, nil))
+		status := http.StatusOK
+		if tc.cache == "no-store" {
+			status = http.StatusNotFound
+		}
+		if r.Code != status || r.Header().Get("Content-Type") != tc.media ||
+			!strings.Contains(r.Header().Get("Cache-Control"), tc.cache) {
+			t.Errorf("%s returned %d with headers %v", tc.path, r.Code, r.Header())
+		}
+	}
+}
+
 func TestPublishedFiles(t *testing.T) {
 	dir := t.TempDir()
 	object := "o/aa/" + strings.Repeat("a", 64) + "-hotspots-7d.fgb"

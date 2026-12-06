@@ -1047,6 +1047,7 @@ switching database installations or restoring a database to an earlier point.
 | `areas/india/summary.json`, `areas/{state,district}/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. |
 | `areas/state/<lgd>/districts.json` and `areas/search/<prefix>.json` | District directory for a state and place search shards. A large prefix can have numbered parts. |
 | `seasons/<start-year>/summary.json` and `areas/<kind>/<lgd>/seasons/<start-year>.json` | National and per-area monthly bins and comparison counts. Read the national season for coverage dates and comparison windows. |
+| `ogc` | Stable landing URL for bounded GIS collections when enabled. The pointer exposes it as `ogc`. |
 
 The site resolves links from `latest.json` relative to the publication
 directory. The `map_budget.overview_initial` and `map_budget.points_24h_initial`
@@ -1054,6 +1055,63 @@ flags gate measured gzip sizes at a combined 110,000 bytes. Larger layers
 load on demand. The seven-day FlatGeobuf is always on demand.
 See the [site data contract](../../apps/site/README.md#files-and-map-display)
 for configuration and display behavior.
+
+### Static GIS collections
+
+Connect QGIS or GDAL to `https://data.fimra.cloud/published/ogc`. The
+landing page links to the OpenAPI description, collection list and
+conformance statement. Each collection provides CC BY 4.0 terms and source
+credits from the snapshot rights register. Features are GeoJSON points in
+longitude–latitude order. State and district fields contain names and LGD codes.
+
+- `hotspots-24h` and `hotspots-7d` use the Fire Map cutoff and the same
+  rolling windows as the map. `hotspots-YYYY-MM-DD` covers a complete UTC
+  day. The collection list includes the seven complete days before the
+  map cutoff. Each hotspot collection includes at most the newest 1,000 points.
+- `fire-events` uses published representative points from the event catalogue
+  when event publication is enabled. It includes up to the newest 500 current
+  events by last observation time, within the configured event page scope.
+- Each page holds up to 250 features. Follow its `next` or `prev` link
+  within the same collection revision. `numberMatched` counts the served
+  features and `truncated` indicates whether the cap excluded any.
+  `/collections/{collectionId}/items/{featureId}` looks up an included
+  feature by its public ID.
+
+The static origin serves identical bytes for all query strings on a given
+path, including those containing `limit`, `bbox` or `datetime`. The
+OpenAPI document omits these parameters and `/conformance` makes no
+OGC conformance claims. Part 1 Core requires query evaluation. Choose a
+fixed collection and export it for custom spatial or time filtering. In
+QGIS, keep paging enabled and clear **Only request features overlapping the
+view extent**. For ArcGIS Pro, import the existing 24-hour GeoJSON with
+**JSON To Features** or use GDAL to export a selected collection to a
+GeoPackage. ArcGIS Pro's live OGC connection requires
+server-side extent filtering. [ArcGIS Pro documentation](https://doc.esri.com/en/arcgis-pro/latest/help/data/services/use-ogc-api-services.html)
+
+```sh
+ogrinfo -ro -so -al OAPIF:https://data.fimra.cloud/published/ogc
+ogr2ogr -f GPKG hotspots.gpkg OAPIF:https://data.fimra.cloud/published/ogc hotspots-24h
+```
+
+`FIMRA_PUBLISH_OGC=1` enables these files. Public Compose defaults to
+enabled. Standalone publisher invocations default to disabled.
+`FIMRA_PUBLISH_OGC_URL` overrides the absolute endpoint used in generated
+links for a mirror. Use its HTTP(S) URL ending in `/published/ogc`. Build
+and deploy the updated public file server before starting the updated
+publisher. The existing Caddy proxy routes cover the new files and keep
+their origin cache headers. The publisher switches the live directory
+atomically each cycle (normally five minutes). The next successful cycle
+after setting `FIMRA_PUBLISH_OGC=0` removes the live entry point.
+
+Make `/published/ogc`, `/published/ogc/*`, `/published/v/*` and
+`/published/o/*` eligible for CDN caching and honor the origin's cache
+headers. Use a cache key that ignores query strings on the OGC routes,
+including immutable page URLs under `/published/v/ogc-*`. Live resources
+use a 60-second max age. Pagination links use immutable collection revisions
+under `v/`. Unchanged revisions keep their URLs. New revisions reuse
+unchanged single-feature files from the `o/` store. Both use the existing
+snapshot retention and retirement grace periods. Rollback requires no
+database migration.
 
 Keep the period’s `README.txt` with downloaded tables. GeoParquet and Parquet
 also carry `notice`, `license`, `license_url` and `credits_url` in their file metadata.
