@@ -8,19 +8,55 @@ from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 
 import numpy as np
 import psycopg
 from osgeo import gdal, osr
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from fire_event_weather import event_weather, pass_sample, rain_window, refresh_window, wind
 from gfs_weather import (
     EAST, HOUR, NORTH, PRODUCT, SHAPE, SOUTH, SOURCE_URL_PATTERN, STEP, WEST, DiskCache, Nodd,
 )
+from publication_event_inputs import event_season_start
 
 CYCLE = datetime(2026, 1, 10, 6, tzinfo=UTC)
 LON, LAT = 78.125, 21.125
+
+
+def add_weather_revision(db, event_id, revision, at, tier, last_seen):
+    if revision == 1:
+        db.execute("""
+            INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
+            VALUES (%s, 'calibration-v1', repeat('a', 64), 1)
+        """, (event_id,))
+    db.execute("""
+        INSERT INTO fire_event_revisions (event_id, revision, summary, changed_fields, reason, input_watermark)
+        VALUES (%s, %s, %s, ARRAY['fixture'], 'initial', '{}')
+    """, (event_id, revision, Jsonb({"tier": tier, "last_seen": last_seen.isoformat()})))
+    if revision > 1:
+        db.execute("UPDATE fire_events SET current_revision = %s WHERE event_id = %s", (revision, event_id))
+    db.execute("INSERT INTO fire_event_products VALUES (%s, %s, repeat('b', 64), '{}', '[]', '{}')",
+               (event_id, revision))
+    db.execute("""
+        INSERT INTO fire_event_pass_metrics
+            (event_id, revision, pass_key, observed_at, satellite, viirs_count, footprint_methods, footprint)
+        VALUES (%s, %s, 'fixture-pass', %s, 'fixture', 1, ARRAY['fixture'],
+                ST_Multi(ST_MakeEnvelope(78.1, 21.1, 78.15, 21.15, 4326)))
+    """, (event_id, revision, at))
+
+
+def seed_weather_scope(db, now):
+    start = event_season_start(now, "season-large")
+    old = start - timedelta(hours=1)
+    large, recent, small = ("IN-2082-" + letter * 26 for letter in "ABC")
+    add_weather_revision(db, large, 1, old, "tracked", old)
+    add_weather_revision(db, large, 2, old, "large", old)
+    add_weather_revision(db, recent, 1, start, "tracked", start)
+    add_weather_revision(db, small, 1, old, "tracked", old)
+    return start, old, {(large, 1), (large, 2), (recent, 1)}, small
 
 
 def grib_message(init, lead, parameter, value, *, start=None):
@@ -223,6 +259,18 @@ class WeatherRulesTest(GribFixture):
 
 @unittest.skipUnless(os.getenv("FIMRA_EVENT_WEATHER_TEST") == "1", "requires a migrated test database")
 class WeatherDatabaseTest(GribFixture):
+    def test_scoped_backfill_and_unrestricted_live_path(self):
+        with psycopg.connect(os.getenv("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True) as db:
+            with db.transaction(force_rollback=True), patch("fire_event_weather.event_weather", return_value=({}, {})):
+                season, before, expected, small = seed_weather_scope(db, CYCLE)
+                self.assertEqual(refresh_window(db, self.nodd, before, season + HOUR, season_start=season), 3)
+                rows = db.execute("SELECT event_id, revision FROM fire_event_weather WHERE event_id LIKE 'IN-2082-%'")
+                self.assertEqual({(row["event_id"], row["revision"]) for row in rows}, expected)
+                add_weather_revision(db, small, 2, season + HOUR, "large", season + HOUR)
+                # The live watcher still samples its whole recent window.
+                self.assertEqual(refresh_window(db, self.nodd, season, season + 2 * HOUR), 1)
+                self.assertEqual(refresh_window(db, self.nodd, before, season, season_start=season), 1)
+
     def test_store_revision_context_once_with_passes_from_real_tables(self):
         event_id = "IN-2026-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         self.add_asset(CYCLE, 0, CYCLE, surface=True)

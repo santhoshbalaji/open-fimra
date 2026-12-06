@@ -75,7 +75,7 @@ def resolve(root, pointer, event_id):
     return root / "v" / key / "events" / event_id / "summary.json" if key else None
 
 
-def event_query_fixture(db, rows, dirty=(), history=(), context_dirty=()):
+def event_query_fixture(db, rows, dirty=(), history=(), context_dirty=(), floor="0"):
     by_id = {row["event_id"]: row for row in rows}
     history = tuple(history)
 
@@ -105,7 +105,8 @@ def event_query_fixture(db, rows, dirty=(), history=(), context_dirty=()):
         if query == "SELECT event_id FROM fire_events":
             return rows
         if query == inputs.WATERMARK:
-            return MagicMock(**{"fetchone.return_value": {"seen": "0", "pending": []}})
+            return MagicMock(**{"fetchone.return_value": {"seen": max(params[0], floor, key=int),
+                                                         "pending": [], "floor": floor}})
         if query == inputs.EVENT_CHANGES:
             return [{"event_id": event_id} for event_id in dirty]
         if query == inputs.CONTEXT_CHANGES:
@@ -124,12 +125,12 @@ class EventRebuildTests(unittest.TestCase):
         self.history = {}
 
     def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False,
-                scope="all", context_dirty=()):
+                scope="all", context_dirty=(), floor="0"):
         self.db.reset_mock()
         current = {(row["event_id"], row["sequence"]): row for row in rows}
         self.history.update(current)
         event_query_fixture(self.db, rows, dirty,
-                            (self.history[key] for key in self.history.keys() - current.keys()), context_dirty)
+                            (self.history[key] for key in self.history.keys() - current.keys()), context_dirty, floor)
         shape = box(77.11, 22.12, 77.12, 22.13)
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
         self.context_ids = []
@@ -158,6 +159,23 @@ class EventRebuildTests(unittest.TestCase):
                      parameter_version=VERSION, footprint_key="inside", alias_footprint=None, input_digest=None,
                      era5_weather=None, gfs_weather=None, has_meteosat=False, recorded_at=STAMP)
                 for n in range(3)]
+
+    def test_stale_rollback_rebuilds_without_missing_a_deleted_event(self):
+        rows = self.ledger_rows()
+        stale, pointer, _, _, _ = self.rebuild(rows, limit=3)
+        self.assertIsNotNone(resolve(self.root, pointer, rows[0]["event_id"]))
+        rows[1]["summary"] = {**rows[1]["summary"], "tier": "large"}
+        rebuilt, pointer, _, _, rendered = self.rebuild(rows[1:], stale, limit=1, floor="12")
+        self.assertEqual(rendered, 1)
+        self.assertIsNone(resolve(self.root, pointer, rows[0]["event_id"]))
+        completed, pointer, _, _, rendered = self.rebuild(rows[1:], rebuilt, floor="12")
+        self.assertEqual(rendered, 1)
+        self.assertIsNone(resolve(self.root, pointer, rows[0]["event_id"]))
+        path = resolve(self.root, pointer, rows[1]["event_id"])
+        self.assertEqual(read_json(path)["tier"], "large")
+        refs = read_json(self.root / "v" / completed / "events/.refs.json")
+        self.assertEqual(refs["marker_recovery"], "12")
+        self.assertEqual(self.rebuild(rows[1:], completed, floor="12")[-1], 0)
 
     def test_first_build_resumes_from_refs_and_preserves_steady_state(self):
         rows = self.ledger_rows()
@@ -611,22 +629,90 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             try:
                 with reader.transaction():
                     reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                    _, initial = inputs.read_changes(reader, None, None)
+                    _, initial, _ = inputs.read_changes(reader, None, None)
                 with earlier.transaction():
                     earlier.execute(insert, (earlier_id,))
                     later.execute(insert, (later_id,))
                     with reader.transaction():
                         reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                        dirty, checkpoint = inputs.read_changes(reader, initial, None)
+                        dirty, checkpoint, _ = inputs.read_changes(reader, initial, None)
                         self.assertEqual(dirty & {earlier_id, later_id}, {later_id})
                 with reader.transaction():
                     reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                    dirty, final = inputs.read_changes(reader, checkpoint, None)
+                    dirty, final, _ = inputs.read_changes(reader, checkpoint, None)
                     self.assertEqual(dirty & {earlier_id, later_id}, {earlier_id})
                 self.assertFalse(inputs.read_changes(reader, final, None)[0] & {earlier_id, later_id})
             finally:
                 later.execute("DELETE FROM fire_event_publication_changes WHERE event_id = ANY(%s)",
                               ([earlier_id, later_id],))
+
+    def test_marker_pruning_protects_retained_roots_and_late_writers(self):
+        def snapshot(root, suffix, watermark):
+            version = NOW.strftime("%Y%m%dT%H%M%SZ") + "-" + suffix * 20
+            path = root / "v" / version
+            (path / "events").mkdir(parents=True)
+            publisher.write_json(path / ".state.json", {"event_catalogue": version})
+            publisher.write_json(path / "events/.refs.json", {"watermark": watermark})
+            publisher.write_json(root / "latest.json", {"version": version})
+            return path
+
+        with (database() as reader, database() as early, database() as writer,
+              tempfile.TemporaryDirectory() as storage):
+            insert = "INSERT INTO fire_event_publication_changes VALUES (%s, pg_current_xact_id())"
+            root, second = (Path(storage) / name for name in ("current", "secondary"))
+            try:
+                with writer.transaction():
+                    writer.execute("""
+                        INSERT INTO fire_event_publication_changes
+                        SELECT 'prune-fixture-' || n, '10'::xid8 FROM generate_series(1, 10002) n
+                    """)
+                    writer.execute("""
+                        INSERT INTO fire_context_publication_changes
+                        SELECT -n, %s, 'prune-fixture', '10'::xid8 FROM generate_series(1, 10002) n
+                    """, (STAMP,))
+                old = ["10", []]
+                rollback = snapshot(root, "a", old)
+                snapshot(second, "b", old)
+
+                with reader.transaction(force_rollback=True):
+                    with early.transaction():
+                        early.execute("""
+                            UPDATE fire_event_publication_changes SET writer = pg_current_xact_id()
+                            WHERE event_id = 'prune-fixture-1'
+                        """)
+                        early.execute(insert, ("prune-fixture-late",))
+                        writer.execute(insert, ("prune-fixture-new",))
+                        _, checkpoint, _ = inputs.read_changes(reader, old, None)
+                        self.assertTrue(checkpoint[1])
+                        snapshot(root, "c", checkpoint)
+                        self.assertEqual(publisher.marker_retention_bound(root), int(old[0]))
+                        # Even with the local rollback expired, the other directory pins the range.
+                        (rollback / ".state.json").unlink()
+                        publisher.prune_markers(reader, [root, second])
+                        for name, field, pattern in (("event", "event_id", "prune-fixture-%"),
+                                                     ("context", "reference_version", "prune-fixture")):
+                            count = reader.execute(
+                                f"SELECT count(*) AS n FROM fire_{name}_publication_changes WHERE {field} LIKE %s",
+                                (pattern,),
+                            ).fetchone()["n"]
+                            self.assertEqual(count, 10_002 if name == "context" else 10_003)
+
+                        # Cover a concurrent insert even if every saved watermark is newer.
+                        counts = reader.execute("""
+                            SELECT * FROM prune_fire_publication_markers(%s::text::xid8)
+                        """, (checkpoint[0],)).fetchone()
+                        self.assertEqual(counts, {"event_rows": 10_000, "context_rows": 10_000})
+                        self.assertEqual(publisher.marker_retention_bound(root), inputs.oldest_writer(checkpoint))
+
+                    dirty, final, recovery = inputs.read_changes(reader, checkpoint, None)
+                    self.assertIsNone(recovery)
+                    self.assertEqual(dirty & {"prune-fixture-1", "prune-fixture-late", "prune-fixture-new"},
+                                     {"prune-fixture-1", "prune-fixture-late"})
+                    self.assertGreater(int(final[0]), int(old[0]))
+                    self.assertIsNotNone(inputs.read_changes(reader, old, None)[2])
+            finally:
+                writer.execute("DELETE FROM fire_event_publication_changes WHERE event_id LIKE 'prune-fixture-%'")
+                writer.execute("DELETE FROM fire_context_publication_changes WHERE reference_version = 'prune-fixture'")
 
     def test_static_catalogue_recovery_and_sizes(self):
         with tempfile.TemporaryDirectory() as tmp, database() as db:

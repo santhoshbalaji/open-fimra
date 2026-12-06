@@ -8,9 +8,10 @@ GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment,
 -- Table grants include the versioned GHSL settlement band added by migration 00073.
 GRANT SELECT ON ingest_runs, detection_footprint_context TO fimra_public_publisher;
 -- Recurrence masks observations in current persistent stationary heat events.
-GRANT SELECT (event_id, current_revision, merged_into) ON fire_events TO fimra_public_publisher;
-GRANT SELECT (event_id, revision, summary) ON fire_event_revisions TO fimra_public_publisher;
+GRANT SELECT (event_id, current_revision, merged_into) ON fire_events TO fimra_public_publisher, fimra_public_enrichment;
+GRANT SELECT (event_id, revision, summary) ON fire_event_revisions TO fimra_public_publisher, fimra_public_enrichment;
 GRANT SELECT (event_id, root_id, root_at) ON fire_event_members TO fimra_public_publisher;
+GRANT SELECT (event_id, detection_id, observed_at) ON fire_event_members TO fimra_public_enrichment;
 GRANT SELECT (source_version, level, lgd_code, name, state_lgd_code) ON ref_admin.units
     TO fimra_public_publisher;
 

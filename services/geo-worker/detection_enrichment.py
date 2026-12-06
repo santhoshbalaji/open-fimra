@@ -6,7 +6,7 @@ import math
 import os
 import time
 from contextlib import ExitStack, contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import psycopg
@@ -26,6 +26,7 @@ from pixel_footprints import (
     REF_GEOMETRY_VERSION,
     pixel_footprint,
 )
+from publication_event_inputs import add_event_scope_argument, event_season_start
 
 BOOTSTRAP = """
     WITH batch AS MATERIALIZED (
@@ -379,6 +380,7 @@ def main():
     context = commands.add_parser("context", help="backfill the pinned footprint context reference")
     context.add_argument("--refresh-fixed-heat", action="store_true", help="also refresh distances for changed reviews")
     context.add_argument("--max-rows", type=bounded_int(1, 100_000_000), help="scan at most this many footprints")
+    add_event_scope_argument(context)
     commands.add_parser("watch", help="process new detections and changes to reference or threshold versions")
     report = commands.add_parser("calibrate", help="report FIRMS standard-processing threshold candidates")
     fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
@@ -411,7 +413,8 @@ def main():
             elif args.command == "context":
                 with ContextRasters(args.reference_dir, args.context_version) as rasters:
                     backfill(conn, rasters, args.context_version, args.batch_size, args.context_rate,
-                             refresh_fixed_heat=args.refresh_fixed_heat, max_rows=args.max_rows)
+                             refresh_fixed_heat=args.refresh_fixed_heat, max_rows=args.max_rows,
+                             season_start=event_season_start(datetime.now(UTC), args.event_scope))
             else:
                 with job_lock(conn, wait=True):
                     run_once(conn, args)
