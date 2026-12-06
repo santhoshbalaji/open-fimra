@@ -364,7 +364,9 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
           });
         }, image);
         const landColor = color === "light" ? "#efece3" : "#18252c";
-        assert.deepEqual(land, [landColor, landColor], "Land fills the view beyond the national relief frame");
+        // Allow small rasterisation differences between GPUs; ocean or a blank frame differs by far more.
+        const near = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 4);
+        assert.ok(land.every(sample => near(sample, landColor)), `Land fills the view beyond the national relief frame: ${land.join(", ")}`);
 
         await Promise.all([
           ...["terrain", "tree"].map(layer => page.waitForResponse(response =>
