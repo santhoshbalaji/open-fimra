@@ -13,4 +13,16 @@ function watchTable(scroller: HTMLElement) {
   scroller.addEventListener("scroll", measure, { passive: true });
   queueMicrotask(measure);
 }
-export { watchTable };
+
+function stackKeyValueTable(scroller: HTMLElement) {
+  scroller.dataset.keyValue = "";
+  // Preserve table semantics when the phone layout changes CSS display roles.
+  const roles = { table: "table", "thead, tbody": "rowgroup", tr: "row",
+    "thead th": "columnheader", "tbody th": "rowheader", td: "cell" };
+  for (const [selector, role] of Object.entries(roles)) {
+    for (const node of scroller.querySelectorAll(selector)) node.setAttribute("role", role);
+  }
+  return scroller;
+}
+
+export { stackKeyValueTable, watchTable };

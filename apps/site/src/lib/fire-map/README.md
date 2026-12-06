@@ -12,6 +12,12 @@ explicit `view` query parameter takes precedence over the bounds, so links
 from place pages should omit it. Other query parameters, such as
 `?window=7d#bbox=…`, work with a bounds link.
 
+Use `#place=<lgd>` when a page does not have local bounds. The map looks up
+the exact LGD code in the publication's area index and search shards. For
+older indexes, it can frame recent points assigned to that place when the
+24-hour file is within the initial download budget. It opens the India view
+if the place or its location cannot be resolved.
+
 The map reads heat output and platform names from current point files.
 Older snapshots still open, and Hottest uses their daily source files.
 The selected hotspot loads the publication's optional `hotspot_events`

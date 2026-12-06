@@ -155,10 +155,12 @@ const layers = [
     </section>
   </div>
   <div class="map-notices">
-    <p data-map-notice>{fireMapNotice} {blankMapNotice} <span class="map-phone-independence">Not an official government service.</span></p>
+    <p data-map-notice>{fireMapNotice} {blankMapNotice}</p>
+    <span class="map-phone-independence">Not an official government service.</span>
     <details data-map-rights>
-      <summary>Observation rights</summary>
+      <summary><span class="map-rights-label">Observation rights</span><span class="map-safety-label">Safety and credits</span></summary>
       <div class="map-float map-rights-panel">
+        <p class="map-safety-text">{fireMapNotice} {blankMapNotice}</p>
         <ul><li>{sentinelCreditFallback}</li></ul>
         <a href={pageHref("data") + "#rights"}>Data licences and credits</a>
       </div>

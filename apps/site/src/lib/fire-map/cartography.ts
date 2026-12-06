@@ -72,7 +72,7 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
     touchPitch: false, maxPitch: 0, minZoom: 2, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false,
     pixelRatio: Math.min(devicePixelRatio, 2),
     ...(camera ? { center: [camera.lng, camera.lat], zoom: camera.zoom } :
-      { bounds: bounds ?? nationalBounds, fitBoundsOptions: { padding: bounds ? placePadding() : nationalPadding } }),
+      { bounds: bounds ?? nationalBounds, fitBoundsOptions: { padding: bounds ? placePadding() : nationalPadding() } }),
     style: {
       version: 8,
       ...(matchMedia("(prefers-reduced-motion: reduce)").matches ? { transition: { duration: 0 } } : {}),

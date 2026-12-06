@@ -114,6 +114,10 @@ import { publication } from "../lib/fire-map/config";
     dialog.addEventListener("close", () => returnFocus?.focus());
     close.addEventListener("click", () => dialog.close());
     opener.addEventListener("click", () => open());
+    for (const trigger of document.querySelectorAll<HTMLButtonElement>("[data-open-site-search]")) {
+      trigger.hidden = false;
+      trigger.addEventListener("click", () => open());
+    }
     opener.addEventListener("keydown", event => {
       if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "Enter" || event.key.length === 1) {

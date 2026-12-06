@@ -32,7 +32,7 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   <p class="chart-note" data-curve-note></p>
   <div data-curve-plot></div>
 </SurfaceCard> : <SurfaceCard as="figure">
-  <figcaption class="chart-title">{title} since 2024</figcaption>
+  <figcaption class="chart-title">{title}</figcaption>
   <p class="chart-note">Cumulative hotspots · November to June</p>
   <div class="chart-scroll" role="region" aria-label="Season curve" tabindex="0">
     <svg viewBox="0 0 500 205" width="500" height="205" aria-hidden="true" data-responsive-axis>
@@ -56,13 +56,13 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
       {label}{index === 0 && " (current)"}
     </span>)}
   </div>
-  <ChartTable caption={`${title} since 2024`} columns={["Month", ...seasons.map(({ label }) => label)]}
+  <ChartTable caption={title} columns={["Month", ...seasons.map(({ label }) => label)]}
     rows={months.map((month, index) => [month, ...seasons.map(({ counts }) => counts[index] == null ? "No value" : formatCount(counts[index]))])} />
 </SurfaceCard>}
 
 <style>
   .chart-scroll { overflow-x: auto; }
-  .chart-scroll svg { display: block; width: 100%; min-width: 320px; height: auto; }
+  .chart-scroll svg { display: block; width: min(100%, 47rem); min-width: 320px; height: auto; }
 </style>
 
 <script>

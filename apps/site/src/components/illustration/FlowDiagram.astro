@@ -1,88 +1,71 @@
 ---
 import Figure from "../ui/Figure.astro";
+import SurfaceCard from "../ui/SurfaceCard.astro";
 
 interface Node { label: string; detail: string }
 interface Props { alt: string; description: string; nodes: Node[]; branches?: boolean }
 const { alt, description, nodes, branches = false } = Astro.props;
-const index = (i: number) => branches ? ["01a", "01b", "02"][i] : String(i + 1).padStart(2, "0");
 ---
 <Figure caption={description} source="Open FIMRA">
   <ol class:list={["diagram", { branches }]} role="list" aria-label={alt}>
-    {nodes.map(({ label, detail }, i) =>
-      <li>
-        <span class="index mono" aria-hidden="true">{index(i)}</span>
-        <div class="entry">
-          <span class="label">{label}</span>
-          <span class="detail mono">{detail}</span>
-        </div>
-      </li>
-    )}
+    {nodes.map(({ label, detail }) => <SurfaceCard as="li">
+      <strong>{label}</strong>
+      <span>{detail}</span>
+    </SurfaceCard>)}
   </ol>
 </Figure>
 
 <style>
   .diagram {
+    --connector: var(--space-24);
     display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--connector);
+    list-style: none;
     margin: 0;
     padding: 0;
-    list-style: none;
-    min-block-size: 15rem;
-    align-content: stretch;
   }
-  li {
-    min-inline-size: 0;
+  .diagram li {
     display: grid;
-    grid-template-columns: 3.5ch minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-8);
-    border-block-start: var(--site-rule) solid var(--site-divider);
-    padding-block: var(--space-8);
-  }
-  .index { color: var(--site-accent); padding-block-start: var(--space-4); }
-  .entry { display: grid; align-content: start; gap: var(--space-4); overflow-wrap: anywhere; }
-  .label {
+    align-content: center;
+    position: relative;
     font-size: var(--type-control-size);
-    font-weight: var(--type-ui-title-weight);
-    line-height: var(--type-control-line-height);
-    color: var(--site-ink);
+    overflow-wrap: anywhere;
   }
-  .detail { color: var(--site-secondary); }
-  .branches {
-    --branch-connector: var(--space-32);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 1fr auto;
-    column-gap: var(--space-16);
-  }
-  .branches li { position: relative; padding-block-end: var(--branch-connector); }
-  .branches li:not(:last-child)::after {
+  .diagram span { color: var(--site-secondary); }
+  .diagram li::after, .branches li:last-child::before {
     content: "";
     position: absolute;
-    inset-block-end: calc(var(--branch-connector) / 2);
-    inline-size: calc(50% + var(--space-16) / 2);
-    block-size: calc(var(--branch-connector) / 2);
+    pointer-events: none;
+  }
+  .diagram:not(.branches) li:not(:last-child)::after {
+    inset: 50% auto auto 100%;
+    inline-size: calc(var(--connector) + 2px);
+    border-block-start: var(--site-rule) solid var(--site-boundary);
+  }
+  .branches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .branches li:not(:last-child)::after {
+    inset-block-start: 100%;
+    inline-size: calc(50% + var(--connector) / 2 + 1px);
+    block-size: calc(var(--connector) / 2 + 1px);
     border-block-end: var(--site-rule) solid var(--site-boundary);
   }
-  .branches li:first-child::after {
-    inset-inline-start: 50%;
-    border-inline-start: var(--site-rule) solid var(--site-boundary);
-  }
-  .branches li:nth-child(2)::after {
-    inset-inline-end: 50%;
-    border-inline-end: var(--site-rule) solid var(--site-boundary);
-  }
-  .branches li:last-child {
-    grid-column: 1 / -1;
-    justify-self: center;
-    min-inline-size: 50%;
-    border-block-start-color: var(--site-accent);
-    padding-block: var(--space-8) var(--space-16);
-  }
+  .branches li:first-child::after { inset-inline-start: 50%; border-inline-start: var(--site-rule) solid var(--site-boundary); }
+  .branches li:nth-child(2)::after { inset-inline-end: 50%; border-inline-end: var(--site-rule) solid var(--site-boundary); }
+  .branches li:last-child { grid-column: 1 / -1; justify-self: center; min-inline-size: 50%; }
   .branches li:last-child::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: 50%;
-    inset-block-end: 100%;
-    block-size: calc(var(--branch-connector) / 2);
+    inset: auto auto 100% 50%;
+    block-size: calc(var(--connector) / 2 + 2px);
     border-inline-start: var(--site-rule) solid var(--site-boundary);
+  }
+  @media (width < 760px) {
+    .diagram:not(.branches) { grid-template-columns: minmax(0, 1fr); }
+    .diagram:not(.branches) li:not(:last-child)::after {
+      inset: 100% auto auto 50%;
+      inline-size: 0;
+      block-size: calc(var(--connector) + 2px);
+      border: 0;
+      border-inline-start: var(--site-rule) solid var(--site-boundary);
+    }
   }
 </style>

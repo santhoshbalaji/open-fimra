@@ -7,7 +7,7 @@ import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, ter
 import type { Cartography } from "./cartography";
 import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, placePadding, pointCell, pointZoom,
   type Camera, type Cell, type Layer } from "./map-view";
-import { boundsFromHash } from "./map-links";
+import { resolveMapBounds } from "./map-links";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 import { feedIcon, feedLabels, feedState, newestObservation } from "./feed-status";
@@ -657,7 +657,7 @@ export function startFireMap(root: HTMLElement) {
     startingCartography = true;
     shimmer.hidden = false;
     try {
-      const module = await mapModule;
+      const [module, bounds] = await Promise.all([mapModule, state.camera ? undefined : resolveMapBounds(location.hash, version)]);
       if (!module) throw new Error("Map renderer unavailable");
       cartography = module.makeCartography(find("[data-map-surface]"), state.camera, theme(), () => version!.terrain(), {
         moved: () => {
@@ -669,7 +669,7 @@ export function startFireMap(root: HTMLElement) {
         },
         select: id => choose(id, false),
         status: renderStatus,
-      }, boundsFromHash(location.hash));
+      }, bounds);
       await cartography.loaded;
       cartography.setTheme(theme());
       mapReady = true;
@@ -880,26 +880,28 @@ export function startFireMap(root: HTMLElement) {
     button.addEventListener("click", () => {
       const map = cartography!.map;
       if (button.dataset.zoom === "india") {
-        map.fitBounds(nationalBounds, { padding: nationalPadding });
+        map.fitBounds(nationalBounds, { padding: nationalPadding() });
         if (phone.matches && !panels.layers.panel.hidden) setPanel("layers", false);
       }
       else if (button.dataset.zoom === "in") map.zoomIn();
       else map.zoomOut();
     });
   }
-  addEventListener("popstate", () => {
+  addEventListener("popstate", async () => {
     state = readState(new URLSearchParams(location.search));
     if (outlookToggle) outlookToggle.checked = new URLSearchParams(location.search).get("outlook") === "1";
     void syncOutlook();
     if (recurrenceToggle) recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";
     void syncRecurrence();
-    settingView = true;
-    if (cartography && state.camera) cartography.map.jumpTo({ center: [state.camera.lng, state.camera.lat], zoom: state.camera.zoom });
-    else if (cartography) {
-      const bounds = boundsFromHash(location.hash);
-      cartography.map.fitBounds(bounds ?? nationalBounds, { padding: bounds ? placePadding() : nationalPadding, duration: 0 });
+    if (cartography) {
+      const next = state;
+      const bounds = next.camera ? undefined : await resolveMapBounds(location.hash, version);
+      if (next !== state) return;
+      settingView = true;
+      if (next.camera) cartography.map.jumpTo({ center: [next.camera.lng, next.camera.lat], zoom: next.camera.zoom });
+      else cartography.map.fitBounds(bounds ?? nationalBounds, { padding: bounds ? placePadding() : nationalPadding(), duration: 0 });
+      settingView = false;
     }
-    settingView = false;
     syncControls();
     void refresh();
   });

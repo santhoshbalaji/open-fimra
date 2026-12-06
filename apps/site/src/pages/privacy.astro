@@ -1,6 +1,7 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
+import LegalContents from "../components/ui/LegalContents.astro";
 import Link from "../components/ui/Link.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
@@ -8,48 +9,57 @@ import { pageHref } from "../lib/pages";
 
 const title = "Privacy notice";
 const description = "What happens when you visit the Open FIMRA site, load Fire Map data or use the hosted agency demo.";
+const sections = [
+  { id: "operator", title: "Who runs this site" },
+  { id: "browser", title: "Your browser" },
+  { id: "hosting", title: "Hosting and request logs" },
+  { id: "demo", title: "Hosted agency demo" },
+  { id: "contact", title: "Questions and feedback" },
+];
 ---
 <AtlasPage page="privacy" {title} {description}>
   <PageHeader {title} {description}>
     <p>Last updated <time datetime="2026-12-02">2 December 2026</time></p>
   </PageHeader>
 
-  <AtlasSection id="operator" title="Who runs this site">
-    <Prose>
-      <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India (“we”). We run the public site, serve the Fire Map data and host the agency demo.</p>
-    </Prose>
-  </AtlasSection>
+  <LegalContents {sections}>
+    <AtlasSection {...sections[0]}>
+      <Prose>
+        <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India (“we”). We run the public site, serve the Fire Map data and host the agency demo.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="browser" title="Your browser">
-    <Prose>
-      <p>The public site and Fire Map do not use cookies, accounts, analytics or trackers. When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
-      <p>Cloudflare may ask your browser to report network errors when loading Fire Map data.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[1]}>
+      <Prose>
+        <p>The public site and Fire Map do not use cookies, accounts, analytics or trackers. When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
+        <p>Cloudflare may ask your browser to report network errors when loading Fire Map data.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="hosting" title="Hosting and request logs">
-    <Prose>
-      <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
-      <p>GitHub and Cloudflare may process request logs outside India. Our own data server does not keep access logs.</p>
-      <p>See the <Link href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</Link> and the <Link href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</Link>.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[2]}>
+      <Prose>
+        <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
+        <p>GitHub and Cloudflare may process request logs outside India. Our own data server does not keep access logs.</p>
+        <p>See the <Link href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</Link> and the <Link href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</Link>.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="demo" title="Hosted agency demo">
-    <Prose>
-      <p><Link href="https://app.fimra.cloud/">app.fimra.cloud</Link> is a shared demo with made-up data and public accounts. Other visitors with the same role or wider access can see and change your entries.</p>
-      <p>We reset the demo app’s database and files every night. This clears your entries and the app’s record of changes. Sign-in sessions expire separately.</p>
-      <p>The sign-in server records your demo account, IP address and browser for the session. A session expires after 30 minutes without a refresh or four hours after sign-in, whichever comes first. The server clears expired sessions. It does not save a sign-in event history in its database. Failed sign-in attempts may appear in rotating server logs.</p>
-      <p>Our demo proxy keeps no access log. Cloudflare may process request logs as described above. The demo sends no email or push notifications. Notices can appear inside the demo.</p>
-      <p>Use only made-up details. If you need an entry removed before the next reset, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[3]}>
+      <Prose>
+        <p><Link href="https://app.fimra.cloud/">app.fimra.cloud</Link> is a shared demo with made-up data and public accounts. Other visitors with the same role or wider access can see and change your entries.</p>
+        <p>We reset the demo app’s database and files every night. This clears your entries and the app’s record of changes. Sign-in sessions expire separately.</p>
+        <p>The sign-in server records your demo account, IP address and browser for the session. A session expires after 30 minutes without a refresh or four hours after sign-in, whichever comes first. The server clears expired sessions. It does not save a sign-in event history in its database. Failed sign-in attempts may appear in rotating server logs.</p>
+        <p>Our demo proxy keeps no access log. Cloudflare may process request logs as described above. The demo sends no email or push notifications. Notices can appear inside the demo.</p>
+        <p>Use only made-up details. If you need an entry removed before the next reset, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="contact" title="Questions and feedback">
-    <Prose>
-      <p>For questions about your personal data or to ask for access, correction or erasure, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>. We reply within 30 days and always within 90 days. We keep privacy requests and our replies for one year after we close them, then delete them. Please do not post personal information in public GitHub issues.</p>
-      <p>For the sources and licences of the satellite and map data, see <Link href={pageHref("data")}>Fire Map data</Link>.</p>
-      <p>We may update this notice. The date above shows when it last changed.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[4]}>
+      <Prose>
+        <p>For questions about your personal data or to ask for access, correction or erasure, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>. We reply within 30 days and always within 90 days. We keep privacy requests and our replies for one year after we close them, then delete them. Please do not post personal information in public GitHub issues.</p>
+        <p>For the sources and licences of the satellite and map data, see <Link href={pageHref("data")}>Fire Map data</Link>.</p>
+        <p>We may update this notice. The date above shows when it last changed.</p>
+      </Prose>
+    </AtlasSection>
+  </LegalContents>
 </AtlasPage>

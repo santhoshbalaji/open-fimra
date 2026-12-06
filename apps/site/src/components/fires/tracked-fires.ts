@@ -1,4 +1,3 @@
-import { setStatusTone } from "../ui/icons";
 import { eventPointerUrl, objectFilename } from "../../lib/fire-map/publication";
 import { pageHref } from "../../lib/pages";
 import { timeLabel } from "../../lib/timestamps";
@@ -62,7 +61,6 @@ export async function showTrackedFires(board: HTMLElement, endpoint: string, opt
       row.querySelector("[data-fire-when]")!.textContent = "Last seen " + timeLabel(item.last_seen);
       const pill = row.querySelector(".status-pill")!;
       pill.querySelector("[data-feed-label]")!.textContent = item.tier === "large" ? "Large" : "Tracked";
-      if (item.tier === "large") setStatusTone(pill, "warn", "info");
       return row;
     }));
   });

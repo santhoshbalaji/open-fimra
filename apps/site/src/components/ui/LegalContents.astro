@@ -1,0 +1,39 @@
+---
+interface Props { sections: readonly { id: string; title: string }[] }
+const { sections } = Astro.props;
+---
+<div class="legal-layout">
+  <aside class="contents">
+    <nav class="contents-rail" aria-label="On this page">
+      <h2>On this page</h2>
+      <ul>{sections.map(({ id, title }) => <li><a href={`#${id}`}>{title}</a></li>)}</ul>
+    </nav>
+    <details class="contents-disclosure">
+      <summary>On this page</summary>
+      <nav aria-label="On this page">
+        <ul>{sections.map(({ id, title }) => <li><a href={`#${id}`}>{title}</a></li>)}</ul>
+      </nav>
+    </details>
+  </aside>
+  <div class="legal-body"><slot /></div>
+</div>
+
+<style>
+  .legal-layout { display: grid; grid-template-columns: minmax(0, 62ch) minmax(12rem, 17rem); gap: var(--space-64); }
+  .legal-body { grid-area: 1 / 1; }
+  .contents { grid-area: 1 / 2; position: sticky; inset-block-start: var(--space-96); align-self: start; }
+  .contents-rail { border-inline-start: var(--site-rule) solid var(--site-divider); padding-inline-start: var(--space-16); }
+  h2 { margin: 0; font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  a { text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a, summary { font-size: var(--type-control-size); }
+  .contents-disclosure { display: none; }
+  @media (width < 768px) {
+    .legal-layout { display: block; }
+    .contents { position: static; margin-block-end: var(--space-16); border-block: var(--site-rule) solid var(--site-divider); }
+    .contents-rail { display: none; }
+    .contents-disclosure { display: block; }
+    summary { cursor: pointer; color: var(--site-accent); }
+  }
+</style>

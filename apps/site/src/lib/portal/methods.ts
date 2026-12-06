@@ -4,6 +4,7 @@ import { pagePublication, publicSources, recurrenceCoverageLabel, type Freshness
 import { sourceLabels } from "../map-symbols";
 import { snapshotLabel } from "../timestamps";
 import { tableFallback } from "./dom";
+import { publishCutoff } from "./panels";
 
 function ageMinutes(date: string | undefined, now: number) {
   return date ? Math.max(0, Math.floor((now - Date.parse(date)) / 60_000)) : null;
@@ -39,7 +40,6 @@ function showAges(panel: HTMLElement, freshness: Freshness) {
       state: feedState(freshness.feeds.filter(feed => feed.source === source), freshness.enabled_sources?.[source]),
     };
   });
-  const max = Math.max(1, ...feeds.flatMap(feed => [feed.pollAge ?? 0, feed.observationAge ?? 0]));
   for (const feed of feeds) {
     const row = panel.querySelector<HTMLElement>(`[data-timing-source=${feed.source}]`)!;
     row.dataset.feedState = feed.state;
@@ -51,12 +51,10 @@ function showAges(panel: HTMLElement, freshness: Freshness) {
     ] as const) {
       const line = row.querySelector<HTMLElement>(`[data-age=${id}]`)!;
       line.querySelector("[data-age-value]")!.textContent = ageLabel(age);
-      line.querySelector<HTMLElement>(".age-track span")!.style.width = `${100 * (age ?? 0) / max}%`;
     }
     row.querySelector("dl")!.hidden = false;
   }
-  panel.querySelector("[data-timing-note]")!.textContent =
-    "Bars share a time scale. The public feed report does not include median or 95th-percentile delivery times.";
+  panel.querySelector<HTMLElement>("[data-timing-feeds]")!.hidden = false;
   panel.querySelector("[data-timing-table]")!.replaceChildren(tableFallback("Feed status and timestamps",
     ["Feed", "Status", "Last successful poll", "Newest observation"],
     feeds.map(feed => [
@@ -71,18 +69,41 @@ function showAges(panel: HTMLElement, freshness: Freshness) {
 }
 
 export async function loadMethods(panel: HTMLElement, endpoint: string) {
-  try {
-    const version = await pagePublication(endpoint);
-    stageTime(panel, "publish", version.snapshot.generated_at);
-    stageTime(panel, "enrichment", version.snapshot.map_as_of);
-    const recurrence = panel.querySelector("[data-recurrence-methods]");
-    await Promise.all([
-      version.freshness().then(freshness => showAges(panel, freshness)),
-      recurrence && version.recurrence().then(({ index }) => {
-        recurrence.textContent = recurrenceCoverageLabel(index.coverage);
-      }),
-    ]);
-  } catch {
-    // Missing data keeps its visible unavailable state.
+  const loading = panel.querySelector<HTMLElement>("[data-methods-loading]")!;
+  const error = panel.querySelector<HTMLElement>("[data-methods-error]")!;
+  const recurrence = panel.querySelector("[data-recurrence-methods]");
+  const feedNote = panel.querySelector("[data-timing-note]")!;
+  let cutoffShown = false;
+  async function showMethods() {
+    loading.hidden = false;
+    error.hidden = true;
+    feedNote.textContent = "Loading feed times…";
+    if (recurrence) recurrence.textContent = "Loading recurrence coverage…";
+    try {
+      const version = await pagePublication(endpoint);
+      if (!cutoffShown) {
+        publishCutoff(panel.closest("main")!, version.snapshot.map_as_of);
+        cutoffShown = true;
+      }
+      stageTime(panel, "publish", version.snapshot.generated_at);
+      stageTime(panel, "enrichment", version.snapshot.map_as_of);
+      await Promise.allSettled([
+        version.freshness().then(freshness => {
+          showAges(panel, freshness);
+          feedNote.textContent = "";
+        }).catch(() => { feedNote.textContent = "Couldn’t load feed times."; }),
+        recurrence && version.recurrence().then(({ index }) => {
+          recurrence.textContent = recurrenceCoverageLabel(index.coverage);
+        }).catch(() => { recurrence.textContent = "Couldn’t load recurrence coverage."; }),
+      ]);
+    } catch {
+      error.hidden = false;
+      feedNote.textContent = "Couldn’t load feed times.";
+      if (recurrence) recurrence.textContent = "Couldn’t load recurrence coverage.";
+    } finally {
+      loading.hidden = true;
+    }
   }
+  error.querySelector("[data-async-retry]")!.addEventListener("click", () => void showMethods());
+  await showMethods();
 }

@@ -96,7 +96,8 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     const parts = prefix === "99" ? places.map(place => [place]) : [places];
     search[prefix] = parts.map((part, i) => {
       const path = `areas/search/${prefix}-${i + 1}.json`;
-      files[path] = { places: part };
+      files[path] = { places: part.map(place => place.lgd_code === "9999"
+        ? { ...place, map_bounds: [78.3, 22.36, 78.52, 22.54] } : place) };
       return path;
     });
   }

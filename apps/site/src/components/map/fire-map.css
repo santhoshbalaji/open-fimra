@@ -22,7 +22,7 @@
 .fire-map .map-meta, .fire-map .cutoff { color: var(--site-secondary); font-size: var(--type-meta-size); }
 .fire-map .map-independence { display: flex; align-items: center; gap: var(--space-4); color: var(--site-secondary); font-size: var(--type-meta-size); }
 .fire-map .map-independence a { justify-content: center; font-weight: 700; }
-.fire-map :is(.map-independence-short, .map-phone-independence, .map-phone-reset) { display: none; }
+.fire-map :is(.map-independence-short, .map-phone-independence, .map-phone-reset, .map-safety-label, .map-safety-text) { display: none; }
 .fire-map .map-data-link { margin-inline-start: auto; }
 .fire-map .map-feed-details > summary { display: flex; align-items: center; gap: var(--space-12); }
 .fire-map summary { cursor: pointer; }
@@ -198,7 +198,7 @@
   .fire-map .map-feed-link, .fire-map .map-data-link { display: none; }
   .fire-map .map-independence { margin-inline-start: auto; }
   .fire-map .map-independence-full { display: none; }
-  .fire-map .map-independence-short, .fire-map .map-phone-independence { display: inline; }
+  .fire-map .map-independence-short { display: inline; }
   .fire-map .map-phone-reset { display: inline-flex; }
   .fire-map .map-feed-panel { inset-inline-start: var(--space-12); }
   .fire-map .workspace { grid-template-columns: minmax(0, 1fr); }
@@ -225,6 +225,9 @@
   .fire-map .map-legend, .fire-map .map-foot { display: none; }
   .fire-map .map-stage[data-phone-panel] .inspector { display: none; }
   .fire-map .map-freshness { inset-block: var(--space-64) auto; }
-  .fire-map .map-notices { padding-inline: var(--space-12); gap: var(--space-8); }
-  .fire-map .map-notices details { flex: 0 0 min-content; }
+  .fire-map .map-notices { justify-content: space-between; padding-block: 0; padding-inline: var(--space-12); gap: var(--space-8); }
+  .fire-map .map-notices details { flex: 0 0 auto; }
+  .fire-map :is([data-map-notice], .map-rights-label) { display: none; }
+  .fire-map :is(.map-phone-independence, .map-safety-label) { display: inline; }
+  .fire-map .map-safety-text { display: block; margin-block-end: var(--space-12); }
 }

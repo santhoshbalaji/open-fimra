@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { axe } from "./check-atlas-layout.mjs";
 import { chromium } from "playwright";
@@ -79,64 +80,6 @@ async function captureIllustration(target, filename) {
   await target.screenshot({ path: join(illustrationCaptures, filename) });
 }
 
-async function checkIllustrations(page, size, colorScheme) {
-  const section = page.getByRole("region", { name: "Illustration", exact: true });
-  await axe(page, `illustrations ${size} ${colorScheme}`, "section[aria-labelledby=illustration]");
-  assert.equal(await section.getByRole("button", { name: "Play pass" }).isVisible(), false);
-  assert.equal(await section.locator("canvas").count(), 0);
-  assert.deepEqual(await sceneTransfers(page), []);
-  assert.equal(await section.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
-
-  const orbit = section.getByRole("tablist", { name: "Satellite pass steps" });
-  const terrain = section.getByRole("tablist", { name: "Tree-cover check steps" });
-  const stepSets = [
-    [orbit, "1. Approach", "2. Scan", "3. Detect", "pass"],
-    [terrain, "1. Footprint", "2. Tree-cover share", "3. Publish", "terrain"],
-  ];
-  for (const [tabs, first, second, third, prefix] of stepSets) {
-    await tabs.getByRole("tab", { name: first }).focus();
-    for (const [key, name, step] of [
-      ["Home", first, 1], ["ArrowRight", second, 2], ["End", third, 3],
-    ]) {
-      await page.keyboard.press(key);
-      const tab = tabs.getByRole("tab", { name });
-      assert.equal(await tab.getAttribute("aria-selected"), "true");
-      assert.equal(await page.locator(":focus").textContent(), name);
-      const panel = page.getByRole("tabpanel", { name });
-      assert.ok(await panel.isVisible());
-      if (illustrationCaptures && size === "desktop") {
-        await captureIllustration(panel, `${prefix}-step-${step}-${colorScheme}.png`);
-      }
-    }
-    await page.keyboard.press("Home");
-  }
-
-  const hero = section.locator('[data-capture="hero"] img');
-  await hero.scrollIntoViewIfNeeded();
-  await hero.evaluate(img => img.decode());
-  assert.match(await hero.evaluate(img => img.currentSrc), new RegExp(`hero-${colorScheme}-`));
-  const menuToggle = page.locator(".mobile-menu summary");
-  if (size === "phone") await menuToggle.click();
-  const theme = page.getByRole("combobox", { name: "Colour theme" });
-  const opposite = colorScheme === "light" ? "dark" : "light";
-  await theme.selectOption(opposite);
-  await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
-    `hero-${opposite}-`);
-  await theme.selectOption("system");
-  if (size === "phone") await menuToggle.click();
-  await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
-    `hero-${colorScheme}-`);
-
-  if (illustrationCaptures) {
-    if (size === "desktop") {
-      for (const card of await section.locator("[data-capture]").all()) {
-        await captureIllustration(card, `${await card.getAttribute("data-capture")}-${colorScheme}.png`);
-      }
-    }
-    await captureIllustration(section, `illustration-${size}-${colorScheme}.png`);
-  }
-}
-
 async function checkSatellitePlayback() {
   for (const colorScheme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: sizes.phone, deviceScaleFactor: 2, colorScheme });
@@ -151,10 +94,22 @@ async function checkSatellitePlayback() {
     const initial = await transfers(page);
     assert.ok(initial > 0 && initial <= 250_000, `methods phone 2x ${colorScheme} uses ${initial} bytes`);
     console.log(`methods phone 2x ${colorScheme}: ${initial} bytes first view`);
-    await page.locator("#pass > summary").press("Enter");
     const pass = page.locator("[data-satellite-pass]");
     const play = pass.getByRole("button", { name: "Play pass", exact: true });
     const canvas = pass.locator("canvas");
+    async function waitForCanvas(visible = true) {
+      // Poll outside the browser while its animation clock is paused.
+      const deadline = Date.now() + 30_000;
+      while (true) {
+        const ready = await page.evaluate(visible => {
+          const frame = document.querySelector("[data-pass-live] canvas");
+          return visible ? Boolean(frame?.clientWidth && frame.clientHeight) : !frame;
+        }, visible);
+        if (ready) return;
+        assert.ok(Date.now() < deadline, "The satellite pass did not change canvas state");
+        await delay(100);
+      }
+    }
     await play.focus();
     await play.scrollIntoViewIfNeeded();
     await page.waitForLoadState("networkidle");
@@ -165,7 +120,7 @@ async function checkSatellitePlayback() {
     await page.clock.pauseAt(new Date(start.getTime() + 1000));
     if (illustrationCaptures) await captureIllustration(pass, `pass-before-play-${colorScheme}.png`);
     await page.keyboard.press("Enter");
-    await canvas.waitFor();
+    await waitForCanvas();
     assert.ok(requested.some(pathname => pathname.includes("satellite-scene")));
     assert.ok(requested.some(pathname => pathname.endsWith(`earth-${colorScheme}.webp`)));
     await pass.getByRole("button", { name: "Pause pass" }).waitFor();
@@ -186,9 +141,9 @@ async function checkSatellitePlayback() {
     assert.ok(await play.isVisible());
     assert.equal(await page.locator(":focus").textContent(), "Play pass");
     await page.keyboard.press("Enter");
-    await canvas.waitFor();
+    await waitForCanvas();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await canvas.waitFor({ state: "detached" });
+    await waitForCanvas(false);
     assert.equal(await play.isVisible(), false);
     assert.ok(await pass.getByRole("tablist", { name: "Satellite pass steps" }).isVisible());
     assert.equal(await pass.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
@@ -201,14 +156,13 @@ async function checkSatellitePlayback() {
 async function checkDesign(page, size, colorScheme) {
   const charts = page.locator(".data-specimen");
   assert.ok(await charts.getByText("1,90,010", { exact: true }).isVisible());
-  assert.ok(await charts.getByRole("figure", { name: "Season comparison since 2024", exact: true }).isVisible());
+  assert.ok(await charts.getByRole("figure", { name: "Season comparison", exact: true }).isVisible());
   const tables = charts.getByText("View data table", { exact: true });
   assert.equal(await tables.count(), 5);
   for (const summary of await tables.all()) await summary.press("Enter");
   assert.equal(await charts.getByRole("table").count(), 5);
   await axe(page, `chart tables ${size} ${colorScheme}`, ".data-specimen");
   for (const summary of await tables.all()) await summary.press("Enter");
-  await checkIllustrations(page, size, colorScheme);
   const tabs = page.getByRole("tablist", { name: "Observation format" });
   await tabs.getByRole("tab", { name: "Summary" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -221,99 +175,12 @@ async function checkDesign(page, size, colorScheme) {
   await page.keyboard.press("Home");
   assert.equal(await page.locator(":focus").innerText(), "Summary");
 
-  const view = page.getByRole("group", { name: "View" });
-  await view.getByRole("radio", { name: "Map" }).focus();
-  const segmentFocus = await view.getByRole("radio", { name: "Map" }).evaluate(input => {
-    const style = getComputedStyle(input.nextElementSibling);
-    return [input.matches(":focus-visible"), style.outlineStyle, style.outlineWidth, style.transitionDuration];
-  });
-  assert.deepEqual(segmentFocus, [true, "solid", "3px", "0s"]);
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await view.getByRole("radio", { name: "List" }).isChecked(), true);
-  assert.equal(await page.getByRole("region", { name: "Schematic of the Satpura Range" }).isVisible(), false);
-  assert.equal(await page.locator("[data-result-row]:visible").count(), 3);
-  await page.keyboard.press("ArrowLeft");
-
-  const layerPanel = page.locator("[data-map-layers]");
-  await layerPanel.locator("summary").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
-  const tree = layerPanel.getByRole("switch", { name: "Tree cover (ESA WorldCover 2021)" });
-  assert.equal(await tree.evaluate(input => input.matches(":focus-visible")), true);
-  await page.keyboard.press("Space");
-  assert.equal(await tree.isChecked(), false);
-  assert.equal(await page.locator(".cartography .tree-layer").isVisible(), false);
-  await page.keyboard.press("Space");
-  assert.equal(await tree.isChecked(), true);
-  await layerPanel.locator("summary").focus();
-  await page.keyboard.press("Enter");
-
-  const time = page.getByRole("region", { name: "Schematic of the Satpura Range" })
-    .getByRole("group", { name: "Time window", exact: true });
-  await time.getByRole("radio", { name: "24 h" }).focus();
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await time.getByRole("radio", { name: "7 d" }).isChecked(), true);
-  const slider = page.getByRole("slider", { name: "Observation age" });
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await slider.getAttribute("aria-valuetext"), "1 h before latest observation");
-  assert.equal(await page.locator("[data-result-row]").first().getAttribute("aria-pressed"), "true");
-  await page.clock.install();
-  const play = page.getByRole("button", { name: "Play", exact: true });
-  await play.focus();
-  await page.keyboard.press("Enter");
-  const pause = page.getByRole("button", { name: "Pause", exact: true });
-  await pause.waitFor();
-  await page.clock.runFor(750);
-  assert.notEqual(await slider.inputValue(), "1");
-  await page.keyboard.press("Enter");
-  await play.waitFor();
-  await slider.focus();
-  await page.keyboard.press("End");
-  assert.equal(await page.locator("[data-map-marker]:visible").count(), 0);
-  await page.keyboard.press("Home");
-
-  const sheet = page.locator("[data-sheet]");
-  const handle = sheet.locator("[data-sheet-handle]");
-  if (size === "phone") {
-    await handle.focus();
-    assert.equal(await sheet.getAttribute("data-snap"), "peek");
-    await page.keyboard.press("ArrowUp");
-    assert.equal(await sheet.getAttribute("data-snap"), "half");
-    assert.equal(await sheet.locator("[data-sheet-body]").evaluate(node => getComputedStyle(node).transitionDuration), "0s");
-    if (captures) await sheet.screenshot({ path: join(captures, `design-sheet-390-${colorScheme}.png`) });
-    await page.keyboard.press("End");
-    assert.equal(await sheet.getAttribute("data-snap"), "full");
-    await page.keyboard.press("Escape");
-    assert.equal(await sheet.getAttribute("data-snap"), "peek");
-    assert.equal(await handle.evaluate(node => node === document.activeElement), true);
-    await page.keyboard.press("Space");
-    assert.equal(await sheet.getAttribute("data-snap"), "half");
-  } else {
-    assert.equal(await handle.isVisible(), false);
-  }
-
-  const markers = page.locator("[data-map-marker] button");
-  await markers.first().focus();
-  assert.equal(await page.getByRole("tooltip").isVisible(), true);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.getByRole("tooltip").count(), 0);
-  await page.keyboard.press("Enter");
-  const rows = page.locator("[data-result-row]");
-  assert.equal(await rows.first().getAttribute("aria-pressed"), "true");
-  await rows.first().focus();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  assert.equal(await markers.nth(1).getAttribute("aria-pressed"), "true");
-  assert.equal(await page.getByRole("link", { name: /NASA FIRMS · sample fp-02/ }).isVisible(), true);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator('[data-hotspot-target][aria-pressed="true"]').count(), 0);
-  if (size === "phone") {
-    // The first Escape clears the row selection. From the handle it closes the sheet.
-    await handle.focus();
-    await page.keyboard.press("Escape");
-    assert.equal(await sheet.getAttribute("data-snap"), "peek");
-  }
+  assert.equal(await page.locator("main picture").count(), 0);
+  const legend = page.getByRole("region", { name: "Map interface and symbols" }).getByText("Map legend", { exact: true });
+  await legend.press("Enter");
+  assert.equal(await page.getByText("Confidence and selection", { exact: true }).isVisible(), false);
+  await legend.press("Enter");
+  assert.equal(await page.getByText("Confidence and selection", { exact: true }).isVisible(), true);
 
   const statePicker = page.getByRole("combobox", { name: "Map state to preview" });
   for (const state of ["loading", "empty", "delayed", "no-results", "error"]) {
@@ -324,7 +191,7 @@ async function checkDesign(page, size, colorScheme) {
       path: join(captures, `design-map-${state}-${colorScheme}.png`),
     });
   }
-  const retry = page.getByRole("button", { name: "Retry" });
+  const retry = page.locator("[data-state-specimen]").getByRole("button", { name: "Retry" });
   await retry.focus();
   await page.keyboard.press("Enter");
   assert.equal(await statePicker.inputValue(), "loading");
@@ -462,6 +329,9 @@ async function checkReferencePages(portalUrl, pointer) {
         if (route === "data") {
           const gis = page.getByRole("region", { name: "Add Fire Map data to GIS" });
           assert.equal(await gis.getByRole("link").getAttribute("href"), "https://data.fimra.cloud/published/ogc");
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+          await gis.getByRole("button", { name: "Copy URL" }).click();
+          assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "https://data.fimra.cloud/published/ogc");
           const snapshot = page.getByRole("link", { name: "Last 24 hours (GeoJSON)" });
           assert.ok((await snapshot.getAttribute("href")).endsWith(pointer.points_24h));
           assert.match(await snapshot.locator("..").innerText(), /KB gzip/);
@@ -506,6 +376,11 @@ async function checkReferencePages(portalUrl, pointer) {
             await fallback.locator("summary").press("Enter");
             assert.ok(await fallback.getByRole("table").isVisible());
           }
+          const masked = page.locator("[data-count-masked]");
+          await masked.scrollIntoViewIfNeeded();
+          await masked.getByText("Tree-cover hotspots masked").waitFor();
+          assert.equal(await masked.locator("[data-count-week]").innerText(), "4");
+          assert.equal(await page.locator("#glossary dt").count(), 9);
           await axe(page, "Feed and footprint tables");
         }
         assert.deepEqual(errors, []);
@@ -777,7 +652,20 @@ try {
         await axe(page, label);
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);
-          assert.ok(await page.getByRole("link", { name: "Browse places" }).isVisible());
+          const recovery = page.getByRole("navigation", { name: "Find your way back" });
+          assert.deepEqual(await recovery.getByRole("link").allTextContents(), ["Overview", "Fire Map", "Places", "Fire pages", "Data"]);
+          await page.locator("[data-open-site-search]").click();
+          await page.getByRole("dialog").waitFor();
+          await page.keyboard.press("Escape");
+          await load(page, url + path);
+        }
+        if (route === "terms" || route === "privacy") {
+          const contents = page.getByRole("navigation", { name: "On this page" });
+          if (size === "phone") await page.locator("main summary").press("Enter");
+          await contents.getByRole("link").first().click();
+          assert.ok(new URL(page.url()).hash, "Legal contents links target the section");
+          if (size === "phone") await page.locator("main summary").press("Enter");
+          await load(page, url + path);
         }
         await checkHeader(page, size, colorScheme);
         if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);
@@ -830,7 +718,6 @@ try {
   await staticPage.locator(".mobile-menu summary").press("Enter");
   await staticPage.locator(".mobile-menu").getByRole("link", { name: "Methods" }).press("Enter");
   assert.equal(staticPage.url(), url + routes.methods);
-  await staticPage.locator("#pass > summary").press("Enter");
   const stillPass = staticPage.locator("[data-satellite-pass]");
   assert.equal(await stillPass.getByRole("button", { name: "Play pass" }).count(), 0);
   assert.ok(await stillPass.locator("[data-pass-poster] img").isVisible());
@@ -848,7 +735,6 @@ try {
     };
   });
   await load(noGl, url + routes.methods);
-  await noGl.locator("#pass > summary").press("Enter");
   const pass = noGl.locator("[data-satellite-pass]");
   await pass.getByRole("button", { name: "Play pass" }).press("Enter");
   await pass.getByText("The 3D pass is unavailable.", { exact: false }).waitFor();

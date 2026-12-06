@@ -1,6 +1,7 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
+import LegalContents from "../components/ui/LegalContents.astro";
 import Link from "../components/ui/Link.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
@@ -9,38 +10,46 @@ import { pageHref } from "../lib/pages";
 
 const title = "Terms of use";
 const description = "How to use the Open FIMRA public site, Fire Map and published data.";
+const sections = [
+  { id: "safety", title: "Fire reporting and emergencies" },
+  { id: "independence", title: "Independence and availability" },
+  { id: "reuse", title: "Reusing data" },
+  { id: "law", title: "Governing law and changes" },
+];
 ---
 <AtlasPage page="terms" {title} {description}>
   <PageHeader {title} {description}>
     <p>Last updated <time datetime="2026-12-02">2 December 2026</time></p>
   </PageHeader>
 
-  <AtlasSection id="safety" title="Fire reporting and emergencies">
-    <Prose>
-      <p><strong>In an emergency in India, call <a href="tel:112">112</a>.</strong> To report a fire, contact the local forest department. Do not use the Fire Map for emergencies.</p>
-      <p>Satellite hotspots show possible fires. Fires can be missed and other sources of heat can appear as hotspots. Data may arrive late. Follow guidance from the responsible authorities.</p>
-    </Prose>
-  </AtlasSection>
+  <LegalContents {sections}>
+    <AtlasSection {...sections[0]}>
+      <Prose>
+        <p><strong>In an emergency in India, call <a href="tel:112">112</a>.</strong> To report a fire, contact the local forest department. Do not use the Fire Map for emergencies.</p>
+        <p>Satellite hotspots show possible fires. Fires can be missed and other sources of heat can appear as hotspots. Data may arrive late. Follow guidance from the responsible authorities.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="independence" title="Independence and availability">
-    <Prose>
-      <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India.</p>
-      <p>{independence}</p>
-      <p>The site, map and downloads are provided as is, without any warranty. Open FIMRA does not guarantee accuracy, completeness, timeliness or availability.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[1]}>
+      <Prose>
+        <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India.</p>
+        <p>{independence}</p>
+        <p>The site, map and downloads are provided as is, without any warranty. Open FIMRA does not guarantee accuracy, completeness, timeliness or availability.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="reuse" title="Reusing data">
-    <Prose>
-      <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
-      <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. For anything personal or private, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[2]}>
+      <Prose>
+        <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
+        <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. For anything personal or private, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
+      </Prose>
+    </AtlasSection>
 
-  <AtlasSection id="law" title="Governing law and changes">
-    <Prose>
-      <p>These terms are governed by the laws of India, and the courts at Chennai have jurisdiction.</p>
-      <p>We may update these terms. The date above shows when they last changed.</p>
-    </Prose>
-  </AtlasSection>
+    <AtlasSection {...sections[3]}>
+      <Prose>
+        <p>These terms are governed by the laws of India, and the courts at Chennai have jurisdiction.</p>
+        <p>We may update these terms. The date above shows when they last changed.</p>
+      </Prose>
+    </AtlasSection>
+  </LegalContents>
 </AtlasPage>
