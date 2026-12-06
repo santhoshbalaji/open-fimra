@@ -17,7 +17,7 @@ export async function checkDelivery(browser, url, dataUrl, { assertBudget = true
     page.on("requestfinished", request => sizes.push(request.sizes()));
     try {
       await page.clock.setFixedTime(fixtureTime);
-      const response = await page.goto(new URL(path, url), { waitUntil: "commit" });
+      const response = await page.goto(new URL(path, url).href, { waitUntil: "commit" });
       assert.equal(response?.status(), 200);
       await page.locator(marker).first().waitFor();
       if (path === "/map/") {
