@@ -468,13 +468,14 @@ async function checkReferencePages(portalUrl, pointer) {
           await picker.press("Enter");
           const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
           await csv.waitFor();
-          assert.equal(requests.filter(request => request.url().endsWith("/manifest.json")).length, 1);
+          assert.equal(requests.filter(request => request.url().endsWith("/downloads.json")).length, 1);
           assert.match(await csv.getAttribute("href"), /\/daily\/\d{4}-\d{2}-\d{2}\/points\.csv$/);
           await page.getByRole("combobox", { name: "Period", exact: true }).selectOption("monthly");
           assert.match(await csv.getAttribute("href"), /\/monthly\/\d{4}-\d{2}\/points\.csv$/);
           await picker.press("Enter");
           await picker.press("Enter");
-          assert.equal(requests.filter(request => request.url().endsWith("/manifest.json")).length, 1);
+          assert.equal(requests.filter(request => request.url().endsWith("/downloads.json")).length, 1);
+          assert.ok(!requests.some(request => request.url().endsWith("/manifest.json")), "The picker uses the download inventory");
           await page.getByRole("combobox", { name: "Area", exact: true }).selectOption("999");
           await page.getByRole("combobox", { name: "District", exact: true }).selectOption("9999");
           const district = page.getByRole("link", { name: "Demo District summary (JSON)" });
