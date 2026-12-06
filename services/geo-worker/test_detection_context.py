@@ -1,6 +1,6 @@
 """Synthetic footprint context sampling and persistence tests."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ import numpy as np
 from osgeo import gdal, osr
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 import shapely
 from shapely.geometry import box
 
@@ -23,6 +24,7 @@ from context_raster import (
 )
 from detection_context import FixedHeatCatalog, archive_batch, live_batch
 from detection_enrichment import footprint_batch, watch_batches
+from publication_event_inputs import event_season_start
 
 
 def make_raster(path, data, step, *, x=0, y=200, terrain=False):
@@ -232,3 +234,28 @@ class ContextIntegrationTests(unittest.TestCase):
                     SELECT fixed_heat_distance_m FROM detection_footprint_context
                     WHERE detection_id = %s AND reference_version = 'fixture-v1'
                 """, (ids[-1],)).fetchone()["fixed_heat_distance_m"], 0)
+
+            season = event_season_start(datetime(when.year, when.month, when.day, tzinfo=UTC), "season-large")
+            old = season - timedelta(seconds=1)
+            for letter, key, tier, seen in zip("ABC", ids, ("large", "tracked", "tracked"), (old, season, old)):
+                event_id = "IN-2081-" + letter * 26
+                conn.execute("""
+                    INSERT INTO fire_events (event_id, parameter_version, allocation_key, current_revision)
+                    VALUES (%s, 'calibration-v1', repeat('a', 64), 1)
+                """, (event_id,))
+                conn.execute("""
+                    INSERT INTO fire_event_revisions (event_id, revision, summary, changed_fields, reason, input_watermark)
+                    VALUES (%s, 1, %s, ARRAY['fixture'], 'initial', '{}')
+                """, (event_id, Jsonb({"tier": tier, "last_seen": seen.isoformat()})))
+                conn.execute("""
+                    INSERT INTO fire_event_members VALUES ('calibration-v1', %s, %s, %s, %s, %s)
+                """, (key, when, key, when, event_id))
+            with ContextRasters(root, "fixture-v2") as rasters:
+                _, scanned, changes = archive_batch(conn, rasters, "scoped-fixture", refreshed,
+                                                    (ids[0] - 1, when), 10, season_start=season)
+                self.assertEqual((scanned, changes), (5, 2))
+                scoped = conn.execute("""
+                    SELECT detection_id FROM detection_footprint_context
+                    WHERE reference_version = 'scoped-fixture' ORDER BY detection_id
+                """).fetchall()
+                self.assertEqual([row["detection_id"] for row in scoped], ids[:2])

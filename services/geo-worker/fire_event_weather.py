@@ -20,6 +20,7 @@ from gfs_weather import (
     CREDIT, CYCLE, EAST, HOUR, NORTH, PRODUCT, SOUTH, SOURCE_URL_PATTERN, STEP, WEST,
     DiskCache, Nodd, floor_cycle, floor_hour, sample,
 )
+from publication_event_inputs import add_event_scope_argument, current_page_event, event_season_start
 
 LOGGER = logging.getLogger(__name__)
 DAY = timedelta(days=1)
@@ -161,22 +162,25 @@ def event_weather(nodd, passes):
     }
 
 
-def refresh_window(db, nodd, start, end, *, max_batches=None):
+def refresh_window(db, nodd, start, end, *, max_batches=None, season_start=None):
     """Visit revisions with a pass in the window, including superseded revisions."""
     cursor = ("", 0)
     written = 0
     batches = 0
+    scope_filter = f"AND {current_page_event('m.event_id')}" if season_start is not None else ""
+    scope_params = (season_start,) if season_start is not None else ()
     while max_batches is None or batches < max_batches:
-        keys = db.execute("""
+        keys = db.execute(f"""
             SELECT DISTINCT m.event_id, m.revision
             FROM fire_event_pass_metrics m
             WHERE m.observed_at >= %s AND m.observed_at < %s
               AND (m.event_id, m.revision) > (%s, %s)
+              {scope_filter}
               AND NOT EXISTS (
                 SELECT 1 FROM fire_event_weather w WHERE (w.event_id, w.revision) = (m.event_id, m.revision)
               )
             ORDER BY m.event_id, m.revision LIMIT %s
-        """, (start, end, *cursor, BATCH_SIZE)).fetchall()
+        """, (start, end, *cursor, *scope_params, BATCH_SIZE)).fetchall()
         if not keys:
             break
         batches += 1
@@ -234,12 +238,13 @@ def watch(cache_path):
         time.sleep(WATCH_SECONDS)
 
 
-def backfill(cache, start, end, now):
+def backfill(cache, start, end, now, *, season_start=None):
     nodd = Nodd(cache, retained_since(now))
     with connect() as db:
         while start < end:
             next_day = start + DAY
-            count = refresh_window(db, nodd, midnight(start), min(midnight(next_day), now))
+            count = refresh_window(db, nodd, midnight(start), min(midnight(next_day), now),
+                                   season_start=season_start)
             LOGGER.info("Processed %s UTC (%s revisions, %s index and %s GRIB bytes since start)",
                         start, count, nodd.index_bytes, nodd.grib_bytes)
             start = next_day
@@ -277,6 +282,7 @@ def main():
     replay = commands.add_parser("backfill", help="sample pass times in a recent UTC date range")
     replay.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
     replay.add_argument("--to", dest="end", type=date.fromisoformat, required=True, help="exclusive UTC date")
+    add_event_scope_argument(replay)
     probe = commands.add_parser("smoke", help="check one cycle and log download bytes (use an empty cache)")
     probe.add_argument("--cycle", type=datetime.fromisoformat, required=True)
     args = parser.parse_args()
@@ -297,7 +303,7 @@ def main():
     try:
         with open_cache(args.cache) as cache:
             if args.mode == "backfill":
-                backfill(cache, args.start, args.end, now)
+                backfill(cache, args.start, args.end, now, season_start=event_season_start(now, args.event_scope))
             else:
                 smoke(cache, args.cycle, now)
     except psycopg.Error as error:

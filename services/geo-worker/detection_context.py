@@ -8,6 +8,7 @@ import time
 import shapely
 
 from pixel_footprints import RECTANGLE_METHODS
+from publication_event_inputs import current_page_event
 
 # Match the source overrides and eligible instruments used for shared detection
 # footprints. SEVIRI's native footprints are deliberately outside this job.
@@ -32,7 +33,7 @@ PENDING = f"""
     SELECT keys.*, input.* FROM keys LEFT JOIN LATERAL ({INPUT}) input ON true
 """
 
-ARCHIVE = f"""
+ARCHIVE = """
     WITH keys AS MATERIALIZED (
         SELECT detection_id, observed_at FROM detection_enrichment
         WHERE (detection_id, observed_at) > (%s, %s) AND generated_footprint IS NOT NULL
@@ -43,11 +44,17 @@ ARCHIVE = f"""
     LEFT JOIN detection_footprint_context c ON
         (c.detection_id, c.observed_at, c.reference_version) = (keys.detection_id, keys.observed_at, %s)
     LEFT JOIN LATERAL (
-        {INPUT}
+        {input}
         AND (c.footprint_version IS NULL OR (%s AND c.fixed_heat_catalog_sha256 <> %s))
+        {scope}
     ) input ON true
     ORDER BY keys.detection_id, keys.observed_at
 """
+ARCHIVE_SCOPE = f"""AND EXISTS (
+    SELECT 1 FROM fire_event_members m
+    WHERE (m.detection_id, m.observed_at) = (keys.detection_id, keys.observed_at)
+      AND {current_page_event('m.event_id')}
+)"""
 
 COLUMNS = (
     ("detection_id", "bigint"), ("observed_at", "timestamptz"),
@@ -153,8 +160,11 @@ def live_batch(conn, rasters, version, limit=LIVE_BATCH_SIZE):
     return len(rows)
 
 
-def archive_batch(conn, rasters, version, catalog, cursor, limit, *, refresh_fixed_heat=False):
-    rows = conn.execute(ARCHIVE, (*cursor, limit, version, refresh_fixed_heat, catalog.digest)).fetchall()
+def archive_batch(conn, rasters, version, catalog, cursor, limit, *, refresh_fixed_heat=False, season_start=None):
+    scoped = season_start is not None
+    query = ARCHIVE.format(input=INPUT, scope=ARCHIVE_SCOPE if scoped else "")
+    params = (*cursor, limit, version, refresh_fixed_heat, catalog.digest)
+    rows = conn.execute(query, (*params, season_start) if scoped else params).fetchall()
     if not rows:
         return cursor, 0, 0
     last = rows[-1]
@@ -162,7 +172,7 @@ def archive_batch(conn, rasters, version, catalog, cursor, limit, *, refresh_fix
     return (last["detection_id"], last["observed_at"]), len(rows), changed
 
 
-def backfill(conn, rasters, version, limit, rate, *, refresh_fixed_heat=False, max_rows=None):
+def backfill(conn, rasters, version, limit, rate, *, refresh_fixed_heat=False, max_rows=None, season_start=None):
     start = time.monotonic()
     cursor = FIRST_KEY
     catalog = FixedHeatCatalog(conn)
@@ -171,7 +181,7 @@ def backfill(conn, rasters, version, limit, rate, *, refresh_fixed_heat=False, m
         batch_start = time.monotonic()
         size = limit if max_rows is None else min(limit, max_rows - total)
         cursor, scanned, written = archive_batch(conn, rasters, version, catalog, cursor, size,
-                                                  refresh_fixed_heat=refresh_fixed_heat)
+                                                  refresh_fixed_heat=refresh_fixed_heat, season_start=season_start)
         if not scanned:
             break
         total += scanned

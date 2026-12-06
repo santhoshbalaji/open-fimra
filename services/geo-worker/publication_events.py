@@ -18,15 +18,14 @@ from shapely.geometry import mapping
 
 from detection_context import FixedHeatCatalog
 from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
-from publication_areas import IST, bounds, current_season
 from publication_dossier import (
     INSTRUMENTS, MAX_HISTORY, MAX_PASSES, PASS_BYTES, SUMMARY_BYTES, count as integer, distance_band,
     label, number, products_detail, read_context,
 )
 from publication_event_inputs import (
-    CANDIDATE_ROWS, DEPENDENT_ALIASES, LARGE_ROWS, MERGE_TARGETS, REBUILD_IDS, REBUILD_RECENT, RECENT_ROWS,
-    RENDER_SUMMARIES, SCOPE_ROWS,
-    TOKEN_ROWS, batches, read_changes,
+    CANDIDATE_ROWS, DEFAULT_EVENT_SCOPE, DEPENDENT_ALIASES, LARGE_ROWS, MERGE_TARGETS,
+    REBUILD_IDS, REBUILD_RECENT, RECENT_ROWS, RENDER_SUMMARIES, SCOPE_ROWS, TOKEN_ROWS,
+    batches, event_season_start, read_changes,
 )
 from publication_files import digest, read_json, sha256, sync, sync_batch
 from publication_imagery import IMAGERY_POLICY_VERSION, imagery_snapshots
@@ -45,7 +44,6 @@ SHARD_GZIP_BYTES = 7_000
 HOME_BYTES = 6_000
 LISTING_BYTES = 24_000
 DEFAULT_EVENTS_PER_CYCLE = 20_000
-DEFAULT_EVENT_SCOPE = "all"
 MIN_REBUILD_PAGE = 256
 TIERS = ("sighting", "tracked", "large")
 HEAT = "persistent_stationary_heat"
@@ -75,15 +73,6 @@ def publishable(summary):
     if summary.get("tier") == HEAT and summary.get("stationary_heat") is True:
         return eligible({**summary, "tier": "tracked", "stationary_heat": False})
     return eligible(summary)
-
-
-def event_season_start(cutoff, scope):
-    if scope == "all":
-        return None
-    if scope == "season-large":
-        first, _ = bounds(current_season(cutoff.astimezone(IST).date()))
-        return datetime(first.year, first.month, first.day, tzinfo=IST)
-    raise ValueError("FIMRA_PUBLISH_EVENT_SCOPE must be 'season-large' or 'all'")
 
 
 def in_page_scope(summary, season_start):
@@ -542,6 +531,14 @@ def alias_files(event_id, revision, target):
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
                *, policy=None, crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE,
                full_scan=False, season_start=None):
+    # A restored copy can predate retained history. Rebuild from the ledger
+    # without carrying its cached dossiers or losing deletions.
+    previous_mark = prior.get("watermark")
+    dirty, watermark, recovery = read_changes(db, previous_mark or (["0", []] if prior else None), context_version)
+    if recovery is not None:
+        print("Event catalogue predates marker retention. Rebuilding from the ledger.", flush=True)
+        prior = {}
+        previous_mark = None
     saved_events = prior.get("current", {})
     saved_aliases = prior.get("aliases", {})
     same_policy = prior.get("policy") == policy
@@ -552,7 +549,6 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     public_aliases = saved_aliases.copy()
     pending = prior.get("pending", {})
     deferred = {}
-    previous_mark = prior.get("watermark")
     previous_start = datetime.fromisoformat(prior["season_start"]) if "season_start" in prior else None
     prune = prior.get("scope_prune")
     removals = set()
@@ -570,9 +566,6 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             prune = page[-1] if len(roster) > limit else None
     else:
         prune = None
-    # A legacy catalogue still needs changes committed after the marker
-    # migration while its older entries are verified in key order.
-    dirty, watermark = read_changes(db, previous_mark or (["0", []] if prior else None), context_version)
     wanted = dirty | pending.keys()
     rebuild = prior.get("rebuild") if same_policy and "watermark" in prior else ""
     if previous_start is not None and (season_start is None or season_start < previous_start):
@@ -801,6 +794,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     sources = {source for entry in cached.values() for source in entry[4]}
     sentinel_years = {year for entry in cached.values() for year in entry[5]}
     checkpoint = {"watermark": watermark, "publication_year": publication_year, "crop_limit": crop_limit}
+    if recovery_floor := recovery or prior.get("marker_recovery"):
+        checkpoint["marker_recovery"] = recovery_floor
     if season_start is not None:
         checkpoint["season_start"] = utc_text(season_start)
     if prune is not None:

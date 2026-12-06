@@ -17,10 +17,11 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import era5_land as era
-from fire_event_era5_weather import available_until, event_weather, refresh_window, sampling_points
+from fire_event_era5_weather import available_until, event_weather, refresh_window, sampling_batches, sampling_points
 from fire_event_weather import summarize_passes
 from gfs_weather import EAST, HOUR, NORTH, SOUTH, WEST
 from publication_events import weather_product
+from test_fire_event_weather import add_weather_revision, seed_weather_scope
 
 PASS = datetime(2024, 3, 1, 6, 30, tzinfo=UTC)
 POINT = 78.05, 21.05
@@ -60,6 +61,15 @@ def synthetic_samples(surface, rain):
 
 
 class Era5WeatherTests(unittest.TestCase):
+    def test_batch_pass_limit_keeps_revisions_whole(self):
+        rows = [{"event_id": "fixture", "revision": revision} for revision in (1, 1, 2, 2, 3)]
+        batches = sampling_batches(iter(rows), 3)
+        self.assertEqual(next(batches), {("fixture", 1): rows[:2]})
+        self.assertEqual(next(batches), {("fixture", 2): rows[2:4], ("fixture", 3): rows[4:]})
+        self.assertIsNone(next(batches, None))
+        with self.assertRaisesRegex(ValueError, "exceeds the 3 pass batch limit"):
+            next(sampling_batches(iter([rows[0]] * 4), 3))
+
     def test_exact_batches_across_month_end_and_field_cap(self):
         times = [datetime(2024, 2, 1, tzinfo=UTC) + offset * HOUR for offset in range(29 * 24 + 3)
                  if offset != 29 * 24 + 1]
@@ -166,6 +176,34 @@ class Era5WeatherTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("FIMRA_EVENT_WEATHER_TEST") == "1", "requires a migrated test database")
 class Era5DatabaseTest(unittest.TestCase):
+    def test_scoped_backfill_commits_bounded_batches_and_recovers_on_retry(self):
+        with psycopg.connect(os.getenv("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True) as db:
+            with db.transaction(force_rollback=True):
+                season, before, expected, small = seed_weather_scope(db, PASS)
+                sample = Mock()
+
+                def interrupt(_, *slots):
+                    if sample.call_count > 1:
+                        raise RuntimeError("interrupted")
+                    return synthetic_samples(*slots)
+
+                sample.side_effect = interrupt
+                client = Mock()
+                with (patch("fire_event_era5_weather.MAX_BATCH_PASSES", 2),
+                      patch("fire_event_era5_weather.sample_batches", sample)):
+                    with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                        refresh_window(db, client, before, season + HOUR, season_start=season)
+                    self.assertEqual(sample.call_count, 2)
+                    sample.side_effect = lambda _, *slots: synthetic_samples(*slots)
+                    self.assertEqual(refresh_window(db, client, before, season + HOUR, season_start=season), 1)
+                    rows = db.execute("""
+                        SELECT event_id, revision FROM fire_event_era5_weather WHERE event_id LIKE 'IN-2082-%'
+                    """)
+                    self.assertEqual({(row["event_id"], row["revision"]) for row in rows}, expected)
+                    add_weather_revision(db, small, 2, season + HOUR, "large", season + HOUR)
+                    self.assertEqual(refresh_window(db, client, season, season + 2 * HOUR), 1)
+                    self.assertEqual(refresh_window(db, client, before, season, season_start=season), 1)
+
     def test_replay_uses_latest_pass_and_keeps_ledger_and_gfs(self):
         with psycopg.connect(os.getenv("FIMRA_DATABASE_URL", ""), row_factory=dict_row, autocommit=True) as db:
             with db.transaction(force_rollback=True):
