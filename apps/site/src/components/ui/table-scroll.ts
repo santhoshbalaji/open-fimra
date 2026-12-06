@@ -2,9 +2,10 @@ function watchTable(scroller: HTMLElement) {
   const table = scroller.firstElementChild;
   if (!table) return;
   function measure() {
-    const overflow = scroller.scrollWidth - scroller.clientWidth;
-    scroller.toggleAttribute("data-overflow", overflow - Math.abs(scroller.scrollLeft) > 1);
-    scroller.tabIndex = overflow > 1 ? 0 : -1;
+    const horizontal = scroller.scrollWidth - scroller.clientWidth;
+    const vertical = scroller.scrollHeight - scroller.clientHeight;
+    scroller.toggleAttribute("data-overflow", horizontal - Math.abs(scroller.scrollLeft) > 1);
+    scroller.tabIndex = horizontal > 1 || vertical > 1 ? 0 : -1;
   }
   const observer = new ResizeObserver(measure);
   observer.observe(scroller);
