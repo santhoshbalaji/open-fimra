@@ -14,7 +14,7 @@ export interface TrackedFire {
   district_name?: string;
   state_lgd_code?: number;
   district_lgd_code?: number;
-  viirs_count?: number;
+  viirs_count?: number | null;
 }
 
 type Catalogue = { schema_version: number; items: TrackedFire[]; truncated: boolean };
@@ -63,7 +63,7 @@ export async function showTrackedFires(board: HTMLElement, endpoint: string, opt
         !place && item.state_name ? displayPlace(item.state_name) : item.id;
       const when = "Last seen " + timeLabel(item.last_seen);
       const count = item.viirs_count;
-      row.querySelector("[data-fire-when]")!.textContent = count !== undefined && Number.isSafeInteger(count) && count >= 0
+      row.querySelector("[data-fire-when]")!.textContent = typeof count === "number" && Number.isSafeInteger(count) && count >= 0
         ? `${formatCount(count)} ${count === 1 ? "hotspot" : "hotspots"} · ${when}` : when;
       row.querySelector("[data-fire-tier]")!.replaceWith(statusPill(item.tier === "large" ? "Large" : "Tracked"));
       return row;

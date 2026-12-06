@@ -16,7 +16,8 @@ ELIGIBILITY = """jsonb_build_object(
     'last_seen', r.summary->'last_seen')"""
 LISTING_FIELDS = """jsonb_build_object(
     'tier', r.summary->'tier', 'first_seen', r.summary->'first_seen', 'last_seen', r.summary->'last_seen',
-    'status', r.summary->'status', 'state_name', r.summary->'state_name', 'district_name', r.summary->'district_name',
+    'status', r.summary->'status', 'viirs_count', r.summary->'viirs_count',
+    'state_name', r.summary->'state_name', 'district_name', r.summary->'district_name',
     'state_lgd_code', r.summary->'state_lgd_code', 'district_lgd_code', r.summary->'district_lgd_code')"""
 
 

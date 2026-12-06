@@ -543,7 +543,7 @@ def recent_entries(db, cached, cutoff, season_start):
             **{key: text(summary[key]) for key in ("state_name", "district_name")},
             **{key: integer(summary[key]) for key in ("state_lgd_code", "district_lgd_code")},
             "location": entry[2],
-            "viirs_count": integer(summary["viirs_count"]),
+            "viirs_count": integer(summary.get("viirs_count")),
             "activity": "recently_observed" if seen >= cutoff - timedelta(days=1) else "recent",
             "status_key": status["key"], "status_count": status["count"],
         }))
