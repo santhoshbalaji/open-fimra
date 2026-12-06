@@ -5,18 +5,19 @@ import { formatCount } from "../../lib/numbers";
 
 interface Props {
   label: string;
-  value: number;
+  value: number | string;
   scope: string;
+  compact?: boolean;
   trend?: readonly { period: string; count: number }[];
 }
-const { label, value, scope, trend = [] } = Astro.props;
+const { label, value, scope, compact, trend = [] } = Astro.props;
 const maximum = Math.max(1, ...trend.map(point => point.count));
 const points = trend.map(({ count }, index) => [4 + 64 * index / Math.max(1, trend.length - 1), 22 - 18 * count / maximum]);
 const last = points.at(-1);
 ---
 <SurfaceCard as="figure">
   <div class="tile">
-    <div><figcaption class="chart-note">{label}</figcaption><p class="kpi-number">{formatCount(value)}</p><p class="chart-note">{scope}</p></div>
+    <div><figcaption class="chart-note">{label}</figcaption><p class:list={["kpi-number", compact && "compact"]}>{typeof value === "number" ? formatCount(value) : value}</p><p class="chart-note">{scope}</p></div>
     {last && <svg width="72" height="26" viewBox="0 0 72 26" aria-hidden="true">
       <path d="M0 22H72" stroke="var(--site-divider)" />
       <polyline points={points.map(point => point.join(",")).join(" ")} fill="none" stroke="currentColor" stroke-width="2" />
@@ -28,5 +29,6 @@ const last = points.at(-1);
 
 <style>
   .tile { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); }
+  .compact { font-size: 1.25rem; }
   svg { color: var(--site-accent); flex: none; }
 </style>

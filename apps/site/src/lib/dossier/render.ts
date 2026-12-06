@@ -1,28 +1,30 @@
-import { svgIcon, type IconName } from "../../components/ui/icons";
+import { statusPill } from "../../components/ui/icons";
+import { firmsAcknowledgement, terrainCredit, terrainLicence, terrainNotice, wc } from "../credits";
 import { formatCount, formatMeasurement } from "../numbers";
 import { pageHref } from "../pages";
+import { words } from "../portal/areas";
 import { element, link, table } from "../portal/dom";
-import { snapshotLabel } from "../timestamps";
+import { timeLabel } from "../timestamps";
 import { dossierCopy as c } from "./copy";
-import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type GroundReport, type Meteosat, type Range, type Sensor, type Weather } from "./data";
+import { findEvent, readLegacyOutline, readWeather, validId, type Credit, type EventSummary,
+  type GroundReport, type Meteosat, type Outline, type Range, type Weather } from "./data";
 import { imageryContent } from "./imagery";
 import { opticalImagery } from "./optical";
-import { outlinePanel } from "./outline";
+import { outlineArea, outlinePanel } from "./outline";
+import { fireLoadState, showPublicationTime, when } from "./view";
 
 const value = (number?: number | null) => number == null ? c.unavailableValue : formatMeasurement(number);
 const units = (number: number | null | undefined, unit: string) => number == null ? c.unavailableValue : `${value(number)} ${unit}`;
 const range = ([first, last]: Range, unit: string) =>
   first === last ? units(first, unit) : `${value(first)}–${value(last)} ${unit}`;
-const percent = (share: number) => units(share * 100, "%");
-const when = (date: string) => Object.assign(element("time", snapshotLabel(date)), { dateTime: date });
+const percent = (share: number) => share > 0 && share < .001 ? "<0.1%" : `${formatMeasurement(share * 100)}%`;
 const bearing = ([start, span]: Range) =>
   span ? c.aspectRange(value(start), value((start + span) % 360)) : units(start, "°");
 
-const instruments: Record<Sensor, string> = { VIIRS: "VIIRS", MODIS: "MODIS", SLSTR: "Sentinel-3 SLSTR" };
-const sources: Record<string, string> = { firms: "NASA FIRMS", noaa_nodd: "NOAA NODD", cdse: "Copernicus" };
+const isHeat = (event: EventSummary) => event.tier === "persistent_stationary_heat";
 
-function facts(rows: [string, string | HTMLElement][], className = "dossier-facts") {
-  const list = element("dl", "", className);
+function facts(rows: [string, string | HTMLElement][]) {
+  const list = element("dl", "", "dossier-facts");
   for (const [label, content] of rows) {
     const item = element("div");
     const data = element("dd");
@@ -39,94 +41,221 @@ function section(title: string, ...nodes: HTMLElement[]) {
   return panel;
 }
 
-function badge(icon: IconName | "", text: string, className = "") {
-  const label = element("span", "", `status-pill ${className}`);
-  const mark = element("span");
-  if (icon) mark.append(svgIcon(icon));
-  mark.setAttribute("aria-hidden", "true");
-  label.append(mark, element("span", text));
-  return label;
-}
-
-const isHeat = (event: EventSummary) => event.tier === "persistent_stationary_heat";
-
-function header(event: EventSummary, title: string, merged: boolean) {
-  const sighting = event.tier === "sighting";
-  const block = element("header", "", "dossier-header");
-  const badges = element("div", "", "dossier-badges");
-  const { key, count } = event.status;
-  const status = key === "fireEvent.seenLastPass" ? badge("check", c.seen)
-    : key.startsWith("firePass.notSeenClear.") ? badge("info", c.notSeenClear(formatCount(count), count === 1))
-    : key.startsWith("firePass.notSeenCloudy.") ? badge("cloud", c.notSeenCloudy(formatCount(count), count === 1), "dossier-unknown")
-    : key.startsWith("firePass.notSeen.") ? badge("cloud", c.notSeen(formatCount(count), count === 1), "dossier-unknown")
-    : key.startsWith("firePass.noData.") ? badge("info", c.noData(formatCount(count), count === 1), "dossier-unknown")
-    : badge("info", c.statusUnknown);
-  badges.append(badge("info", c.tier[event.tier]), status);
-  const place = [event.state_name, event.district_name ? null : c.districtUnknown,
-    event.district_lgd_code && `${c.lgdCode} ${event.district_lgd_code}`].filter(Boolean).join(" · ");
-  const hours = (Date.parse(event.last_seen) - Date.parse(event.first_seen)) / 3_600_000;
-  const measures: [string, string | HTMLElement][] = [[c.first, when(event.first_seen)]];
-  if (!sighting) measures.push([c.last, when(event.last_seen)], [c.span, c.hours(formatMeasurement(Math.max(0, hours)))]);
-  measures.push([c.detections, formatCount(event.viirs_count)],
-    [c.passCount, event.pass_count_by_sensor.VIIRS == null ? c.unavailableValue : formatCount(event.pass_count_by_sensor.VIIRS)]);
-  if (merged) block.append(element("p", c.merged, "dossier-note"));
-  const heading = element("h1", title.slice(0, title.lastIndexOf(" · ")));
-  const identifier = element("code", event.id, "mono");
-  const metadata = element("div", "", "dossier-id");
-  metadata.append(identifier);
-  if (navigator.clipboard?.writeText) {
-    const copy = element("button", "Copy");
-    copy.type = "button";
-    copy.setAttribute("aria-label", "Copy fire ID");
-    const feedback = element("span");
-    feedback.setAttribute("role", "status");
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(event.id);
-        feedback.textContent = "Copied";
-      } catch {
-        feedback.textContent = "Select the ID to copy it.";
-      }
-    });
-    metadata.append(copy, feedback);
+function heading(root: HTMLElement, event: EventSummary, merged: boolean) {
+  const select = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name);
+  select("h1").textContent = title;
+  document.title = `${title} · ${event.id} | Open FIMRA`;
+  select("[data-fire-tier]").replaceWith(statusPill(c.tier[event.tier]));
+  select(".dossier-id code").textContent = event.id;
+  select("[data-dossier-place]").textContent = event.state_name ?? "";
+  const latest = event.dossier?.history?.[0]?.recorded_at ?? event.last_seen;
+  showPublicationTime(select("[data-dossier-as-of]"), latest, latest);
+  const state = event.state_name;
+  const district = event.district_name;
+  const crumbs = select("nav[aria-label=Breadcrumb] ol");
+  if (state && event.state_lgd_code) {
+    const statePath = `${words(state).join("-") || "state"}-${event.state_lgd_code}`;
+    const place = (name: string, path: string) => {
+      const item = element("li");
+      item.append(link(name, pageHref("places") + "?" + new URLSearchParams({ place: path })));
+      crumbs.append(item);
+    };
+    place(state, statePath);
+    if (district && event.district_lgd_code) {
+      place(district, `${statePath}/${words(district).join("-") || "district"}-${event.district_lgd_code}`);
+    }
   }
-  block.append(badges, heading, metadata);
-  if (place) block.append(element("p", place, "dossier-muted"));
-  block.append(facts(measures, "dossier-measures"));
-  if (sighting || isHeat(event)) block.append(element("p", sighting ? c.sighting : c.heat));
-  return block;
+  root.querySelectorAll<HTMLElement>("[data-dossier-header]").forEach(node => { node.hidden = false; });
+  const button = select<HTMLButtonElement>("[data-copy-id]");
+  button.addEventListener("click", async () => {
+    const feedback = select("[data-copy-feedback]");
+    feedback.hidden = false;
+    try {
+      await navigator.clipboard.writeText(event.id);
+      feedback.textContent = "Fire ID copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(select(".dossier-id code"));
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      feedback.textContent = "Fire ID selected. Copy it using your device.";
+    }
+  });
+  const notices = [merged ? c.merged : "", event.tier === "sighting" ? c.sighting : "", isHeat(event) ? c.heat : ""].filter(Boolean);
+  const notice = select("[data-dossier-notice]");
+  notice.textContent = notices.join(" ");
+  notice.hidden = !notices.length;
 }
 
-function sensor(name: Sensor) {
-  const label = element("span", instruments[name], "dossier-sensor");
-  const icon = element("span");
-  icon.dataset.sensor = name;
-  icon.setAttribute("aria-hidden", "true");
-  label.prepend(icon);
-  return label;
+function summary(root: HTMLElement, event: EventSummary, outline?: Outline | null, pending = false) {
+  const tiles = root.querySelectorAll<HTMLElement>(".dossier-summary .kpi-number");
+  const passes = event.pass_count_by_sensor.VIIRS;
+  tiles[0].replaceChildren(Object.assign(element("time", timeLabel(event.first_seen)), { dateTime: event.first_seen }));
+  tiles[1].replaceChildren(Object.assign(element("time", timeLabel(event.last_seen)), { dateTime: event.last_seen }));
+  tiles[2].textContent = formatCount(event.viirs_count);
+  const scope = tiles[2].nextElementSibling!;
+  if (passes != null) scope.textContent = `Over ${formatCount(passes)} VIIRS satellite ${passes === 1 ? "pass" : "passes"}`;
+  const area = outline ? outlineArea(outline) : null;
+  tiles[3].textContent = pending ? "Reading outline…" : area == null ? c.unavailableValue
+    : area > 0 && area < .1 ? "<0.1 km²" : units(area, "km²");
+  if (event.dossier?.overview_partial || event.footprint?.partial) tiles[3].nextElementSibling!.textContent = "Partial VIIRS pixel outlines";
 }
 
-function timeline(event: EventSummary) {
+function creditNote(item: Credit) {
+  const group = element("div", "", "dossier-source");
+  group.append(element("p", item.credit, "dossier-muted"));
+  if (item.acknowledgement) group.append(element("p", item.acknowledgement, "dossier-muted"));
+  if (item.changes) group.append(element("p", item.changes, "dossier-muted"));
+  const links = element("div", "", "dossier-links");
+  const urls = item.id === "lsasaf" ? [[c.meteosat.product, item.url], [c.meteosat.licence, item.license_url],
+    [c.meteosat.disclaimer, item.disclaimer_url], [c.meteosat.consortium, item.consortium_url]]
+    : item.id === "ghsl" ? [[c.settlementProduct, item.citation_url], [c.settlementMethod, item.methodology_url],
+      [c.settlementLicence, item.license_url]] : [];
+  for (const [label, url] of urls) if (label && url?.startsWith("https://")) links.append(link(label, url));
+  if (links.childElementCount) group.append(links);
+  return group;
+}
+
+function satellitePasses(event: EventSummary, path: string) {
   const detail = event.dossier;
-  const panel = section(c.passes);
-  if (detail?.passes?.rows.length) {
-    const rows = detail.passes.rows.map(pass =>
-      [when(pass.observed_at), pass.satellite ?? c.unavailableValue, formatCount(pass.viirs_count)]);
-    panel.append(table(c.passes, [c.pass, c.satellite, c.detections], rows));
-    if (detail.passes.partial) panel.append(element("p", c.recentPasses, "dossier-muted"));
+  const panel = element("section", "", "surface-card dossier-passes");
+  const heading = element("div", "", "dossier-section-heading");
+  heading.append(element("h2", "Satellite passes"),
+    element("p", "Heat output in MW · full table in the downloads", "dossier-muted"));
+  panel.append(heading);
+
+  const names: Record<string, string> = { SLSTR: "SLSTR", MODIS: "MODIS", VIIRS: "VIIRS" };
+  const passKey = (date: string, satellite: string | null) => `${Date.parse(date)}:${satellite ?? ""}`;
+  const hotspots = new Map((detail?.passes?.rows ?? []).map(row => [passKey(row.observed_at, row.satellite), row]));
+  const rows = (detail?.frp?.rows ?? []).filter(row => Object.hasOwn(names, row.instrument)).map(row => {
+    const key = passKey(row.observed_at, row.satellite);
+    const pass = row.instrument === "VIIRS" ? hotspots.get(key) : undefined;
+    if (pass) hotspots.delete(key);
+    const count = pass?.viirs_count ?? (row.instrument === "VIIRS" && event.pass_count_by_sensor.VIIRS === 1 &&
+      Date.parse(row.observed_at) === Date.parse(event.first_seen) ? event.viirs_count : null);
+    const satellite = element("span", `${row.satellite} ${names[row.instrument]}`);
+    satellite.append(element("small", row.product, "dossier-pass-product mono"));
+    return { date: row.observed_at, satellite,
+      count: count == null ? "—" : formatCount(count), median: row.median_mw, max: row.max_mw };
+  });
+  for (const pass of hotspots.values()) rows.push({
+    date: pass.observed_at, satellite: element("span", pass.satellite ? `${pass.satellite} VIIRS` : "VIIRS"),
+    count: formatCount(pass.viirs_count), median: null, max: null,
+  });
+  rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const measurement = (number: number | null) => number == null ? "—" : value(number);
+  if (rows.length) {
+    const view = table("Heat detections by satellite pass", ["Pass (IST)", c.satellite, "Hotspots", c.median, c.max],
+      rows.map(row => [Object.assign(element("time", timeLabel(row.date)), { dateTime: row.date }),
+        row.satellite, row.count, measurement(row.median), measurement(row.max)]), [2, 3, 4]);
+    view.classList.add("dossier-pass-scroll");
+    view.setAttribute("aria-describedby", "dossier-scroll-cue");
+    const cue = element("p", "Scroll the table to see more columns.", "dossier-scroll-cue");
+    cue.id = "dossier-scroll-cue";
+    panel.append(cue, view);
   } else {
-    panel.append(element("p", c.passesUnavailable));
+    const fallback = Object.entries(event.frp_by_sensor).flatMap(([instrument, series]) =>
+      series.map(row => [`${row.satellite ?? ""} ${instrument}`.trim(), value(row.max), formatCount(row.count)]));
+    panel.append(element("p", c.passesUnavailable, "dossier-inset"));
+    if (fallback.length) panel.append(table(c.summaryFrp, [c.satellite, c.max, c.readings], fallback, [1, 2]));
   }
+
+  const notes = element("div", "", "dossier-inset dossier-pass-notes");
+  notes.append(element("p", "A satellite pass is one overflight. VIIRS passes over India a few times a day. Heat output (fire radiative power) measures how much heat a pixel gave off.", "dossier-muted"),
+    element("p", c.frpLimit, "dossier-muted"));
+  if (detail?.passes?.partial || detail?.frp?.partial) notes.append(element("p", c.recentPasses, "dossier-muted"));
   const coverage = detail?.coverage;
   const sky = coverage?.sky_counts;
   const notSeen = sky?.unknown ?? coverage?.delivered_no_detection ?? 0;
   const noData = coverage?.missed_or_not_delivered ?? 0;
-  if (sky?.clear) panel.append(element("p", c.notSeenClear(formatCount(sky.clear), sky.clear === 1), "dossier-note"));
-  if (sky?.cloudy) panel.append(element("p", c.notSeenCloudy(formatCount(sky.cloudy), sky.cloudy === 1), "dossier-note dossier-unknown"));
-  if (notSeen) panel.append(element("p", c.notSeen(formatCount(notSeen), notSeen === 1), "dossier-note dossier-unknown"));
-  if (noData) panel.append(element("p", c.noData(formatCount(noData), noData === 1), "dossier-note dossier-unknown"));
-  panel.append(element("p", sky ? c.skyCoverageLimit : c.coverageLimit, "dossier-muted"));
+  if (sky?.clear) notes.append(element("p", c.notSeenClear(formatCount(sky.clear), sky.clear === 1)));
+  if (sky?.cloudy) notes.append(element("p", c.notSeenCloudy(formatCount(sky.cloudy), sky.cloudy === 1)));
+  if (notSeen) notes.append(element("p", c.notSeen(formatCount(notSeen), notSeen === 1)));
+  if (noData) notes.append(element("p", c.noData(formatCount(noData), noData === 1)));
+  notes.append(element("p", sky ? c.skyCoverageLimit : c.coverageLimit, "dossier-muted"));
+
+  const local = (detail?.credits ?? []).filter(credit => credit.credit !== firmsAcknowledgement &&
+    !["lsasaf", "ghsl", "era5_land", "noaa_gfs"].includes(credit.id ?? "") &&
+    !/^(ESA WorldCover|Copernicus DEM|Natural Earth)/.test(credit.dataset));
+  if (local.length) {
+    const credits = element("details", "", "reading-note");
+    credits.append(element("summary", "Pass and location data sources"), ...local.map(creditNote));
+    notes.append(credits);
+  }
+  const downloads = element("div", "", "dossier-inset dossier-downloads");
+  downloads.append(element("span", "Download this fire", "dossier-muted"));
+  if (event.footprint?.file === "outline.geojson") {
+    const geojson = link(c.publishedOutline, path + "outline.geojson");
+    geojson.className = "atlas-control";
+    downloads.append(geojson);
+  }
+  const json = link(c.publishedRecord, path + "summary.json");
+  json.className = "atlas-control";
+  downloads.append(json, link("Revision history", "#revision-history"));
+  panel.append(notes, downloads);
   return panel;
+}
+
+function landCover(event: EventSummary) {
+  const panel = section("Land under the hotspots");
+  const cover = event.dossier?.context?.land_cover_shares;
+  const classes = Object.entries(c.landClasses).flatMap(([code, label]) => cover && cover[code] > 0
+    ? [{ code, label, share: cover[code] }] : []).sort((a, b) => b.share - a.share);
+  if (classes.length) {
+    const list = element("ul", "", "dossier-land");
+    for (const { code, label, share } of classes) {
+      const row = element("li");
+      const track = element("span", "", "dossier-land-track");
+      track.setAttribute("aria-hidden", "true");
+      const bar = element("span", "", code === "10" ? "is-tree" : "");
+      bar.style.width = `${Math.min(100, share * 100)}%`;
+      track.append(bar);
+      row.append(element("span", label), track, element("span", percent(share)));
+      list.append(row);
+    }
+    panel.append(list, element("p", c.landCoverSource, "dossier-muted"));
+  } else {
+    panel.append(element("p", c.landCoverUnavailable),
+      facts([[c.treeShare, percent(event.tree_cover_share)]]));
+  }
+  const credit = element("p", "", "dossier-muted");
+  const attribution = event.dossier?.credits.find(item => item.dataset.startsWith("ESA WorldCover"));
+  if (attribution) credit.append(attribution.credit + " ");
+  credit.append(link("ESA WorldCover data and licence", wc));
+  panel.append(credit);
+  return panel;
+}
+
+function terrainPanel(event: EventSummary) {
+  const terrain = event.dossier?.context?.terrain;
+  if (!terrain) return null;
+  return section(c.terrain, facts([
+    [c.elevation, terrain.elevation_m ? range(terrain.elevation_m, "m") : c.unavailableValue],
+    [c.slope, terrain.slope_deg ? range(terrain.slope_deg, "°") : c.unavailableValue],
+    [c.aspect, terrain.aspect_deg ? bearing(terrain.aspect_deg) : c.unavailableValue],
+  ]), element("p", c.terrainSource, "dossier-muted"), link(terrainCredit, terrainLicence),
+  element("p", terrainNotice, "dossier-muted"));
+}
+
+function limits(event: EventSummary) {
+  return isHeat(event)
+    ? section(c.heatContext, element("p", c.contextLimit))
+    : section(c.context, element("p", "A pass cannot show who started it or whether it kept burning between passes. Ground teams confirm fires; we do not."));
+}
+
+function settingEvidence(event: EventSummary) {
+  const nearby = event.dossier?.fixed_heat;
+  const band = event.dossier?.context?.settlement_band;
+  const rows: [string, string][] = [];
+  if (nearby) rows.push([c.fixedHeat, `${c.fixedHeatBands[nearby.band]}. ${c.fixedHeatSource}`]);
+  let credit: Credit | undefined;
+  if (!isHeat(event) && band && Object.hasOwn(c.settlementBands, band)) {
+    rows.push([c.settlement, `${c.settlementBands[band]}. ${c.settlementSource}`]);
+    credit = event.dossier?.credits.find(item => item.id === "ghsl");
+  }
+  if (!rows.length) return null;
+  return section("Setting near the hotspots", element("p", c.contextLimit), facts(rows), ...(credit ? [creditNote(credit)] : []));
 }
 
 function progression(event: EventSummary) {
@@ -139,89 +268,28 @@ function progression(event: EventSummary) {
       return [interval, step.sector, `${value(step.bearing_deg[0])}°–${value(step.bearing_deg[1])}°`,
         range(step.distance_km, "km"), range(step.rate_km_per_day, "km/day")];
     });
-    panel.append(table(c.progression, [c.interval, c.sector, c.bearing, c.distance, c.rate], rows));
+    panel.append(table(c.progression, [c.interval, c.sector, c.bearing, c.distance, c.rate], rows, [2, 3, 4]));
     if (movement.partial) panel.append(element("p", c.recentProgression, "dossier-muted"));
-  } else {
-    panel.append(element("p", c.progressionUnavailable));
-    if (movement?.reason && Object.hasOwn(c.progressionReasons, movement.reason)) {
-      panel.append(element("p", c.progressionReasons[movement.reason]));
-    }
   }
   panel.append(element("p", c.progressionLimit, "dossier-muted"));
   return panel;
 }
 
-function frp(event: EventSummary) {
-  const title = isHeat(event) ? c.heatFrp : c.frp;
-  const panel = section(title);
-  const detail = event.dossier?.frp;
-  const polar = detail?.rows.filter(row => Object.hasOwn(instruments, row.instrument)) ?? [];
-  if (polar.length) {
-    const includeSum = polar.some(row => row.sum_mw != null);
-    const rows = polar.map(row => [when(row.observed_at), sensor(row.instrument), row.satellite, row.product,
-      sources[row.source] ?? c.unavailableValue, value(row.median_mw), value(row.max_mw),
-      ...(includeSum ? [value(row.sum_mw)] : []), formatCount(row.valid_count), formatCount(row.missing_count)]);
-    panel.append(table(title, [c.pass, c.sensor, c.satellite, c.product, c.source, c.median, c.max,
-      ...(includeSum ? [c.sum] : []), c.readings, c.missingReadings], rows));
-    if (detail?.partial) panel.append(element("p", c.recentFrp, "dossier-muted"));
-  } else {
-    const rows = (Object.keys(instruments) as Sensor[]).flatMap(instrument =>
-      (event.frp_by_sensor[instrument] ?? []).map(row => [sensor(instrument), row.satellite ?? c.unavailableValue,
-        row.product ?? c.unavailableValue, sources[row.source] ?? c.unavailableValue, value(row.max), formatCount(row.count)]));
-    if (rows.length) panel.append(table(c.summaryFrp, [c.sensor, c.satellite, c.product, c.source, c.max, c.readings], rows));
-    else panel.append(element("p", c.frpUnavailable));
-  }
-  panel.append(element("p", c.frpLimit, "dossier-muted"));
-  return panel;
-}
-
-function meteosat(series: Meteosat) {
+function meteosat(series: Meteosat, credit?: Credit) {
   const m = c.meteosat;
   const readings = element("details", "", "dossier-meteosat");
   const rows = series.rows.map(row => [when(row.observed_at), formatCount(row.pixel_count),
     value(row.sum_mw), formatCount(row.missing_frp_count)]);
-  readings.append(element("summary", m.readings), table(m.readings, [m.scan, m.pixels, m.power, m.missing], rows));
+  readings.append(element("summary", m.readings), table(m.readings, [m.scan, m.pixels, m.power, m.missing], rows, [1, 2, 3]));
   if (series.partial) readings.append(element("p", m.partial, "dossier-muted"));
-  return section(m.heading, badge("", m.status, "dossier-meteosat-badge"), element("p", m.note),
+  return section(m.heading, statusPill(m.status), element("p", m.note),
     element("p", m.gaps, "dossier-muted"),
     facts([[m.first, when(series.first_detected_at)], [m.last, when(series.last_detected_at)],
-      [m.total, formatCount(series.pixel_count)]]), readings);
+      [m.total, formatCount(series.pixel_count)]]), readings, ...(credit ? [creditNote(credit)] : []));
 }
 
-function setting(event: EventSummary) {
-  const panel = section(c.setting);
-  const terrain = event.dossier?.context?.terrain;
-  const cover = event.dossier?.context?.land_cover_shares;
-  const grid = element("div", "", "dossier-setting");
-  const terrainBlock = element("div");
-  terrainBlock.append(element("h3", c.terrain));
-  if (terrain) {
-    terrainBlock.append(facts([
-      [c.elevation, terrain.elevation_m ? range(terrain.elevation_m, "m") : c.unavailableValue],
-      [c.slope, terrain.slope_deg ? range(terrain.slope_deg, "°") : c.unavailableValue],
-      [c.aspect, terrain.aspect_deg ? bearing(terrain.aspect_deg) : c.unavailableValue],
-    ]), element("p", c.terrainSource, "dossier-muted"));
-  } else terrainBlock.append(element("p", c.terrainUnavailable));
-  const land = element("div");
-  land.append(element("h3", c.landCover));
-  if (cover) {
-    const list = facts(Object.entries(c.landClasses).map(([code, name]) =>
-      [name, typeof cover[code] === "number" ? percent(cover[code]) : c.unavailableValue]));
-    land.append(list, element("p", c.landCoverSource, "dossier-muted"));
-  } else {
-    land.append(facts([[c.treeShare, percent(event.tree_cover_share)]]), element("p", c.landCoverUnavailable, "dossier-muted"));
-  }
-  grid.append(terrainBlock, land);
-  panel.append(grid);
-  return panel;
-}
-
-function showWeather(block: HTMLElement, weather?: Weather | null) {
-  const heading = element("h3", c.weather);
-  if (!weather || (!weather.sample_count && weather.rain_24h_mm == null && weather.rain_72h_mm == null)) {
-    block.replaceChildren(heading, element("p", c.weatherUnavailable));
-    return;
-  }
+function weatherPanel(weather?: Weather | null) {
+  if (!weather || (!weather.sample_count && weather.rain_24h_mm == null && weather.rain_72h_mm == null)) return null;
   const { wind_speed_min_m_s: min, wind_speed_max_m_s: max, wind_from: from } = weather;
   const label = min == null || max == null ? c.unavailableValue : range([min, max], "m/s");
   const rows: [string, string | HTMLElement][] = [[c.wind, label],
@@ -231,29 +299,7 @@ function showWeather(block: HTMLElement, weather?: Weather | null) {
   if (weather.rain_end_at) rows.push([c.rainEnding, when(weather.rain_end_at)]);
   const source = weather.source === "era5_land" ? c.weatherEra5 : c.weatherSource;
   const credit = weather.source === "era5_land" && weather.credit ? ` ${weather.credit}` : "";
-  block.replaceChildren(heading, facts(rows), element("p", source + credit, "dossier-muted"));
-}
-
-function context(event: EventSummary) {
-  const panel = section(isHeat(event) ? c.heatContext : c.context, element("p", c.contextLimit));
-  const nearby = event.dossier?.fixed_heat;
-  const tree = event.dossier?.context?.land_cover_shares?.["10"];
-  const band = event.dossier?.context?.settlement_band;
-  const factsList = element("ul", "", "dossier-checklist");
-  const rows = [[c.landCover, tree == null ? c.landCoverUnavailable : c.contextTreeCover(percent(tree))],
-    [c.localCalendar, c.comparisonUnavailable],
-    [c.nearby, c.comparisonUnavailable], [c.earlier, c.comparisonUnavailable],
-    [c.fixedHeat, nearby ? `${c.fixedHeatBands[nearby.band]}. ${c.fixedHeatSource}` : c.fixedHeatUnavailable]];
-  if (!isHeat(event) && band && Object.hasOwn(c.settlementBands, band)) {
-    rows.push([c.settlement, `${c.settlementBands[band]}. ${c.settlementSource}`]);
-  }
-  for (const [heading, body] of rows) {
-    const item = element("li");
-    item.append(element("strong", heading), element("p", body));
-    factsList.append(item);
-  }
-  panel.append(factsList);
-  return panel;
+  return section(c.weather, facts(rows), element("p", source + credit, "dossier-muted"));
 }
 
 const verificationDate = new Intl.DateTimeFormat("en-GB", {
@@ -262,8 +308,8 @@ const verificationDate = new Intl.DateTimeFormat("en-GB", {
 
 function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
   if (!reports.length) return;
-  const slot = element("div", "", "dossier-ground");
-  slot.append(element("h3", c.groundReport));
+  const slot = section(c.groundReport);
+  slot.classList.add("dossier-ground");
   for (const report of reports) {
     const statement = element("p", c.groundStatement(report.agency, c.groundOutcomes[report.outcome]));
     statement.append(Object.assign(element("time", verificationDate.format(new Date(report.verified_on))), {
@@ -273,104 +319,136 @@ function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
     if (report.area_class) slot.append(element("p", c.groundArea(c.groundAreas[report.area_class])));
   }
   slot.append(element("p", c.groundMethods, "dossier-muted"));
-  panel.append(slot);
+  panel.prepend(slot);
 }
 
-function history(event: EventSummary, path: string) {
+function history(event: EventSummary) {
   const panel = section(c.history, facts([[c.tracking, event.tracking_version]]));
-  const rows = event.dossier?.history.map(row =>
+  panel.id = "revision-history";
+  const rows = event.dossier?.history?.map(row =>
     [formatCount(row.revision), c.revisions[row.reason] ?? c.unavailableValue, when(row.recorded_at)]);
-  if (rows?.length) panel.append(table(c.history, [c.revision, c.reason, c.recorded], rows));
+  if (rows?.length) panel.append(table(c.history, [c.revision, c.reason, c.recorded], rows, [0]));
   else panel.append(facts([[c.revision, formatCount(event.revision)],
     [c.reason, c.revisions[event.revision_reason] ?? c.unavailableValue]]));
-  const downloads = element("div", "", "dossier-links");
-  downloads.append(link(c.publishedRecord, path + "summary.json"));
-  if (event.footprint?.file === "outline.geojson") downloads.append(link(c.publishedOutline, path + "outline.geojson"));
-  panel.append(downloads);
   return panel;
 }
 
-function credits(event: EventSummary) {
-  const panel = section(c.credits, element("p", c.openFIMRA));
-  for (const item of event.dossier?.credits ?? []) {
-    if (item.id === "lsasaf" && (event.tier !== "large" || !event.dossier?.meteosat)) continue;
-    const group = element("div");
-    group.append(element("h3", item.dataset), element("p", item.credit));
-    if (item.id === "lsasaf") {
-      if (item.acknowledgement) group.append(element("p", item.acknowledgement));
-      if (item.changes) group.append(element("p", item.changes));
-      const m = c.meteosat;
-      const links = element("div", "", "dossier-links");
-      for (const [label, url] of [[m.product, item.url], [m.licence, item.license_url],
-        [m.disclaimer, item.disclaimer_url], [m.consortium, item.consortium_url]]) {
-        if (label && url?.startsWith("https://")) links.append(link(label, url));
-      }
-      group.append(links);
-    }
-    if (item.id === "ghsl") {
-      const links = element("div", "", "dossier-links");
-      if (item.citation_url?.startsWith("https://")) links.append(link(c.settlementProduct, item.citation_url));
-      if (item.methodology_url?.startsWith("https://")) links.append(link(c.settlementMethod, item.methodology_url));
-      if (item.license_url?.startsWith("https://")) links.append(link(c.settlementLicence, item.license_url));
-      group.append(links);
-    }
-    panel.append(group);
+function missingSections(items: { name: string; description: string }[]) {
+  const detail = element("details", "", "surface-card dossier-unavailable");
+  detail.append(element("summary", `Not available for this fire yet (${formatCount(items.length)})`));
+  const list = element("ul");
+  for (const { name, description } of items) {
+    const row = element("li");
+    row.append(element("strong", name), element("p", description, "dossier-muted"));
+    list.append(row);
   }
-  panel.append(link(c.rights, pageHref("data") + "#rights"));
-  if (!isHeat(event)) panel.append(element("p", c.report));
-  return panel;
+  detail.append(list);
+  return detail;
 }
 
-export async function showDossier(root: HTMLElement) {
-  const status = root.querySelector<HTMLElement>("[data-dossier-status]")!;
-  const requested = new URLSearchParams(location.search).get("id");
+function renderDossier(root: HTMLElement, record: NonNullable<Awaited<ReturnType<typeof findEvent>>>, requested: string) {
+  const { event, path, weather: weatherRequest, reports, objectUrl } = record;
+  const legacy = !event.dossier?.overview && !event.dossier?.overview_partial ? readLegacyOutline(path, event) : null;
+  // Existing records may store only per-pass outlines or a separate combined outline.
+  const combined = event.dossier?.overview;
+  const panels = root.querySelector<HTMLElement>("[data-dossier-sections]")!;
+  const grid = element("div", "", "dossier-evidence");
+  const aside = element("div", "", "dossier-context");
+  const extras = element("div", "", "dossier-extras");
+  const unavailable = element("div");
+  const context = limits(event);
+  const loadingMap = legacy && !event.dossier?.passes?.rows.some(row => row.outline)
+    ? root.querySelector<HTMLTemplateElement>("[data-outline-loading]")?.content.firstElementChild?.cloneNode(true) : undefined;
+  const locator = outlinePanel(event, combined, loadingMap);
+  const terrain = terrainPanel(event);
+  const setting = settingEvidence(event);
+  const after = element("div", "", "dossier-extras");
+  const weather = event.dossier?.weather;
+  const missing: { name: string; description: string }[] = [];
+  heading(root, event, requested !== event.id);
+  summary(root, event, combined, !!legacy);
+  aside.append(landCover(event), context, unavailable);
+  grid.append(locator, aside);
+  panels.append(grid, satellitePasses(event, objectUrl), extras, after, history(event));
+  if (setting) after.append(setting);
+  if (terrain) after.append(terrain);
+  if (!isHeat(event)) after.append(element("p", c.report, "dossier-muted"));
+
+  if (event.dossier?.progression?.steps?.length) {
+    extras.append(progression(event));
+  } else if (!isHeat(event)) {
+    const reason = event.dossier?.progression?.reason;
+    missing.push({ name: c.progression, description: reason && Object.hasOwn(c.progressionReasons, reason)
+      ? c.progressionReasons[reason] : c.progressionUnavailable });
+  }
+  const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && event.tier === "large"
+    && event.dossier?.optical_imagery ? opticalImagery(event.dossier.optical_imagery, objectUrl) : null;
+  const imagery = imageryContent(event.dossier?.imagery, crops);
+  if (imagery) extras.append(section(c.imagery, imagery));
+  else if (!isHeat(event)) missing.push({ name: c.imagery, description: c.imageryUnavailable });
+  const series = event.dossier?.meteosat;
+  if (event.tier === "large" && series) {
+    const credit = event.dossier?.credits.find(item => item.id === "lsasaf");
+    extras.prepend(meteosat(series, credit));
+  }
+
+  function updateUnavailable() {
+    const disclosure = unavailable.querySelector("details");
+    if (!missing.length) return;
+    const next = missingSections(missing);
+    next.open = disclosure?.open ?? false;
+    unavailable.replaceChildren(next);
+  }
+  function updateWeather(data?: Weather | null) {
+    const panel = weatherPanel(data);
+    if (panel) extras.append(panel);
+    else missing.unshift({ name: c.weather, description: c.weatherUnavailable });
+    updateUnavailable();
+  }
+
+  updateUnavailable();
+  const fetchingWeather = weather ? null : weatherRequest ?? readWeather(path, event.dossier);
+  if (fetchingWeather) void fetchingWeather.then(updateWeather, () => updateWeather());
+  else updateWeather(weather);
+
+  if (legacy && !combined) void legacy.catch(() => null).then(outline => {
+    summary(root, event, outline);
+    if (loadingMap) locator.replaceWith(outlinePanel(event, outline));
+  });
+  void reports?.then(data => showGroundReports(extras, data));
+  root.querySelector<HTMLElement>("[data-fire-content]")!.hidden = false;
+}
+
+export function showDossier(root: HTMLElement, requested: string) {
   if (!validId(requested)) {
-    status.textContent = requested === null ? c.missingId : c.missing;
+    fireLoadState(root, "empty");
     return;
   }
-  status.textContent = c.loading;
-  try {
-    const record = await findEvent(requested);
-    if (!record) {
-      status.textContent = c.missing;
-      return;
+  let request = 0;
+  async function load(retry = false) {
+    const current = ++request;
+    const stopLoading = fireLoadState(root, "loading");
+    try {
+      const record = await findEvent(requested, retry);
+      if (request !== current) return;
+      if (!record) {
+        fireLoadState(root, "empty");
+        return;
+      }
+      renderDossier(root, record, requested);
+      fireLoadState(root, null);
+      if (requested !== record.event.id) {
+        const address = new URL(location.href);
+        address.searchParams.set("id", record.event.id);
+        window.history.replaceState(null, "", address);
+      }
+    } catch {
+      if (request === current) fireLoadState(root, "error");
+    } finally {
+      stopLoading();
     }
-    const { event, path, weather: weatherRequest, reports, objectUrl } = record;
-    const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name, event.id);
-    const headerBlock = header(event, title, requested !== event.id);
-    const panels = element("div", "", "dossier-panels");
-    const evidence = element("div", "", "dossier-column");
-    const contextColumn = element("div", "", "dossier-column");
-    if (event.tier !== "sighting") {
-      const legacy = event.dossier ? null : await readLegacyOutline(path, event)?.catch(() => null);
-      evidence.append(section(c.outlines, outlinePanel(event, legacy)), timeline(event));
-    }
-    if (event.tier === "large") evidence.append(progression(event));
-    evidence.append(frp(event));
-    if (event.tier === "large" && event.dossier?.meteosat) evidence.append(meteosat(event.dossier.meteosat));
-    const settingPanel = setting(event);
-    const weather = element("div", "", "dossier-weather");
-    showWeather(weather, event.dossier?.weather);
-    if (!event.dossier?.weather) {
-      void (weatherRequest ?? readWeather(path, event.dossier))?.then(data => showWeather(weather, data)).catch(() => {});
-    }
-    settingPanel.append(weather);
-    const contextPanel = context(event);
-    contextColumn.append(settingPanel, contextPanel);
-    void reports?.then(data => showGroundReports(contextPanel, data));
-    panels.append(evidence, contextColumn);
-    const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && event.tier === "large"
-      && event.dossier?.optical_imagery ? opticalImagery(event.dossier.optical_imagery, objectUrl) : null;
-    const imagery = event.tier === "tracked" || event.tier === "large"
-      ? [section(c.imagery, imageryContent(event.dossier?.imagery, crops))] : [];
-    root.replaceChildren(headerBlock, panels, ...imagery, history(event, objectUrl), credits(event));
-    document.title = `${title} | Open FIMRA`;
-    if (requested !== event.id) {
-      const location = new URL(window.location.href);
-      location.searchParams.set("id", event.id);
-      window.history.replaceState(null, "", location);
-    }
-  } catch {
-    status.textContent = c.unavailable;
   }
+  root.querySelectorAll("[data-async-retry], [data-fire-retry]").forEach(button =>
+    button.addEventListener("click", () => void load(true)));
+  return load();
 }

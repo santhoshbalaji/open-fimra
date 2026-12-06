@@ -32,7 +32,7 @@ function isBlank(image: HTMLImageElement) {
 
 function snapshotControl(label: string, date: string, url: string, id: string) {
   const item = element("li");
-  const button = element("button", c.imageryShow(label));
+  const button = element("button", c.imageryShow(label), "atlas-control");
   button.type = "button";
   button.setAttribute("aria-controls", id);
   const status = element("p", "", "dossier-imagery-status");
@@ -120,12 +120,11 @@ export function imageryContent(imagery?: Imagery, crops?: HTMLElement | null) {
     const panel = dayPanel(period, imagery?.[period]);
     if (panel) dates.append(panel);
   }
+  if (!crops && (!dates.childElementCount || !imagery?.credit)) return null;
   const content = element("div", "", "dossier-imagery");
   if (crops) content.append(crops);
   if (dates.childElementCount && imagery?.credit) {
     content.append(element("p", c.imagerySource), dates, element("p", imagery.credit, "dossier-muted"));
-  } else if (!crops) {
-    content.append(element("p", c.imageryUnavailable));
   }
   return content;
 }

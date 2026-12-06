@@ -241,6 +241,29 @@ class EventRebuildTests(unittest.TestCase):
         self.assertEqual((catalogue, steady, progress, rendered), (previous, pointer, (3, 3), 0))
         self.assertEqual(self.rebuild(rows, limit=3)[0], catalogue)
 
+    def test_directory_indexes_current_tracked_and_older_large_dossiers(self):
+        rows = self.ledger_rows()
+        old = (NOW - timedelta(days=400)).isoformat()
+        rows[1]["summary"].update(first_seen=old, last_seen=old, tier="large")
+        rows[2]["summary"].update(first_seen=old, last_seen=old)
+        catalogue, pointer, _, _, _ = self.rebuild(rows, limit=3)
+        items = read_json(self.root / pointer["events"]["directory"])["items"]
+        self.assertEqual({row["id"] for row in items}, {row["event_id"] for row in rows[:2]})
+        for row in items:
+            published = read_json(resolve(self.root, pointer, row["id"]))
+            self.assertEqual(row, {key: published[key] for key in row})
+        refs_path = self.root / "v" / catalogue / "events/.refs.json"
+        refs = read_json(refs_path)
+        refs["current"] = {key: entry[:6] for key, entry in refs["current"].items()}
+        refs_path.write_bytes(json_bytes(refs))
+        assets_path = refs_path.with_name(".assets.json")
+        assets = read_json(assets_path)
+        del assets["directory"]
+        assets_path.write_bytes(json_bytes(assets))
+        _, rebuilt, _, _, rendered = self.rebuild(rows, catalogue, limit=0)
+        self.assertEqual(rendered, 0)
+        self.assertEqual(rebuilt["events"]["directory"], pointer["events"]["directory"])
+
     def test_policy_rebuild_keeps_carried_objects_listings_and_credits(self):
         rows = self.ledger_rows()
         row_ids = [row["event_id"] for row in rows]

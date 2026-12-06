@@ -24,7 +24,9 @@ export function link(label: string, href: string) {
   return node;
 }
 
-export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: readonly (readonly (string | number | HTMLElement)[])[], numeric: readonly number[] = numericColumns(rows, headings.length)) {
+type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
+
+export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: TableRows, numeric: readonly number[] = numericColumns(rows, headings.length)) {
   const scroll = element("div", "", "data-table");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
@@ -39,20 +41,39 @@ export function table(caption: string, headings: readonly (string | HTMLElement)
     cell.append(heading);
     header.append(cell);
   }
-  const body = data.createTBody();
+  data.createTBody();
+  writeTableRows(data, rows, numeric);
+  scroll.append(data);
+  watchTable(scroll);
+  return scroll;
+}
+
+export function writeTableRows(data: HTMLTableElement, rows: TableRows, numeric: readonly number[]) {
+  const body = data.tBodies[0];
+  const content = document.createDocumentFragment();
+  const headings = data.tHead?.rows[0].cells;
+  const stacked = data.hasAttribute("data-stacked");
   for (const values of rows) {
-    const row = body.insertRow();
+    const row = element("tr");
+    if (stacked) row.setAttribute("role", "row");
     values.forEach((value, i) => {
       const cell = i === 0 ? element("th") : element("td");
       if (i === 0) cell.scope = "row";
       if (numeric.includes(i)) cell.className = "numeric-cell";
       cell.append(typeof value === "number" ? String(value) : value);
+      if (stacked) {
+        cell.setAttribute("role", i === 0 ? "rowheader" : "cell");
+        if (i && headings?.[i]) {
+          const label = element("span", headings[i].textContent ?? "", "table-cell-label");
+          label.setAttribute("aria-hidden", "true");
+          cell.prepend(label);
+        }
+      }
       row.append(cell);
     });
+    content.append(row);
   }
-  scroll.append(data);
-  watchTable(scroll);
-  return scroll;
+  body.replaceChildren(content);
 }
 
 export function tableFallback(caption: string, columns: readonly string[], rows: readonly (readonly string[])[]) {

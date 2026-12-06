@@ -1,0 +1,2 @@
+.data-table th > .fire-list-link:only-child { flex-direction: column; justify-content: center; align-items: start; }
+.fire-list-link span { color: var(--site-secondary); font-size: var(--type-meta-size); }

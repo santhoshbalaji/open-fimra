@@ -13,6 +13,7 @@ export const dossierIds = {
   retired: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAY",
   absent: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAA4",
   archive: "IN-2025-AAAAAAAAAAAAAAAAAAAAAAAAAA",
+  olderLarge: "IN-2025-AAAAAAAAAAAAAAAAAAAAAAAAAE",
 };
 
 async function write(dir, path, data) {
@@ -87,10 +88,11 @@ export async function buildDossiers(dir, addressed = false) {
     consortium_url: "https://lsa-saf.eumetsat.int/en/about/about-us/",
   };
   const records = {};
+  const items = [];
   for (const [name, id] of Object.entries(dossierIds)) {
     if (name === "absent") continue;
-    const count = { sighting: 1, tracked: 2, large: 4, heat: 12, archive: 2 }[name];
-    const tier = name === "heat" ? "persistent_stationary_heat" : name === "archive" ? "tracked" : name;
+    const count = { sighting: 1, tracked: 2, large: 4, heat: 12, archive: 2, olderLarge: 6 }[name];
+    const tier = name === "heat" ? "persistent_stationary_heat" : name === "archive" ? "tracked" : name === "olderLarge" ? "large" : name;
     const key = (Object.keys(records).length + 16).toString(16).padStart(64, "0");
     const path = `v/${key}/events/${id}/`;
     records[id] = key;
@@ -110,7 +112,7 @@ export async function buildDossiers(dir, addressed = false) {
     const summary = {
       schema_version: 1, kind: "event", id, revision: 3, revision_reason: "coverage", tier,
       tracking_version: "synthetic-v1", first_seen: passes[0].observed_at, last_seen: passes.at(-1).observed_at,
-      district_name: "Example", district_lgd_code: 9123, state_name: "Demo State", state_lgd_code: 9001,
+      district_name: "Example", district_lgd_code: 9123, state_name: name === "olderLarge" ? "Sample State" : "Demo State", state_lgd_code: 9001,
       viirs_count: passes.reduce((sum, row) => sum + row.viirs_count, 0),
       tree_cover_share: .75, pass_count_by_sensor: { VIIRS: count }, frp_by_sensor: {},
       status: tier === "large" ? { key: "firePass.notSeenClear.other", count: 2 } :
@@ -118,6 +120,7 @@ export async function buildDossiers(dir, addressed = false) {
       footprint: { file: "outline.geojson", partial: false },
       dossier: {
         version: 1,
+        overview: outline(.06),
         passes: tier !== "sighting" ? { rows: passes, partial: false } : undefined,
         frp: { rows: readings, partial: false },
         meteosat: tier === "large" ? {
@@ -165,10 +168,14 @@ export async function buildDossiers(dir, addressed = false) {
       methodology_url: "https://doi.org/10.1080/17538947.2024.2390454",
       license_url: "https://creativecommons.org/licenses/by/4.0/",
     });
-    if (name === "archive") {
+    if (name === "archive" || name === "olderLarge") {
       delete summary.dossier;
       summary.first_seen = "2025-01-07T08:23:00Z";
       summary.last_seen = "2025-01-08T08:23:00Z";
+    }
+    if ((tier === "tracked" && name !== "archive") || tier === "large") {
+      items.push(Object.fromEntries(["id", "tier", "state_name", "district_name", "first_seen", "last_seen", "viirs_count"]
+        .map(key => [key, summary[key]])));
     }
     await write(dir, path + "summary.json", summary);
     await write(dir, path + "outline.geojson", outline(.06));
@@ -186,16 +193,19 @@ export async function buildDossiers(dir, addressed = false) {
     reports: [{ agency: "Example Agency", outcome: "vegetation_fire", verified_on: "2000-06-30", area_class: "under_1_ha" }],
   }));
   const ground_reports = { [dossierIds.large]: ground.path };
+  const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
+  const directory = await put("directory.json", { schema_version: 1, items });
+  const listing = await put("listing.json", { schema_version: 1, items: items.filter(row => row.id !== dossierIds.olderLarge), truncated: false });
+  const snapshot = { map_as_of: date(19), generated_at: date(19) };
   if (addressed) {
-    const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
     const leaf = await put("id.json", { ids: records, weather: [dossierIds.large], ground_reports });
     const branch = await put("id.json", { prefixes: { "00": leaf } });
     const index = await put("id-index.json", { prefixes: { "00": branch } });
-    await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
+    await write(dir, "events/latest.json", { ...snapshot, events: { schema_version: 1, id_index: index, directory, listing } });
     return;
   }
   const index = `v/${"f".repeat(64)}/events/id/`;
-  await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index, id_split_prefixes: ["00"] } });
+  await write(dir, "events/latest.json", { ...snapshot, events: { schema_version: 1, id_index: index, directory, listing, id_split_prefixes: ["00"] } });
   await write(dir, index + "00.json", { split: true });
   await write(dir, index + "0000.json", { ids: records, weather: [dossierIds.large], ground_reports });
 }

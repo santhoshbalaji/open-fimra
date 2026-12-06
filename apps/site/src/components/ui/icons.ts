@@ -32,3 +32,16 @@ export function setStatusTone(pill: Element, tone: StatusTone, icon: IconName = 
   (pill as HTMLElement).dataset.tone = tone;
   pill.querySelector("[data-status-icon]")?.replaceChildren(svgIcon(icon));
 }
+
+export function statusPill(label: string, tone: StatusTone = "neutral", icon: IconName = statusIcons[tone]) {
+  const pill = document.createElement("span");
+  pill.className = "status-pill";
+  const mark = document.createElement("span");
+  mark.dataset.statusIcon = "";
+  const text = document.createElement("span");
+  text.dataset.feedLabel = "";
+  text.textContent = label;
+  pill.append(mark, text);
+  setStatusTone(pill, tone, icon);
+  return pill;
+}

@@ -1,0 +1,48 @@
+---
+import { pageHref } from "../../lib/pages";
+import AsyncState from "../ui/AsyncState.astro";
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
+import PageHeader from "../ui/PageHeader.astro";
+import SegmentedControl from "../ui/SegmentedControl.astro";
+import SurfaceCard from "../ui/SurfaceCard.astro";
+---
+<div data-fire-directory>
+  <PageHeader title="Fire pages" description="Browse fires being tracked this season and large fires kept from past seasons.">
+    <div slot="metadata" data-fire-as-of class="fire-meta" hidden></div>
+  </PageHeader>
+  <SurfaceCard as="div" class="directory-controls">
+    <form class="directory-lookup" action={pageHref("dossier")} method="get" data-fire-lookup>
+      <Field kind="search" id="fire-id" name="id" label="Find a fire by ID" placeholder="IN-YYYY-…" required />
+      <Button type="submit" variant="primary">Open fire page</Button>
+      <p data-lookup-feedback role="status" hidden>Enter a full fire ID beginning with IN- and a four-digit year.</p>
+    </form>
+    <form class="directory-filters" aria-label="Filter fire pages" data-fire-filters hidden>
+      <Field kind="select" id="fire-state" name="state" label="State" options={[{ label: "All states", value: "" }]} />
+      <SegmentedControl name="tier" label="Tier" value="" options={[
+        { label: "All", value: "" }, { label: "Large", value: "large" }, { label: "Tracked", value: "tracked" },
+      ]} />
+      <Field kind="select" id="fire-sort" name="sort" label="Sort" options={[
+        { label: "Last seen", value: "last" }, { label: "Size (hotspots)", value: "size" },
+      ]} />
+    </form>
+  </SurfaceCard>
+  <details class="reading-note">
+    <summary>About these fire pages</summary>
+    <p><strong>Hotspot</strong> means one satellite pixel where unusual heat was detected. It shows a possible fire. Ground teams confirm fires.</p>
+    <p>A <strong>tracked fire</strong> groups nearby hotspots across satellite passes this season. A <strong>large fire</strong> is a tracked fire above the size threshold. Its page stays published after the season.</p>
+    <p>The <strong>fire season</strong> runs from 1 November to 30 June (IST).</p>
+  </details>
+  <AsyncState state="loading" description="Reading the published fire pages…" />
+  <AsyncState state="delayed" description="The fire directory is taking longer to load." hidden>
+    <Button data-fire-retry>Retry</Button>
+  </AsyncState>
+  <AsyncState state="empty" description="No fire pages match these filters. Try another state or tier." hidden>
+    <Button data-fire-reset hidden>Clear filters</Button>
+  </AsyncState>
+  <AsyncState state="error" description="The fire directory could not load." hidden />
+  <p class="directory-results" data-fire-results role="status"></p>
+  <div data-fire-list hidden></div>
+  <Button data-fire-more hidden>Show more fire pages</Button>
+  <noscript><p>Enable JavaScript to browse the published fire pages.</p></noscript>
+</div>

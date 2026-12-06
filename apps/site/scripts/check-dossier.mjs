@@ -79,6 +79,42 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
   const dossier = url + "fires/";
   for (const [size, viewport] of Object.entries(sizes)) {
     for (const colorScheme of ["light", "dark"]) {
+      const directoryContext = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
+      const directoryPage = await directoryContext.newPage();
+      try {
+        await directoryPage.goto(dossier);
+        const table = directoryPage.getByRole("table", { name: "Published fire pages" });
+        const rows = table.getByRole("row");
+        await rows.nth(3).waitFor();
+        assert.equal(await rows.count(), 4, "The directory includes the current tracked and both large fires");
+        if (size === "phone") {
+          assert.ok(await table.evaluate(node => node.caption.offsetWidth >= node.clientWidth - 1),
+            "The table caption spans the stacked cards");
+        }
+        await checkPublicNotice(directoryPage);
+        await axe(directoryPage, `fire directory ${size} ${colorScheme}`);
+        if (captures) {
+          await directoryPage.evaluate(() => document.fonts.ready);
+          await directoryPage.screenshot({ path: join(captures, `directory-${size}-${colorScheme}.png`), scale: "css" });
+        }
+        await directoryPage.getByText("Tracked", { exact: true }).click();
+        assert.equal(await rows.count(), 2);
+        await directoryPage.getByLabel("State", { exact: true }).selectOption("Sample State");
+        await directoryPage.getByText("No fire pages match these filters.").waitFor();
+        await directoryPage.getByRole("button", { name: "Clear filters" }).click();
+        await directoryPage.getByLabel("Sort", { exact: true }).selectOption("size");
+        assert.equal(await rows.nth(1).getByRole("link").getAttribute("href"), "/fires/?id=" + dossierIds.olderLarge);
+        const lookup = directoryPage.getByRole("searchbox", { name: "Find a fire by ID" });
+        await lookup.fill("not-an-id");
+        await lookup.press("Enter");
+        await directoryPage.getByText("Enter a full fire ID", { exact: false }).waitFor();
+        await lookup.fill(dossierIds.tracked.toLowerCase());
+        await lookup.press("Enter");
+        await directoryPage.waitForURL(dossier + "?id=" + dossierIds.tracked);
+      } finally {
+        await directoryContext.close();
+      }
+
       for (const [name, title] of Object.entries({
         sighting: "Sighting", tracked: "Tracked fire", large: "Large fire", heat: "Persistent heat",
       })) {
@@ -118,7 +154,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
               /^https:\/\/doi.org\//);
           }
           await page.getByRole("heading", { name: "History and revisions" }).waitFor();
-          assert.equal(await page.getByRole("heading", { name: "Pass timeline" }).count(), name === "sighting" ? 0 : 1);
+          assert.equal(await page.getByRole("heading", { name: "Satellite passes" }).count(), 1);
+          assert.equal(await page.getByText("Satellite detections · not confirmed on the ground", { exact: true }).count(), 1);
+          assert.equal(await page.getByRole("link", { name: "Download the event record (JSON)" }).count(), 1);
+          assert.equal(await page.getByText("Snow and ice", { exact: true }).count(), 0);
+          const passTable = page.getByRole("table", { name: "Heat detections by satellite pass" });
+          assert.equal(await passTable.getByRole("columnheader").count(), 5);
+          if (size === "phone") await page.getByText("Scroll the table to see more columns.").waitFor();
           assert.equal(await page.getByRole("heading", { name: "Apparent progression of detections" }).count(), name === "large" ? 1 : 0);
           assert.equal(await page.getByRole("heading", { name: "Imagery", exact: true }).count(),
             name === "tracked" || name === "large" ? 1 : 0);
@@ -157,7 +199,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             }
             await toggle.press("Enter");
           }
-          if (name === "tracked") await page.getByText("No weather summary is available for this revision.").waitFor();
+          if (name === "tracked") {
+            const unavailable = page.getByText("Not available for this fire yet (2)", { exact: true });
+            await unavailable.waitFor();
+            const weather = page.getByText("No weather summary is available for this revision.");
+            assert.equal(await weather.isVisible(), false);
+            await unavailable.click();
+            await weather.waitFor();
+            await unavailable.click();
+          }
           if (name === "large") {
             await page.getByText(/^Source: ERA5-Land reanalysis.*Contains modified Copernicus/).waitFor();
           }
@@ -165,7 +215,11 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           await page.waitForLoadState("networkidle");
           assert.equal(await page.locator("canvas").count(), 0);
           assert.deepEqual(requests.filter(href => /maplibre|outline\.geojson/.test(href)), [],
-            "The first view defers MapLibre and needs no separate outline request");
+            "The first view defers MapLibre and uses the published overview");
+          assert.ok(requests.some(href => href.endsWith(`etopo-${colorScheme}.webp`)), "The preview uses real terrain");
+          await page.locator(".dossier-map-overview").waitFor();
+          await page.locator(".dossier-map-scale").waitFor();
+          await page.locator(".dossier-map-coordinate").waitFor();
           assert.ok(requests.every(href => !href.startsWith(gibs)), "The first view sends no requests to GIBS");
           assert.equal(requests.filter(href => href.endsWith("/summary.json")).length, 1);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Dossier has no page overflow");
@@ -174,9 +228,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           const initial = await wire();
           assert.ok(initial <= 250_000, `Dossier initial transfer was ${initial} bytes`);
           await axe(page, `dossier ${name} ${size} ${colorScheme}`);
-          if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true, scale: "css" });
+          if (captures) {
+            await page.evaluate(() => { window.scrollTo(0, 0); return document.fonts.ready; });
+            await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true, scale: "css" });
+            if (name === "large") await page.screenshot({ path: join(captures, `dossier-${size}-${colorScheme}.png`), scale: "css" });
+          }
 
           if (name === "large") {
+            await page.getByRole("button", { name: "Copy fire ID" }).click();
+            await page.getByRole("status").filter({ hasText: /Fire ID (copied|selected)/ }).waitFor();
             const picker = page.getByLabel("Choose a pass");
             const shape = page.locator(".dossier-outline-shape");
             const initialPath = await shape.getAttribute("d");
@@ -187,7 +247,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             await page.keyboard.press("Tab");
             assert.ok(await open.evaluate(button => button === document.activeElement));
             await page.keyboard.press("Enter");
-            await page.getByRole("button", { name: "Show static outline" }).waitFor();
+            await page.getByRole("button", { name: "Show map preview" }).waitFor({ timeout: 75_000 });
             assert.ok(await page.locator(".maplibregl-canvas").isVisible());
             await page.getByRole("button", { name: "Zoom in", exact: true }).press("Enter");
             await page.waitForLoadState("networkidle");
@@ -195,7 +255,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
             assert.ok(interactive <= 650_000, `Dossier with map transferred ${interactive} bytes`);
             assert.ok(requests.every(href => !href.startsWith(gibs)), "Opening the map still sends no requests to GIBS");
             await axe(page, `dossier interactive map ${size} ${colorScheme}`);
-            await page.getByRole("button", { name: "Show static outline" }).press("Enter");
+            await page.getByRole("button", { name: "Show map preview" }).press("Enter");
             assert.ok(await shape.isVisible());
             assert.equal(await page.locator("canvas").count(), 0);
             console.log(`Dossier ${size} ${colorScheme}: ${initial} B initial, ${interactive} B with map`);
@@ -221,7 +281,8 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     assert.equal(new URL(page.url()).searchParams.get("id"), dossierIds.large);
     await page.goto(dossier + "?id=" + dossierIds.archive);
     await page.getByText("Pass details are unavailable for this revision.").waitFor();
-    assert.ok(await page.getByRole("img", { name: "Combined VIIRS outline" }).isVisible());
+    await page.getByRole("img", { name: /^Combined VIIRS outline/ }).waitFor();
+    await page.getByText("Not available for this fire yet (3)").click();
     await page.getByText("No satellite imagery is available for this record.").waitFor();
     await page.goto(dossier + "?id=" + dossierIds.absent);
     await page.getByRole("status").filter({ hasText: missingPage }).waitFor();
@@ -233,6 +294,37 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     assert.equal(new URL(page.url()).searchParams.get("id"), dossierIds.absent);
     await page.goto(dossier + "?id=" + dossierIds.retired);
     await page.getByText("The dossier could not load. Try again in a moment.").waitFor();
+    assert.ok(await page.getByRole("button", { name: "Retry" }).isVisible());
+
+    await page.route("**/events/latest.json", route => route.abort(), { times: 1 });
+    await page.goto(dossier);
+    await page.getByText("The fire directory could not load.").waitFor();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("table", { name: "Published fire pages" }).waitFor();
+
+    await page.route("**/events/latest.json", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      delete json.events.directory;
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    // The retired fixture represents a removed object. An explicit 404 allows
+    // the cross-origin directory to skip it while retaining the older large fire.
+    await page.route(`**/${dossierIds.retired}/summary.json`, route =>
+      route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": new URL(url).origin } }), { times: 1 });
+    await page.goto(dossier);
+    const legacyList = page.getByRole("table", { name: "Published fire pages" });
+    await legacyList.getByRole("row").nth(3).waitFor();
+    assert.equal(await legacyList.getByRole("row").count(), 4);
+    assert.equal(await legacyList.locator(`[href$="${dossierIds.olderLarge}"]`).count(), 1);
+
+    await page.route("**/events/id/0000.json", async route => {
+      await page.getByText("The satellite observations are taking longer to load.").waitFor();
+      await route.abort();
+    }, { times: 1 });
+    await page.goto(dossier + "?id=" + dossierIds.tracked, { waitUntil: "domcontentloaded" });
+    await page.getByText("The satellite observations are taking longer to load.").waitFor();
+    await page.getByRole("heading", { level: 1, name: "Fire in Example district" }).waitFor();
 
     let checkpoints = 0;
     await page.route("**/events/latest.json", route => {
