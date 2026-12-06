@@ -40,7 +40,11 @@ export async function checkDelivery(browser, url, dataUrl, { assertBudget = true
       const route = path.split("?")[0];
       console.log(`${route} delivery: ${critical} early data requests, ${published.length} total, ${dataBytes} data bytes, ${bytes} total bytes`);
       if (!assertBudget) continue;
-      assert.ok(critical && published.length <= maxRequests, `${route} exceeds ${maxRequests} data requests`);
+      const groundReports = route === "/fires/"
+        ? published.filter(request => pathname(request).endsWith("-ground-reports.json")) : [];
+      assert.ok(groundReports.length <= 1, "A dossier can fetch one ground report object");
+      assert.ok(critical && published.length - groundReports.length <= maxRequests,
+        `${route} exceeds ${maxRequests} base data requests`);
       assert.ok(bytes > 0 && bytes <= maxBytes, `${route} exceeds ${maxBytes} response bytes`);
       const startsBeforeFinish = (early, later) => {
         const { startTime, responseEnd } = later.timing();
