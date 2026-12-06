@@ -1,5 +1,5 @@
-import { Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
-  type MapGeoJSONFeature } from "maplibre-gl";
+import { LngLat, Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
+  type MapGeoJSONFeature, type TransformConstrainFunction } from "maplibre-gl";
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
 import { cellToBoundary, cellToLatLng, isValidCell } from "h3-js";
 import tokens from "../../../../../docs/design-system/tokens.json";
@@ -9,7 +9,7 @@ import { mapSymbolImage, sourceLabels, type MapTheme } from "../map-symbols";
 import { openTileArchive } from "./pmtiles";
 import { confidenceClass, publicSources, type HotspotFeature, type Source,
   type TerrainLayer, type TerrainUrls } from "./publication";
-import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, placePadding, pointZoom,
+import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, pointZoom,
   type Camera, type Cell, type Layer } from "./map-view";
 import type { MapBounds } from "./map-links";
 
@@ -66,13 +66,22 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   moved: () => void;
   select: (id: string) => void;
   status: (message: string) => void;
-}, bounds?: MapBounds) {
+}, bounds: MapBounds | undefined, padding: ReturnType<typeof nationalPadding>) {
+  // The covered part of the phone canvas can extend outside the India view.
+  // Keep its camera centre in range without clipping the padded view above the sheet.
+  const phone = matchMedia("(width < 768px)");
+  const [[west, south], [east, north]] = cameraBounds;
+  const constrainPhone: TransformConstrainFunction = (center, zoom) => ({
+    center: new LngLat(Math.max(west, Math.min(east, center.lng)), Math.max(south, Math.min(north, center.lat))),
+    zoom: Math.max(2, Math.min(maxZoom, zoom)),
+  });
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false,
     touchPitch: false, maxPitch: 0, minZoom: 2, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false,
+    transformConstrain: phone.matches ? constrainPhone : null,
     pixelRatio: Math.min(devicePixelRatio, 2),
     ...(camera ? { center: [camera.lng, camera.lat], zoom: camera.zoom } :
-      { bounds: bounds ?? nationalBounds, fitBoundsOptions: { padding: bounds ? placePadding() : nationalPadding() } }),
+      { bounds: bounds ?? nationalBounds, fitBoundsOptions: { padding } }),
     style: {
       version: 8,
       ...(matchMedia("(prefers-reduced-motion: reduce)").matches ? { transition: { duration: 0 } } : {}),
@@ -360,6 +369,9 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
       map.easeTo({ center: event.lngLat, zoom: Math.max(7.8, map.getZoom() + 1.5) });
     }
   });
+  const updateConstrain = () => map.setTransformConstrain(phone.matches ? constrainPhone : null);
+  phone.addEventListener("change", updateConstrain);
+  map.once("remove", () => phone.removeEventListener("change", updateConstrain));
   map.on("moveend", () => {
     if (!ready) return;
     updateTerrain();

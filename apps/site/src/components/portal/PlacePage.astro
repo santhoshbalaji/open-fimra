@@ -71,7 +71,7 @@ const description = place ? `Satellite hotspot activity and fire season observat
             </PublicationPanel>
           </div>
           <PublicationPanel name="place-season" loading="Loading fire season comparisons…" error="Couldn’t load fire season comparisons.">
-            <div class="atlas-stack">
+            <div class="atlas-pair place-season">
               <SeasonCurve title="Season comparison" live />
               <CalendarHeatmap title="Days with detections" live />
             </div>
@@ -120,7 +120,9 @@ const description = place ? `Satellite hotspot activity and fire season observat
   [data-place-detail] :global(.page-heading > p) { margin-block-start: var(--space-8); }
   [data-place-charts]:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
   [data-heat-plot] :global(ul) { margin: var(--space-8) 0; padding-inline-start: var(--space-16); }
+  .place-season { grid-template-columns: minmax(0, 1fr); }
   @media (width >= 900px) {
+    .place-season:has([data-early-season]) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
     [data-place-detail] :global(.page-heading) {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

@@ -83,6 +83,10 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
       const directoryPage = await directoryContext.newPage();
       try {
         await directoryPage.goto(dossier);
+        const timestamp = directoryPage.locator("[data-fire-as-of]:not([hidden])");
+        await timestamp.waitFor();
+        assert.ok(await timestamp.locator(".status-pill").evaluate(pill =>
+          pill === pill.parentElement.firstElementChild && ["ok", "warn"].includes(pill.dataset.tone)));
         const table = directoryPage.getByRole("table", { name: "Published fire pages" });
         const rows = table.getByRole("row");
         await rows.nth(3).waitFor();
@@ -157,6 +161,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           }
           await page.getByRole("heading", { name: "History and revisions" }).waitFor();
           assert.equal(await page.getByRole("heading", { name: "Satellite passes" }).count(), 1);
+          const history = page.getByRole("table", { name: "History and revisions" });
+          assert.equal(await history.locator("caption").getAttribute("class"), "sr-only");
+          const terrainLicence = page.getByRole("link", { name: /produced using Copernicus WorldDEM/ });
+          if (await terrainLicence.count()) {
+            assert.ok(await terrainLicence.evaluate(link => getComputedStyle(link).fontSize === getComputedStyle(link.previousElementSibling).fontSize));
+          }
+          const reporting = page.locator(".surface-card").getByText("To report a fire, contact the local forest department.", { exact: true });
+          if (name === "heat") assert.equal(await reporting.count(), 0);
+          else await reporting.waitFor();
           assert.equal(await page.getByText("Satellite detections · not confirmed on the ground", { exact: true }).count(), 1);
           assert.equal(await page.getByRole("link", { name: "Download the event record (JSON)" }).count(), 1);
           assert.equal(await page.getByText("Snow and ice", { exact: true }).count(), 0);
@@ -326,13 +339,18 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     assert.equal(await legacyList.getByRole("row").count(), 4);
     assert.equal(await legacyList.locator(`[href$="${dossierIds.olderLarge}"]`).count(), 1);
 
-    await page.route("**/events/id/0000.json", async route => {
-      await page.getByText("The satellite observations are taking longer to load.").waitFor();
-      await route.abort();
-    }, { times: 1 });
-    await page.goto(dossier + "?id=" + dossierIds.tracked, { waitUntil: "domcontentloaded" });
-    await page.getByText("The satellite observations are taking longer to load.").waitFor();
-    await page.getByRole("heading", { level: 1, name: "Fire in Example district" }).waitFor();
+    const delayed = await browser.newPage();
+    try {
+      let pendingSummary;
+      await delayed.route(`**/${dossierIds.tracked}/summary.json`, route => { pendingSummary = route; }, { times: 1 });
+      await delayed.goto(dossier + "?id=" + dossierIds.tracked, { waitUntil: "domcontentloaded" });
+      await delayed.getByText("The satellite observations are taking longer to load.").waitFor();
+      assert.ok(pendingSummary, "The tracked fire summary is still loading");
+      await pendingSummary.continue();
+      await delayed.getByRole("heading", { level: 1, name: "Fire in Example district" }).waitFor();
+    } finally {
+      await delayed.close();
+    }
 
     let checkpoints = 0;
     await page.route("**/events/latest.json", route => {

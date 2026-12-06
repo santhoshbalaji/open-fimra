@@ -1,4 +1,5 @@
 ---
+import { dossierEnabled } from "../lib/fire-map/config";
 import { asset } from "../lib/paths";
 import { pages, pageHref, type Page } from "../lib/pages";
 import { blackMarble, firmsAcknowledgement, independence, officialGuidance, source, wc } from "../lib/credits";
@@ -13,6 +14,7 @@ const { current } = Astro.props;
       <Brand href={pageHref("home")} lazy />
       <p>{independence} {officialGuidance}</p>
       <nav aria-label="Footer" class="footer-links">
+        {dossierEnabled && <a href={pageHref("dossier")} aria-current={current === "dossier" ? "page" : undefined}>Fire pages</a>}
         <a href={pageHref("design")} aria-current={current === "design" ? "page" : undefined}>Design system</a>
         <a href={source}>Source code</a>
         <a href={source + "/blob/main/LICENSE"}>AGPL-3.0</a>
@@ -24,7 +26,7 @@ const { current } = Astro.props;
     <div id="involved">
       <h2>Data and imagery credits</h2>
       <p>{firmsAcknowledgement}</p>
-      <p><a href={wc}>ESA WorldCover 2021</a>, <a href={blackMarble}>NASA Black Marble</a>, <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a>, <a href="https://www.naturalearthdata.com/">Natural Earth</a> and <a href="https://celestrak.org/">CelesTrak</a>.</p>
+      <p><a data-prose-link href={wc}>ESA WorldCover 2021</a>, <a data-prose-link href={blackMarble}>NASA Black Marble</a>, <a data-prose-link href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a>, <a data-prose-link href="https://www.naturalearthdata.com/">Natural Earth</a> and <a data-prose-link href="https://celestrak.org/">CelesTrak</a>.</p>
       <nav aria-label="Credits" class="footer-links">
         <a href={pageHref("data")} aria-current={current === "data" ? "page" : undefined}>Data rights and credits</a>
         <a href={asset("licenses/illustration.txt")}>Illustration credits</a>

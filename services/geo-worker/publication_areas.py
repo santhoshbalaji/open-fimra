@@ -44,8 +44,14 @@ def place_registry(db, admin_version):
     places = {INDIA: {"name": "India"}}
     if not admin_version:
         return places
-    rows = db.execute("""
-        SELECT level, lgd_code, name, state_lgd_code
+    # Older database installations can still publish until the updated grants are applied.
+    camera = db.execute("""
+        SELECT has_function_privilege(to_regprocedure('ref_admin.place_camera(text,text,integer)'), 'EXECUTE')
+            AS enabled
+    """).fetchone()["enabled"]
+    camera_column = ", ref_admin.place_camera(source_version, level, lgd_code) AS map_bounds" if camera else ""
+    rows = db.execute(f"""
+        SELECT level, lgd_code, name, state_lgd_code{camera_column}
         FROM ref_admin.units WHERE source_version = %s
         ORDER BY level DESC, lgd_code
     """, (admin_version,))
@@ -58,6 +64,8 @@ def place_registry(db, admin_version):
             "name": name, "name_hi": None, "lgd_code": code, "slug": slug, "url": f"{base}/{slug}",
             **({"state_lgd_code": places[parent]["lgd_code"], "state_name": places[parent]["name"]} if parent else {}),
         }
+        if row.get("map_bounds"):
+            places[f"{level}/{code}"]["map_bounds"] = row["map_bounds"]
     return places
 
 

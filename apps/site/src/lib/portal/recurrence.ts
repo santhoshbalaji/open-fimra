@@ -39,6 +39,6 @@ export function showRecurrence(board: HTMLElement, areas: Areas, seasons: () => 
       }
     }
     const rows = Object.entries(coverage.satellites_by_year).sort().map(([year, satellites]) => [year, satellites.join(", ")]);
-    if (rows.length) preview.append(tableFallback("VIIRS satellites by calendar year", ["Year", "Satellites"], rows));
+    if (rows.length) preview.append(tableFallback("VIIRS satellites by calendar year", ["Year", "Satellites"], rows, "VIIRS satellites by calendar year"));
   });
 }

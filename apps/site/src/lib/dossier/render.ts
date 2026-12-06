@@ -234,7 +234,7 @@ function terrainPanel(event: EventSummary) {
     [c.elevation, terrain.elevation_m ? range(terrain.elevation_m, "m") : c.unavailableValue],
     [c.slope, terrain.slope_deg ? range(terrain.slope_deg, "°") : c.unavailableValue],
     [c.aspect, terrain.aspect_deg ? bearing(terrain.aspect_deg) : c.unavailableValue],
-  ]), element("p", c.terrainSource, "dossier-muted"), link(terrainCredit, terrainLicence),
+  ]), element("p", c.terrainSource, "dossier-muted"), Object.assign(link(terrainCredit, terrainLicence), { className: "dossier-muted" }),
   element("p", terrainNotice, "dossier-muted"));
 }
 
@@ -329,7 +329,7 @@ function history(event: EventSummary) {
   panel.id = "revision-history";
   const rows = event.dossier?.history?.map(row =>
     [formatCount(row.revision), c.revisions[row.reason] ?? c.unavailableValue, when(row.recorded_at)]);
-  if (rows?.length) panel.append(table(c.history, [c.revision, c.reason, c.recorded], rows, [0]));
+  if (rows?.length) panel.append(table(c.history, [c.revision, c.reason, c.recorded], rows, [0], { visuallyHideCaption: true }));
   else panel.append(facts([[c.revision, formatCount(event.revision)],
     [c.reason, c.revisions[event.revision_reason] ?? c.unavailableValue]]));
   return panel;
@@ -374,7 +374,7 @@ function renderDossier(root: HTMLElement, record: NonNullable<Awaited<ReturnType
   panels.append(grid, satellitePasses(event, objectUrl), extras, after, history(event));
   if (setting) after.append(setting);
   if (terrain) after.append(terrain);
-  if (!isHeat(event)) after.append(element("p", c.report, "dossier-muted"));
+  if (!isHeat(event)) context.append(element("p", c.report, "dossier-muted"));
 
   if (event.dossier?.progression?.steps?.length) {
     extras.append(progression(event));

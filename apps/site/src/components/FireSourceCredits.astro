@@ -5,8 +5,8 @@ import { pageHref } from "../lib/pages";
 ---
 <ul class="feed-credits" role="list" data-feed-credits={publication}>
   <li>{firmsAcknowledgement}</li>
-  <li><a href={noaa}>NOAA NESDIS</a> · JPSS VIIRS Enterprise Fire, NOAA Open Data Dissemination. {noaaProcessing}</li>
-  <li><a href="https://lsa-saf.eumetsat.int/en/data/products/fire-products/">EUMETSAT LSA SAF</a> · MSG-IODC FRP-PIXEL (Demonstration, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
+  <li><a data-prose-link href={noaa}>NOAA NESDIS</a> · JPSS VIIRS Enterprise Fire, NOAA Open Data Dissemination. {noaaProcessing}</li>
+  <li><a data-prose-link href="https://lsa-saf.eumetsat.int/en/data/products/fire-products/">EUMETSAT LSA SAF</a> · MSG-IODC FRP-PIXEL (Demonstration, <a data-prose-link href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
   <li><span data-sentinel-credit>{sentinelCreditFallback}</span> <a href={pageHref("data") + "#rights"}>Data licences and credits</a></li>
 </ul>
 

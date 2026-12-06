@@ -1,4 +1,5 @@
 import { statusPill } from "../../components/ui/icons";
+import { elapsed } from "../portal/panels";
 import { element } from "../portal/dom";
 import { snapshotLabel } from "../timestamps";
 
@@ -22,11 +23,8 @@ export function showPublicationTime(target: HTMLElement, asOf?: string, updatedA
   timestamp.append(when(asOf));
   target.replaceChildren(timestamp);
   if (updatedAt && Number.isFinite(Date.parse(updatedAt))) {
-    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(updatedAt)) / 60_000));
-    const age = minutes < 1 ? "just now" : new Intl.RelativeTimeFormat("en-IN", { style: "short" })
-      .format(minutes < 60 ? -minutes : -Math.floor(minutes / (minutes < 1440 ? 60 : 1440)),
-        minutes < 60 ? "minute" : minutes < 1440 ? "hour" : "day");
-    target.append(statusPill("Updated " + age, "neutral", "clock"));
+    const tone = Date.now() - Date.parse(updatedAt) > 2 * 3_600_000 ? "warn" : "ok";
+    target.prepend(statusPill("Updated " + elapsed(updatedAt), tone, "clock"));
   }
   target.hidden = false;
 }

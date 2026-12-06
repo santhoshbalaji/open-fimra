@@ -35,6 +35,13 @@ async function load(page, destination = url) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+async function checkStackedCaptions(page) {
+  const tables = page.locator('[data-stacked="key-value"] table, [data-stacked="sortable"] table');
+  assert.ok(await tables.count(), "The route has a stacked table");
+  assert.ok(await tables.evaluateAll(nodes => nodes.every(table => table.caption.offsetWidth >= table.clientWidth - 1)),
+    "Every stacked caption spans its table");
+}
+
 async function transfers(page) {
   return page.evaluate(() => {
     const resources = [
@@ -221,6 +228,10 @@ async function checkHeader(page, size, colorScheme) {
     await page.keyboard.press("Enter");
     assert.equal(await menu.getAttribute("open"), "");
     await axe(page, "Open navigation menu", ".mobile-menu");
+    await menu.getByText(/Not an official government service/).waitFor();
+    assert.equal(await menu.getByRole("link", { name: "Emergency 112" }).getAttribute("href"), "tel:112");
+    assert.ok(await menu.locator(".menu-panel a").evaluateAll(links => links.every(link => link.offsetHeight >= 48)));
+    if (captures && new URL(page.url()).pathname === new URL(url).pathname) await capturePage(page, `menu-390-${colorScheme}.png`);
   }
   for (const label of ["Overview", "Fire Map", "Places", "Season", "Data", "Methods", "For agencies"]) {
     await page.keyboard.press("Tab");
@@ -327,6 +338,7 @@ async function checkReferencePages(portalUrl, pointer) {
         if (referenceCaptures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`, referenceCaptures);
 
         if (route === "data") {
+          await page.locator("[data-snapshot-counts] [data-count-week]:visible").waitFor();
           const gis = page.getByRole("region", { name: "Add Fire Map data to GIS" });
           assert.equal(await gis.getByRole("link").getAttribute("href"), "https://data.fimra.cloud/published/ogc");
           await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -342,6 +354,7 @@ async function checkReferencePages(portalUrl, pointer) {
           assert.ok(!requests.some(request => request.method() === "HEAD" && request.url().includes(".fgb")));
           const rights = page.getByRole("table", { name: "Published source terms and credits" });
           await rights.getByText("Contains modified Copernicus Sentinel data 2025–2026.").waitFor();
+          if (viewport.width === 390) await checkStackedCaptions(page);
           const picker = page.getByRole("button", { name: "Browse daily and monthly downloads" });
           await picker.press("Enter");
           const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
@@ -377,7 +390,6 @@ async function checkReferencePages(portalUrl, pointer) {
             assert.ok(await fallback.getByRole("table").isVisible());
           }
           const masked = page.locator("[data-count-masked]");
-          await masked.scrollIntoViewIfNeeded();
           await masked.getByText("Tree-cover hotspots masked").waitFor();
           assert.equal(await masked.locator("[data-count-week]").innerText(), "4");
           assert.equal(await page.locator("#glossary dt").count(), 9);
@@ -428,11 +440,11 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       if (["state", "district", "season"].includes(name)) {
         const recurrence = page.getByRole("region", { name: "Repeat detections" });
         await recurrence.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
-        await recurrence.getByText("View data table").press("Enter");
+        await recurrence.getByText("VIIRS satellites by calendar year", { exact: true }).first().press("Enter");
         await recurrence.getByRole("table", { name: "VIIRS satellites by calendar year" })
           .getByText("NOAA-20, NOAA-21", { exact: true }).first().waitFor();
         await axe(page, `${name} recurrence with coverage open, ${colorScheme}`);
-        await recurrence.getByText("View data table").press("Enter");
+        await recurrence.getByText("VIIRS satellites by calendar year", { exact: true }).first().press("Enter");
       }
       const fallbacks = page.locator("details.chart-table");
       for (const fallback of await fallbacks.all()) {
@@ -447,6 +459,17 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
         assert.equal(await page.locator("canvas").count(), 0);
         assert.equal(await page.getByRole("link", { name: "Open Fire Map", exact: true }).getAttribute("href"), "/map/");
         assert.ok(await page.evaluate(() => !performance.getEntriesByType("resource").some(entry => /maplibre|cartography/.test(entry.name))));
+        const glossary = page.locator("#scale .surface-card").filter({ has: page.getByRole("heading", { name: "India fire season" }) });
+        await glossary.getByText("What is fire season?", { exact: false }).waitFor();
+        if (viewport.width === 1440) {
+          const overview = await page.locator(".overview-card").boundingBox();
+          const resources = await page.locator(".resource-links section").last().boundingBox();
+          assert.ok(Math.abs(overview.y + overview.height - resources.y - resources.height) < 2,
+            "Home resource cards reach the overview baseline");
+        }
+        assert.ok(await page.locator(".physical-labels text").evaluateAll(labels => labels.every(label =>
+          Math.abs(parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a - 12) < .05)));
+        assert.ok(await page.locator("[data-fire-when]").first().evaluate(node => /hotspots? · Last seen/.test(node.textContent)));
         const fire = page.getByRole("link", { name: /Fire in Demo District district/ });
         assert.equal(await fire.getAttribute("href"), "/fires/?id=" + dossierIds.large);
         assert.equal(await page.getByRole("link", { name: "Demo State", exact: true }).getAttribute("href"), "/places/demo-state-999/");
@@ -459,8 +482,18 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
         assert.equal(await page.locator("[aria-sort]").getAttribute("aria-sort"), "ascending");
         assert.match(await directory.locator("tbody tr").first().innerText(), /India/);
         await directory.getByRole("row", { name: /^Quiet and Still Territory/ }).waitFor();
+        assert.equal(await directory.locator("[data-india] .share-track").count(), 0);
+        assert.equal(await directory.locator(".share-track").evaluateAll(bars =>
+          Math.max(...bars.map(bar => parseFloat(bar.style.getPropertyValue("--share-fill"))))), 100);
+        if (viewport.width === 390) await checkStackedCaptions(page);
         await page.getByRole("switch", { name: "Only places with activity" }).press("Space");
         assert.equal(await directory.locator("tbody tr").count(), 2);
+        await page.route("**/areas/search/se-1.json", async route => {
+          await page.locator("[data-directory-loading]").waitFor();
+          assert.ok(await page.locator("[data-directory-empty]").isHidden());
+          if (captures) await capturePage(page, `directory-loading-${viewport.width}-${colorScheme}.png`);
+          await route.continue();
+        }, { times: 1 });
         await page.getByRole("searchbox", { name: "Find a state or district" }).fill("Second");
         const result = directory.getByRole("row", { name: /^Second District/ });
         await result.waitFor();
@@ -476,15 +509,8 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
         const placeName = name === "state" ? "Demo State" : "Demo District";
         const mapLink = page.getByRole("link", { name: `View ${placeName} on Fire Map` });
         await mapLink.waitFor();
-        if (name === "state") {
-          assert.equal(await mapLink.getAttribute("href"), "/map/?window=7d#bbox=76,21,79,24");
-        } else {
-          await page.waitForFunction(() => document.querySelector("[data-place-map]").href.includes("view="));
-          const destination = new URL(await mapLink.getAttribute("href"), portalUrl);
-          assert.equal(destination.hash, "#place=9999");
-          const [lon, lat, zoom] = destination.searchParams.get("view").split(",").map(Number);
-          assert.ok(lon > 75 && lon < 80 && lat > 20 && lat < 25 && zoom >= 5);
-        }
+        const bbox = name === "state" ? "76,21,79,24" : "78.3,22.36,78.52,22.54";
+        assert.equal(await mapLink.getAttribute("href"), "/map/?window=7d#bbox=" + bbox);
         const download = await page.getByRole("link", { name: `Download ${name} data` }).getAttribute("href");
         assert.equal((await page.request.get(download)).ok(), true);
         assert.equal(await page.getByRole("link", { name: /Fire in Demo District district/ }).getAttribute("href"),
@@ -510,7 +536,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
     }
   }
 
-  const earlyContext = await browser.newContext({ viewport: sizes.phone });
+  const earlyContext = await browser.newContext({ viewport: sizes.desktop });
   const early = await earlyContext.newPage();
   try {
     await early.route("**/seasons/2025/summary.json", async route => {
@@ -523,8 +549,18 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
     await early.getByRole("heading", { name: "Early season compared" }).waitFor();
     await early.locator("[data-curve-plot] rect").first().waitFor({ state: "attached" });
     await axe(early, "early-season comparison");
+    const comparison = await early.getByRole("heading", { name: "Early season compared" }).boundingBox();
+    const calendar = await early.getByRole("heading", { name: "Days with detections" }).boundingBox();
+    assert.ok(calendar.x > comparison.x && Math.abs(calendar.y - comparison.y) < 2);
+    assert.ok(await early.locator(".calendar-day").evaluateAll(days => days.every(day => day.offsetWidth <= 32)));
+    if (captures) await capturePage(early, "early-season-1440-light.png");
     await load(early, portalUrl + "places/quiet-territory-98/");
     await early.getByText("No recent tracked fires in the published listing for this state this season.").waitFor();
+    assert.ok(await early.locator("[data-tracked-source]").isHidden());
+    await early.getByRole("link", { name: "View Quiet and Still Territory on Fire Map" }).click();
+    await early.waitForURL("**/map/?window=7d#bbox=75,29,76,30");
+    await early.waitForFunction(() => /(?:29\.|30\.0).*75\.\d+° E · z[7-9]/.test(document.querySelector("[data-map-view]").textContent));
+    if (captures) await capturePage(early, "quiet-territory-map-1440-light.png");
   } finally {
     await earlyContext.close();
   }
@@ -537,6 +573,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   await input.fill("9999");
   const result = search.getByRole("option", { name: /^Demo District/ });
   await result.waitFor();
+  assert.ok(await search.getByRole("group", { name: "Places" }).isVisible());
   assert.match(await result.innerText(), /Demo State · LGD 9999/);
   await input.press("ArrowDown");
   await input.press("Enter");
@@ -556,7 +593,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
     await route.continue();
   }, { times: 1 });
   await input.fill(dossierIds.large.toLowerCase());
-  await search.getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
+  await search.getByRole("group", { name: "Fire pages" }).getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
   await input.press("ArrowDown");
   await input.press("Enter");
   await search.waitForURL(portalUrl + "fires/?id=" + dossierIds.large);
@@ -654,6 +691,11 @@ try {
             getComputedStyle(cell).overflowWrap === "normal")), `${label} keeps words intact in tables`);
         }
         await axe(page, label);
+        if (route === "agency") {
+          const still = page.getByRole("tabpanel", { name: "Control room" }).locator("[data-tour-still]");
+          assert.equal(await still.isVisible(), colorScheme === "light");
+          assert.equal(await still.locator("img").evaluate(img => getComputedStyle(img).filter), "none");
+        }
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);
           const recovery = page.getByRole("navigation", { name: "Find your way back" });
@@ -662,6 +704,16 @@ try {
           await page.getByRole("dialog").waitFor();
           await page.keyboard.press("Escape");
           await load(page, url + path);
+        }
+        if (route === "agency-integrate" && size === "phone") await checkStackedCaptions(page);
+        if (route === "terms") {
+          const emergency = page.locator("main a[href='tel:112']");
+          assert.ok(await emergency.evaluate(anchor => {
+            const punctuation = document.createRange();
+            punctuation.setStart(anchor.nextSibling, 0);
+            punctuation.setEnd(anchor.nextSibling, 1);
+            return Math.abs(anchor.getBoundingClientRect().right - punctuation.getBoundingClientRect().left) < 2;
+          }));
         }
         if (route === "terms" || route === "privacy") {
           const contents = page.getByRole("navigation", { name: "On this page" });

@@ -49,10 +49,11 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
 
   <div data-methods={publication}>
     <AtlasSection id="pass" title="How a satellite pass works">
-      <div class="pass-illustration">
-        <SatellitePass id="methods-pass" />
-        <GlossaryNote terms={["pass", "hotspot"]} />
-      </div>
+      <SurfaceCard>
+        <SatellitePass id="methods-pass">
+          <GlossaryNote terms={["pass", "hotspot"]} />
+        </SatellitePass>
+      </SurfaceCard>
     </AtlasSection>
 
     {publication && <AsyncState state="loading" description="Loading publication timestamps…" data-methods-loading />}
@@ -99,7 +100,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
           <p class="reference-note">Nominal ground footprints, drawn at one scale. Polar pixels grow towards the edge of the scan. Meteosat’s footprint here is approximate over India.</p>
           <svg class="footprints" viewBox="0 0 420 136" aria-hidden="true">
             <path d="M22 18v-4h26v4" fill="none" stroke="currentColor" />
-            <text x="52" y="18" fill="currentColor">1 km</text>
+            <text class="chart-axis" x="52" y="18" fill="currentColor">1 km</text>
             {footprints.map(({ sensor, x, width, height }) =>
               <rect data-footprint={sensor} x={x - width / 2} y={72 - height / 2} {width} {height}
                 fill={sensorColour(sensor)} fill-opacity=".15" stroke={sensorColour(sensor)} stroke-width="1.5"
@@ -127,7 +128,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
               <span class:list={{ trees: tree }}></span>)}</div>
             <figcaption><strong class="numeric">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
           </figure>
-          <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
+          <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link data-prose-link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
           <GlossaryNote terms={["tree"]} />
         </SurfaceCard>
         <SurfaceCard as="div" class="rule-card">
@@ -191,7 +192,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
     {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
       <SurfaceCard as="div" class="rule-card">
         <p>The outlook uses NOAA CPC’s 0.5° GEFS ensemble mean for the Canadian Fire Weather Index (FWI). It displays the first three lead days to focus on short-range conditions. We select cells whose centres fall inside the country view mask and show their full footprints on the map.</p>
-        <p>We use the <Link href="https://gwis.jrc.ec.europa.eu/about-gwis/technical-background/fire-danger-forecast">GWIS global FWI classes</Link>. In order, the class breaks are 11.2, 21.3, 38, 50 and above 70. The fixed classes describe modeled fire weather and fuel dryness.</p>
+        <p>We use the <Link data-prose-link href="https://gwis.jrc.ec.europa.eu/about-gwis/technical-background/fire-danger-forecast">GWIS global FWI classes</Link>. In order, the class breaks are 11.2, 21.3, 38, 50 and above 70. The fixed classes describe modeled fire weather and fuel dryness.</p>
         <p>State and district means weight each cell by its overlapping area. Class shares use the part of the region with model values. Coverage is reported separately, and missing readings are left blank. Run time and valid dates are shown in IST. The outlook expires 60 hours after the model run.</p>
         <p><Link href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook</Link> · <Link href={pageHref("data") + "#fire-weather-outlook"}>Outlook files and credits</Link></p>
       </SurfaceCard>
@@ -200,6 +201,8 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
 </AtlasPage>
 
 <script>
+  import { keepAxisTextSize } from "../components/ui/chart-axis";
+  document.querySelectorAll<SVGSVGElement>(".footprints").forEach(keepAxisTextSize);
   import { loadMethods } from "../lib/portal/methods";
   const panel = document.querySelector<HTMLElement>("[data-methods]");
   if (panel?.dataset.methods) void loadMethods(panel, panel.dataset.methods);
@@ -262,7 +265,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
   .limits { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); }
   .limits dt { font-weight: 650; margin-block-end: var(--space-4); }
   .limits dd { margin: 0; }
-  .pass-illustration { max-inline-size: 43rem; }
+  .footprints text { font-size: calc(12px / var(--chart-scale, 1)); }
   .rule-card p, .reference-note { max-inline-size: 62ch; }
   [data-methods-loading], [data-methods-error] { margin-block-end: var(--space-16); max-inline-size: 62ch; }
   @media (width < 900px) {

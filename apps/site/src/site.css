@@ -39,6 +39,7 @@ body { margin: 0; min-block-size: 100svh; display: flex; flex-direction: column;
 body > main { flex: 1 0 auto; min-inline-size: 0; }
 a[href], button, select, summary { min-inline-size: var(--site-touch); min-block-size: var(--site-touch); }
 a[href] { display: inline-flex; align-items: center; max-inline-size: 100%; }
+a[href][data-prose-link] { display: inline; min-inline-size: 0; min-block-size: 0; }
 summary { align-content: center; }
 :lang(hi) :is(button, select, summary, a) { letter-spacing: normal; line-height: var(--type-devanagari-line-height); }
 p, h1, h2, h3, nav a, .atlas-prose li, pre { overflow-wrap: anywhere; }

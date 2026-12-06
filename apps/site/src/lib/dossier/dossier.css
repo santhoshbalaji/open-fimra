@@ -64,6 +64,7 @@
 [data-dossier] h3 { font-size: var(--type-control-size); }
 [data-dossier] .surface-card > * + * { margin-block-start: var(--space-8); }
 [data-dossier] :is(p, dd) { max-inline-size: 62ch; }
+#revision-history th { white-space: nowrap; }
 .dossier-muted, .dossier-facts dt { color: var(--site-secondary); font-size: var(--type-meta-size); }
 .dossier-facts { margin-block: var(--space-8); }
 .dossier-facts > div {

@@ -42,6 +42,8 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
     const search = content.querySelector<HTMLInputElement>("#directory-filter")!;
     const toggle = content.querySelector<HTMLInputElement>("[name=directory-active]")!;
     const message = content.querySelector<HTMLElement>("[data-directory-message]")!;
+    const loading = content.querySelector<HTMLElement>("[data-directory-loading]")!;
+    const error = content.querySelector<HTMLElement>("[data-directory-error]")!;
     const empty = content.querySelector<HTMLElement>("[data-directory-empty]")!;
     const results = content.querySelector<HTMLElement>("[data-directory-results]")!;
     const headers = labels.map(label => {
@@ -58,7 +60,7 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
     let ascending = false;
     let selected = records;
     let request = 0;
-    function cells({ place, counts, india }: RecordRow) {
+    function cells({ place, counts, india }: RecordRow, largestCount: number) {
       const name = link(displayPlace(place.name), india ? pageHref("home") : placeHref(place));
       if (place.state_name && !state) name.append(element("small", displayPlace(place.state_name)));
       const share = element("span", "", "directory-share");
@@ -66,10 +68,12 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
       if (counts[1] !== undefined && total !== undefined && total > 0) {
         const value = counts[1] / total;
         share.textContent = pct.format(value);
-        const bar = element("span", "", "share-track");
-        bar.setAttribute("aria-hidden", "true");
-        bar.style.setProperty("--share-fill", `${Math.min(100, 100 * value)}%`);
-        share.prepend(bar);
+        if (!india && largestCount > 0) {
+          const bar = element("span", "", "share-track");
+          bar.setAttribute("aria-hidden", "true");
+          bar.style.setProperty("--share-fill", `${100 * counts[1] / largestCount}%`);
+          share.prepend(bar);
+        }
       } else share.textContent = "—";
       return [name, ...counts.map(count => count === undefined ? "—" : formatCount(count)), share];
     }
@@ -86,40 +90,51 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
         if (one === undefined || two === undefined) return Number(one === undefined) - Number(two === undefined) || names;
         return (ascending ? one - two : two - one) || names;
       });
-      fillTableRows(body, [summary, ...rows].map(cells), numeric, options);
+      const largestCount = Math.max(0, ...selected.map(row => row.counts[1] ?? 0));
+      fillTableRows(body, [summary, ...rows].map(row => cells(row, largestCount)), numeric, options);
       body.rows[0].dataset.india = "";
-      empty.hidden = rows.length > 0;
+      empty.hidden = !loading.hidden || !error.hidden || rows.length > 0;
     }
     async function update() {
       const revision = ++request;
       const terms = words(search.value);
       selected = terms.length ? records.filter(({ place }) => matches(place, terms)) : records;
+      const first = state ? undefined : terms.find(term => term.length >= 2 || /^\d$/.test(term));
       message.textContent = "";
+      error.hidden = true;
+      loading.hidden = !first;
       render();
-      const first = terms.find(term => term.length >= 2 || /^\d$/.test(term));
       if (state) return;
       if (!first) {
         if (terms.length) message.textContent = "Enter at least two letters to search district names.";
         return;
       }
-      message.textContent = "Searching districts…";
       try {
         const places = (await areas.shard(first.slice(0, 2))).filter(place => place.state_lgd_code && areaPath(place) && matches(place, terms));
         const found = await collect(places, async place => ({ place, counts: countsFor(await areas.summary(place).catch(() => null)) }));
         if (revision !== request) return;
         selected = [...selected, ...found];
-        render();
         message.textContent = `${found.length} matching ${found.length === 1 ? "district" : "districts"}.`;
       } catch {
-        if (revision === request) message.textContent = "Couldn’t search districts. Edit the search to try again.";
+        if (revision === request) error.hidden = false;
+      } finally {
+        if (revision === request) {
+          loading.hidden = true;
+          render();
+        }
       }
     }
     let timer: ReturnType<typeof setTimeout>;
     search.addEventListener("input", () => {
       clearTimeout(timer);
       request++;
+      empty.hidden = true;
+      error.hidden = true;
+      message.textContent = "";
+      loading.hidden = state !== undefined || !words(search.value).some(term => term.length >= 2 || /^\d$/.test(term));
       timer = setTimeout(() => void update(), 160);
     });
+    error.querySelector("button")!.addEventListener("click", () => void update());
     toggle.addEventListener("change", render);
     headers.forEach((button, index) => button.addEventListener("click", () => {
       ascending = index === column ? !ascending : index === 0;

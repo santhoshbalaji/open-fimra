@@ -97,13 +97,13 @@
 .data-table[data-stacked="key-value"] th[scope=row] { inline-size: 30%; }
 .data-table[data-stacked="key-value"] :is(a, code) { overflow-wrap: anywhere; white-space: normal; }
 @media (width < 640px) {
-  .data-table[data-stacked="key-value"] :is(table, tbody, tbody tr, tbody th, tbody td) { display: block; }
+  .data-table[data-stacked="key-value"] :is(table, caption, tbody, tbody tr, tbody th, tbody td) { display: block; }
   .data-table[data-stacked="key-value"] thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .data-table[data-stacked="key-value"] :is(th[scope=row], td) { inline-size: auto; text-align: start; border: 0; }
   .data-table[data-stacked="key-value"] th[scope=row] { font-weight: var(--type-ui-title-weight); }
   .data-table[data-stacked="key-value"] tbody td { padding-block-start: 0; }
   .data-table[data-stacked="key-value"] tbody tr + tr { border-block-start: var(--site-rule) solid var(--site-divider); }
-  .data-table[data-stacked="sortable"] :is(table, thead, tbody) { display: block; }
+  .data-table[data-stacked="sortable"] :is(table, caption, thead, tbody) { display: block; }
   .data-table[data-stacked="sortable"] :is(thead, tbody) tr { display: grid; }
   .data-table[data-stacked="sortable"] thead tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .data-table[data-stacked="sortable"] tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); border-block-end: var(--site-rule) solid var(--site-divider); }

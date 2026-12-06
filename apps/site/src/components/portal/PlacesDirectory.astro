@@ -22,6 +22,8 @@ import { publication } from "../../lib/fire-map/config";
       </div>
       <p class="chart-note">Activity means at least one tree-cover hotspot in any period shown.</p>
       <p class="chart-note" data-directory-message role="status"></p>
+      <AsyncState state="loading" hidden data-directory-loading description="Searching districts…" />
+      <AsyncState state="error" hidden data-directory-error description="Couldn’t search districts." />
       <div data-directory-results></div>
       <AsyncState state="empty" hidden data-directory-empty description="No places match. Try a different name, LGD code or activity setting." />
       <p class="chart-note">Place names and codes come from the Local Government Directory. Counts depend on area, tree cover and satellite coverage. A single fire can produce several hotspots.</p>
@@ -42,7 +44,7 @@ import { publication } from "../../lib/fire-map/config";
   [data-directory-results] :global(.directory-share) { display: grid; grid-template-columns: minmax(var(--space-16), 1fr) auto; gap: var(--space-8); align-items: center; }
   [data-directory-results] :global(.share-track) { border-radius: var(--radius-pill); block-size: var(--space-8); background: var(--site-subtle); overflow: hidden; }
   [data-directory-results] :global(.share-track::before) { content: ""; display: block; inline-size: var(--share-fill, 0%); block-size: 100%; background: var(--site-accent); border-radius: inherit; }
-  [data-directory-results] :global([data-india] .share-track) { background: var(--site-surface); }
+  [data-directory-results] :global([data-india] .directory-share) { display: block; }
   @media (width < 640px) {
     .directory-controls { grid-template-columns: minmax(0, 1fr); }
     [data-directory-results] :global(.directory-sort) { display: block; font-size: var(--type-meta-size); width: 100%; }

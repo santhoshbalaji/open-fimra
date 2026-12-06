@@ -56,7 +56,7 @@ function locator(bounds: Bounds) {
   const longitude = (west + east) / 2;
   const latitude = (south + north) / 2;
   const width = 620, height = 350;
-  const span = Math.max(.46, (east - west) * 1.7, (mercator(north) - mercator(south)) * (width / height) * 1.7);
+  const span = Math.max(.28, (east - west) * 1.7, (mercator(north) - mercator(south)) * (width / height) * 1.7);
   const scale = width / span;
   const project = (lon: number, lat: number) =>
     [width / 2 + (lon - longitude) * scale, height / 2 - (mercator(lat) - mercator(latitude)) * scale] as const;
