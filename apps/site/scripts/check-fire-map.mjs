@@ -560,18 +560,20 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
 
-    mode = "objects";
-    await buildRootSite(dist, dataUrl, "", "1");
+    const offDist = join(root, "without-ground-reports");
+    await buildRootSite(offDist, "/published/", "", "1");
+    const offSite = await serveDist({ base: "/", directory: offDist, published: () => addressed });
     const off = await browser.newPage();
     try {
       const requests = [];
       off.on("request", request => requests.push(request.url()));
-      await off.goto(url + "fires/?id=" + dossierIds.large);
+      await off.goto(offSite.url + "fires/?id=" + dossierIds.large);
       await off.getByRole("heading", { level: 1, name: new RegExp(dossierIds.large) }).waitFor();
       assert.equal(await off.locator(".dossier-ground").count(), 0);
       assert.ok(!requests.some(path => path.endsWith("-ground-reports.json")));
     } finally {
       await off.close();
+      await new Promise(resolve => offSite.server.close(resolve));
     }
   } finally {
     await Promise.all([site, data].filter(Boolean).map(({ server }) => new Promise(resolve => server.close(resolve))));
