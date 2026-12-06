@@ -10,6 +10,7 @@
     "lint": "node ../web/scripts/theme.mjs --check && node --test ../web/scripts/theme.test.mjs",
     "preview": "astro preview",
     "test:browser": "node scripts/check-browser.mjs",
+    "test:briefs": "node scripts/check-briefs.mjs",
     "test": "node --experimental-strip-types --test scripts/publication.test.mjs"
   },
   "dependencies": {

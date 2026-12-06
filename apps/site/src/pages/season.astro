@@ -1,6 +1,7 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
-import { publication, recurrenceEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, publication, recurrenceEnabled } from "../lib/fire-map/config";
+import { pageHref } from "../lib/pages";
 import Recurrence from "../components/portal/Recurrence.astro";
 import "../lib/portal/portal.css";
 
@@ -11,6 +12,7 @@ const description = "Compare India's fire seasons using archived VIIRS tree-cove
     <header class="portal-heading">
       <h1>India fire seasons</h1>
       <p class="lede">Compare VIIRS tree-cover hotspots. The fire season runs from November through June in IST.</p>
+      {briefsEnabled && <p><a href={pageHref("briefs")}>Browse weekly and seasonal fire briefs</a></p>}
       <p class="portal-cutoff" hidden>Data as of <time data-place-time></time></p>
     </header>
     <p class="portal-status" role="status" data-season-status>Published season data is unavailable.</p>

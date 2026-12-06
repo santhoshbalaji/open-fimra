@@ -8,7 +8,7 @@ import SpecTable from "../../components/ui/SpecTable.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy } from "../../lib/credits";
-import { outlookEnabled, publication } from "../../lib/fire-map/config";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
@@ -107,6 +107,11 @@ const fields: [string[], string][] = [
     </SpecTable>
   </AtlasSection>
 
+  {briefsEnabled && <AtlasSection id="fire-briefs" title="Fire brief files">
+    <p>The publication pointer’s <code>briefs</code> index lists weekly and seasonal JSON objects by period. Each period contains the national brief, archive coverage and links to state files with counts keyed by state and district LGD codes. An absent area row represents zero recorded detections and zero published fires in that brief.</p>
+    {recurrenceEnabled && <p>When published, the repeated-detection JSON lists the seasons used and district names, LGD codes and counts. Qualifying cells carry <code>repeated_seasons</code> in the existing recurrence tiles.</p>}
+    <p><Link href={pageHref("briefs")}>Open the briefs and their JSON files</Link> · <Link href="#rights">Rights and credits</Link></p>
+  </AtlasSection>}
   {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
     <p class="reference-note">The publication’s <code>outlook</code> index links to one PMTiles grid per valid day. Each cell carries a dimensionless Fire Weather Index value and class. Regional JSON summaries carry the state or district name, LGD code, area-weighted mean, class shares and coverage.</p>
     <p>The index records the model run, issue, retrieval and valid times in UTC. Keep the source credit with reused grids and summaries. <Link href="#rights">Rights and credits</Link> · <Link href={pageHref("methods") + "#fire-weather-outlook"}>Outlook method</Link></p>

@@ -23,6 +23,7 @@ export interface Snapshot {
   state_directory?: string;
   downloads?: string;
   recurrence?: string;
+  briefs?: string;
   outlook?: string;
   recurrence_tiles?: string;
   daily_points?: Record<string, string>;
@@ -86,6 +87,7 @@ export interface RecurrenceIndex {
   };
   india: RecurrenceTotals;
   tiles: string | null;
+  priority_seasons?: number[];
 }
 
 export function recurrenceYears({ first_year, last_year }: RecurrenceIndex["coverage"]) {
@@ -233,6 +235,11 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }, 1);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
+        object<T>(path: string, name: string) {
+          if (!addressed) throw new Error("Publication objects are unavailable");
+          const href = asset(path, name);
+          return { href, read: () => json<T>(href) };
+        },
         stateDirectory<T>() {
           const path = snapshot.state_directory;
           if (!path) return null;

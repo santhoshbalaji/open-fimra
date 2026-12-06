@@ -1,0 +1,30 @@
+.briefs { padding-block: var(--space-24) var(--space-48); }
+.briefs h1 { margin-block: var(--space-16); }
+.briefs section { margin-block: var(--space-24); }
+.briefs h2 { margin-block-end: var(--space-8); }
+.brief-controls, .brief-counts { display: flex; flex-wrap: wrap; gap: var(--space-16); }
+.brief-counts { gap: var(--space-32); }
+.brief-counts dd { margin: 0; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.brief-controls { align-items: center; }
+.brief-controls a, .brief-controls button, .brief-controls select { min-block-size: var(--site-touch); }
+.brief-controls a { display: inline-flex; align-items: center; }
+.brief-controls select { max-inline-size: 100%; }
+.brief-date { color: var(--site-secondary); }
+.brief-links { display: grid; gap: var(--space-8); list-style: none; padding: 0; }
+.brief-week-links { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
+.briefs th, .briefs td { font-variant-numeric: tabular-nums; }
+
+@media print {
+  @page { margin: 14mm; }
+  :root:has(.briefs) { color-scheme: light; }
+  body:has(.briefs) { background: white; color: black; }
+  body:has(.briefs) > :is(header, footer, .skip-link),
+  .briefs :is(.brief-controls, .brief-navigation) { display: none !important; }
+  .briefs { inline-size: 100%; max-inline-size: none; margin: 0; padding: 0; color: black; }
+  .briefs :is(a, .brief-date, caption, th, td) { color: black; }
+  .briefs table { background: white; inline-size: 100%; }
+  .briefs .portal-table { overflow: visible; }
+  .briefs :is(h1, h2) { break-after: avoid; }
+  .briefs :is(tr, li, .brief-counts) { break-inside: avoid; }
+  .briefs thead { display: table-header-group; }
+}

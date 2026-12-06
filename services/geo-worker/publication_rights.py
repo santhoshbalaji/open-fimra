@@ -237,7 +237,7 @@ def download_readme(sentinel_years, admin_version=None):
 
 
 def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False,
-           outlook_source=None):
+           outlook_source=None, briefs=False, priority=False):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -276,6 +276,10 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
         register["datasets"]["recurrence_districts"] = archive + (
             [item["id"] for item in ADMIN_SOURCES] if admin_version else []
         )
+        if priority:
+            register["datasets"]["repeated_detections"] = register["datasets"]["recurrence_districts"]
+    if briefs:
+        register["datasets"]["briefs"] = sorted(set(point_sources) | set(event_sources or ()))
     if outlook_source:
         upstream.append(outlook_source)
         sources = [outlook_source["id"], "natural_earth"]
