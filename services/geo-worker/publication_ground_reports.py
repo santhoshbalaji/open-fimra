@@ -163,7 +163,7 @@ def fetch(url, *, timeout=FETCH_SECONDS):
             ["curl", "-q", "--silent", "--fail", "--globoff", "--proto", "=https", "--noproxy", "*",
              "--max-redirs", "0", "--max-time", f"{remaining:.3f}",
              "--max-filesize", str(MAX_FEED_BYTES), "--resolve", f"{host}:443:{address}",
-             "--write-out", "%{http_code}", "--url", url],
+             "--header", "Cache-Control: no-cache", "--write-out", "%{http_code}", "--url", url],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=remaining,
             check=False,
         )

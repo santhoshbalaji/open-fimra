@@ -119,6 +119,9 @@ class GroundReportFeedTests(unittest.TestCase):
                 pass
 
             def do_GET(self):
+                if self.headers.get("Cache-Control") != "no-cache":
+                    self.send_error(400)
+                    return
                 if self.path == "/slow":
                     time.sleep(1)
                     return

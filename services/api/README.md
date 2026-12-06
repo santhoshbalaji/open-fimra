@@ -1570,7 +1570,8 @@ fimra public-outcomes -issuer example-agency -key /private/outcome-signing.key \
 
 Run the second command in the agency profile with the agency database
 configuration. Serve only the generated JSON on an installation-controlled
-HTTPS URL. The command replaces the file atomically. Schedule it at least
+HTTPS URL with `Cache-Control: no-cache` so the publisher can see retractions
+as soon as a new snapshot is available. The command replaces the file atomically. Schedule it at least
 daily and run it immediately after a correction, retraction or opt-out.
 Snapshot sequences increase across exports, including across key rotations.
 Each snapshot replaces the installation's entire previous snapshot. The feed
