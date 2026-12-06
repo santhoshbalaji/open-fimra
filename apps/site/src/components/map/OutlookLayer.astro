@@ -1,0 +1,44 @@
+---
+import { outlookClasses, outlookColours, outlookRanges } from "../../lib/fire-map/outlook";
+---
+<label><input type="checkbox" data-outlook-toggle />Fire weather outlook</label>
+<div class="outlook-panel" data-outlook-panel hidden>
+  <p class="map-meta" role="status" data-outlook-status>Loading outlook.</p>
+  <div data-outlook-facts hidden>
+    <label>Valid date (IST) <select></select></label>
+    <ul class="outlook-key" aria-label="Fire Weather Index classes" role="list">
+      {outlookClasses.map((label, i) => <li>
+        <span aria-hidden="true" style={`--swatch:${outlookColours[i]}`}></span>
+        <span>{label} <small>{outlookRanges[i]}</small></span>
+      </li>)}
+    </ul>
+    <p class="map-meta"><a data-outlook-credit></a> <a data-outlook-terms></a></p>
+  </div>
+  <p class="map-meta">Forecast weather and fuel dryness can help indicate how readily a vegetation fire could spread and how intense it could become if one starts. Forecasts can change, and conditions vary within each grid cell.</p>
+  <p class="map-meta">Open FIMRA Fire Map is an independent site. This model-based outlook is for general information. Fire detections have their own map layer. For official information and safety instructions, consult your state department,
+    <a href="https://vanagniportal.fsiforestfire.gov.in/">FSI Van Agni</a>,
+    <a href="https://mausam.imd.gov.in/">India Meteorological Department</a> or
+    <a href="https://sachet.ndma.gov.in/About">NDMA’s SACHET portal</a>.
+  </p>
+</div>
+<style>
+  .outlook-panel { margin-block: var(--space-4) var(--space-12); }
+  .outlook-panel label { flex-wrap: wrap; }
+  .outlook-key {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+    list-style: none;
+    gap: var(--space-4);
+    font-size: var(--type-meta-size);
+  }
+  .outlook-key li { display: flex; gap: var(--space-4); align-items: baseline; }
+  .outlook-key span[aria-hidden] {
+    display: inline-block;
+    flex: 0 0 0.8em;
+    height: 0.8em;
+    border: 1px solid currentColor;
+    background: var(--swatch);
+  }
+  .outlook-key small { display: block; font-variant-numeric: tabular-nums; }
+</style>

@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, Point } from "geojson";
 import type { Confidence } from "../map-symbols";
 import { csvParse } from "d3-dsv";
+import type { AvailableOutlook } from "./outlook";
 
 export const publicSources = { firms: "firms", noaa_nodd: "noaa", cdse: "sentinel3", lsasaf: "meteosat" } as const;
 export type Source = keyof typeof publicSources;
@@ -22,6 +23,7 @@ export interface Snapshot {
   state_directory?: string;
   downloads?: string;
   recurrence?: string;
+  outlook?: string;
   recurrence_tiles?: string;
   daily_points?: Record<string, string>;
   points_24h: string;
@@ -218,6 +220,17 @@ export function openPublication(setting: string, page: string, request = fetch) 
           },
         };
       }, 1);
+      const readOutlook = memoize(async (href: string) => {
+        const index = await json<AvailableOutlook | { schema_version: number; status: "unavailable" }>(href);
+        if (index.schema_version !== 1 || index.status !== "available") return null;
+        if (!Number.isFinite(Date.parse(index.expires_at)) || !Number.isFinite(Date.parse(index.model_run_at)) ||
+            !Number.isFinite(index.grid_degrees) || index.grid_degrees <= 0 || index.class_names?.length !== 6 ||
+            index.days?.length !== 3) throw new Error("Invalid outlook index");
+        return { ...index, days: index.days.map(day => {
+          if (!Number.isFinite(Date.parse(day.valid_at))) throw new Error("Invalid outlook day");
+          return { ...day, tiles: asset(day.tiles, `fwi-${day.valid_at.slice(0, 10)}.pmtiles`) };
+        }) };
+      }, 1);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
         stateDirectory<T>() {
@@ -240,6 +253,16 @@ export function openPublication(setting: string, page: string, request = fetch) 
             try { urls[layer] = url(path); } catch { /* Skip invalid optional archives. */ }
           }
           return urls;
+        },
+        async outlook() {
+          if (!addressed || !snapshot.outlook) return null;
+          return readOutlook(asset(snapshot.outlook, "outlook/index.json"));
+        },
+        async outlookSummary<T>(name: string) {
+          if (!addressed || !snapshot.areas || !/^areas\/(state|district)\/\d+\/outlook\.json$/.test(name)) {
+            throw new Error("Invalid outlook area");
+          }
+          return json<T>(await areaHref(name, await readAreaIndex(asset(snapshot.areas, "areas/index.json"))));
         },
         async recurrence() {
           const path = snapshot.recurrence;

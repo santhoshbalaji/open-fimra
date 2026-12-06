@@ -21,6 +21,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from admin_assignment import admin_archive_version
+from fire_weather_outlook import CPC_ID, source_id
 from publication_area_cache import ARCHIVE_START, refreshed_cache
 from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, AreaFiles, place_registry, write_areas
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
@@ -37,8 +38,10 @@ from publication_formats import (
     monthly,
 )
 from publication_objects import ObjectStore, Retirement, snapshot_file
+from publication_mask import natural_earth_mask
 from publication_ogc import DEFAULT_URL as OGC_URL, LAYOUT as OGC_LAYOUT, promote_ogc, prune_bundles, publication_url, write_ogc
-from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
+from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outlook
+from publication_rights import MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
     stationary_roots, write_recurrence,
@@ -52,8 +55,6 @@ from publication_rows import (
     settings,
     utc_text,
 )
-from shapely import prepare
-from shapely.geometry import shape
 
 # Bump when changing cached formats or publication selection.
 SCHEMA_VERSION = 4
@@ -69,18 +70,6 @@ def publisher_lock(root):
     with (root / ".publisher.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
-
-
-def natural_earth_mask(path):
-    if sha256(path) != MASK_SHA256:
-        raise ValueError("Country mask checksum differs from the pinned Natural Earth release")
-    features = read_json(path)["features"]
-    geometry, = (feature["geometry"] for feature in features if feature["properties"]["ADM0_A3"] == "IND")
-    mask = shape(geometry)
-    if not mask.is_valid or mask.is_empty or mask.geom_type not in {"Polygon", "MultiPolygon"}:
-        raise ValueError("Invalid polygon in the country mask")
-    prepare(mask)
-    return mask
 
 
 def month_before(day, count):
@@ -345,7 +334,8 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
-            events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE, ogc_url=None):
+            events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
+            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
     with publisher_lock(root), db.transaction(), ExitStack() as stack:
@@ -434,8 +424,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
             feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle)
+        outlook_status, outlook_record = (outlook_at(outlook_cache, outlook_source, cutoff)
+                                          if outlook_cache is not None else (None, None))
+        if outlook_status:
+            state_data["outlook_inputs"] = digest([outlook_status, outlook_record, admin_version, places])
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
-                                 publication_year=cutoff.year)
+                                 publication_year=cutoff.year,
+                                 outlook_source=outlook_status.get("attribution") if outlook_status else None)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
@@ -504,6 +499,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     work, db, recurrence, archive, stationary, places, threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version,
                 )
+                if outlook_status:
+                    write_outlook(output, scratch, state.get("outlook_inputs") == state_data["outlook_inputs"],
+                                  db, admin_version, places, mask, outlook_status, outlook_record)
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -543,6 +541,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                              for day in map(str, recent_days) if f"daily/{day}/points.csv" in files},
             "map_budget": manifest["map_budget"],
         }
+        if OUTLOOK_INDEX in files:
+            pointer["outlook"] = files[OUTLOOK_INDEX]["path"]
         if RECURRENCE_TILES in files:
             pointer["recurrence_tiles"] = files[RECURRENCE_TILES]["path"]
         if event_pointer is not None:
@@ -650,6 +650,10 @@ def main():
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
     marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
 
+    outlook_cache, outlook_source = None, CPC_ID
+    if os.environ.get("FIMRA_FIRE_WEATHER_OUTLOOK") == "1":
+        outlook_source = source_id(os.environ.get("FIMRA_OUTLOOK_SOURCE", "cpc"))
+        outlook_cache = Path(os.environ["FIMRA_OUTLOOK_CACHE"])
     crop_options = None
     if publish_events and os.environ.get("FIMRA_FIRE_IMAGERY_CROPS", "0") == "1":
         crop_options = (
@@ -672,7 +676,8 @@ def main():
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
                                   enabled_sources=enabled_sources, admin_source_version=admin_source_version,
                                   publish_events=publish_events, crop_options=crop_options,
-                                  events_per_cycle=events_per_cycle, event_scope=event_scope, ogc_url=ogc_url)
+                                  events_per_cycle=events_per_cycle, event_scope=event_scope,
+                                  outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])

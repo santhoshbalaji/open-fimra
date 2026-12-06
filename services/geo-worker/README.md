@@ -2107,3 +2107,68 @@ published link has expired. If a budget is lowered below retained usage, new
 writes pause until space is available. Band windows exist in memory during processing. Publisher logs and
 `$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and
 the count of D2-eligible large fires by first-seen year.
+
+## Fire weather outlook
+
+The public outlook requires both `FIMRA_FIRE_WEATHER_OUTLOOK=1` on the public
+data host and a site built with `PUBLIC_FIRE_WEATHER_OUTLOOK=1`. Keep both off
+until the public wording review is complete. This slice uses a private Compose
+volume and has no database migration.
+
+Use the existing public administrative reference and dedicated publisher role.
+Set `FIMRA_ADMIN_SOURCE_VERSION` to the ready version used by the place pages
+to generate the regional summaries. With `FIMRA_OUTLOOK_SOURCE=cpc` and `FIMRA_FIRE_WEATHER_OUTLOOK=1` in the host's
+private environment file, run from the deployment checkout.
+
+```sh
+public_compose() {
+  docker compose -p open-fimra-public --env-file .env.public \
+    -f deploy/compose/compose.public.yml -f deploy/compose/compose.public-data.yml \
+    --profile outlook --profile publishing "$@"
+}
+public_compose exec -T public-db psql -X -U fimra_public -d fimra_public \
+  -v ON_ERROR_STOP=1 < deploy/compose/public/outlook-publisher-grants.sql
+public_compose build public-fire-outlook public-publisher
+public_compose up -d --no-deps --force-recreate public-fire-outlook public-publisher
+```
+
+Check `latest.json` and its `outlook` index on the data host. Verify that the
+run, issue time, retrieval time and valid dates are plausible, that the tile
+and regional objects load and that the rights register credits CPC’s data.
+Then set the repository variable `FIRE_WEATHER_OUTLOOK=1` and run the Public
+site workflow on `main`. To disable publication, turn off the host flag,
+recreate the publisher, stop the fetch job, and clear the site variable and
+rebuild. Previously issued immutable objects follow normal retention and
+cache expiry.
+
+The fetcher checks CPC’s catalogue hourly. It retries transport failures with
+backoff and leaves the last successful private record in place on failure.
+Each new run can use up to 112 MiB of download and scratch space. It reads
+only the three shortest leads and the grid window intersecting the country
+view. The first three lead days focus the display on short-range conditions
+and limit size despite the upstream 16-day horizon. The model usually arrives
+roughly a day after its run. Publication stops serving it as current 60 hours
+after the model run, allowing for the next daily cycle and a modest delay.
+The site removes past valid dates in IST and also checks that deadline when
+viewing an older publication.
+
+Cells are selected by centre against the pinned country view mask. Tiles
+show whole cells and carry numeric FWI and the [GWIS global classes](
+https://gwis.jrc.ec.europa.eu/about-gwis/technical-background/fire-danger-forecast).
+State and district summaries use the overlap between each selected model
+cell and the masked region in an equal-area projection. The mean and class
+shares use covered area with valid FWI as the denominator. Coverage reports
+that area as a share of the entire masked region. These are whole-area
+statistics. The territorial mask and administrative geometry stay on the
+server.
+
+For a later GWIS switch, confirm live-layer caching and republication terms
+and obtain a reliable provider model run and issue timestamp from JRC. The
+tested numeric TIFF parser is ready for a GWIS `OutlookSource` adapter. Wire
+`latest` to the run metadata and fetch `ecmwf.fwi` by valid date using WMS
+`GetMap` and `TIME`, with the same window and native resolution across all
+three TIFFs. Register the reviewed GWIS source terms, licence link and
+modified Copernicus credit for the model run year. Validate the format and
+wording in staging before setting `FIMRA_OUTLOOK_SOURCE=gwis` and restarting
+the fetcher and publisher together. In the current build, the fetch job rejects
+that setting and the publisher reports the outlook as unavailable.

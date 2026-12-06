@@ -4,4 +4,5 @@ const legacy = import.meta.env.PUBLIC_FIMRA_PUBLISH_URL;
 export const publication = configured ?? legacy ?? (import.meta.env.BASE_URL === "/" ? "/published/" : "");
 export const dossierPublication = configured?.trim() || legacy?.trim() || "https://data.fimra.cloud/published/";
 export const mapHost = import.meta.env.PUBLIC_FIRE_MAP_HOST_URL;
+export const outlookEnabled = import.meta.env.PUBLIC_FIRE_WEATHER_OUTLOOK === "1";
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";

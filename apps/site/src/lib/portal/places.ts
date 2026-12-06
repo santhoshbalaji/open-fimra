@@ -1,3 +1,4 @@
+import { outlookEnabled } from "../fire-map/config";
 import { formatCount, formatMeasurement } from "../numbers";
 import { pageHref } from "../pages";
 import { stateNames } from "../place-search";
@@ -281,6 +282,8 @@ export async function placeBoard(board: HTMLElement, endpoint: string) {
       }
       const { place, state } = found;
       showPlaceHeader(board, place, state);
+      const outlook = outlookEnabled ? board.querySelector<HTMLElement>("[data-regional-outlook]") : null;
+      if (outlook) void import("./outlook-summary").then(({ showRegionalOutlook }) => showRegionalOutlook(outlook, areas, place));
       const summary = await areas.summary(place);
       const kpis = element("div", "", "kpi-grid");
       kpis.append(...periods.map(([key, label]) => kpi(label + " · Tree-cover hotspots", summary.periods[key].map_detections)),

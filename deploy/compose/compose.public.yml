@@ -218,6 +218,31 @@ services:
       - /tmp:size=32m
     restart: unless-stopped
 
+  public-fire-outlook:
+    init: true
+    profiles: [outlook]
+    build: *public-geo-build
+    environment:
+      FIMRA_FIRE_WEATHER_OUTLOOK: ${FIMRA_FIRE_WEATHER_OUTLOOK:-0}
+      FIMRA_OUTLOOK_SOURCE: ${FIMRA_OUTLOOK_SOURCE:-cpc}
+      FIMRA_OUTLOOK_CACHE: /outlook-cache
+      FIMRA_PUBLISH_MASK: /country-mask.geojson
+    volumes:
+      - public-outlook-cache:/outlook-cache
+      - type: bind
+        source: ${FIMRA_PUBLISH_MASK:-/srv/fire-map/country-mask.geojson}
+        target: /country-mask.geojson
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["python", "fire_weather_outlook.py", "watch"]
+    cpus: 0.50
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    restart: "on-failure:5"
+
   public-publisher:
     init: true
     profiles: [publishing]
@@ -237,6 +262,9 @@ services:
       FIMRA_NOAA_NODD_ENABLED: ${FIMRA_NOAA_NODD_ENABLED:-false}
       FIMRA_CDSE_ENABLED: ${FIMRA_CDSE_ENABLED:-false}
       FIMRA_LSASAF_ENABLED: ${FIMRA_LSASAF_ENABLED:-false}
+      FIMRA_FIRE_WEATHER_OUTLOOK: ${FIMRA_FIRE_WEATHER_OUTLOOK:-0}
+      FIMRA_OUTLOOK_SOURCE: ${FIMRA_OUTLOOK_SOURCE:-cpc}
+      FIMRA_OUTLOOK_CACHE: /outlook-cache
       FIMRA_PUBLISH_INTERVAL: ${FIMRA_PUBLISH_INTERVAL:-300}
       FIMRA_PUBLISH_KEEP_VERSIONS: ${FIMRA_PUBLISH_KEEP_VERSIONS:-12}
       FIMRA_PUBLISH_MARKER_ROOTS: ${FIMRA_PUBLISH_MARKER_ROOTS:-}
@@ -255,6 +283,7 @@ services:
       FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE: ${FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE:-2}
       FIMRA_CONTEXT_REFERENCE_VERSION: ${FIMRA_CONTEXT_REFERENCE_VERSION:-}
     volumes:
+      - public-outlook-cache:/outlook-cache:ro
       - type: bind
         source: ${FIMRA_PUBLISH_DIR:?set the host path to published files}
         target: /published
@@ -296,6 +325,7 @@ services:
 volumes:
   public-postgis:
   public-gfs-cache:
+  public-outlook-cache:
   public-caddy-data:
   public-caddy-config:
 

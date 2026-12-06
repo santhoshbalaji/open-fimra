@@ -162,3 +162,9 @@ FIRE_MAP_FIXTURE_EXPORT=/tmp/fire-map-fixture node --input-type=module -e \
   'import("./scripts/fire-map-fixture.mjs").then(m => m.buildPublication("/tmp/fire-map-fixture"))'
 ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspots-7d.fgb /tmp/fire-map-fixture/hotspots-7d.geojson
 ```
+
+The fire weather outlook is off by default. After wording review and validation
+of the publisher output, set the GitHub repository variable
+`FIRE_WEATHER_OUTLOOK=1` and run the Public site workflow on `main`. For a local
+build use `PUBLIC_FIRE_WEATHER_OUTLOOK=1`. The map toggle loads the outlook on
+demand, and state and district pages show their model-based regional summaries.
