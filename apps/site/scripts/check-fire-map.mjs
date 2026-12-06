@@ -250,8 +250,13 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await counts.scrollIntoViewIfNeeded();
         await counts.locator("dl").waitFor();
         assert.equal(await counts.locator("[data-count-day]").textContent(), day.features.length.toLocaleString("en-IN"));
-        // The checked-in FlatGeobuf fixture contains 300 sampled points.
-        assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
+        if (await counts.getAttribute("data-count-masked") === null) {
+          // The checked-in FlatGeobuf fixture contains 300 sampled points.
+          assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
+        } else {
+          // Methods shows how many 24-hour tree-cover hotspots the fixed-heat mask removed.
+          assert.match(await counts.locator("[data-count-week]").textContent(), /^\d[\d,]*$/);
+        }
         assert.equal(await counts.locator("time").getAttribute("datetime"), pointer.map_as_of);
         assert.match(await counts.locator("time").textContent(), /IST · .*UTC/);
         await page.waitForLoadState("networkidle");
