@@ -7,6 +7,6 @@ services:
   public-web:
     restart: unless-stopped
     volumes: !override
-      - ./Caddyfile.public-data:/etc/caddy/Caddyfile:ro
+      - ./caddy/public-data:/etc/caddy:ro
       - public-caddy-data:/data
       - public-caddy-config:/config

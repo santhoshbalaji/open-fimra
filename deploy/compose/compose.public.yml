@@ -18,6 +18,7 @@ x-public-geo-build: &public-geo-build
 
 services:
   public-db:
+    init: true
     # postgis/postgis is published for amd64 only. On arm64 hosts set
     # FIMRA_PUBLIC_DB_IMAGE to an arm64 build of the same PostGIS version.
     image: ${FIMRA_PUBLIC_DB_IMAGE:-postgis/postgis:17-3.5}
@@ -50,13 +51,16 @@ services:
       - public-postgis:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fimra_public -d fimra_public"]
-      interval: 2s
-      timeout: 3s
-      retries: 20
+      # Keep the probe gentle: a probe that timed out under load left an orphaned
+      # pg_isready that postgres (as PID 1, without init) reaped as a crashed backend.
+      interval: 10s
+      timeout: 10s
+      retries: 30
       # The first start loads the PostGIS extensions before accepting connections.
       start_period: 300s
 
   public-migrate:
+    init: true
     <<: *public-runtime
     depends_on:
       public-db:
@@ -65,6 +69,7 @@ services:
     entrypoint: ["/bin/sh", "-ec", "exec goose -dir /migrations postgres \"$$FIMRA_DATABASE_URL\" up"]
 
   public-api:
+    init: true
     <<: *public-runtime
     depends_on:
       public-migrate:
@@ -99,6 +104,7 @@ services:
       retries: 10
 
   public-enrichment:
+    init: true
     profiles: [enrichment]
     build: *public-geo-build
     depends_on:
@@ -124,6 +130,7 @@ services:
     restart: unless-stopped
 
   public-overpasses:
+    init: true
     profiles: [overpasses]
     build: *public-geo-build
     depends_on:
@@ -136,6 +143,7 @@ services:
     restart: unless-stopped
 
   public-pass-clusters:
+    init: true
     profiles: [events]
     build: *public-geo-build
     depends_on:
@@ -154,6 +162,7 @@ services:
     restart: unless-stopped
 
   public-fire-links:
+    init: true
     profiles: [events]
     build: *public-geo-build
     depends_on:
@@ -170,6 +179,7 @@ services:
     restart: unless-stopped
 
   public-fire-events:
+    init: true
     # Commit event revisions and their pass products in one worker transaction.
     profiles: [events]
     build: *public-geo-build
@@ -188,6 +198,7 @@ services:
     restart: unless-stopped
 
   public-fire-weather:
+    init: true
     profiles: [events]
     build: *public-geo-build
     depends_on:
@@ -206,6 +217,7 @@ services:
     restart: unless-stopped
 
   public-publisher:
+    init: true
     profiles: [publishing]
     build: *public-geo-build
     depends_on:
@@ -255,6 +267,7 @@ services:
     restart: unless-stopped
 
   public-web:
+    init: true
     image: caddy:2.10-alpine
     depends_on:
       public-api:
@@ -262,7 +275,8 @@ services:
     ports:
       - "127.0.0.1:${FIMRA_PUBLIC_WEB_PORT:-18205}:8080"
     volumes:
-      - ./Caddyfile.public:/etc/caddy/Caddyfile:ro
+      # Mount the directory: a single-file bind mount can keep a stale size after git replaces the file.
+      - ./caddy/public:/etc/caddy:ro
       - type: bind
         source: ${FIMRA_PUBLIC_SITE_DIR:-../../apps/site/dist}
         target: /srv/site
