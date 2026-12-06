@@ -5,7 +5,8 @@ import { fixtureTime } from "./fire-map-fixture.mjs";
 const pages = [
   ["/", "[data-home-kpis] [data-kpi-trend]:not([data-empty])", 10, 250_000],
   ["/map/", "[data-map-tools]:not([hidden])", 5, 650_000],
-  ["/places/", "[data-directory-results] tbody tr", 2, 250_000],
+  // The directory also loads the district index for its inline place filter.
+  ["/places/", "[data-directory-results] tbody tr", 4, 250_000],
   ["/fires/?id=" + dossierIds.large, ".dossier-weather .dossier-facts", 4, 220_000],
 ];
 
