@@ -248,7 +248,8 @@ async function checkDesign(page, size, colorScheme) {
   await layerPanel.locator("summary").focus();
   await page.keyboard.press("Enter");
 
-  const time = page.getByRole("group", { name: "Time window" });
+  const time = page.getByRole("region", { name: "Schematic of the Satpura Range" })
+    .getByRole("group", { name: "Time window", exact: true });
   await time.getByRole("radio", { name: "24 h" }).focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await time.getByRole("radio", { name: "7 d" }).isChecked(), true);
