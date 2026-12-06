@@ -214,7 +214,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
   try {
     for (const path of ["", "map/", "places/", "places/?place=demo-state-999%2Fdemo-district-9999", "season/"]) {
       await page.goto(url + path);
-      assert.equal(await page.locator("a[href*='/fires/']").count(), 0, `${path || "Home"} has no event page links`);
+      // Portal pages may link to the fire directory or to published fire pages, never to other event URLs.
+      for (const href of await page.locator("a[href*='/fires/']").evaluateAll(links => links.map(link => link.href))) {
+        const target = new URL(href);
+        assert.equal(target.pathname, "/fires/", `${path || "Home"} links only to the fire pages route`);
+        const id = target.searchParams.get("id");
+        assert.ok(id === null || /^IN-\d{4}-[A-Z0-9]+$/.test(id), `${path || "Home"} links to a published fire ID`);
+      }
     }
     await page.goto(dossier + "?id=" + dossierIds.alias);
     await page.getByText("The record you requested was merged into this one.").waitFor();
