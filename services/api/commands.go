@@ -49,6 +49,8 @@ func runCommand(ctx context.Context, cfg config, args []string) error {
 		return operationsRecordsDemo(ctx, cfg)
 	case "feed-health":
 		return feedHealthCommand(ctx, cfg, args)
+	case "public-outcomes":
+		return outcomeExportCommand(ctx, cfg, args[1:])
 	case "rotate-settings-key":
 		return rotateCommand(ctx, cfg, args)
 	}

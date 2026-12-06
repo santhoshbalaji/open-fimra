@@ -106,6 +106,40 @@
                               (click)="reviewPublicEvent(row, event, 'rejected')">{{ msg('Reject link') }}</button>
                           }
                         </div>
+                        @if (row.public_outcome_sharing && event.decision === 'confirmed') {
+                          <form class="grid gap-2 border-t border-divider pt-2" (submit)="$event.preventDefault();
+                            savePublicOutcome(row, event, { outcome: outcome.value, verified_on: verified.value, area_class: area.value })">
+                            <p class="font-semibold">{{ msg('Public ground outcome') }}</p>
+                            <label class="grid gap-1">{{ msg('Outcome') }}
+                              <select #outcome hlmInput required (change)="area.value = ''">
+                                <option value="" [selected]="!event.publicOutcome">{{ msg('Choose an outcome') }}</option>
+                                @for (choice of groundOutcomes; track choice.value) {
+                                  <option [value]="choice.value" [selected]="event.publicOutcome?.outcome === choice.value">{{ msg(choice.label) }}</option>
+                                }
+                              </select>
+                            </label>
+                            <label class="grid gap-1">{{ msg('Verification date') }}
+                              <input #verified hlmInput type="date" required [max]="verificationDateLimit()"
+                                [value]="event.publicOutcome?.verified_on ?? ''" />
+                            </label>
+                            <label class="grid gap-1">{{ msg('Burned-area class (optional)') }}
+                              <select #area hlmInput
+                                [disabled]="outcome.value !== 'vegetation_fire' && outcome.value !== 'agricultural_or_controlled'">
+                                <option value="" [selected]="!event.publicOutcome?.area_class">{{ msg('No area class') }}</option>
+                                @for (choice of groundAreaClasses; track choice.value) {
+                                  <option [value]="choice.value" [selected]="event.publicOutcome?.area_class === choice.value">{{ msg(choice.label) }}</option>
+                                }
+                              </select>
+                            </label>
+                            <div class="flex flex-wrap gap-2">
+                              <button type="submit" hlmBtn variant="outline" [disabled]="reviewingPublicEvent()">{{ msg('Share outcome publicly') }}</button>
+                              @if (event.publicOutcome) {
+                                <button type="button" hlmBtn variant="ghost" [disabled]="reviewingPublicEvent()"
+                                  (click)="savePublicOutcome(row, event, null)">{{ msg('Retract shared outcome') }}</button>
+                              }
+                            </div>
+                          </form>
+                        }
                       }
                     </li>
                   }

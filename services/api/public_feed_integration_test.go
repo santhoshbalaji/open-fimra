@@ -205,6 +205,7 @@ func TestPublicFeedIntegration(t *testing.T) {
 	}
 	type eventLink struct {
 		ID, Decision, Evidence, Status, URL, UpdatedAt string
+		PublicOutcome                                  *publicOutcome
 	}
 	readLinks := func(caseID string) map[string]eventLink {
 		t.Helper()
@@ -241,6 +242,59 @@ func TestPublicFeedIntegration(t *testing.T) {
 		AND action IN ('incident.public_event.confirm','incident.public_event.reject')`, workspace).Scan(&audit); err != nil || audit != 3 {
 		t.Fatalf("audit decisions: %d: %v", audit, err)
 	}
+
+	t.Run("opt-in and signed outcome lifecycle", func(t *testing.T) {
+		settings := "/api/v1/workspaces/" + slug + "/settings/outcome-sharing"
+		toggle := func(subject, method, body string, code int, enabled bool) {
+			t.Helper()
+			w := request(subject, method, settings, body)
+			if w.Code != code || (code == 200 && !strings.Contains(w.Body.String(), `"enabled":`+strconv.FormatBool(enabled))) {
+				t.Fatalf("%s settings: %d %s", method, w.Code, w.Body)
+			}
+		}
+		route := "/" + firstCase + "/public-events/" + eventA + "/outcome"
+		body := `{"outcome":"vegetation_fire","verified_on":"2000-06-30","area_class":"under_1_ha"}`
+		toggle("a1", http.MethodGet, "", 200, false)
+		call("a1", http.MethodPut, route, body, 403, nil)
+		toggle("a2", http.MethodPut, `{"enabled":true}`, 403, false)
+		toggle("a1", http.MethodPut, `{}`, 400, false)
+		toggle("a1", http.MethodPut, `{"enabled":true}`, 200, true)
+		toggle("a1", http.MethodPut, `{"enabled":true}`, 200, true)
+		call("a3", http.MethodPut, route, body, 403, nil)
+		call("a1", http.MethodPut, route, strings.Replace(body, "vegetation_fire", "other", 1), 400, nil)
+		call("a1", http.MethodPut, route, strings.TrimSuffix(body, "}")+`,"notes":"synthetic"}`, 400, nil)
+		call("a1", http.MethodPut, strings.Replace(route, eventA, eventB, 1), body, 409, nil)
+		call("a1", http.MethodPut, route, body, 204, nil)
+		call("a1", http.MethodPut, strings.Replace(route, firstCase, otherCase, 1), body, 409, nil)
+		if outcome := readLinks(firstCase)[eventA].PublicOutcome; outcome == nil || outcome.AreaClass != "under_1_ha" {
+			t.Fatalf("shared outcome did not appear in incident detail: %+v", outcome)
+		}
+		snapshot := func(retracted bool) outcomeSnapshot {
+			t.Helper()
+			value, err := readOutcomeSnapshot(ctx, tx, "demo-agency")
+			if err != nil || len(value.Reports) != 1 || value.Reports[0].EventID != eventA ||
+				value.Reports[0].Retracted != retracted || (value.Reports[0].publicOutcome == nil) != retracted {
+				t.Fatalf("export: %+v, %v", value, err)
+			}
+			return value
+		}
+		first := snapshot(false)
+		call("a1", http.MethodDelete, route, "", 204, nil)
+		if next := snapshot(true); next.Sequence != first.Sequence+1 {
+			t.Fatalf("retraction sequence: %d after %d", next.Sequence, first.Sequence)
+		}
+		call("a1", http.MethodPut, route, body, 204, nil)
+		toggle("a1", http.MethodPut, `{"enabled":false}`, 200, false)
+		snapshot(true)
+		toggle("a1", http.MethodPut, `{"enabled":true}`, 200, true)
+		snapshot(true)
+		toggle("a1", http.MethodPut, `{"enabled":false}`, 200, false)
+		var changes int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE workspace_id=$1
+			AND action LIKE 'public_outcome_sharing.%' AND actor_kind='user'`, workspace).Scan(&changes); err != nil || changes != 7 {
+			t.Fatalf("outcome audit: %d, %v", changes, err)
+		}
+	})
 
 	revised := batch("revision", "5", "7", "", event(eventA, 2, "7", "No data for the last pass", key, 80, 20))
 	pointer("7", revised)

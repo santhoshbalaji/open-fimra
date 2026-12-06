@@ -100,7 +100,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           assert.equal(await page.locator("meta[name=robots]").getAttribute("content"), "noindex");
           assert.equal(await page.locator("a[href*='/fires/?']").count(), 0);
           await checkPublicNotice(page);
-          assert.ok(await page.getByText("No agency ground report has been shared.").isVisible());
+          if (name === "large") {
+            const report = page.locator(".dossier-ground");
+            await report.getByText("Ground report from Example Agency · Vegetation fire confirmed · verified 30 Jun 2000").waitFor();
+            assert.equal(await report.locator("time").getAttribute("datetime"), "2000-06-30");
+            assert.ok(await report.getByText("Reported burned area · Under 1 ha").isVisible());
+            assert.ok(await report.getByText(/^Each report is the agency’s own statement/).isVisible());
+          } else {
+            assert.equal(await page.locator(".dossier-ground").count(), 0);
+          }
           const settlement = page.getByText("Nearest mapped built-up area", { exact: true });
           assert.equal(await settlement.count(), name === "large" ? 1 : 0);
           if (name === "large") {

@@ -3,7 +3,7 @@ import { pageHref } from "../pages";
 import { element, link, table } from "../portal/dom";
 import { snapshotLabel } from "../timestamps";
 import { dossierCopy as c } from "./copy";
-import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Meteosat, type Range, type Sensor, type Weather } from "./data";
+import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type GroundReport, type Meteosat, type Range, type Sensor, type Weather } from "./data";
 import { imageryContent } from "./imagery";
 import { opticalImagery } from "./optical";
 import { outlinePanel } from "./outline";
@@ -233,10 +233,28 @@ function context(event: EventSummary) {
     item.append(element("strong", heading), element("p", body));
     factsList.append(item);
   }
-  const slot = element("div", "", "dossier-ground");
-  slot.append(element("h3", c.groundReport), element("p", c.groundReportEmpty));
-  panel.append(factsList, slot);
+  panel.append(factsList);
   return panel;
+}
+
+const verificationDate = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium", timeZone: "UTC",
+});
+
+function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
+  if (!reports.length) return;
+  const slot = element("div", "", "dossier-ground");
+  slot.append(element("h3", c.groundReport));
+  for (const report of reports) {
+    const statement = element("p", c.groundStatement(report.agency, c.groundOutcomes[report.outcome]));
+    statement.append(Object.assign(element("time", verificationDate.format(new Date(report.verified_on))), {
+      dateTime: report.verified_on,
+    }));
+    slot.append(statement);
+    if (report.area_class) slot.append(element("p", c.groundArea(c.groundAreas[report.area_class])));
+  }
+  slot.append(element("p", c.groundMethods, "dossier-muted"));
+  panel.append(slot);
 }
 
 function history(event: EventSummary, path: string) {
@@ -298,7 +316,7 @@ export async function showDossier(root: HTMLElement) {
       status.textContent = c.missing;
       return;
     }
-    const { event, path, weather: weatherRequest, objectUrl } = record;
+    const { event, path, weather: weatherRequest, reports, objectUrl } = record;
     const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name, event.id);
     const headerBlock = header(event, title, requested !== event.id);
     const panels = element("div", "", "dossier-panels");
@@ -318,7 +336,9 @@ export async function showDossier(root: HTMLElement) {
       void (weatherRequest ?? readWeather(path, event.dossier))?.then(data => showWeather(weather, data)).catch(() => {});
     }
     settingPanel.append(weather);
-    contextColumn.append(settingPanel, context(event));
+    const contextPanel = context(event);
+    contextColumn.append(settingPanel, contextPanel);
+    void reports?.then(data => showGroundReports(contextPanel, data));
     panels.append(evidence, contextColumn);
     const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && event.tier === "large"
       && event.dossier?.optical_imagery ? opticalImagery(event.dossier.optical_imagery, objectUrl) : null;
