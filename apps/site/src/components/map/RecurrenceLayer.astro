@@ -1,10 +1,11 @@
 ---
 import { pageHref } from "../../lib/pages";
+import Toggle from "../ui/Toggle.astro";
 import { briefsEnabled } from "../../lib/fire-map/config";
 import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
 import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
 ---
-<label><input type="checkbox" data-recurrence-toggle />Detection recurrence</label>
+<Toggle label="Detection recurrence" align="end" data-recurrence-toggle />
 <div class="recurrence-map-panel" data-recurrence-map-panel hidden>
   <p class="map-meta" role="status" data-recurrence-map-status>Loading detection recurrence.</p>
   <p class="map-meta" data-recurrence-map-zoom hidden>Zoom in to see 5 km cells.</p>
@@ -20,6 +21,7 @@ import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
       <span class="swatch" style={`--swatch-light:${light};--swatch-dark:${dark}`} aria-hidden="true"></span><span>{label}</span>
     </li>)}
   </ul>
+  <p class="map-meta" data-recurrence-map-caption>Periods with tree-cover hotspots in each 5 km cell.</p>
   <p class="map-meta" data-recurrence-map-cell hidden></p>
   <p class="map-meta">{recurrenceComparisonNote}</p>
   <p class="map-meta">Years can have different satellite coverage. <a href={pageHref("season") + "#detection-recurrence"}>Check the satellite mix</a>.</p>

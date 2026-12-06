@@ -27,6 +27,7 @@ export interface Snapshot {
   outlook?: string;
   recurrence_tiles?: string;
   daily_points?: Record<string, string>;
+  hotspot_events?: string;
   points_24h: string;
   points_7d: string;
   points_7d_bytes?: number;
@@ -44,6 +45,9 @@ export interface Hotspot {
   observed_at: string;
   source: Source;
   confidence?: string;
+  frp_mw?: number;
+  satellite?: string;
+  instrument?: string;
   tree_cover_share: number;
   state?: string;
   state_lgd_code?: string;
@@ -236,6 +240,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
         const response = await read(dayUrl(day));
         return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
       }, 8);
+      const hotspotEvents = memoize((href: string) => json<Record<string, string>>(href), 1);
       const readRecurrence = memoize(async (href: string) => {
         const index = await json<RecurrenceIndex>(href);
         if (index.schema_version !== 1) throw new Error("Unsupported detection recurrence format");
@@ -381,6 +386,16 @@ export function openPublication(setting: string, page: string, request = fetch) 
           if (!record) throw new Error("Observation is absent from the daily file");
           return { record, linked: JSON.parse(record.source_records ?? "[]") as SourceRecord[],
             download: dayUrl(day) };
+        },
+        recordsForDay(day: string) {
+          return dayFiles(day);
+        },
+        async hotspotEvent(id: string) {
+          if (!snapshot.hotspot_events) return;
+          const path = asset(snapshot.hotspot_events, "hotspot-events.json");
+          const ids = await hotspotEvents(path);
+          const event = ids[id];
+          if (typeof event === "string" && /^IN-[0-9]{4}-[A-Z2-7]{26}$/.test(event)) return event;
         },
       };
     },

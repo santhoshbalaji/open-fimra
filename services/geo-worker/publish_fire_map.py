@@ -33,6 +33,7 @@ from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, bu
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
 from publication_ground_reports import ground_reports
+from publication_map_links import HOTSPOT_EVENTS, hotspot_events
 from publication_formats import (
     FILES,
     changed_points,
@@ -65,6 +66,7 @@ SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 AGENCY_POINTS = "agency-observations.ndjson.gz"
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
+MAP_POINT_FIELDS = 2
 VERSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{20}")
 
 
@@ -414,6 +416,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "months": {stamp: str(path.relative_to(root)) for stamp, path in months.items()},
             "daily_start": day_start.isoformat(),
             "map_as_of": utc_text(data_cutoff),
+            "map_point_fields": MAP_POINT_FIELDS,
             "as_of": utc_text(cutoff),
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
             "recurrence_inputs": digest(recurrence_identity),
@@ -484,13 +487,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 output.put("downloads.json", None, {
                     name: {"bytes": info["bytes"], "sha256": info["sha256"]} for name, info in files.items()
                 })
-                if retain_map:
+                map_days = [path for stamp, path in days.items() if stamp >= map_start.isoformat()]
+                if retain_map and state.get("map_point_fields") == MAP_POINT_FIELDS:
                     for file in MAP_FILES:
                         output.reuse(file)
                     map_budget = prior_manifest["map_budget"]
                 else:
-                    map_budget = map_layers(scratch, [path for stamp, path in days.items()
-                                                    if stamp >= map_start.isoformat()], data_cutoff)
+                    map_budget = map_layers(scratch, map_days, data_cutoff)
                     for file in MAP_FILES:
                         output.move(file, scratch / file)
                 old_downloads = download_days(old_days, state["daily_start"], state["months"]) if previous else {}
@@ -505,6 +508,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     )
                 output.move(changes["file"], scratch / changes["file"])
                 if publish_events:
+                    output.put(HOTSPOT_EVENTS, None, hotspot_events(
+                        db, root, state_data["event_catalogue"], map_days, data_cutoff))
                     if retain_map and AGENCY_POINTS in previous_files:
                         output.reuse(AGENCY_POINTS)
                     else:
@@ -574,6 +579,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["recurrence_tiles"] = files[RECURRENCE_TILES]["path"]
         if event_pointer is not None:
             pointer["events"] = event_pointer
+            if HOTSPOT_EVENTS in files:
+                pointer["hotspot_events"] = files[HOTSPOT_EVENTS]["path"]
             pointer["agency_observations"] = files[AGENCY_POINTS]["path"]
             pointer["agency_observations_sha256"] = files[AGENCY_POINTS]["sha256"]
         else:
