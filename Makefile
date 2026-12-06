@@ -268,7 +268,7 @@ api-test: ## Run the core API unit tests
 	cd services/api && go test ./...
 
 api-test-integration: mail-up push-up ## Test the core API against the migrated development stack
-	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestPublicFeedIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
+	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestIngestCoverageIntegration|TestInstallationIngestIntegration|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestPublicFeedIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
 
 .PHONY: public-feed-test-integration public-profile-test-integration
 public-feed-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
