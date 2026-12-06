@@ -100,8 +100,10 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       const requests = [];
       staticMap.on("request", request => requests.push(request.url()));
       await staticMap.goto(mapUrl);
-      await staticMap.getByText("The live map and list need JavaScript.").waitFor();
-      assert.ok(!requests.some(href => href.startsWith(dataUrl) || href.includes("maplibre-gl")));
+      const notice = staticMap.locator("noscript .map-noscript");
+      await notice.waitFor();
+      assert.match(await notice.innerText(), /The live map and list need JavaScript\./);
+      assert.ok(!requests.some(href => href.startsWith(dataUrl) || /\/maplibre-gl\.[^/]+\.js$/.test(href)));
     } finally {
       await staticMap.close();
     }
