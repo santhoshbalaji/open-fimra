@@ -1,5 +1,5 @@
--- Keep the latest revision in each batch. A checkpoint is authoritative
--- even when the public ledger has been restored to an earlier revision.
+-- Keep the latest revision in each batch. A checkpoint may overwrite a
+-- revision after a ledger restore. Only full checkpoints clear absent IDs.
 WITH newest AS (
     SELECT DISTINCT ON (id) * FROM public_event_updates ORDER BY id, revision DESC
 ), applied AS (
@@ -15,7 +15,7 @@ WITH newest AS (
     RETURNING id, revision
 ), reset_missing AS (
     UPDATE agency_public_events e SET status=NULL, detail_url=NULL, observed_during=NULL, location=NULL
-    WHERE $1 AND e.status IS NOT NULL AND NOT EXISTS (SELECT FROM newest n WHERE n.id=e.id)
+    WHERE $2::boolean AND e.status IS NOT NULL AND NOT EXISTS (SELECT FROM newest n WHERE n.id=e.id)
     RETURNING e.id
 ), clear_members AS (
     DELETE FROM agency_public_event_members m WHERE m.event_id IN
@@ -23,7 +23,7 @@ WITH newest AS (
 ), clear_successors AS (
     DELETE FROM agency_public_event_successors s
     WHERE EXISTS (SELECT FROM applied a WHERE a.id=s.event_id)
-       OR ($1 AND NOT EXISTS (SELECT FROM newest n WHERE n.id=s.event_id))
+       OR ($2 AND NOT EXISTS (SELECT FROM newest n WHERE n.id=s.event_id))
 )
 UPDATE public_event_updates u SET applied=true
 FROM applied a WHERE (u.id,u.revision) = (a.id,a.revision);

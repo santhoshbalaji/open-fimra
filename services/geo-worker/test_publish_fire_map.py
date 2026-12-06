@@ -23,6 +23,7 @@ from psycopg.sql import Identifier, SQL
 
 import publish_fire_map as publisher
 from admin_assignment import admin_available, assign_admin_day
+from publication_events import event_season_start, in_page_scope
 from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_recurrence import DISTRICT, INDEX, TILES
@@ -125,6 +126,21 @@ def database_role(db, role):
 
 
 class PublicationUnitTests(unittest.TestCase):
+    def test_event_page_scope_uses_the_publish_cutoff_in_ist(self):
+        november = datetime(2026, 10, 31, 18, 30, tzinfo=UTC)
+        last_november = november.replace(year=2025)
+        for cutoff in (NOW, NOW.replace(month=7), november - timedelta(microseconds=1)):
+            self.assertEqual(event_season_start(cutoff, "season-large"), last_november)
+        self.assertEqual(event_season_start(november, "season-large"), november)
+        old = {"tier": "tracked", "last_seen": (november - timedelta(hours=1)).isoformat()}
+        self.assertTrue(in_page_scope(old, last_november))
+        self.assertFalse(in_page_scope(old, november))
+        self.assertTrue(in_page_scope({**old, "tier": "large"}, november))
+        self.assertTrue(in_page_scope({**old, "last_seen": november.isoformat()}, november))
+        self.assertTrue(in_page_scope(old, event_season_start(november, publisher.DEFAULT_EVENT_SCOPE)))
+        with self.assertRaisesRegex(ValueError, "FIMRA_PUBLISH_EVENT_SCOPE"):
+            event_season_start(november, "invalid")
+
     def test_rights_state_emergency_limits_and_observation_years(self):
         for years, expected in [
             (set(), "No Copernicus Sentinel-3 observations in this snapshot."),

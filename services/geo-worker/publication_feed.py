@@ -4,7 +4,7 @@ import gzip
 import io
 import os
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from shapely import STRtree, box, transform
@@ -132,18 +132,26 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
         objects = EventObjects(versions, Path(stage))
         if continuing and prior["cursor"] < cursor:
             previous_current = (current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"]))["current"]
+            start = datetime.fromisoformat(current["season_start"]) if "season_start" in current else None
             records = changes(db, root, objects, prior["cursor"], cursor, previous_current, current["current"],
-                              catalogue, mask, fixed_heat_index(sites))
+                              current["aliases"], mask, fixed_heat_index(sites), start)
             added = list(batch_files(objects, records, head, latest["through"] if latest else floor, cutoff, epoch))
             batches.extend(added)
             if added:
                 head = added[-1]["key"]
 
-        if not continuing or not checkpoints or checkpoints[-1]["day"] != day:
-            checkpoint = objects.add({"changes/checkpoint.json": json_bytes({
+        # Reuse a valid checkpoint during the bounded scope sweep. Building
+        # another one immediately would read every dossier still being retired.
+        checkpoint_is_usable = continuing and any(item["epoch"] == epoch for item in checkpoints)
+        if not checkpoint_is_usable or ("scope_prune" not in current and checkpoints[-1]["day"] != day):
+            manifest = {
                 "schema_version": FEED_SCHEMA, "epoch": epoch, "day": day, "cursor": str(cursor),
                 "id_index": catalogue_index(root, catalogue), "agency_events": AGENCY_EVENTS,
-            }), f"changes/{AGENCY_EVENTS}": checkpoint_events(root, current, cutoff)})
+            }
+            if "season_start" in current:
+                manifest["scope_limited"] = True
+            checkpoint = objects.add({"changes/checkpoint.json": json_bytes(manifest),
+                                      f"changes/{AGENCY_EVENTS}": checkpoint_events(root, current, cutoff)})
             checkpoints.append({"key": checkpoint, "day": day, "epoch": epoch, "catalogue": catalogue})
         pointer = {
             "schema_version": FEED_SCHEMA, "epoch": epoch, "cursor": str(cursor), "floor": str(floor),

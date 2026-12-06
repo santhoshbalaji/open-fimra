@@ -17,4 +17,11 @@ const places = pageHref("places");
   if (path.startsWith(base) && /^[a-z0-9-]+-\d+(\/[a-z0-9-]+-\d+)?$/.test(place)) {
     location.replace(base + "?" + new URLSearchParams({ place }) + location.hash);
   }
+  if (import.meta.env.PUBLIC_FIRE_DOSSIER === "1") {
+    const fires = pageHref("dossier");
+    const id = path.slice(fires.length).replace(/\/$/, "");
+    if (path.startsWith(fires) && /^[^/]+$/.test(id)) {
+      location.replace(fires + "?" + new URLSearchParams({ id }) + location.hash);
+    }
+  }
 </script>

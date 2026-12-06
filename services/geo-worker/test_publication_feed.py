@@ -6,7 +6,7 @@ import os
 import tempfile
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -14,6 +14,9 @@ from xml.etree import ElementTree as ET
 from psycopg.types.json import Jsonb
 
 from fire_clusters import VERSION
+from publication_event_inputs import LARGE_ROWS
+from publication_events import build_events
+from publication_feed import build_feed, promote_feed
 from publication_feed_atom import ATOM, NOTICE, PATH as ATOM_PATH
 from publication_files import read_json, sha256
 from publication_objects import GRACE_SECONDS
@@ -87,6 +90,71 @@ def report_size(name, file):
 
 @unittest.skipUnless(os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test", "requires the dedicated publisher database")
 class FeedPublicationTests(unittest.TestCase):
+    def test_scope_rollover_is_silent_and_tier_upgrade_is_a_ledger_change(self):
+        boundary = datetime(2028, 10, 31, 18, 30, tzinfo=UTC)
+        old = boundary - timedelta(hours=1)
+        data = summary(first_seen=old.isoformat(), last_seen=old.isoformat())
+        fixture_ids = [identity(n)[0] for n in (4101, 4102, 4103)]
+
+        def clear_fixture():
+            with database() as cleanup, cleanup.transaction():
+                cleanup.execute("DELETE FROM fire_event_revisions WHERE event_id = ANY(%s)", (fixture_ids,))
+                cleanup.execute("DELETE FROM fire_events WHERE event_id = ANY(%s)", (fixture_ids,))
+                cleanup.execute("DELETE FROM fire_event_publication_changes WHERE event_id = ANY(%s)", (fixture_ids,))
+
+        self.addCleanup(clear_fixture)
+        with tempfile.TemporaryDirectory() as tmp, database() as db:
+            root = Path(tmp)
+            (root / ".publisher").mkdir()
+            (root / "events").mkdir()
+            db.execute("""
+                INSERT INTO fire_event_footprints VALUES (%s, ST_Multi(ST_MakeEnvelope(77.1, 22.1, 77.2, 22.2, 4326)))
+                ON CONFLICT DO NOTHING
+            """, (FOOTPRINT,))
+            fire = add_event(db, 4101, old, data={**data, "tier": "large"})
+            add_revision(db, fire, 2, old, "correction", data=data)
+            alias = add_event(db, 4102, old, data=data)
+            large = add_event(db, 4103, old, data={**data, "tier": "large"})
+            add_revision(db, alias, 2, old, "merge", footprint=None, redirect=large,
+                         data={"lineage_state": "merged", "merged_into": large})
+
+            def run(stamp, previous=None):
+                with db.transaction():
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    catalogue, pointer, *_ = build_events(db, root, stamp, MASK, [], POLICY, previous,
+                                                           event_scope="season-large")
+                    promote_feed(root, build_feed(db, root, catalogue, stamp, MASK, POLICY, [], 20_000))
+                return catalogue, {"events": pointer}, read_json(root / POINTER)
+
+            catalogue, pages, first = run(old)
+            self.assertIsNotNone(resolve(root, pages, fire))
+            self.assertEqual(read_json(resolve(root, pages, alias))["survivor"], large)
+            crop_candidates = {row["event_id"] for row in db.execute(LARGE_ROWS, (True,))}
+            self.assertIn(large, crop_candidates)
+            self.assertNotIn(fire, crop_candidates)
+            correction = add_revision(db, fire, 3, boundary, "correction", data=data)
+            next_day = boundary + timedelta(hours=8)
+            catalogue, pages, second = run(next_day, catalogue)
+            self.assertIsNone(resolve(root, pages, fire))
+            self.assertIsNone(resolve(root, pages, alias))
+            self.assertIsNotNone(resolve(root, pages, large))
+            self.assertEqual(int(second["cursor"]), correction)
+            self.assertEqual(replay(root, second, first)[0], [])
+            checkpoint_path = root / second["checkpoints"][-1]["file"]
+            checkpoint = read_json(checkpoint_path)
+            self.assertTrue(checkpoint["scope_limited"])
+            snapshot = checkpoint_path.with_name(checkpoint["agency_events"])
+            rows = [json.loads(line) for line in gzip.decompress(snapshot.read_bytes()).splitlines()]
+            self.assertTrue({fire, alias}.isdisjoint({row["id"] for row in rows}))
+            self.assertIn(large, {row["id"] for row in rows})
+
+            upgrade = add_revision(db, fire, 4, next_day, "late_data", data={**data, "tier": "large"})
+            _, pages, latest = run(next_day, catalogue)
+            self.assertIsNotNone(resolve(root, pages, fire))
+            records, _ = replay(root, latest, second)
+            self.assertEqual([(int(row["sequence"]), row["id"], row["tombstone"]) for row in records],
+                             [(upgrade, fire, None)])
+
     def test_feed_cursor_checkpoint_and_atom(self):
         with tempfile.TemporaryDirectory() as temp, database() as db:
             root = Path(temp)

@@ -288,7 +288,7 @@ export async function showDossier(root: HTMLElement) {
   const status = root.querySelector<HTMLElement>("[data-dossier-status]")!;
   const requested = new URLSearchParams(location.search).get("id");
   if (!validId(requested)) {
-    status.textContent = requested === null ? c.missingId : c.invalidId;
+    status.textContent = requested === null ? c.missingId : c.missing;
     return;
   }
   status.textContent = c.loading;
