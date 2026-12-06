@@ -13,7 +13,7 @@ const { href, lazy = false, compactTitle } = Astro.props;
 <style>
   .compact-title { display: none; }
   @media (width < 768px) {
-    .compact img { inline-size: 28px; block-size: 24px; object-fit: cover; object-position: left; }
+    .brand.compact img { inline-size: 24px; block-size: 24px; object-fit: cover; object-position: left; }
     .compact-title { display: inline; flex: 1; font: 400 1.25rem/1 var(--type-editorial); }
   }
 </style>

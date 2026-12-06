@@ -3,17 +3,25 @@ const entries = {
   hotspot: ["Hotspot", "A satellite pixel where unusual heat was detected. It shows a possible fire."],
   tree: ["Tree cover", "Land mapped as trees by ESA WorldCover. At least half the pixel must be tree cover for these counts."],
   season: ["Fire season", "1 November to 30 June (IST). Season to date counts from 1 November."],
-  pass: ["Satellite pass", "One overflight. Polar satellites pass over India a few times a day. Geostationary feeds observe more often at coarser detail."],
+  pass: ["Satellite pass", "One overflight. Polar satellites pass over India a few times a day. Geostationary satellites observe every 10–15 minutes at coarser detail."],
+  confidence: ["Confidence", "The provider’s own rating of how likely the heat is a fire. It can be Low, Nominal or High. MODIS uses a scale of 0–100."],
+  heat: ["Heat output (fire radiative power, MW)", "How much heat the pixel gave off. Higher values indicate more intense heat. Compare values from the same sensor."],
+  tracked: ["Tracked fire", "Nearby hotspots across multiple passes that we follow as one event this season."],
+  large: ["Large fire", "A tracked fire above the size threshold. Its page stays published after the season."],
+  recurrence: ["Repeat detections (recurrence)", "How many complete past seasons had tree-cover hotspots in the same small map cell."],
 } as const;
-interface Props { terms: readonly (keyof typeof entries)[] }
-const { terms } = Astro.props;
+type Term = keyof typeof entries;
+interface Props { terms?: readonly Term[]; expanded?: boolean }
+const { terms = ["hotspot", "tree", "pass", "confidence", "heat", "tracked", "large", "season", "recurrence"], expanded = false } = Astro.props;
+const Tag = expanded ? "div" : "details";
 ---
-<details class="glossary-note">
-  <summary>What {terms.length === 1 ? `is ${entries[terms[0]][0].toLowerCase()}?` : "do these terms mean?"}</summary>
+<Tag class:list={["glossary-note", expanded && "glossary-full"]}>
+  {!expanded && <summary>What {terms.length === 1 ? `is ${entries[terms[0]][0].toLowerCase()}?` : "do these terms mean?"}</summary>}
   <dl>{terms.map(term => <div><dt>{entries[term][0]}</dt><dd>{entries[term][1]}</dd></div>)}</dl>
-</details>
+</Tag>
 <style>
   .glossary-note { color: var(--site-secondary); font-size: var(--type-meta-size); max-width: 62ch; }
+  .glossary-full { font-size: inherit; }
   summary { color: var(--site-accent); cursor: pointer; align-content: center; }
   dl { margin: 0; }
   dl > div + div { margin-block-start: var(--space-8); }

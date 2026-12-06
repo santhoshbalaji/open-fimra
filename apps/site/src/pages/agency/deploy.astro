@@ -8,6 +8,8 @@ import Link from "../../components/ui/Link.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
 import DataTable from "../../components/ui/DataTable.astro";
+import CodeSample from "../../components/ui/CodeSample.astro";
+import StatusPill from "../../components/ui/StatusPill.astro";
 import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
@@ -20,23 +22,36 @@ const targets = [
 ];
 ---
 <AtlasPage page="deploy" {title} {description}>
-  <PageHeader {title} {description} />
-  <div class="page-actions"><Link href={source + "/blob/main/CONTRIBUTING.md#setting-up"} external variant="primary">Run the development setup on GitHub</Link></div>
+  <PageHeader {title} {description}>
+    <StatusPill slot="status" label="Early development" />
+    <div slot="actions" class="page-actions"><Link href={source + "/blob/main/CONTRIBUTING.md#setting-up"} variant="primary">Development setup on GitHub</Link></div>
+  </PageHeader>
   <div class="page-content">
     <AtlasSection id="deployment" title="Deployment options">
       <Grid contained={false}>
         <GridCell desktop={7}>
-          <DataTable caption="Planned targets" rows={targets} />
+          <DataTable caption="Planned targets" rows={targets} keyValue />
           <p class="reading-note">Server sizes are to be confirmed by load testing.</p>
         </GridCell>
         <GridCell desktop={5}><AgencyScene scene="deployment" /></GridCell>
       </Grid>
     </AtlasSection>
-    <AtlasSection id="setup" title="First-run wizard">
+    <AtlasSection id="setup" title="Try the first-run wizard locally">
       <Prose>
-        <p>On a fresh development installation, the wizard lets you choose state or national mode, select a hierarchy, upload layers and connect NASA FIRMS. You can enable the starter forms and invite officers.</p>
+        <ol class="setup-steps">
+          <li>From a local repository checkout, start the database and sign-in service.
+            <CodeSample label="Start the development services" code={"cp .env.example .env\ngmake dev db-migrate"} />
+          </li>
+          <li>Start the API and note the setup code printed in its terminal.
+            <CodeSample label="Run the API" code="gmake api-run" />
+          </li>
+          <li>In a second terminal, start the web app. Open the local app and sign in with the synthetic <code>state.admin</code> account.
+            <CodeSample label="Run the web app" code={"gmake web-install\ngmake web-dev"} />
+          </li>
+          <li>Enter the setup code in the wizard. Choose state or national mode, select a hierarchy, upload example layers and configure satellite ingestion.</li>
+        </ol>
         <div class="page-actions">
-          <Link href={source + "/blob/main/CONTRIBUTING.md#running-the-first-run-wizard"} external>Try the first-run wizard</Link>
+          <Link href={source + "/blob/main/CONTRIBUTING.md#running-the-first-run-wizard"}>First-run wizard instructions</Link>
           <Link href={pageHref("integrate")}>Set up data sources</Link>
         </div>
       </Prose>
@@ -44,8 +59,14 @@ const targets = [
     <AtlasSection id="demo-stack" title="Agency demo stack">
       <Prose>
         <p>Run the synthetic workspace in a dedicated Docker Compose project with five public sign-in accounts and a nightly reset.</p>
-        <Link href={source + "/blob/main/deploy/README.md#public-agency-demo"} external>Run the demo stack</Link>
+        <Link href={source + "/blob/main/deploy/README.md#public-agency-demo"}>Run the demo stack</Link>
       </Prose>
     </AtlasSection>
   </div>
 </AtlasPage>
+
+<style>
+  .setup-steps { margin: 0; padding-inline-start: var(--space-24); }
+  .setup-steps li + li { margin-block-start: var(--space-16); }
+  .setup-steps :global(figure) { margin-block-start: var(--space-8); }
+</style>

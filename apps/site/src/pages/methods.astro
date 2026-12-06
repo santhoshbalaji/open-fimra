@@ -1,5 +1,8 @@
 ---
 import SurfaceCard from "../components/ui/SurfaceCard.astro";
+import AsyncState from "../components/ui/AsyncState.astro";
+import GlossaryNote from "../components/portal/GlossaryNote.astro";
+import Cutoff from "../components/portal/Cutoff.astro";
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
 import Link from "../components/ui/Link.astro";
@@ -37,18 +40,28 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
 ---
 <AtlasPage page="methods" {title} {description}>
   <PageHeader {title} {description}>
-    <nav class="page-actions" aria-label="Data and methods">
+    <Cutoff slot="metadata" />
+    <nav slot="actions" class="page-actions" aria-label="Data and methods">
       <Link href={pageHref("data")}>Download the data</Link>
       <Link href="#limits">What satellites can miss</Link>
     </nav>
   </PageHeader>
 
   <div data-methods={publication}>
+    <AtlasSection id="pass" title="How a satellite pass works">
+      <div class="pass-illustration">
+        <SatellitePass id="methods-pass" />
+        <GlossaryNote terms={["pass", "hotspot"]} />
+      </div>
+    </AtlasSection>
+
+    {publication && <AsyncState state="loading" description="Loading publication timestamps…" data-methods-loading />}
+    <AsyncState state="error" description="Couldn’t load publication timestamps." data-methods-error hidden />
     <AtlasSection id="pipeline" title="From satellite to snapshot">
       <ol class="pipeline" role="list">
         {stages.map(([id, name, metric, explanation]) => <SurfaceCard as="li" data-stage={id}>
           <h3>{name}</h3>
-          <dl><dt>{metric}</dt><dd><time hidden></time><span>Time unavailable</span></dd></dl>
+          <dl><dt>{metric}</dt><dd><time hidden></time><span>—</span></dd></dl>
           <p>{explanation}</p>
         </SurfaceCard>)}
       </ol>
@@ -58,21 +71,21 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
       <AtlasSection id="fire-feed-methods" title="How recent are the feeds?">
         <SurfaceCard as="div">
           <p class="reference-note">Poll age is time since we last fetched a feed successfully. Observation age is time since its newest detection. A successful poll may bring no new detections.</p>
-          <p class="reference-meta" data-timing-note>Live feed timing unavailable.</p>
-          <ul class="feed-timing" role="list">
+          <ul class="feed-timing" data-timing-feeds role="list" hidden>
             {(Object.keys(publicSources) as Source[]).map(source =>
-              <li data-timing-source={source} data-feed-state="unavailable">
+              <li data-timing-source={source}>
                 <div class="feed-name">
                   <strong>{sourceLabels[publicSources[source]]}</strong>
-                  <StatusPill label="Status unavailable" />
+                  <StatusPill label="Checking feed" />
                 </div>
                 <dl hidden>
-                  <div data-age="poll"><dt>Last successful poll</dt><dd><span data-age-value></span><span class="age-track" aria-hidden="true"><span></span></span></dd></div>
-                  <div data-age="observation"><dt>Newest observation</dt><dd><span data-age-value></span><span class="age-track" aria-hidden="true"><span></span></span></dd></div>
+                  <div data-age="poll"><dt>Last successful poll</dt><dd><span data-age-value></span></dd></div>
+                  <div data-age="observation"><dt>Newest observation</dt><dd><span data-age-value></span></dd></div>
                 </dl>
               </li>
             )}
           </ul>
+          <p class="reference-meta" data-timing-note role="status"></p>
           <div data-timing-table></div>
           <details class="reading-note">
             <summary>Feed source credits</summary>
@@ -115,26 +128,49 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
             <figcaption><strong class="numeric">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
           </figure>
           <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
+          <GlossaryNote terms={["tree"]} />
         </SurfaceCard>
         <SurfaceCard as="div" class="rule-card">
           <h3>Confirmed fixed heat sites are masked</h3>
           <p>Heat that repeats at the same location across months can flag a candidate, such as a kiln. A confirmed, active site masks the point when any linked observation falls in its grid cell.</p>
           <p>These observations stay in the general H3 counts. Place and season summaries exclude them.</p>
-          <PublishedCounts />
+          <PublishedCounts masked />
         </SurfaceCard>
       </div>
     </AtlasSection>
 
+    <AtlasSection id="limits" title="Limits of satellite observations">
+      <p class="reference-note">{blankMapNotice}</p>
+      <dl class="limits">
+        <SurfaceCard as="div"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></SurfaceCard>
+      </dl>
+    </AtlasSection>
+
+    <AtlasSection id="glossary" title="Glossary">
+      <GlossaryNote expanded />
+    </AtlasSection>
+
     {recurrenceEnabled && <AtlasSection id="detection-recurrence" title="Detection recurrence">
       <SurfaceCard as="div" class="rule-card">
-        <p class="reference-note" data-recurrence-methods role="status">Detection recurrence data is unavailable.</p>
+        <p class="reference-note" data-recurrence-methods role="status">{publication && "Loading recurrence coverage…"}</p>
         <p>We count distinct fire seasons and calendar years with at least one eligible VIIRS hotspot in each 5 km equal-area grid cell and district. We use the map’s current tree-cover threshold and exclude confirmed fixed heat and persistent stationary heat in the event ledger.</p>
         <p>The 5 km grid keeps the map compact while showing local patterns. Calendar years use UTC. Fire seasons run from November through June in IST. A hotspot in July through October only contributes to the calendar year count.</p>
         <p>A complete season has loaded archive coverage for every IST day from November 1 through June 30. Counts include detections from partial seasons and the season in progress. {recurrenceComparisonNote}</p>
         <p>More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
+        <GlossaryNote terms={["recurrence", "season"]} />
         <p><Link href={pageHref("season") + "#detection-recurrence"}>See the satellite mix by year</Link> · <Link href={pageHref("data") + "#rights"}>Data licences and credits</Link></p>
       </SurfaceCard>
     </AtlasSection>}
+    <AtlasSection id="fire-events" title="Fire event pages">
+      <SurfaceCard as="div" class="rule-card">
+        <p>Fire pages cover large fires of any age and other eligible fires last seen since the start of the current fire season. Detections from fires without pages still appear on the map and in place and season totals.</p>
+        <GlossaryNote terms={["tracked", "large"]} />
+      </SurfaceCard>
+    </AtlasSection>
     {briefsEnabled && <AtlasSection id="fire-briefs" title="Weekly and seasonal fire briefs">
       <SurfaceCard as="div" class="rule-card">
         <p>ISO weeks run from Monday through Sunday. Fire seasons run from November through June. Dates use India Standard Time (IST). A fire day is a day with at least one satellite detection in tree cover in that area. Totals use the map’s eligible detections and include the available part of the current day.</p>
@@ -160,26 +196,6 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
         <p><Link href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook</Link> · <Link href={pageHref("data") + "#fire-weather-outlook"}>Outlook files and credits</Link></p>
       </SurfaceCard>
     </AtlasSection>}
-    <AtlasSection id="limits" title="Limits of satellite observations">
-      <p class="reference-note">{blankMapNotice}</p>
-      <dl class="limits">
-        <SurfaceCard as="div"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></SurfaceCard>
-        <SurfaceCard as="div"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></SurfaceCard>
-        <SurfaceCard as="div"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></SurfaceCard>
-        <SurfaceCard as="div"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></SurfaceCard>
-        <SurfaceCard as="div"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></SurfaceCard>
-      </dl>
-      <details class="reading-note" id="pass">
-        <summary>See how a satellite pass works</summary>
-        <SatellitePass id="methods-pass" />
-      </details>
-    </AtlasSection>
-
-    <AtlasSection id="fire-events" title="Fire event pages">
-      <SurfaceCard as="div" class="rule-card">
-        <p>Fire pages cover large fires of any age and other eligible fires last seen since the start of the current fire season. Detections from fires without pages still appear on the map and in place and season totals.</p>
-      </SurfaceCard>
-    </AtlasSection>
   </div>
 </AtlasPage>
 
@@ -196,7 +212,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--space-24);
   }
-  .pipeline li { position: relative; border-block-start: 3px solid var(--site-accent); }
+  .pipeline li { position: relative; }
   .pipeline li:not(:last-child)::after {
     content: "";
     position: absolute;
@@ -215,26 +231,15 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
   .feed-name { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-8); }
   .feed-timing dl { margin: var(--space-4) 0 0; }
   [data-age] {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 0 var(--space-8);
     color: var(--site-secondary);
     font-size: var(--type-control-size);
-    padding-block-end: .8rem;
+    padding-block: var(--space-4);
   }
   [data-age] dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .age-track {
-    position: absolute;
-    inset: auto 0 .25rem;
-    background: var(--site-divider);
-    border-radius: var(--site-radius-control);
-    block-size: .3rem;
-    overflow: hidden;
-  }
-  .age-track span { display: block; block-size: 100%; background: var(--site-accent); }
-  [data-age=observation] .age-track span { background: var(--chart-series-3); }
   .footprints {
     display: block;
     inline-size: 100%;
@@ -251,17 +256,19 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
   .tree-rule strong { color: var(--site-accent); font-size: var(--type-heading-size); }
   .tree-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
   .tree-cells span { inline-size: 1rem; block-size: 1rem; border: 1px solid var(--site-boundary); background: var(--site-subtle); }
-  .tree-cells .trees { background: var(--site-accent); }
+  .tree-cells .trees { background: var(--role-tree-cover); }
   .tree-rule span, .rule-card p { color: var(--site-secondary); }
   .rule-card { display: grid; align-content: start; gap: var(--space-8); }
   .limits { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); }
   .limits dt { font-weight: 650; margin-block-end: var(--space-4); }
   .limits dd { margin: 0; }
-  #pass > :global([data-satellite-pass]) { max-inline-size: 52rem; }
+  .pass-illustration { max-inline-size: 43rem; }
+  .rule-card p, .reference-note { max-inline-size: 62ch; }
+  [data-methods-loading], [data-methods-error] { margin-block-end: var(--space-16); max-inline-size: 62ch; }
   @media (width < 900px) {
     .pipeline { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
     .pipeline li:not(:last-child)::after {
-      inset: auto auto calc(-1 * var(--space-12)) var(--space-24);
+      inset: auto auto calc(-1 * var(--space-12)) calc(50% - var(--space-4));
       rotate: 135deg;
     }
   }

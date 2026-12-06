@@ -8,6 +8,7 @@ import Link from "../../components/ui/Link.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
 import DataTable from "../../components/ui/DataTable.astro";
+import StatusPill from "../../components/ui/StatusPill.astro";
 import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
@@ -22,12 +23,12 @@ const feeds = [
 ];
 ---
 <AtlasPage page="integrate" {title} {description}>
-  <PageHeader {title} {description} />
+  <PageHeader {title} {description}><StatusPill slot="status" label="Early development" /></PageHeader>
   <AtlasSection id="feeds" title="Satellite sources">
     <Grid contained={false}>
       <GridCell desktop={7}>
-        <DataTable caption="Available ingestion options">
-          {feeds.map(feed => <tr><th scope="row"><Link href={api + feed.url} external>{feed.label}</Link></th><td>{feed.text}</td></tr>)}
+        <DataTable caption="Available ingestion options" columns={["Interface", "Setup"]} keyValue>
+          {feeds.map(feed => <tr role="row"><th scope="row" role="rowheader"><Link href={api + feed.url}>{feed.label}</Link></th><td role="cell">{feed.text}</td></tr>)}
         </DataTable>
         <div class="reading-note">
           <Prose><p>The planned Fire Map feed will let agencies pull published records. Internal reporting stays on the agency installation.</p></Prose>
@@ -41,7 +42,7 @@ const feeds = [
       <p>The agency edition serves a read-only OGC API – Features link for each workspace. QGIS and ArcGIS Pro can use it to read records permitted by the user’s workspace grants. Create a personal access key in the agency app and use that workspace’s service address.</p>
       <p>You can also export a filtered view as a file for desktop GIS.</p>
       <div class="page-actions">
-        <Link href={api + "#gis-link"} external>GIS service and setup instructions</Link>
+        <Link href={api + "#gis-link"}>GIS service and setup instructions</Link>
         <Link href={pageHref("deploy")}>Self-hosting guide</Link>
       </div>
     </Prose>

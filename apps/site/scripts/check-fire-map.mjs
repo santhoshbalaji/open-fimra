@@ -250,8 +250,13 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await counts.scrollIntoViewIfNeeded();
         await counts.locator("dl").waitFor();
         assert.equal(await counts.locator("[data-count-day]").textContent(), day.features.length.toLocaleString("en-IN"));
-        // The checked-in FlatGeobuf fixture contains 300 sampled points.
-        assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
+        if (await counts.getAttribute("data-count-masked") === null) {
+          // The checked-in FlatGeobuf fixture contains 300 sampled points.
+          assert.equal(await counts.locator("[data-count-week]").textContent(), "300");
+        } else {
+          // Methods shows how many 24-hour tree-cover hotspots the fixed-heat mask removed.
+          assert.match(await counts.locator("[data-count-week]").textContent(), /^\d[\d,]*$/);
+        }
         assert.equal(await counts.locator("time").getAttribute("datetime"), pointer.map_as_of);
         assert.match(await counts.locator("time").textContent(), /IST · .*UTC/);
         await page.waitForLoadState("networkidle");
@@ -304,7 +309,18 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         if (viewport.width === 390) assert.equal((await page.locator(".site-header").boundingBox()).height, 52);
         assert.match(await page.locator("[data-map-notice]").textContent(),
           /^In an emergency in India, call 112\. To report a fire, contact the local forest department\./);
-        assert.ok(await page.getByText("A blank area doesn't mean there's no fire.", { exact: false }).isVisible());
+        const safety = page.locator("[data-map-rights] summary");
+        if (viewport.width === 390) {
+          assert.ok((await page.locator(".map-notices").boundingBox()).height <= 48);
+          await safety.getByText("Safety and credits").click();
+          assert.ok(await page.locator(".map-safety-text").isVisible());
+          await safety.getByText("Safety and credits").click();
+        } else {
+          assert.ok(await page.locator("[data-map-notice]").isVisible());
+        }
+        if (captures && (viewport.width === 390 || viewport.width === 1440)) {
+          await page.screenshot({ path: join(captures, `map-${viewport.width}-${color}.png`), scale: "css" });
+        }
         assert.ok(!requests.some(url => url.endsWith("h3-r3.json")), "The default map derives hexagons from the tree-cover list");
         assert.ok(requests.some(url => url.endsWith("hotspots-24h.geojson")), "Default window reads points");
         assert.ok(requests.some(url => url.endsWith("physical.json")), "Physical basemap requested");
@@ -474,6 +490,13 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     assert.equal(await page.locator("[data-map-results] button").first().getAttribute("data-hotspot"), "3");
     await page.getByRole("button", { name: "By district", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "By district", exact: true }).getAttribute("aria-pressed"), "true");
+    for (const [code, longitude] of [["999", 77.5], ["9999", 78.41]]) {
+      await page.goto(mapUrl + "#place=" + code);
+      await page.waitForFunction(expected => {
+        const lng = document.querySelector("[data-map-view]").textContent.match(/, (\d+\.\d+)° E/)?.[1];
+        return Math.abs(Number(lng) - expected) < .2;
+      }, longitude);
+    }
     await page.goto(mapUrl + "?window=7d&age=72&source=firms&confidence=nominal&layers=density,hotspots,tree&hotspot=4&view=78.40,22.42,12");
     await ready(page);
     assert.ok(await page.getByRole("radio", { name: "7 days" }).isChecked());

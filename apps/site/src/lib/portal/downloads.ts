@@ -2,6 +2,7 @@ import { pagePublication, pointerUrl, type PublishedVersion } from "../fire-map/
 import { formatCount, formatMeasurement } from "../numbers";
 import { openAreas, type Place } from "./areas";
 import { element, link, table } from "./dom";
+import { publishCutoff } from "./panels";
 
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 const archiveLabels = {
@@ -78,7 +79,7 @@ function loadCurrent(panel: HTMLElement, version: PublishedVersion) {
   files.append(fileRow("Last 24 hours (GeoJSON)", version.url(points_24h),
     bytes > 0 ? fileSize(bytes) + " gzip" : "Size unavailable"), weekRow);
   files.hidden = false;
-  panel.querySelector("[data-current-state]")!.textContent = "";
+  panel.querySelector<HTMLElement>("[data-current-state]")!.hidden = true;
   const size = weekRow.querySelector("span")!;
   void version.weekSize().then(bytes => {
     size.textContent = bytes === undefined ? "" : fileSize(bytes);
@@ -107,9 +108,9 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
   const button = panel.querySelector<HTMLButtonElement>("[data-browse]")!;
   const picker = panel.querySelector<HTMLElement>("#download-picker")!;
   const status = panel.querySelector("[data-archive-state]")!;
-  const period = picker.querySelector<HTMLSelectElement>("[data-period]")!;
-  const month = picker.querySelector<HTMLSelectElement>("[data-month]")!;
-  const day = picker.querySelector<HTMLSelectElement>("[data-day]")!;
+  const period = picker.querySelector<HTMLSelectElement>("#archive-period")!;
+  const month = picker.querySelector<HTMLSelectElement>("#archive-month")!;
+  const day = picker.querySelector<HTMLSelectElement>("#archive-day")!;
   const dayControl = picker.querySelector<HTMLElement>("[data-day-control]")!;
   const files = picker.querySelector("[data-archive-files]")!;
   let loaded = false;
@@ -174,10 +175,10 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
   const areas = await openAreas(version);
   const { index } = areas;
   const files = panel.querySelector<HTMLUListElement>("[data-area-files]")!;
-  const state = panel.querySelector<HTMLSelectElement>("[data-area]")!;
-  const district = panel.querySelector<HTMLSelectElement>("[data-district]")!;
+  const state = panel.querySelector<HTMLSelectElement>("#area-download")!;
+  const district = panel.querySelector<HTMLSelectElement>("#district-download")!;
   const districtControl = panel.querySelector<HTMLElement>("[data-district-control]")!;
-  const year = panel.querySelector<HTMLSelectElement>("[data-season-year]")!;
+  const year = panel.querySelector<HTMLSelectElement>("#season-download")!;
   const status = panel.querySelector("[data-area-state]")!;
   const years = Object.keys(index.seasons).sort().reverse();
   const seasonLabel = (start: string) => `${start}–${String(Number(start) + 1).slice(-2)}`;
@@ -260,25 +261,36 @@ async function loadRights(version: PublishedVersion) {
     `Credit ${derived.credit} for derived data (`, safeLink(derived.license, derived.url),
     "). Keep source credits and terms with reused data.",
   );
-  target.replaceChildren(table("Published source terms and credits", ["Dataset", "Terms and credit"], rows));
+  target.replaceChildren(table("Published source terms and credits", ["Dataset", "Terms and credit"], rows, [], { stacked: "key-value" }));
   target.hidden = false;
   document.querySelector("[data-rights-state]")!.textContent = "";
 }
 
-export async function loadDownloads(panel: HTMLElement, endpoint: string) {
-  panel.addEventListener("click", event => void saveInlineFile(event, panel));
-  const states = panel.querySelectorAll<HTMLElement>("[data-current-state], [data-archive-state], [data-area-state]");
-  const defaults = [...states].map(status => status.textContent);
-  states.forEach(status => { status.textContent = "Reading the publication index…"; });
+async function showDownloads(panel: HTMLElement, endpoint: string) {
+  const loading = panel.querySelector<HTMLElement>("[data-current-state]")!;
+  const error = panel.querySelector<HTMLElement>("[data-current-error]")!;
+  const archive = panel.querySelector("[data-archive-state]")!;
+  const areas = panel.querySelector("[data-area-state]")!;
+  const rights = document.querySelector("[data-rights-state]")!;
+  loading.hidden = false;
+  error.hidden = true;
+  archive.textContent = "Reading the publication index…";
+  areas.textContent = "Loading place and season files…";
+  rights.textContent = "Loading published source credits…";
   let version: PublishedVersion;
   try {
     version = await pagePublication(endpoint);
+    loadCurrent(panel, version);
   } catch {
-    states.forEach((status, i) => { status.textContent = defaults[i]; });
+    loading.hidden = true;
+    error.hidden = false;
+    archive.textContent = "Couldn’t load the archive index.";
+    areas.textContent = "Couldn’t load the place and season index.";
+    rights.textContent = "Couldn’t load the publication credits.";
     return;
   }
 
-  try { loadCurrent(panel, version); } catch { states[0].textContent = defaults[0]; }
+  publishCutoff(panel.closest("main")!, version.snapshot.map_as_of);
   enableArchive(panel, version);
   const metadata = document.querySelector<HTMLElement>("[data-metadata-links]")!;
   metadata.append(link("Latest index (JSON)", pointerUrl(endpoint, location.href).href),
@@ -287,7 +299,13 @@ export async function loadDownloads(panel: HTMLElement, endpoint: string) {
   if (version.snapshot.areas) metadata.append(link("Area index (JSON)", version.url(version.snapshot.areas)));
   metadata.hidden = false;
   await Promise.allSettled([
-    loadAreas(panel, version).catch(() => { states[2].textContent = defaults[2]; }),
-    loadRights(version),
+    loadAreas(panel, version).catch(() => { areas.textContent = "Couldn’t load place and season files."; }),
+    loadRights(version).catch(() => { rights.textContent = "Couldn’t load the publication credits."; }),
   ]);
+}
+
+export function loadDownloads(panel: HTMLElement, endpoint: string) {
+  panel.addEventListener("click", event => void saveInlineFile(event, panel));
+  panel.querySelector("[data-async-retry]")!.addEventListener("click", () => void showDownloads(panel, endpoint));
+  return showDownloads(panel, endpoint);
 }

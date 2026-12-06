@@ -27,7 +27,7 @@ export function link(label: string, href: string) {
 type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
 
 interface TableOptions {
-  stacked?: "cards" | "sortable";
+  stacked?: "cards" | "sortable" | "key-value";
   rowLinks?: boolean;
 }
 
@@ -69,7 +69,7 @@ export function fillTableRows(
   body: HTMLTableSectionElement, rows: TableRows, numeric: readonly number[], options?: TableOptions,
 ) {
   const content = document.createDocumentFragment();
-  const headings = options?.stacked ? body.closest("table")?.tHead?.rows[0]?.cells : undefined;
+  const headings = options?.stacked && options.stacked !== "key-value" ? body.closest("table")?.tHead?.rows[0]?.cells : undefined;
   if (options?.stacked) body.setAttribute("role", "rowgroup");
   for (const values of rows) {
     const row = element("tr");

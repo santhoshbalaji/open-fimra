@@ -3,10 +3,6 @@ import { asset } from "../lib/paths";
 import { source } from "../lib/credits";
 import { colourRows, grid, motionEasing, motionMs, spacePx, typeRows } from "../lib/design-reference";
 import Brand from "../components/Brand.astro";
-import SiteHead from "../components/SiteHead.astro";
-import SiteHeader from "../components/SiteHeader.astro";
-import SiteFooter from "../components/SiteFooter.astro";
-import SkipLink from "../components/SkipLink.astro";
 import Button from "../components/ui/Button.astro";
 import CodeSample from "../components/ui/CodeSample.astro";
 import Field from "../components/ui/Field.astro";
@@ -30,8 +26,8 @@ import Tabs from "../components/ui/Tabs.astro";
 import Timestamp from "../components/ui/Timestamp.astro";
 import Toggle from "../components/ui/Toggle.astro";
 import DataSpecimen from "../components/design/DataSpecimen.astro";
-import IllustrationSpecimen from "../components/design/IllustrationSpecimen.astro";
-import MapSpecimen from "../components/design/MapSpecimen.astro";
+import AtlasPage from "../layouts/AtlasPage.astro";
+import Legend from "../components/map/Legend.astro";
 import MapStateSpecimen from "../components/design/MapStateSpecimen.astro";
 
 const datetime = "2026-04-14T10:00:00Z";
@@ -42,22 +38,13 @@ const sections = [
   ["data", "Data and editorial components"],
   ["cartography", "Map interface and symbols"],
   ["identity", "Identity and copy"],
-  ["illustration", "Illustration"],
 ];
 const symbolFamilies = {
   Newsreader: "var(--type-editorial)", Inter: "var(--type-family)", "FIMRA Mono": "var(--type-mono)",
 };
 const logoDocs = source + "/tree/main/docs/design-system/logo";
 ---
-<!doctype html>
-<html lang="en-IN">
-  <head>
-    <SiteHead title="Design system | Open FIMRA" description="Tokens, components and cartography for the Open FIMRA public site and Fire Map." />
-  </head>
-  <body>
-    <SkipLink />
-    <SiteHeader current="design" />
-    <main class="wrap design" id="main" tabindex="-1">
+<AtlasPage page="design" title="Atlas design system" description="The components and tokens used on Open FIMRA and Fire Map." mainClass="wrap design">
       <Grid contained={false} class="intro">
         <GridCell tablet={5} desktop={8}>
           <PageHeader title="Atlas design system" crumbs={[{ label: "Overview", href: asset("") }, { label: "Design system" }]} description="Type, colour and interface specifications for the Open FIMRA public site and Fire Map. The examples use the same components and tokens as the site." />
@@ -214,31 +201,15 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
 
       <section class="band" aria-labelledby="cartography">
         <SectionHeading title="Map interface and symbols" id="cartography" index="05" />
-        <MapSpecimen {datetime} />
-        <div class="measure-table">
-          <Grid contained={false}>
-            <GridCell tablet={5} desktop={8}>
-              <DataTable caption="Map anatomy and behaviour" columns={["Component", "Measurements and interaction"]} rows={[
-                ["Frame and HUD", "The 1 px frame separates the map and attribution. The HUD lists coordinates and feed freshness in the telemetry and control scales."],
-                ["Layers and legend", "44 px disclosure and toggle rows. Shape identifies the sensor where the feed gives it. The cross marks the mixed NASA FIRMS feed. Fill and ring identify confidence. Age and density have labelled steps. A double outline marks selection."],
-                ["Scrubber", "48 px range target. Left and Right step through hours. The 24 h and 7 d segments set the range. Play advances in discrete steps and pauses on manual input."],
-                ["Tooltip", "Hover or focus a marker for source, age, power and tree cover. Move the pointer onto the tooltip to keep it open. Escape dismisses it."],
-                ["List and details", "48 px minimum row with 8 × 12 px padding and a 3 px selection rule. Up and Down move through rows. Enter selects the matching marker and linked source record. Escape clears selection."],
-                ["Phone sheet", "The 48 px handle cycles through collapsed, half height and full height. Drag the grip or use Up, Down, Home and End. Escape collapses the sheet and returns focus to its handle."],
-                ["Map response", "Loading, empty, delayed feed, no results and error each have a short status and explanation. The delayed state leaves published observations available. Retry returns to loading."],
-              ]} />
-            </GridCell>
-            <GridCell tablet={3} desktop={4}><MapStateSpecimen id="specimen-state" /></GridCell>
-          </Grid>
-        </div>
-        <details open class="records">
-          <summary>Illustrative source records</summary>
-          <ul>
-            <li id="record-fp-01"><code>fp-01</code> · NOAA VIIRS direct · 18.6 MW</li>
-            <li id="record-fp-02"><code>fp-02</code> · NASA FIRMS · 8.2 MW</li>
-            <li id="record-fp-03"><code>fp-03</code> · Copernicus Sentinel-3 SLSTR · 4.7 MW</li>
-          </ul>
-        </details>
+        <Grid contained={false}>
+          <GridCell tablet={5} desktop={8}>
+            <SurfaceCard as="div">
+              <Legend />
+              <Link href={asset("map/")}>Open the Fire Map workspace</Link>
+            </SurfaceCard>
+          </GridCell>
+          <GridCell tablet={3} desktop={4}><MapStateSpecimen id="specimen-state" /></GridCell>
+        </Grid>
       </section>
 
       <section class="band" aria-labelledby="identity">
@@ -260,14 +231,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
           </GridCell>
         </Grid>
       </section>
-      <section class="band" aria-labelledby="illustration">
-        <SectionHeading title="Illustration" id="illustration" index="07" />
-        <IllustrationSpecimen />
-      </section>
-    </main>
-    <SiteFooter current="design" />
-  </body>
-</html>
+</AtlasPage>
 
 <style>
   .design { padding-block-end: var(--space-64); }
@@ -307,9 +271,6 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
   .state-note { margin-block-start: var(--space-8); color: var(--site-secondary); font-size: var(--type-meta-size); }
   .measure-table { margin-block-start: var(--space-24); }
   .notice-samples { display: grid; gap: var(--space-8); }
-  .records { margin-block-start: var(--space-24); border-block: var(--site-rule) solid var(--site-divider); }
-  .records summary { cursor: pointer; min-height: var(--site-touch); align-content: center; }
-  .records li:target { background: var(--site-selected); }
   .lockup { padding-block: var(--space-24); }
   @media (min-width: 768px) {
     .type-row { grid-template-columns: 7fr 5fr; }

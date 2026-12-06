@@ -9,10 +9,11 @@ interface Props extends HTMLAttributes<"a"> {
 }
 const { external = false, variant, class: className, ...attributes } = Astro.props;
 ---
-<a {...attributes} class:list={[variant && "atlas-control", variant, className]}><slot />{external && <span aria-hidden="true">&nbsp;↗</span>}</a>
+<a {...attributes} class:list={[variant && "atlas-control", variant, className]}><slot />{external && <span aria-hidden="true" class="external-mark">↗</span>}</a>
 
 <style>
   a:active { color: var(--site-hover); }
+  .external-mark { flex: none; margin-inline-start: var(--space-4); }
   .atlas-control { display: inline-flex; align-items: center; text-decoration: none; }
   .primary { color: var(--site-on-accent-solid); background: var(--site-accent-solid); border-color: var(--site-accent-solid); }
   .primary:hover:not(:disabled) { background: var(--site-accent-solid); filter: brightness(.9); }

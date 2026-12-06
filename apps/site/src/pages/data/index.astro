@@ -3,9 +3,13 @@ import SurfaceCard from "../../components/ui/SurfaceCard.astro";
 import AtlasPage from "../../layouts/AtlasPage.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Button from "../../components/ui/Button.astro";
+import Field from "../../components/ui/Field.astro";
 import Link from "../../components/ui/Link.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import DataTable from "../../components/ui/DataTable.astro";
+import AsyncState from "../../components/ui/AsyncState.astro";
+import Cutoff from "../../components/portal/Cutoff.astro";
+import Prose from "../../components/ui/Prose.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy } from "../../lib/credits";
@@ -13,7 +17,7 @@ import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from ".
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
-const title = "Download Fire Map data";
+const title = "Data downloads";
 const description = "Download recent satellite hotspots, daily and monthly archives, or counts by place and season.";
 const gisUrl = "https://data.fimra.cloud/published/ogc";
 const fields: [string[], string][] = [
@@ -30,7 +34,8 @@ const fields: [string[], string][] = [
 ---
 <AtlasPage page="data" {title} {description}>
   <PageHeader {title} {description}>
-    <nav class="page-actions" aria-label="Data and methods">
+    <Cutoff slot="metadata" />
+    <nav slot="actions" class="page-actions" aria-label="Data and methods">
       <Link href={pageHref("methods")}>How the data is made</Link>
       <Link href="#gis">GIS layers</Link>
       <Link href="#rights">Rights and credits</Link>
@@ -41,8 +46,10 @@ const fields: [string[], string][] = [
     <SurfaceCard as="article" class="download-card">
       <h2>Right now</h2>
       <p>Tree-cover hotspots from the latest snapshot.</p>
+      <p class="reference-meta"><strong>Best for</strong> · GIS: FlatGeobuf or OGC · Developers: GeoJSON</p>
       <ul class="download-files" data-current-files hidden></ul>
-      <p class="reference-meta" data-current-state role="status">Snapshot links unavailable.</p>
+      <AsyncState state="loading" description="Reading the publication index…" data-current-state hidden={!publication} />
+      <AsyncState state="error" description="Couldn’t load snapshot links." data-current-error hidden />
       <noscript><Link href="https://data.fimra.cloud/published/latest.json">Latest snapshot index (JSON)</Link></noscript>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
     </SurfaceCard>
@@ -50,29 +57,31 @@ const fields: [string[], string][] = [
     <SurfaceCard as="article" class="download-card">
       <h2>A day or month</h2>
       <p>Point records in CSV and GeoParquet, plus H3 counts. Archive periods use UTC.</p>
+      <p class="reference-meta"><strong>Best for</strong> · Spreadsheets: CSV · GIS: GeoParquet</p>
       <Button data-browse aria-expanded="false" aria-controls="download-picker" hidden>Browse daily and monthly downloads</Button>
       <div id="download-picker" hidden>
         <div class="download-controls">
-          <label>Period <select data-period><option value="daily">Day</option><option value="monthly">Month</option></select></label>
-          <label>Month <select data-month></select></label>
-          <label data-day-control>Day <select data-day></select></label>
+          <Field kind="select" id="archive-period" label="Period" options={[{ value: "daily", label: "Day" }, { value: "monthly", label: "Month" }]} />
+          <Field kind="select" id="archive-month" label="Month" options={[]} />
+          <div data-day-control><Field kind="select" id="archive-day" label="Day" options={[]} /></div>
         </div>
         <ul class="download-files" data-archive-files></ul>
       </div>
-      <p class="reference-meta" data-archive-state role="status">Archive picker unavailable.</p>
+      <p class="reference-meta" data-archive-state role="status">{publication && "Reading the publication index…"}</p>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
     </SurfaceCard>
 
     <SurfaceCard as="article" class="download-card">
       <h2>Places and seasons</h2>
       <p>Rolling counts, daily bins and national season comparisons in JSON.</p>
+      <p class="reference-meta"><strong>Best for</strong> · Developers: JSON</p>
       <div class="download-controls" data-area-controls hidden>
-        <label>Area <select data-area></select></label>
-        <label data-district-control hidden>District <select data-district></select></label>
-        <label>Season <select data-season-year></select></label>
+        <Field kind="select" id="area-download" label="Area" options={[]} />
+        <div data-district-control hidden><Field kind="select" id="district-download" label="District" options={[]} /></div>
+        <Field kind="select" id="season-download" label="Season" options={[]} />
       </div>
       <ul class="download-files" data-area-files hidden></ul>
-      <p class="reference-meta" data-area-state role="status">Place and season links unavailable.</p>
+      <p class="reference-meta" data-area-state role="status">{publication && "Loading place and season files…"}</p>
       <p class="reference-links"><Link href={pageHref("places")}>Explore places</Link><Link href={pageHref("season")}>Compare seasons</Link></p>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
     </SurfaceCard>
@@ -80,32 +89,47 @@ const fields: [string[], string][] = [
   </section>
 
   <AtlasSection id="gis" title="Add Fire Map data to GIS">
-    <p>In QGIS, open <strong>Data Source Manager → WFS / OGC API - Features</strong> and create a connection to
-      <Link href={gisUrl}>{gisUrl}</Link>. Keep paging enabled, choose a collection and clear
-      <strong>Only request features overlapping the view extent</strong> before adding the layer.</p>
-    <p>Collections cover the last 24 hours, the last 7 days and the previous 7 complete UTC days.
-      Each contains up to 1,000 tree-cover hotspots. The fire event collection contains up to 500 published events when available.
-      Pages hold up to 250 features. Snapshots normally refresh every five minutes. Export a layer to apply custom spatial or time filters locally.</p>
-    <p>In ArcGIS Pro, download the 24-hour GeoJSON above and import it with <strong>JSON To Features</strong> using point geometry.
-      Live connections in ArcGIS Pro require server-side map extent filtering.</p>
-  </AtlasSection>
-
-  <AtlasSection id="freshness" title="Snapshot and feed freshness">
-    <div class="reference-columns">
-      <SurfaceCard as="div"><PublishedCounts /></SurfaceCard>
-      <SurfaceCard as="div"><SourceFreshness showPoll /></SurfaceCard>
-    </div>
-    <div class="reference-links" data-metadata-links hidden></div>
+    <Prose>
+      <div class="gis-address">
+        <Link href={gisUrl} data-gis-url>{gisUrl}</Link>
+        <Button data-copy-gis hidden>Copy URL</Button>
+        <p class="reference-meta" data-copy-status role="status"></p>
+      </div>
+      <ol>
+        <li>In QGIS, open <strong>Data Source Manager → WFS / OGC API – Features</strong>.</li>
+        <li>Create a connection, paste the URL above and keep paging enabled.</li>
+        <li>Connect, choose a collection, clear <strong>Only request features overlapping the view extent</strong> and add the layer.</li>
+      </ol>
+      <p>Collections cover the last 24 hours, the last 7 days and the previous 7 complete UTC days.
+        Each contains up to 1,000 tree-cover hotspots. The fire event collection contains up to 500 published events when available.
+        Pages hold up to 250 features. Snapshots normally refresh every five minutes. Export a layer to apply custom spatial or time filters locally.</p>
+      <p>In ArcGIS Pro, download the 24-hour GeoJSON above and import it with <strong>JSON To Features</strong> using point geometry.
+        Live connections in ArcGIS Pro require server-side map extent filtering.</p>
+    </Prose>
   </AtlasSection>
 
   <AtlasSection id="schema" title="File contract">
     <p class="reference-note">The rolling point files carry a compact set of fields. Use the daily or monthly files for sensor details and linked records.</p>
-    <DataTable caption="Hotspot and H3 fields" columns={["Fields", "Meaning and units"]}>
-      {fields.map(([names, meaning]) => <tr>
-        <th scope="row">{names.map((name, i) => <><code>{name}</code>{i < names.length - 1 && ", "}</>)}</th>
-        <td>{meaning}</td>
+    <DataTable caption="Hotspot and H3 fields" columns={["Fields", "Meaning and units"]} keyValue>
+      {fields.map(([names, meaning]) => <tr role="row">
+        <th scope="row" role="rowheader">{names.map((name, i) => <><code>{name}</code>{i < names.length - 1 && ", "}</>)}</th>
+        <td role="cell">{meaning}</td>
       </tr>)}
     </DataTable>
+  </AtlasSection>
+
+  <AtlasSection id="rights" title="Rights and credits">
+    <p class="reference-meta" data-rights-state role="status">{publication && "Loading published source credits…"}</p>
+    <div data-rights-table hidden></div>
+    <Prose><p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p></Prose>
+    <p class="reference-links"><Link href={pageHref("methods")}>Read the processing methods and limits</Link></p>
+  </AtlasSection>
+  <AtlasSection id="freshness" title="Snapshot and feed freshness">
+    <div class="reference-columns">
+      <SurfaceCard as="div"><PublishedCounts /></SurfaceCard>
+      <SurfaceCard as="div"><SourceFreshness showPoll compact /></SurfaceCard>
+    </div>
+    <div class="reference-links" data-metadata-links hidden></div>
   </AtlasSection>
 
   {briefsEnabled && <AtlasSection id="fire-briefs" title="Fire brief files">
@@ -118,34 +142,43 @@ const fields: [string[], string][] = [
     <p>The index records the model run, issue, retrieval and valid times in UTC. Keep the source credit with reused grids and summaries. <Link href="#rights">Rights and credits</Link> · <Link href={pageHref("methods") + "#fire-weather-outlook"}>Outlook method</Link></p>
   </AtlasSection>}
 
-  <AtlasSection id="rights" title="Rights and credits">
-    <p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p>
-    <p class="reference-meta" data-rights-state role="status">Published source credits unavailable.</p>
-    <div class="rights-table" data-rights-table hidden></div>
-    <p class="reference-links"><Link href={pageHref("methods")}>Read the processing methods and limits</Link></p>
-  </AtlasSection>
 </AtlasPage>
 
 <script>
   import { loadDownloads } from "../../lib/portal/downloads";
   const downloads = document.querySelector<HTMLElement>("[data-downloads]");
   if (downloads?.dataset.downloads) void loadDownloads(downloads, downloads.dataset.downloads);
+  const copy = document.querySelector<HTMLButtonElement>("[data-copy-gis]")!;
+  const gis = document.querySelector<HTMLAnchorElement>("[data-gis-url]")!;
+  const status = document.querySelector("[data-copy-status]")!;
+  if (navigator.clipboard) {
+    copy.hidden = false;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(gis.href);
+        status.textContent = "URL copied.";
+      } catch {
+        status.textContent = "Select the URL to copy it manually.";
+      }
+    });
+  }
 </script>
 
 <style>
   #downloads { margin-block-end: var(--space-32); }
   .download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-16); }
-  .download-card { display: flex; flex-direction: column; gap: var(--space-12); border-block-start: 3px solid var(--site-accent); }
+  .download-card { display: flex; flex-direction: column; gap: var(--space-12); }
   .download-card h2 { margin: 0; }
   .download-card > p { color: var(--site-secondary); }
   .download-card > button { align-self: start; }
   .download-credit { margin-block-start: auto; padding-block-start: var(--space-8); border-block-start: var(--site-rule) solid var(--site-divider); font-size: var(--type-control-size); }
   .save-state { grid-column: 1 / -1; }
   .download-controls { display: flex; gap: var(--space-8); flex-wrap: wrap; }
-  :is(.download-controls, .download-card) label { display: grid; gap: var(--space-4); font-size: var(--type-control-size); }
-  select { min-block-size: var(--site-touch); max-inline-size: 100%; padding-inline: var(--space-8); border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control); background: var(--site-canvas); }
-  .rights-table :global(th:first-child) { width: 30%; }
-  #schema :global(th[scope=row]) { max-inline-size: 20rem; }
+  .download-controls > :global(div) { flex: 1 1 6rem; min-inline-size: 0; }
+  .gis-address { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+  .gis-address a { overflow-wrap: anywhere; }
+  .gis-address p { flex-basis: 100%; }
+  #schema > p { max-inline-size: 62ch; }
   @media (width < 800px) {
     .download-grid { grid-template-columns: minmax(0, 1fr); }
   }

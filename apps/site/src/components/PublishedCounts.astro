@@ -1,17 +1,20 @@
 ---
 import AsyncState from "./ui/AsyncState.astro";
+import Button from "./ui/Button.astro";
 import { publication } from "../lib/fire-map/config";
+interface Props { masked?: boolean }
+const { masked = false } = Astro.props;
 ---
-<div data-snapshot-counts={publication}>
-  <p>Tree-cover hotspots in India, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>
+<div data-snapshot-counts={publication} data-count-masked={masked || undefined}>
+  {!masked && <p>Tree-cover hotspots in India, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>}
   {publication && <AsyncState state="loading" description="Reading the published snapshot…" data-count-loading />}
   <AsyncState state="error" description="Snapshot counts unavailable." data-count-error hidden />
-  <button type="button" data-load-counts hidden>Load snapshot counts</button>
+  <Button data-load-counts hidden>Load snapshot counts</Button>
   <dl hidden>
-    <div><dt>Last 24 hours</dt><dd data-count-day></dd></div>
-    <div><dt>Last 7 days</dt><dd data-count-week></dd></div>
+    <div><dt>{masked ? "Tree-cover hotspots shown" : "Last 24 hours"}</dt><dd data-count-day></dd></div>
+    <div><dt>{masked ? "Tree-cover hotspots masked" : "Last 7 days"}</dt><dd data-count-week></dd></div>
   </dl>
-  <p class="cutoff" hidden>Snapshot ending <time></time></p>
+  <p class="cutoff" hidden>{masked ? "India, last 24 hours from the Fire Map point and H3 files. Data as of " : "Snapshot ending "}<time></time></p>
 </div>
 
 <style>
@@ -20,10 +23,9 @@ import { publication } from "../lib/fire-map/config";
     margin: var(--space-12) 0 0; padding-block: var(--space-12);
     border-block: var(--site-rule) solid var(--site-divider);
   }
-  dt, [data-count-loading], button { font-size: var(--type-control-size); }
+  dt, [data-count-loading] { font-size: var(--type-control-size); }
   [data-count-loading]:empty { margin: 0; }
   dd { margin: 0; font: var(--type-kpi-weight) var(--type-heading-size)/var(--type-kpi-line-height) var(--type-family); font-variant-numeric: var(--type-numeric); }
-  button { min-height: var(--site-touch); }
   .cutoff { color: var(--site-muted); font-size: var(--type-meta-size); }
 </style>
 
@@ -31,6 +33,14 @@ import { publication } from "../lib/fire-map/config";
   import { initialDataBytes, pagePublication } from "../lib/fire-map/publication";
   import { formatCount } from "../lib/numbers";
   import { snapshotLabel } from "../lib/timestamps";
+
+  async function treeCoverTotal(version: Awaited<ReturnType<typeof pagePublication>>) {
+    // The publication applies the same cutoff and tree-cover rule to both files.
+    // Only the point file excludes fixed-heat sites.
+    const cells = await version.cells(3);
+    return cells.reduce((sum, [, cover, , age, count]) =>
+      cover === "in_tree_cover" && (age === "lt_6h" || age === "6h_24h") ? sum + count : sum, 0);
+  }
 
   async function showCounts(panel: HTMLElement, endpoint: string, loadLargeFile = false) {
     const loading = panel.querySelector<HTMLElement>("[data-count-loading]")!;
@@ -45,10 +55,12 @@ import { publication } from "../lib/fire-map/config";
         button.hidden = false;
         return;
       }
-      // H3 aggregates also include observations at fixed heat sites.
-      const [day, week] = await Promise.all([version.dayPoints("points"), version.weekCount()]);
+      const masked = panel.hasAttribute("data-count-masked");
+      const [day, total] = await Promise.all([version.dayPoints("points"), masked ? treeCoverTotal(version) : version.weekCount()]);
+      const secondary = masked ? total - day.length : total;
+      if (!Number.isSafeInteger(secondary) || secondary < 0) throw new Error("Inconsistent tree-cover counts");
       panel.querySelector("[data-count-day]")!.textContent = formatCount(day.length);
-      panel.querySelector("[data-count-week]")!.textContent = formatCount(week);
+      panel.querySelector("[data-count-week]")!.textContent = formatCount(secondary);
       const time = panel.querySelector("time")!;
       time.dateTime = version.snapshot.map_as_of;
       time.textContent = snapshotLabel(time.dateTime);

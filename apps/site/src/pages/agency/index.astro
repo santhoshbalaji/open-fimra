@@ -6,7 +6,7 @@ import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Grid from "../../components/ui/Grid.astro";
 import GridCell from "../../components/ui/GridCell.astro";
 import Link from "../../components/ui/Link.astro";
-import Notice from "../../components/ui/Notice.astro";
+import StatusPill from "../../components/ui/StatusPill.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
 import DataTable from "../../components/ui/DataTable.astro";
@@ -14,10 +14,10 @@ import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
 const title = "Agency edition";
-const description = "A system for forest agencies to monitor possible fires, assign field checks and review reports. In self-hosted installations, internal records stay on the agency’s own servers.";
+const description = "A self-hosted system for forest departments to monitor possible fires, assign field checks and review reports. Internal records stay on the agency’s own servers.";
 const demoUrl = import.meta.env.PUBLIC_AGENCY_DEMO_URL?.trim();
 const implemented = [
-  ["Monitoring and routing", "Match satellite detections to published forest and beat layers. Route cases to the responsible unit or to a review queue."],
+  ["Monitoring and routing", "Match satellite detections to published administrative and beat layers. Route cases to the responsible unit or to a review queue."],
   ["Notifications and dashboard", "Notify officers in the app, with optional email. Dashboard totals, the map and the queue follow each user’s permissions."],
   ["Field reporting", "Acknowledge assigned cases in the field app. Use forms for first and final reports. Save reports offline and sync when connected."],
   ["Situation reports", "Review a report by unit and period in the web app or export it as a PDF."],
@@ -30,15 +30,25 @@ const planned = [
 ];
 ---
 <AtlasPage page="agency" {title} {description}>
-  <PageHeader {title} {description} />
-  <Notice title="Early development"><p>The agency edition is not ready for real use. {demoUrl && "Open FIMRA hosts the demo using made-up data."}</p></Notice>
-  <div class="page-actions">
-    {demoUrl && <Link href={demoUrl} variant="primary" external>Try the demo</Link>}
-    <Link href={pageHref("deploy")} variant={demoUrl ? "secondary" : "primary"}>Self-hosting guide</Link>
-    <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
-  </div>
+  <PageHeader {title} {description}>
+    <StatusPill slot="status" label="Early development" />
+    <Prose><p>The agency edition is not ready for real use.</p></Prose>
+    <div slot="actions" class="page-actions">
+      {demoUrl && <Link href={demoUrl} variant="primary" external>Try the synthetic demo</Link>}
+      <Link href={pageHref("deploy")} variant={demoUrl ? "secondary" : "primary"}>Self-hosting guide</Link>
+      <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
+    </div>
+  </PageHeader>
 
   <div class="page-content">
+    <AtlasSection id="implementation" title="What is available today?">
+      <DataTable caption="Agency edition capabilities" columns={["Status", "Capability", "Details"]}>
+        {[...implemented.map(item => ["Implemented", ...item]), ...planned.map(item => ["Planned", ...item])].map(([status, label, detail]) =>
+          <tr><td>{status}</td><th scope="row">{label}</th><td>{detail}</td></tr>)}
+      </DataTable>
+      <div class="page-actions"><Link href={source + "/blob/main/PLAN.md#101-agency-edition"}>Read the agency roadmap</Link></div>
+    </AtlasSection>
+
     <AtlasSection id="product" title="Product tour">
       <Product />
     </AtlasSection>
@@ -54,12 +64,5 @@ const planned = [
       </AtlasSection>
     </div>
 
-    <AtlasSection id="implementation" title="Implementation status">
-      <Grid contained={false}>
-        <GridCell desktop={7}><DataTable caption="Implemented" rows={implemented} /></GridCell>
-        <GridCell desktop={5}><DataTable caption="Planned" rows={planned} /></GridCell>
-      </Grid>
-      <div class="page-actions"><Link href={source + "/blob/main/PLAN.md#101-agency-edition"} external>Read the agency roadmap</Link></div>
-    </AtlasSection>
   </div>
 </AtlasPage>
