@@ -13,51 +13,55 @@ export async function checkDelivery(browser, url, dataUrl, { assertBudget = true
   for (const [path, marker, maxRequests, maxBytes] of pages) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "light",
       reducedMotion: "reduce" });
-    const sizes = [];
-    page.on("requestfinished", request => sizes.push(request.sizes()));
+    const requests = [];
+    const finished = [];
+    const isData = request => request.url().startsWith(dataUrl);
+    const pathname = request => new URL(request.url()).pathname;
+    page.on("request", request => requests.push(request));
+    page.on("requestfinished", request => finished.push(request.sizes().then(size => ({ request, size }))));
     try {
       await page.clock.setFixedTime(fixtureTime);
+      const image = path === "/map/" ? page.waitForResponse(response => response.url().endsWith("/etopo-light.webp"))
+        .catch(() => null) : null;
       const response = await page.goto(new URL(path, url).href, { waitUntil: "commit" });
       assert.equal(response?.status(), 200);
       await page.locator(marker).first().waitFor();
       if (path === "/map/") {
         await page.locator("button[data-hotspot]").first().waitFor({ state: "attached" });
-        await page.waitForFunction(() => performance.getEntriesByType("resource")
-          .some(entry => entry.name.endsWith("/etopo-light.webp")));
+        assert.ok((await image)?.ok(), "The overview relief loaded");
       }
-      const paint = await page.evaluate(() => performance.now());
+      const critical = requests.filter(isData).length;
       await page.waitForLoadState("networkidle");
-      const transfers = await page.evaluate(({ dataUrl, paint }) => performance.getEntriesByType("resource")
-        .map(({ name, startTime, responseEnd, encodedBodySize }) => ({
-          path: new URL(name).pathname,
-          data: name.startsWith(dataUrl), startTime, responseEnd, encodedBodySize,
-          beforePaint: startTime < paint,
-        })), { dataUrl, paint });
-      const published = transfers.filter(entry => entry.data);
-      const critical = published.filter(entry => entry.beforePaint);
-      const dataBytes = published.reduce((total, entry) => total + entry.encodedBodySize, 0);
-      const bytes = (await Promise.all(sizes)).reduce((total, size) => total + size.responseHeadersSize + size.responseBodySize, 0);
+      const published = requests.filter(isData);
+      const transfers = await Promise.all(finished);
+      const dataBytes = transfers.filter(({ request }) => isData(request))
+        .reduce((total, { size }) => total + size.responseBodySize, 0);
+      const bytes = transfers.reduce((total, { size }) => total + size.responseHeadersSize + size.responseBodySize, 0);
       const route = path.split("?")[0];
-      console.log(`${route} delivery: ${critical.length} early data requests, ${published.length} total, ${dataBytes} data bytes, ${bytes} total bytes`);
+      console.log(`${route} delivery: ${critical} early data requests, ${published.length} total, ${dataBytes} data bytes, ${bytes} total bytes`);
       if (!assertBudget) continue;
-      assert.ok(critical.length && published.length <= maxRequests, `${route} exceeds ${maxRequests} data requests`);
+      assert.ok(critical && published.length <= maxRequests, `${route} exceeds ${maxRequests} data requests`);
       assert.ok(bytes > 0 && bytes <= maxBytes, `${route} exceeds ${maxBytes} response bytes`);
+      const startsBeforeFinish = (early, later) => {
+        const { startTime, responseEnd } = later.timing();
+        return responseEnd >= 0 && early.timing().startTime < startTime + responseEnd;
+      };
       if (route === "/map/") {
-        const matching = pattern => transfers.filter(entry => pattern.test(entry.path));
+        const matching = pattern => requests.filter(request => pattern.test(pathname(request)));
         const [module] = matching(/\/maplibre-gl\..*\.js$/);
         const [pointer] = matching(/\/published\/latest\.json$/);
         const [physical] = matching(/\/physical\.json$/);
-        const [image] = matching(/\/etopo-light\.webp$/);
+        const [relief] = matching(/\/etopo-light\.webp$/);
         assert.equal(matching(/\/physical\.json$/).length, 1, "Reuse the preloaded physical basemap");
         assert.equal(matching(/\/etopo-light\.webp$/).length, 1, "Reuse the preloaded relief image");
-        assert.ok(module && pointer && physical && image, "The map loads the early module, pointer and basemap");
-        assert.ok(pointer.startTime < module.responseEnd && physical.startTime < module.responseEnd &&
-          image.startTime < module.responseEnd, "The pointer and basemap start alongside MapLibre");
+        assert.ok(module && pointer && physical && relief, "The map loads the early module, pointer and basemap");
+        assert.ok([pointer, physical, relief].every(request => startsBeforeFinish(request, module)),
+          "The pointer and basemap start alongside MapLibre");
       }
       if (route === "/fires/") {
-        const summary = published.find(entry => entry.path.endsWith("/summary.json"));
-        const weather = published.find(entry => entry.path.endsWith("/weather.json"));
-        assert.ok(weather && summary && weather.startTime < summary.responseEnd, "Weather starts alongside the summary");
+        const summary = published.find(request => pathname(request).endsWith("/summary.json"));
+        const weather = published.find(request => pathname(request).endsWith("/weather.json"));
+        assert.ok(weather && summary && startsBeforeFinish(weather, summary), "Weather starts alongside the summary");
       }
     } finally {
       await page.close();
