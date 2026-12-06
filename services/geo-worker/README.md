@@ -1702,7 +1702,8 @@ an event as `recently_observed` for 24 hours, while `status_key` and
 `status_count` carry pass evidence. The map listing caps at 128 entries or
 24 KB and the home listing at 24 entries or 6 KB before compression. Use the
 list for the requested view on first load and fetch the dossier and footprint
-on demand. ID lookup covers older eligible events as well.
+on demand. Under the public scope, ID lookup also covers eligible large fires
+from earlier seasons.
 
 The publisher promotes the content-addressed objects before replacing the
 checkpoint. Retained snapshots pin the catalogues and every immutable object
@@ -1731,6 +1732,31 @@ To rebuild after changing `FIMRA_CONTEXT_REFERENCE_VERSION` or
 also uses this limit. Keep the publication directory so the catalogue can
 resume across restarts. Adjust the limit to trade off per-cycle work and
 rebuild duration.
+
+### Deploying the event page scope
+
+`FIMRA_PUBLISH_EVENT_SCOPE=season-large` is the public Compose default. It
+keeps a page for every eligible `large` event and for other eligible events
+last seen on or after the current season's November 1 midnight in Asia/Kolkata.
+July through October use the preceding November as the start. The map, place
+and season totals, downloads, and recurrence use their existing rules. The
+publisher's code default is `all` to preserve the full eligible catalogue for
+existing self-hosted deployments that do not set the option.
+
+Deploy the updated agency API where it consumes the change feed, recreate the
+publisher with the updated Compose file, then deploy the updated site. This
+change requires no new migration or database grants.
+Keep the current publication directory. The first cycles check up to
+`FIMRA_PUBLISH_EVENTS_PER_CYCLE` saved entries per cycle, remove the ones
+outside scope from the index, and continue any existing rebuild. The same
+sweep runs at season rollover. Unchanged in-scope dossiers keep their render
+tokens and URLs. The regular snapshot and feed retention and pruning reclaim
+unreferenced objects. The publisher uses the existing indexes on event IDs,
+revisions and change markers for these checks.
+
+To restore the full catalogue, set `FIMRA_PUBLISH_EVENT_SCOPE=all` and recreate
+the publisher. It restarts the bounded archive traversal and reuses the
+unchanged dossiers still in the catalogue.
 
 ### Enable on the public data host
 
@@ -1790,10 +1816,11 @@ combine the pointer's `epoch` and the last applied ledger sequence.
 1. A new client, an older epoch, or a saved sequence below `floor` starts
    from the last entry of `checkpoints`. The immutable checkpoint contains
    the `epoch`, the ledger `cursor`, and the complete public `id_index`.
-   Follow or enumerate the shards as described above. Replace local state
-   with this snapshot, including its merge aliases. The first publication
-   establishes a checkpoint from the current catalogue. Further checkpoints
-   are published on the first successful cycle of each UTC day.
+   Follow or enumerate the shards as described above. Apply this snapshot,
+   including its merge aliases. A full checkpoint replaces local state. The
+   first publication establishes a checkpoint from the current catalogue.
+   Further checkpoints normally appear on the first successful cycle of each
+   UTC day.
 2. With an in-range sequence, start at `head`. Read each immutable
    `batch.json` and its gzip NDJSON when `through` is greater than your
    sequence. Follow `previous` until `after` is at or below your sequence.
@@ -1817,6 +1844,16 @@ tombstone removes the event from local state. Tombstones have a null
 catalogue, including eligible intermediate revisions and visibility
 changes. The original ledger reasons are `initial`, `late_data`, `merge`,
 `split`, `correction` and `coverage`.
+
+Leaving the event page scope produces no feed record and keeps the same feed
+epoch. The checkpoint sets `scope_limited: true` when it covers a scoped
+catalogue. Clients apply records present in that checkpoint and keep their
+existing records for omitted IDs. New clients start with the pages available
+in the latest checkpoint. An explicit ledger tombstone still applies.
+During a scope sweep the feed keeps the latest retained daily checkpoint and
+continues serving ledger changes. Once the sweep completes, daily checkpoints
+reflect the scoped catalogue. Events that enter scope through a new eligible
+revision appear in the feed as ordinary ledger updates.
 
 Batches, daily checkpoints and their referenced files are retained for at
 least 30 days, independently of map snapshots. On a missing immutable
@@ -1862,7 +1899,7 @@ point and the original keys of eligible members inside the published outline.
 Historical changes can omit that object. A retired ID can list published
 successors. The event change pointer gives the browser dossier URL in
 `dossier`. Add the event ID as its `id` query parameter. The catalogue and
-change feed use their existing visibility rules.
+change feed follow the configured event page scope.
 
 Keep `FIMRA_PUBLISH_EVENTS=1` in the private Compose env file. From the
 deployment checkout, use the `public_compose` function above.

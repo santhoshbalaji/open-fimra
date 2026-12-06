@@ -7,7 +7,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
@@ -75,7 +75,7 @@ def resolve(root, pointer, event_id):
     return root / "v" / key / "events" / event_id / "summary.json" if key else None
 
 
-def event_query_fixture(db, rows, dirty=(), history=()):
+def event_query_fixture(db, rows, dirty=(), history=(), context_dirty=()):
     by_id = {row["event_id"]: row for row in rows}
     history = tuple(history)
 
@@ -88,21 +88,28 @@ def event_query_fixture(db, rows, dirty=(), history=()):
         if query == inputs.MERGE_TARGETS:
             return [row for row in rows if row["merged_into"]]
         if query in (inputs.RECENT_ROWS, inputs.REBUILD_RECENT):
-            lower, upper = params
+            season_start, lower, upper = params
             available = (*rows, *history) if query == inputs.RECENT_ROWS else rows
             return [row for row in available if row["summary"].get("tier") in events.TIERS
+                    and events.in_page_scope(row["summary"], season_start)
                     and lower <= datetime.fromisoformat(row["summary"]["last_seen"]) <= upper]
         if query == inputs.LARGE_ROWS:
             return [dict(row, current=not row["merged_into"])
                     for row in rows if row["summary"]["tier"] == "large"]
         if query in (inputs.CANDIDATE_ROWS, inputs.TOKEN_ROWS, inputs.RENDER_SUMMARIES):
             return [by_id[event_id] for event_id in params[0] if event_id in by_id]
+        if query == inputs.SCOPE_ROWS:
+            start, event_ids = params
+            return [dict(row, in_scope=events.in_page_scope(row["summary"], start))
+                    for event_id in event_ids if (row := by_id.get(event_id))]
         if query == "SELECT event_id FROM fire_events":
             return rows
         if query == inputs.WATERMARK:
             return MagicMock(**{"fetchone.return_value": {"seen": "0", "pending": []}})
         if query == inputs.EVENT_CHANGES:
             return [{"event_id": event_id} for event_id in dirty]
+        if query == inputs.CONTEXT_CHANGES:
+            return [{"event_id": event_id} for event_id in context_dirty]
         return MagicMock(**{"fetchall.return_value": []})
 
     db.execute.side_effect = execute
@@ -116,16 +123,19 @@ class EventRebuildTests(unittest.TestCase):
         self.db = MagicMock()
         self.history = {}
 
-    def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False):
+    def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False,
+                scope="all", context_dirty=()):
         self.db.reset_mock()
         current = {(row["event_id"], row["sequence"]): row for row in rows}
         self.history.update(current)
         event_query_fixture(self.db, rows, dirty,
-                            (self.history[key] for key in self.history.keys() - current.keys()))
+                            (self.history[key] for key in self.history.keys() - current.keys()), context_dirty)
         shape = box(77.11, 22.12, 77.12, 22.13)
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
+        self.context_ids = []
 
         def read_context(_, ids, *_args, **_options):
+            self.context_ids.extend(ids)
             sample = {"sampling_version": context}
             if context == "synthetic-v1":
                 sample["terrain"] = {"elevation_m": [10, 20]}
@@ -139,7 +149,7 @@ class EventRebuildTests(unittest.TestCase):
         ):
             catalogue, pointer, sources, _, progress = events.build_events(
                 self.db, self.root, cutoff, MASK, [], POLICY, previous, context_version=context, limit=limit,
-                full_scan=full_scan)
+                full_scan=full_scan, event_scope=scope)
         return catalogue, {"events": pointer}, sources, progress, render.call_count
 
     def ledger_rows(self):
@@ -196,6 +206,67 @@ class EventRebuildTests(unittest.TestCase):
         self.assertEqual((progress, rendered), ((1, 1), 1))
         self.assertIsNone(resolve(self.root, pointer, rows[0]["event_id"]))
         self.assertEqual(self.rebuild(rows, second)[0], second)
+
+    @patch.object(events, "MIN_REBUILD_PAGE", 1)
+    def test_narrowing_keeps_render_tokens_and_resumes_the_legacy_cursor(self):
+        rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        rows.append(dict(rows[-1], event_id="IN-2027-" + "A" * 26, sequence=4))
+        old, large, current, unvisited = [row["event_id"] for row in rows]
+        for row, days in zip(rows, (150, 150, 15, 150)):
+            stamp = (NOW - timedelta(days=days)).isoformat()
+            row["summary"] = summary(first_seen=stamp, last_seen=stamp)
+        rows[1]["summary"]["tier"] = "large"
+        legacy, original, _, _, rendered = self.rebuild(rows, limit=3)
+        self.assertEqual(rendered, 3)
+        refs = self.root / "v" / legacy / "events/.refs.json"
+        self.assertEqual(read_json(refs)["rebuild"], current)
+        first, pointer, _, progress, rendered = self.rebuild(rows, legacy, scope="season-large")
+        self.assertEqual((progress, rendered, self.context_ids), ((2, 2), 0, []))
+        adopted = read_json(self.root / "v" / first / "events/.refs.json")
+        self.assertEqual(adopted["policy"], read_json(refs)["policy"])
+        self.assertNotIn("rebuild", adopted)
+        self.assertIsNone(resolve(self.root, pointer, old))
+        self.assertIsNone(resolve(self.root, pointer, unvisited))
+        for event_id in (large, current):
+            self.assertEqual(resolve(self.root, pointer, event_id), resolve(self.root, original, event_id))
+        self.assertTrue(resolve(self.root, original, old).is_file())
+        _, pointer, _, _, rendered = self.rebuild(rows, first, limit=4)
+        self.assertEqual(rendered, 2)
+        self.assertTrue(all(resolve(self.root, pointer, row["event_id"]) for row in rows))
+
+        for scope, expected_pages, expected_renders in (("all", 4, (3, 1)), ("season-large", 2, (2, 0))):
+            built, _, _, _, first_renders = self.rebuild(rows, limit=3, scope=scope)
+            _, _, _, (pages, _), second_renders = self.rebuild(rows, built, limit=3, scope=scope)
+            self.assertEqual((pages, (first_renders, second_renders)), (expected_pages, expected_renders))
+
+    def test_rollover_bounds_retirements_and_skips_dirty_old_events(self):
+        rows = sorted(self.ledger_rows(), key=lambda row: row["event_id"])
+        boundary = datetime(2026, 10, 31, 18, 30, tzinfo=UTC)
+        stamp = (boundary - timedelta(hours=1)).isoformat()
+        for row in rows:
+            row["summary"] = summary(first_seen=stamp, last_seen=stamp)
+        rows[-1]["summary"]["tier"] = "large"
+        prior, old, _, _, rendered = self.rebuild(rows, limit=3, context="synthetic-v1",
+                                                  cutoff=boundary - timedelta(minutes=1), scope="season-large")
+        self.assertEqual(rendered, 3)
+        small = [row["event_id"] for row in rows[:2]]
+        large = rows[-1]["event_id"]
+        for count in (1, 0):
+            prior, pointer, _, _, rendered = self.rebuild(rows, prior, context="synthetic-v1", dirty=small[:1],
+                                                          context_dirty=small[1:], cutoff=boundary, scope="season-large")
+            self.assertEqual((rendered, self.context_ids), (0, []))
+            self.assertFalse(any(call.args[0] in (inputs.CANDIDATE_ROWS, inputs.TOKEN_ROWS, inputs.RENDER_SUMMARIES)
+                                 for call in self.db.execute.call_args_list))
+            self.assertEqual(sum(resolve(self.root, pointer, event_id) is not None for event_id in small), count)
+            for name in ("listing", "home"):
+                self.assertEqual([item["id"] for item in read_json(self.root / pointer["events"][name])["items"]], [large])
+            self.assertEqual(resolve(self.root, pointer, large), resolve(self.root, old, large))
+
+        rows[0] = dict(rows[0], revision=2, sequence=4, summary={**rows[0]["summary"], "tier": "large"})
+        _, pointer, _, _, rendered = self.rebuild(rows, prior, context="synthetic-v1", dirty=small,
+                                                   cutoff=boundary, scope="season-large")
+        self.assertEqual((rendered, self.context_ids), (1, small[:1]))
+        self.assertEqual(read_json(resolve(self.root, pointer, small[0]))["tier"], "large")
 
     def test_merge_waits_for_the_survivor_and_a_render_slot(self):
         newer, target, predecessor = self.ledger_rows()

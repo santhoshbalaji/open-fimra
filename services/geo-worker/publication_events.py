@@ -18,13 +18,14 @@ from shapely.geometry import mapping
 
 from detection_context import FixedHeatCatalog
 from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
+from publication_areas import IST, bounds, current_season
 from publication_dossier import (
     INSTRUMENTS, MAX_HISTORY, MAX_PASSES, PASS_BYTES, SUMMARY_BYTES, count as integer, distance_band,
     label, number, products_detail, read_context,
 )
 from publication_event_inputs import (
     CANDIDATE_ROWS, DEPENDENT_ALIASES, LARGE_ROWS, MERGE_TARGETS, REBUILD_IDS, REBUILD_RECENT, RECENT_ROWS,
-    RENDER_SUMMARIES,
+    RENDER_SUMMARIES, SCOPE_ROWS,
     TOKEN_ROWS, batches, read_changes,
 )
 from publication_files import digest, read_json, sha256, sync, sync_batch
@@ -44,6 +45,7 @@ SHARD_GZIP_BYTES = 7_000
 HOME_BYTES = 6_000
 LISTING_BYTES = 24_000
 DEFAULT_EVENTS_PER_CYCLE = 20_000
+DEFAULT_EVENT_SCOPE = "all"
 MIN_REBUILD_PAGE = 256
 TIERS = ("sighting", "tracked", "large")
 HEAT = "persistent_stationary_heat"
@@ -73,6 +75,33 @@ def publishable(summary):
     if summary.get("tier") == HEAT and summary.get("stationary_heat") is True:
         return eligible({**summary, "tier": "tracked", "stationary_heat": False})
     return eligible(summary)
+
+
+def event_season_start(cutoff, scope):
+    if scope == "all":
+        return None
+    if scope == "season-large":
+        first, _ = bounds(current_season(cutoff.astimezone(IST).date()))
+        return datetime(first.year, first.month, first.day, tzinfo=IST)
+    raise ValueError("FIMRA_PUBLISH_EVENT_SCOPE must be 'season-large' or 'all'")
+
+
+def in_page_scope(summary, season_start):
+    if season_start is None or summary.get("tier") == "large":
+        return True
+    seen = summary.get("last_seen")
+    if not isinstance(seen, str):
+        return False
+    try:
+        stamp = datetime.fromisoformat(seen)
+    except ValueError:
+        return False
+    return stamp.tzinfo is not None and stamp >= season_start
+
+
+def scope_rows(db, ids, season_start):
+    return {row["event_id"]: row for batch in batches(sorted(ids))
+            for row in db.execute(SCOPE_ROWS, (season_start, batch))}
 
 
 def text(value):
@@ -300,10 +329,6 @@ class EventObjects:
         sync(self.versions)
 
 
-def catalogued_key(root, catalogue, event_id):
-    return indexed_event(root, catalogue_index(root, catalogue), event_id)
-
-
 def catalogue_index(root, catalogue):
     assets = root / "v" / catalogue / "events/.assets.json"
     return read_json(assets)["id_index"] if assets.is_file() else f"v/{catalogue}/events/id/"
@@ -486,10 +511,10 @@ def event_token(core_token, manifest, crops):
     return digest([core_token, manifest, crops.event_limit]) if manifest else core_token
 
 
-def recent_entries(db, cached, cutoff):
+def recent_entries(db, cached, cutoff, season_start):
     lower = cutoff - timedelta(days=7)
     recent = []
-    for row in db.execute(RECENT_ROWS, (lower, cutoff)):
+    for row in db.execute(RECENT_ROWS, (season_start, lower, cutoff)):
         event_id = row["event_id"]
         if not (entry := cached.get(event_id)) or entry[0] != row["sequence"]:
             continue
@@ -516,7 +541,7 @@ def alias_files(event_id, revision, target):
 
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
                *, policy=None, crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE,
-               full_scan=False):
+               full_scan=False, season_start=None):
     saved_events = prior.get("current", {})
     saved_aliases = prior.get("aliases", {})
     same_policy = prior.get("policy") == policy
@@ -528,11 +553,31 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     pending = prior.get("pending", {})
     deferred = {}
     previous_mark = prior.get("watermark")
+    previous_start = datetime.fromisoformat(prior["season_start"]) if "season_start" in prior else None
+    prune = prior.get("scope_prune")
+    removals = set()
+    if season_start is not None:
+        if previous_start is None or season_start > previous_start:
+            prune = ""
+        if prune is not None and limit:
+            # Walk the saved roster separately from the rebuild. The scope
+            # query reads ledger metadata only and never spends a render slot.
+            roster = sorted(event_id for event_id in saved_events.keys() | saved_aliases.keys() | excluded.keys()
+                            if event_id > prune)
+            page = roster[:limit]
+            scoped = scope_rows(db, page, season_start)
+            removals.update(event_id for event_id in page if not scoped.get(event_id, {}).get("in_scope"))
+            prune = page[-1] if len(roster) > limit else None
+    else:
+        prune = None
     # A legacy catalogue still needs changes committed after the marker
     # migration while its older entries are verified in key order.
     dirty, watermark = read_changes(db, previous_mark or (["0", []] if prior else None), context_version)
     wanted = dirty | pending.keys()
     rebuild = prior.get("rebuild") if same_policy and "watermark" in prior else ""
+    if previous_start is not None and (season_start is None or season_start < previous_start):
+        # Earlier IDs may have been passed over under the narrower scope.
+        rebuild = ""
     if rebuild is not None and len(pending) < limit:
         size = max(MIN_REBUILD_PAGE, limit)
         page = [row["event_id"] for row in db.execute(REBUILD_IDS, (rebuild, size + 1))]
@@ -548,11 +593,11 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     if prior.get("crop_limit") != crop_limit or (not crops and "watermark" not in prior):
         wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6)
 
-    large_rows = list(db.execute(LARGE_ROWS)) if crops else ()
+    large_rows = list(db.execute(LARGE_ROWS, (season_start is not None,))) if crops else ()
     if rebuild is not None:
         # Keep the rolling listings useful while the archive is traversed.
         # Covered candidates still share the same per-cycle render budget.
-        recent = db.execute(REBUILD_RECENT, (cutoff - timedelta(days=7), cutoff))
+        recent = db.execute(REBUILD_RECENT, (season_start, cutoff - timedelta(days=7), cutoff))
         priorities = (row for row in chain(large_rows, recent)
                       if row.get("current", True) and row["footprint_key"] and publishable(row["summary"])
                       and saved_exclusions.get(row["event_id"]) != row["footprint_key"]
@@ -570,16 +615,36 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                 wanted.add(event_id)
                 available -= 1
 
+    if season_start is not None:
+        scoped = scope_rows(db, wanted, season_start)
+        in_scope = {event_id for event_id, row in scoped.items() if row["in_scope"]}
+        # Scope-only exits are handled by the bounded sweep, even when a
+        # backfill touches many of those IDs. Behind the cursor, an actual
+        # ledger revision or deletion can invalidate a saved dossier.
+        for event_id in wanted - in_scope:
+            if prune is not None and event_id > prune:
+                continue
+            if saved := saved_events.get(event_id):
+                if saved[0] != scoped.get(event_id, {}).get("sequence"):
+                    removals.add(event_id)
+            elif event_id in saved_aliases and event_id not in scoped:
+                removals.add(event_id)
+        wanted = in_scope
+
     # A survivor can withdraw, merge again, or become public after a render
     # deferral. Revisit aliases of those events, including ancestors of aliases.
-    wanted = ({row["event_id"] for row in db.execute(DEPENDENT_ALIASES, (sorted(wanted),))}
-              if wanted else set())
+    if wanted:
+        dependents = {row["event_id"] for row in db.execute(DEPENDENT_ALIASES, (sorted(wanted),))} - wanted
+        if season_start is not None:
+            dependents = {event_id for event_id, row in scope_rows(db, dependents, season_start).items()
+                          if row["in_scope"]}
+        wanted.update(dependents)
     rows = [row for batch in batches(sorted(wanted)) for row in db.execute(CANDIDATE_ROWS, (batch,))]
     rows.sort(key=lambda row: (row["summary"].get("last_seen") or "")
               if not crops or row["summary"]["tier"] == "large" else "", reverse=True)
     # Only requested IDs replace their saved entries. A missing ledger row
     # also drops the old entry.
-    for event_id in wanted:
+    for event_id in wanted | removals:
         cached.pop(event_id, None)
         public_aliases.pop(event_id, None)
         excluded.pop(event_id, None)
@@ -724,13 +789,22 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                 if entry[0] == row["sequence"]:
                     crops.eligible[row["summary"]["first_seen"][:4]] += 1
         cached = {**ordered, **cached}
+    if removals:
+        targets = {event_id: alias[1] for event_id, alias in public_aliases.items()}
+        resolved = {}
+        public_aliases = {event_id: alias for event_id, alias in public_aliases.items()
+                          if survivor(event_id, targets, resolved) in cached}
     public_aliases = dict(sorted(public_aliases.items()))
     public = {event_id: entry[1] for event_id, entry in cached.items()}
     public.update({event_id: objects.key(alias_files(event_id, *entry)) for event_id, entry in public_aliases.items()})
-    recent = recent_entries(db, cached, cutoff)
+    recent = recent_entries(db, cached, cutoff, season_start)
     sources = {source for entry in cached.values() for source in entry[4]}
     sentinel_years = {year for entry in cached.values() for year in entry[5]}
     checkpoint = {"watermark": watermark, "publication_year": publication_year, "crop_limit": crop_limit}
+    if season_start is not None:
+        checkpoint["season_start"] = utc_text(season_start)
+    if prune is not None:
+        checkpoint["scope_prune"] = prune
     if rebuild is not None:
         checkpoint["rebuild"] = rebuild
         if prior.get("archive_feed_hold", previous_mark is None):
@@ -741,7 +815,9 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
 
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
-                 crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False):
+                 crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False,
+                 event_scope=DEFAULT_EVENT_SCOPE):
+    season_start = event_season_start(cutoff, event_scope)
     versions = root / "v"
     versions.mkdir(exist_ok=True)
     catalog = FixedHeatCatalog(db)
@@ -758,7 +834,8 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         objects = EventObjects(versions, Path(directory))
         public, current, aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint = event_rows(
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
-            policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan)
+            policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan,
+            season_start=season_start)
         lists = {"listing": listing(recent, 128, LISTING_BYTES),
                  "home": listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)}
         list_paths = {name: object_path(f"{name}.json", hashlib.sha256(data).hexdigest())

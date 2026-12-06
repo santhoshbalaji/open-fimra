@@ -14,21 +14,40 @@ LISTING_FIELDS = """jsonb_build_object(
     'status', r.summary->'status', 'state_name', r.summary->'state_name', 'district_name', r.summary->'district_name',
     'state_lgd_code', r.summary->'state_lgd_code', 'district_lgd_code', r.summary->'district_lgd_code')"""
 
+
+def page_scope(revision):
+    return f"""(scope.season_start IS NULL OR {revision}.summary->>'tier' = 'large'
+          OR fire_event_seen_at({revision}.summary->>'last_seen') >= scope.season_start)"""
+
+
 # The prior revision of a merged event can supply a footprint for its redirect.
+ALIAS_REVISION = """
+FROM fire_event_revisions prior
+WHERE e.merged_into IS NOT NULL AND prior.event_id = e.event_id AND prior.revision < e.current_revision
+  AND prior.footprint_key IS NOT NULL AND prior.summary->>'lineage_state' = 'current'
+  AND ((prior.summary->>'tier' IN ('sighting', 'tracked', 'large')
+        AND prior.summary->'stationary_heat' = 'false'::jsonb)
+       OR (prior.summary->>'tier' = 'persistent_stationary_heat'
+           AND prior.summary->'stationary_heat' = 'true'::jsonb))
+  AND (prior.summary->>'viirs_count')::integer > 0
+  AND (prior.summary->>'tree_cover_count')::bigint * 2 >= (prior.summary->>'viirs_count')::integer
+ORDER BY prior.revision DESC LIMIT 1
+"""
+
+SCOPE_ROWS = f"""
+SELECT e.event_id, r.sequence, coalesce(CASE WHEN e.merged_into IS NULL THEN {page_scope('r')}
+    ELSE (SELECT {page_scope('prior')} {ALIAS_REVISION}) END, false) AS in_scope
+FROM fire_events e
+JOIN fire_event_revisions r ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+CROSS JOIN (SELECT %s::timestamptz AS season_start) scope
+WHERE e.event_id = ANY(%s)
+"""
+
 CANDIDATE_ROWS = f"""
 SELECT e.event_id, e.current_revision AS revision, e.merged_into, e.parameter_version,
        r.sequence, r.reason, {ELIGIBILITY} AS summary, r.footprint_key, r.recorded_at,
        CASE WHEN e.merged_into IS NOT NULL THEN (
-           SELECT prior.footprint_key FROM fire_event_revisions prior
-           WHERE prior.event_id = e.event_id AND prior.revision < e.current_revision
-             AND prior.footprint_key IS NOT NULL AND prior.summary->>'lineage_state' = 'current'
-             AND ((prior.summary->>'tier' IN ('sighting', 'tracked', 'large')
-                   AND prior.summary->'stationary_heat' = 'false'::jsonb)
-                  OR (prior.summary->>'tier' = 'persistent_stationary_heat'
-                      AND prior.summary->'stationary_heat' = 'true'::jsonb))
-             AND (prior.summary->>'viirs_count')::integer > 0
-             AND (prior.summary->>'tree_cover_count')::bigint * 2 >= (prior.summary->>'viirs_count')::integer
-           ORDER BY prior.revision DESC LIMIT 1
+           SELECT prior.footprint_key {ALIAS_REVISION}
        ) END AS alias_footprint
 FROM fire_events e
 JOIN fire_event_revisions r ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
@@ -56,16 +75,20 @@ WHERE e.event_id = ANY(%s)
 RECENT_ROWS = f"""
 SELECT r.event_id, r.sequence, {LISTING_FIELDS} AS summary
 FROM fire_event_revisions r
+CROSS JOIN (SELECT %s::timestamptz AS season_start) scope
 WHERE r.summary->>'tier' IN ('sighting', 'tracked', 'large')
   AND fire_event_seen_at(r.summary->>'last_seen') BETWEEN %s AND %s
+  AND {page_scope('r')}
 """
 
 REBUILD_RECENT = f"""
 SELECT r.event_id, r.sequence, r.footprint_key, {ELIGIBILITY} AS summary
 FROM fire_event_revisions r
 JOIN fire_events e ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
+CROSS JOIN (SELECT %s::timestamptz AS season_start) scope
 WHERE e.merged_into IS NULL AND r.summary->>'tier' IN ('sighting', 'tracked', 'large')
   AND fire_event_seen_at(r.summary->>'last_seen') BETWEEN %s AND %s
+  AND {page_scope('r')}
 ORDER BY r.summary->>'last_seen' DESC, r.event_id
 """
 
@@ -77,6 +100,7 @@ CROSS JOIN LATERAL (
     SELECT current_revision, merged_into FROM fire_events WHERE event_id = r.event_id OFFSET 0
 ) e
 WHERE r.summary->>'tier' = 'large'
+  AND (NOT %s OR (r.revision = e.current_revision AND e.merged_into IS NULL))
 ORDER BY r.summary->>'last_seen' DESC NULLS LAST, r.event_id
 """
 

@@ -6,6 +6,7 @@ import { dossierIds } from "./dossier-fixture.mjs";
 const gibs = "https://wvs.earthdata.nasa.gov/";
 const availablePng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAIklEQVR4nGPk8zNhoAZgooopDKMGEQNGDSIMRg0iDAafQQDdaACw3ptwEgAAAABJRU5ErkJggg==", "base64");
 const blankPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAEklEQVR4nGNgGAWjYBSMgsEBAASQAAF14M13AAAAAElFTkSuQmCC", "base64");
+const missingPage = "No public fire page is available for this ID. We publish pages for current-season fires and large fires from any season. Detections still appear on the map and in place and season totals.";
 
 async function checkImagery(page, axe, label) {
   const requests = [];
@@ -202,9 +203,9 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
 
   const page = await browser.newPage();
   try {
-    for (const path of ["", "map/"]) {
-      const html = await (await page.request.get(url + path)).text();
-      assert.doesNotMatch(html, /href="[^"]*\/fires\//, "The enabled dossier stays unlinked");
+    for (const path of ["", "map/", "places/", "places/?place=demo-state-999%2Fdemo-district-9999", "season/"]) {
+      await page.goto(url + path);
+      assert.equal(await page.locator("a[href*='/fires/']").count(), 0, `${path || "Home"} has no event page links`);
     }
     await page.goto(dossier + "?id=" + dossierIds.alias);
     await page.getByText("The record you requested was merged into this one.").waitFor();
@@ -214,7 +215,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     assert.ok(await page.getByRole("img", { name: "Combined VIIRS outline" }).isVisible());
     await page.getByText("No satellite imagery is available for this record.").waitFor();
     await page.goto(dossier + "?id=" + dossierIds.absent);
-    await page.getByText("No public record was found for this event ID.").waitFor();
+    await page.getByRole("status").filter({ hasText: missingPage }).waitFor();
+    const deepLink = dossier + dossierIds.absent;
+    // The static host serves the built fallback at the originally requested URL.
+    await page.route(deepLink, async route => route.fulfill({ response: await page.request.get(url + "404.html"), status: 404 }));
+    await page.goto(deepLink, { waitUntil: "commit" });
+    await page.getByRole("status").filter({ hasText: missingPage }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("id"), dossierIds.absent);
     await page.goto(dossier + "?id=" + dossierIds.retired);
     await page.getByText("The dossier could not load. Try again in a moment.").waitFor();
 
@@ -232,7 +239,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.unroute("**/events/latest.json");
 
     await page.goto(dossier + "?id=../../map/");
-    await page.getByText("This event ID is invalid.").waitFor();
+    await page.getByRole("status").filter({ hasText: missingPage }).waitFor();
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox", { name: "Place name or fire ID" }).fill(dossierIds.large);
     const search = page.getByRole("dialog");

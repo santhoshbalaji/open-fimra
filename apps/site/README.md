@@ -27,6 +27,7 @@ The event dossier route is omitted from the build by default. After D5 wording
 approval, set the GitHub repository variable `FIRE_DOSSIER=1` and run the Public
 site workflow on `main`. For a local build use `PUBLIC_FIRE_DOSSIER=1`.
 The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
+The static host's `404.html` also forwards `/fires/<event ID>` to the same lookup.
 It uses the configured publication root or `https://data.fimra.cloud/published/`.
 
 Detection recurrence is off by default. To enable it after reviewing the

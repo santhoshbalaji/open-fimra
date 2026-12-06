@@ -1,7 +1,8 @@
 """Public projections of the committed Fire Map revision ledger."""
 
 from publication_events import (
-    SCHEMA as DETAIL_SCHEMA, catalogued_key, eligible, event_core, json_bytes, outline, read_footprints, scoped_footprint,
+    SCHEMA as DETAIL_SCHEMA, alias_files, eligible, event_core, in_page_scope, json_bytes, outline,
+    read_footprints, scoped_footprint,
 )
 from publication_files import read_json
 from publication_rows import SOURCES, utc_text
@@ -16,7 +17,7 @@ SUMMARY_FIELDS = (
 # commit. A repeatable-read snapshot can therefore advance past sequence gaps.
 REVISIONS = """
 SELECT r.event_id, r.revision, r.sequence, r.reason, r.summary, r.footprint_key, r.recorded_at,
-       e.parameter_version, e.merged_into, r.input_watermark->>'algorithm' AS algorithm_version,
+       e.parameter_version, r.input_watermark->>'algorithm' AS algorithm_version,
        CASE WHEN r.reason IN ('split', 'merge') THEN ARRAY(
            SELECT DISTINCT l.successor_id FROM fire_event_lineage l
            WHERE l.predecessor_id = r.event_id AND l.predecessor_revision = r.revision - 1
@@ -43,24 +44,25 @@ def historical_detail(objects, row, shape):
     return objects.add(files), core
 
 
-def changes(db, root, objects, after, through, previous, current, catalogue, mask, fixed):
-    visible = set(previous)
-    known = previous.keys() | current.keys()
-    alias_keys = {}
+def changes(db, root, objects, after, through, previous, current, aliases, mask, fixed, season_start=None):
+    visible = {}
     with db.cursor("fire_map_event_feed") as cursor:
         cursor.execute(REVISIONS, (after, through))
         while rows := cursor.fetchmany(256):
-            for row in rows:
-                event_id = row["event_id"]
-                if row["merged_into"] and event_id not in alias_keys:
-                    alias_keys[event_id] = catalogued_key(root, catalogue, event_id)
-            historical = {r["sequence"] for r in rows if r["footprint_key"] and eligible(r["summary"])
-                          and (r["event_id"] in known or alias_keys.get(r["event_id"]))
+            known = [row for row in rows if (event_id := row["event_id"]) in previous
+                     or event_id in current or event_id in aliases]
+            historical = {r["sequence"] for r in known if r["footprint_key"] and eligible(r["summary"])
+                          and in_page_scope(r["summary"], season_start)
                           and current.get(r["event_id"], [None])[0] != r["sequence"]}
-            keys = {r["footprint_key"] for r in rows if r["sequence"] in historical}
+            keys = {r["footprint_key"] for r in known if r["sequence"] in historical}
             footprints = read_footprints(db, keys) if keys else {}
-            for row in rows:
+            for row in known:
                 event_id, seq = row["event_id"], row["sequence"]
+                if row["summary"].get("lineage_state") == "current" and not in_page_scope(row["summary"], season_start):
+                    # A page can age out or fall outside the scope after a
+                    # correction. Neither event should produce a tombstone.
+                    visible[event_id] = False
+                    continue
                 key, core, merged_into, tombstone = None, None, None, None
                 if event_id in current and current[event_id][0] == seq:
                     key = current[event_id][1]
@@ -69,17 +71,22 @@ def changes(db, root, objects, after, through, previous, current, catalogue, mas
                     shape = scoped_footprint(footprints[row["footprint_key"]], mask, fixed)
                     if shape is not None:
                         key, core = historical_detail(objects, row, shape)
-                elif row["summary"].get("lineage_state") == "merged" and alias_keys.get(event_id):
-                    key = alias_keys[event_id]
-                    merged_into = read_json(root / detail_url(key, event_id))["survivor"]
+                elif row["summary"].get("lineage_state") == "merged" and (alias := aliases.get(event_id)):
+                    key = objects.key(alias_files(event_id, *alias))
+                    merged_into = alias[1]
                     tombstone = "merged"
+                elif season_start is not None and row["summary"].get("lineage_state") == "merged":
+                    # A merge without a public redirect may have a survivor
+                    # outside page scope. Do not report it as a withdrawal.
+                    visible[event_id] = False
+                    continue
                 association = None
                 if core is not None:
-                    visible.add(event_id)
+                    visible[event_id] = True
                     if current.get(event_id, [None])[0] == seq:
                         association = read_json(root / detail_url(key, event_id).replace("summary.json", "association.json"))
                 elif key is None:
-                    if event_id not in visible:
+                    if not visible.get(event_id, event_id in previous):
                         continue
                     tombstone = "withdrawn"
                     key = objects.add({f"{event_id}/summary.json": json_bytes({
@@ -87,7 +94,7 @@ def changes(db, root, objects, after, through, previous, current, catalogue, mas
                         "kind": tombstone,
                     })})
                 if tombstone:
-                    visible.discard(event_id)
+                    visible[event_id] = False
                 used = {item["source"] for series in core["frp_by_sensor"].values() for item in series} if core else set()
                 yield seq, key, {
                     "schema_version": FEED_SCHEMA,

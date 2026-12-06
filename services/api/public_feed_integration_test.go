@@ -280,6 +280,20 @@ func TestPublicFeedIntegration(t *testing.T) {
 	}
 	poll()
 
+	// Recover after the feed floor advances. An event absent from a scoped
+	// checkpoint keeps the status and agency decision already imported.
+	const scopedCheckpoint = "v/scoped/events/changes/checkpoint.json"
+	jsonFile(scopedCheckpoint, map[string]any{"schema_version": 1, "epoch": "fixture", "cursor": "13",
+		"agency_events": "agency-events.ndjson.gz", "scope_limited": true})
+	linesFile("v/scoped/events/changes/agency-events.ndjson.gz", event(eventC, 2, "13", "No data for the last pass", keyOther, 80, 20))
+	jsonFile(eventPointer, map[string]any{"schema_version": 1, "epoch": "fixture", "floor": "13", "cursor": "13",
+		"dossier": "https://fire-map.example.invalid/fires/", "checkpoints": []map[string]string{{"file": scopedCheckpoint}}})
+	poll()
+	if links := readLinks(otherCase); links[eventC].Status != "No data for the last pass" ||
+		links[eventD].Status != "Seen in the last pass" || links[eventD].Decision != "confirmed" {
+		t.Fatalf("scoped recovery changed an absent event: %+v", links)
+	}
+
 	checkpoint(now.Add(-2 * time.Hour))
 	if err := feed.poll(ctx, tx, now); err == nil || feed.preferred(ctx, tx) {
 		t.Fatalf("stale feed should allow direct polling: %v", err)

@@ -108,7 +108,7 @@ func (f *publicFeed) syncEvents(ctx context.Context, db ingestDB, state publicFe
 		if err != nil {
 			return err
 		}
-		if err := f.applyEvents(ctx, db, file, pointer.Epoch, batch.Through, state.sequence, &batch, dossier); err != nil {
+		if err := f.applyEvents(ctx, db, file, pointer.Epoch, batch.Through, state.sequence, &batch, dossier, false); err != nil {
 			return err
 		}
 		state.sequence = batch.Through
@@ -124,10 +124,11 @@ func (f *publicFeed) resetEvents(ctx context.Context, db ingestDB, pointer publi
 		return publicFeedState{}, errors.New("invalid Fire Map event checkpoint reference")
 	}
 	var checkpoint struct {
-		Schema int    `json:"schema_version"`
-		Epoch  string `json:"epoch"`
-		Cursor int64  `json:"cursor,string"`
-		Events string `json:"agency_events"`
+		Schema       int    `json:"schema_version"`
+		Epoch        string `json:"epoch"`
+		Cursor       int64  `json:"cursor,string"`
+		Events       string `json:"agency_events"`
+		ScopeLimited bool   `json:"scope_limited"`
 	}
 	if err := f.readJSON(ctx, file, &checkpoint); err != nil {
 		return publicFeedState{}, err
@@ -140,7 +141,7 @@ func (f *publicFeed) resetEvents(ctx context.Context, db ingestDB, pointer publi
 	if err != nil {
 		return publicFeedState{}, err
 	}
-	err = f.applyEvents(ctx, db, data, checkpoint.Epoch, checkpoint.Cursor, 0, nil, dossier)
+	err = f.applyEvents(ctx, db, data, checkpoint.Epoch, checkpoint.Cursor, 0, nil, dossier, !checkpoint.ScopeLimited)
 	return publicFeedState{epoch: checkpoint.Epoch, sequence: checkpoint.Cursor}, err
 }
 
@@ -173,7 +174,7 @@ func (f *publicFeed) eventBatches(ctx context.Context, pointer publicEventPointe
 	return batches, nil
 }
 
-func (f *publicFeed) applyEvents(ctx context.Context, db ingestDB, file, epoch string, through, after int64, batch *publicEventBatch, dossier *url.URL) error {
+func (f *publicFeed) applyEvents(ctx context.Context, db ingestDB, file, epoch string, through, after int64, batch *publicEventBatch, dossier *url.URL, clearMissing bool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TEMP TABLE public_event_updates (
 			id text, revision int, updated_at timestamptz, status text, detail_url text,
@@ -235,7 +236,7 @@ func (f *publicFeed) applyEvents(ctx context.Context, db ingestDB, file, epoch s
 		if _, err := tx.Exec(ctx, publicEventLock); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, applyPublicEventsSQL, batch == nil); err != nil {
+		if _, err := tx.Exec(ctx, applyPublicEventsSQL, batch == nil, clearMissing); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, movePublicEventLinksSQL); err != nil {
