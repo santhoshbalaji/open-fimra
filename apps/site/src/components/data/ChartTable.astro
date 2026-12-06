@@ -1,5 +1,5 @@
 ---
-import SpecTable from "../ui/SpecTable.astro";
+import DataTable from "../ui/DataTable.astro";
 import "./charts.css";
 
 interface Props {
@@ -10,5 +10,5 @@ interface Props {
 ---
 <details class="chart-table">
   <summary>View data table</summary>
-  <SpecTable {...Astro.props} />
+  <DataTable {...Astro.props} />
 </details>

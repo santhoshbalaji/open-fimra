@@ -48,7 +48,7 @@ function stateDirectory(content: HTMLElement, records: { place: Place; counts: (
   const view = table("Tree-cover hotspot counts by state or union territory", headers, records.map(record => [
     link(record.place.name, placeHref(record.place)),
     ...record.counts.map((count, i) => countCell(count, max[i])),
-  ]));
+  ]), [1, 2, 3]);
   const body = view.querySelector("tbody")!;
   const rows = records.map((record, i) => ({ ...record, row: body.rows[i] }));
   let active = -1;
@@ -72,7 +72,7 @@ function stateDirectory(content: HTMLElement, records: { place: Place; counts: (
   }
   headers.forEach((button, column) => button.addEventListener("click", () => sort(column)));
   sort(2);
-  const card = element("section", "", "data-card");
+  const card = element("section", "", "surface-card");
   card.append(view, element("p", "Totals are counts of detections. They are affected by the size of each area, tree cover and satellite coverage.", "chart-note"));
   if (records.some(record => record.counts.some(count => count === undefined))) {
     card.append(element("p", "Some state counts are unavailable.", "chart-note"));
@@ -82,7 +82,7 @@ function stateDirectory(content: HTMLElement, records: { place: Place; counts: (
 
 async function districtRank(areas: Areas, state: Place, summary: Summary) {
   const districts = new Map((await areas.districts(state)).map(place => [place.lgd_code, place]));
-  const card = element("section", "", "data-card");
+  const card = element("section", "", "surface-card");
   card.append(element("h2", "Leading districts", "chart-title"));
   const controls = element("div", "", "portal-controls");
   const label = element("label", "Rank by");
@@ -104,7 +104,7 @@ async function districtRank(areas: Areas, state: Place, summary: Summary) {
       if (!district) return [];
       return [[link(district.name, placeHref(district)), code, countCell(count, ranks[0][1])]];
     });
-    results.replaceChildren(rows.length ? table("District rankings", ["District", "LGD", "Tree-cover hotspots"], rows)
+    results.replaceChildren(rows.length ? table("District rankings", ["District", "LGD", "Tree-cover hotspots"], rows, [2])
       : element("p", "No districts recorded tree-cover hotspots in this period.", "chart-note"));
   }
   select.addEventListener("change", show);
@@ -114,7 +114,7 @@ async function districtRank(areas: Areas, state: Place, summary: Summary) {
 }
 
 function seasonCalendar(summary: Summary, areas: Areas, current: NationalSeason) {
-  const figure = element("figure", "", "data-card");
+  const figure = element("figure", "", "surface-card");
   const days = dailySeries(summary, areas);
   const gapDays = new Set<string>();
   for (const gap of current.coverage.known_source_gaps) {
@@ -169,7 +169,7 @@ function seasonCalendar(summary: Summary, areas: Areas, current: NationalSeason)
 }
 
 function powerPanels(summary: Summary) {
-  const figure = element("figure", "", "data-card");
+  const figure = element("figure", "", "surface-card");
   figure.append(element("figcaption", "Fire radiative power by sensor family", "chart-title"),
     element("p", "Measured ranges for tree-cover hotspots this season, in megawatts (MW). Panels share a scale.", "chart-note"));
   const groups = Object.entries(summary.periods.season_to_date.frp_by_sensor_family);
@@ -187,7 +187,7 @@ function powerPanels(summary: Summary) {
       chart.append(graphic("line", { x1: 8, x2: 232, y1: 12, y2: 12, class: "chart-gridline" }),
         graphic("line", { x1: x(low), x2: x(high), y1: 12, y2: 12, class: "power-range" }));
       for (const value of new Set([low, high])) chart.append(graphic("circle", { cx: x(value), cy: 12, r: 3.5, class: "power-dot" }));
-      panel.append(chart, element("p", `${metric(low)}–${metric(high)} MW`, "mono"));
+      panel.append(chart, element("p", `${metric(low)}–${metric(high)} MW`, "numeric"));
     } else {
       panel.append(element("p", "No FRP measurements.", "chart-note"));
     }
@@ -202,7 +202,7 @@ function powerPanels(summary: Summary) {
 }
 
 function additionalCounts(summary: Summary) {
-  const detail = element("section", "", "data-card");
+  const detail = element("section", "", "surface-card");
   detail.append(element("h2", "Observed fire days and all-land counts", "chart-title"),
     element("p", "An observed fire day is an IST date with at least one tree-cover hotspot. All-land counts include unclassified observations and other land cover.", "chart-note"),
     table("Activity by period", ["Period", "Observed fire days", "All-land detections"], periods.map(([key, label]) => [
@@ -233,7 +233,13 @@ function showPlaceHeader(board: HTMLElement, place: Place, state: Place) {
   const crumbs = board.querySelector<HTMLElement>("[data-place-crumbs]")!;
   const current = element("span", place.name);
   current.setAttribute("aria-current", "page");
-  crumbs.replaceChildren(link("Places", pageHref("places")), ...(district ? [link(state.name, placeHref(state))] : []), current);
+  const items = [link("Places", pageHref("places")), ...(district ? [link(state.name, placeHref(state))] : []), current];
+  const list = crumbs.querySelector("ol")!;
+  list.replaceChildren(...items.map(item => {
+    const entry = element("li");
+    entry.append(item);
+    return entry;
+  }));
   crumbs.hidden = false;
 }
 
@@ -319,7 +325,7 @@ export async function nationalSeasons(board: HTMLElement, endpoint: string) {
     const seasons = orderedSeasons(await areas.seasons());
     const content = board.querySelector("[data-season-content]")!;
     const column = areas.column("viirs_map_detections");
-    const monthly = element("section", "", "data-card");
+    const monthly = element("section", "", "surface-card");
     monthly.append(element("h2", "Monthly VIIRS hotspot counts", "chart-title"),
       table("VIIRS tree-cover hotspots by IST month", ["Month", ...seasons.map(season => seasonLabel(season.start_year))],
         months.map((month, i) => [month, ...seasons.map(season => {
@@ -328,7 +334,7 @@ export async function nationalSeasons(board: HTMLElement, endpoint: string) {
           const partial = [season.coverage.archive_start_utc, season.coverage.in_progress_day].some(day => day?.startsWith(date));
           return formatCount(counts[column]) + (partial ? " · partial" : "");
         })])));
-    const coverage = element("section", "", "data-card");
+    const coverage = element("section", "", "surface-card");
     const reasons: Record<string, string> = {
       archive_starts_during_season: "Archive began during the season", season_in_progress: "Season in progress",
       known_source_gaps: "Known source gaps",
@@ -337,7 +343,7 @@ export async function nationalSeasons(board: HTMLElement, endpoint: string) {
       table("Archive coverage by season", ["Season", "Coverage status"], seasons.map(({ start_year, coverage }) => [
         seasonLabel(start_year), coverage.partial
           ? "◐ Partial · " + coverage.partial_reasons.map(reason => reasons[reason] ?? "Coverage gap").join(" · ")
-          : "✓ Full season in archive",
+          : "Full season in archive",
       ])), element("p", "Satellite coverage varies by place and date. A zero count can occur on a day with unknown coverage.", "chart-note"));
     content.append(seasonCurve(seasons.map(national => ({ national, bins: national })), areas),
       monthly, coverage, matchedDays(seasons[0], seasons[0]));

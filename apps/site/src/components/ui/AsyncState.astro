@@ -1,0 +1,30 @@
+---
+import Icon from "./Icon.astro";
+import Button from "./Button.astro";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  state: "loading" | "empty" | "delayed" | "error";
+  title?: string;
+  description: string;
+}
+const { state, title, description, class: className, ...attributes } = Astro.props;
+---
+<div class:list={["async-state", className]} data-async={state} {...attributes}>
+  {state === "loading" && <div class="skeleton" aria-hidden="true"></div>}
+  <div role="status">
+    {title && <strong>{title}</strong>}
+    <p>{state === "delayed" && <Icon name="clock" />}{state === "error" && <Icon name="error" />} <span>{description}</span></p>
+  </div>
+  {state === "error" && <Button data-async-retry>Retry</Button>}
+  <slot />
+</div>
+<style>
+  .async-state { padding: var(--space-12); border-radius: var(--radius-md); background: var(--site-subtle); font-size: var(--type-control-size); }
+  .async-state p { display: flex; align-items: start; gap: var(--space-4); }
+  .async-state p :global(svg) { flex: none; }
+  .async-state :global(button) { margin-block-start: var(--space-8); }
+  [data-async=delayed] { border-inline-start: .1875rem solid var(--role-warning-text); background: var(--site-warn-background); }
+  [data-async=error] { border-inline-start: .1875rem solid var(--role-danger); background: var(--site-error-background); }
+  .skeleton { width: min(12rem, 100%); height: var(--space-8); margin-block-end: var(--space-8); border-radius: var(--radius-pill); background: var(--site-divider); }
+</style>

@@ -29,6 +29,7 @@ export interface Snapshot {
   daily_points?: Record<string, string>;
   points_24h: string;
   points_7d: string;
+  points_7d_bytes?: number;
   h3: Record<number, string>;
   map_budget: {
     overview_gzip_bytes: number;
@@ -321,6 +322,12 @@ export function openPublication(setting: string, page: string, request = fetch) 
             return Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, { bytes }]));
           }
           return (await json<Manifest>(manifestUrl)).files;
+        },
+        async weekSize() {
+          if (Number.isSafeInteger(snapshot.points_7d_bytes) && snapshot.points_7d_bytes! >= 0) return snapshot.points_7d_bytes;
+          const { files } = await json<Manifest>(manifestUrl);
+          const file = files["hotspots-7d.fgb"];
+          return file?.bytes;
         },
         async weekCount() {
           const { readMetadata } = await import("flatgeobuf/generic");

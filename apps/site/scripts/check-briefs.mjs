@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { axe } from "./check-atlas-layout.mjs";
 import { chromium } from "playwright";
 import { buildPublication } from "./fire-map-fixture.mjs";
 import { addressPublication, writeObject } from "./object-fixture.mjs";
@@ -128,6 +129,21 @@ try {
     await page.goto(url + "current/");
     await page.getByRole("heading", { name: "India · This week so far" }).waitFor();
     assert.match(await page.locator("[data-brief-content]").innerText(), /in-progress IST day/);
+    for (const colorScheme of ["light", "dark"]) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+      try {
+        const specimen = await context.newPage();
+        for (const path of ["", "current/", "season/", `${previous}/`, "repeated-detections/",
+          `places/demo-state-999/?period=${previous}`, `places/demo-state-999/demo-district-9999/?period=${previous}`]) {
+          assert.equal((await specimen.goto(url + path)).status(), 200);
+          await specimen.locator("[data-brief-content] > *").first().waitFor();
+          await specimen.evaluate(() => document.fonts.ready);
+          await axe(specimen, `Briefs ${path || "index"} 390 ${colorScheme}`);
+        }
+      } finally {
+        await context.close();
+      }
+    }
     console.log("Briefs passed flag, period, regional, event-link and print checks");
   } finally {
     await new Promise(resolve => fresh.server.close(resolve));

@@ -1,4 +1,5 @@
 ---
+import SurfaceCard from "../components/ui/SurfaceCard.astro";
 import AtlasPage from "../layouts/AtlasPage.astro";
 import IndiaOverview from "../components/portal/IndiaOverview.astro";
 import SourceFreshness from "../components/SourceFreshness.astro";
@@ -29,7 +30,7 @@ const description = "Recent tree-cover hotspots across India, activity by state 
       <div class="portal-stack">
         <p class="portal-status" role="status" data-india-status>India counts are unavailable.</p>
         <div class="kpi-grid" data-india-kpis></div>
-        <section class="data-card" aria-labelledby="activity-heading">
+        <SurfaceCard as="section" aria-labelledby="activity-heading">
           <h2 class="chart-title" id="activity-heading">Where activity is highest</h2>
           <div class="portal-controls">
             <label>Time period<select data-rank-period disabled>{periods.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
@@ -37,7 +38,7 @@ const description = "Recent tree-cover hotspots across India, activity by state 
           </div>
           <div data-rank-results><p class="chart-note">Rankings are unavailable.</p></div>
           <div class="portal-links subsection"><a href={pageHref("places")}>Browse places</a></div>
-        </section>
+        </SurfaceCard>
       </div>
     </div>
 
@@ -50,30 +51,30 @@ const description = "Recent tree-cover hotspots across India, activity by state 
         <p class="portal-status" role="status" data-season-status>Season comparisons are unavailable.</p>
         <div class="portal-stack" data-india-season></div>
       </div>
-      <section id="fire-sources" class="data-card">
+      <SurfaceCard as="section" id="fire-sources">
         <h2 class="chart-title">Satellite feed freshness</h2>
         <p class="chart-note">Poll status and the latest satellite observation are shown separately.</p>
         <SourceFreshness liveOnly />
         <div class="portal-links subsection" id="journey"><a href={pageHref("methods")}>Methods and limits</a></div>
-      </section>
+      </SurfaceCard>
     </section>
 
     <slot name="fire-events" />
 
     <div id="product" class="portal-section portal-columns">
-      <section class="data-card">
+      <SurfaceCard as="section">
         <h2 class="chart-title">Open data</h2>
         <p class="chart-note">Download snapshots and archive files.</p>
         <div class="portal-links"><a href={pageHref("data")}>Data and licences</a></div>
-      </section>
-      <section class="data-card">
+      </SurfaceCard>
+      <SurfaceCard as="section">
         <h2 class="chart-title">For forest agencies</h2>
         <p class="chart-note">Self-host monitoring and field reporting.</p>
         <div class="portal-links" id="roles">
           <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
           <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
         </div>
-      </section>
+      </SurfaceCard>
     </div>
   </div>
 </AtlasPage>

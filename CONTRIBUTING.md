@@ -242,3 +242,7 @@ Open the mail catcher at <http://127.0.0.1:18025>. In shared mode, use SMTP port
 11008 and open the mail catcher on port 18008. The test target
 `make api-test-integration` starts the mail catcher and checks delivery,
 retry and replay using synthetic addresses.
+
+## Public site design
+
+Use the shared [Atlas components](apps/site/src/components/README.md) and the live reference at `/design/` when contributing to the public site.

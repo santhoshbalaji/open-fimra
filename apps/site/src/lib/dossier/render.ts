@@ -1,3 +1,4 @@
+import { svgIcon, type IconName } from "../../components/ui/icons";
 import { formatCount, formatMeasurement } from "../numbers";
 import { pageHref } from "../pages";
 import { element, link, table } from "../portal/dom";
@@ -33,14 +34,15 @@ function facts(rows: [string, string | HTMLElement][], className = "dossier-fact
 }
 
 function section(title: string, ...nodes: HTMLElement[]) {
-  const panel = element("section", "", "dossier-panel");
+  const panel = element("section", "", "surface-card");
   panel.append(element("h2", title), ...nodes);
   return panel;
 }
 
-function badge(icon: string, text: string, className = "") {
-  const label = element("span", "", `dossier-badge ${className}`);
-  const mark = element("span", icon);
+function badge(icon: IconName | "", text: string, className = "") {
+  const label = element("span", "", `status-pill ${className}`);
+  const mark = element("span");
+  if (icon) mark.append(svgIcon(icon));
   mark.setAttribute("aria-hidden", "true");
   label.append(mark, element("span", text));
   return label;
@@ -53,14 +55,13 @@ function header(event: EventSummary, title: string, merged: boolean) {
   const block = element("header", "", "dossier-header");
   const badges = element("div", "", "dossier-badges");
   const { key, count } = event.status;
-  const status = key === "fireEvent.seenLastPass" ? badge("●", c.seen)
-    : key.startsWith("firePass.notSeenClear.") ? badge("○", c.notSeenClear(formatCount(count), count === 1))
-    : key.startsWith("firePass.notSeenCloudy.") ? badge("▧", c.notSeenCloudy(formatCount(count), count === 1), "dossier-unknown")
-    : key.startsWith("firePass.notSeen.") ? badge("▧", c.notSeen(formatCount(count), count === 1), "dossier-unknown")
-    : key.startsWith("firePass.noData.") ? badge("○", c.noData(formatCount(count), count === 1), "dossier-unknown")
-    : badge("○", c.statusUnknown);
-  const tierIcons = { sighting: "◉", tracked: "◈", large: "◆", persistent_stationary_heat: "▣" };
-  badges.append(badge(tierIcons[event.tier], c.tier[event.tier]), status);
+  const status = key === "fireEvent.seenLastPass" ? badge("check", c.seen)
+    : key.startsWith("firePass.notSeenClear.") ? badge("info", c.notSeenClear(formatCount(count), count === 1))
+    : key.startsWith("firePass.notSeenCloudy.") ? badge("cloud", c.notSeenCloudy(formatCount(count), count === 1), "dossier-unknown")
+    : key.startsWith("firePass.notSeen.") ? badge("cloud", c.notSeen(formatCount(count), count === 1), "dossier-unknown")
+    : key.startsWith("firePass.noData.") ? badge("info", c.noData(formatCount(count), count === 1), "dossier-unknown")
+    : badge("info", c.statusUnknown);
+  badges.append(badge("info", c.tier[event.tier]), status);
   const place = [event.state_name, event.district_name ? null : c.districtUnknown,
     event.district_lgd_code && `${c.lgdCode} ${event.district_lgd_code}`].filter(Boolean).join(" · ");
   const hours = (Date.parse(event.last_seen) - Date.parse(event.first_seen)) / 3_600_000;
@@ -70,8 +71,26 @@ function header(event: EventSummary, title: string, merged: boolean) {
     [c.passCount, event.pass_count_by_sensor.VIIRS == null ? c.unavailableValue : formatCount(event.pass_count_by_sensor.VIIRS)]);
   if (merged) block.append(element("p", c.merged, "dossier-note"));
   const heading = element("h1", title.slice(0, title.lastIndexOf(" · ")));
-  heading.append(" ", element("span", `· ${event.id}`, "dossier-id"));
-  block.append(badges, heading);
+  const identifier = element("code", event.id, "mono");
+  const metadata = element("div", "", "dossier-id");
+  metadata.append(identifier);
+  if (navigator.clipboard?.writeText) {
+    const copy = element("button", "Copy");
+    copy.type = "button";
+    copy.setAttribute("aria-label", "Copy fire ID");
+    const feedback = element("span");
+    feedback.setAttribute("role", "status");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(event.id);
+        feedback.textContent = "Copied";
+      } catch {
+        feedback.textContent = "Select the ID to copy it.";
+      }
+    });
+    metadata.append(copy, feedback);
+  }
+  block.append(badges, heading, metadata);
   if (place) block.append(element("p", place, "dossier-muted"));
   block.append(facts(measures, "dossier-measures"));
   if (sighting || isHeat(event)) block.append(element("p", sighting ? c.sighting : c.heat));

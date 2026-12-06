@@ -1,10 +1,11 @@
 ---
+import SurfaceCard from "../../components/ui/SurfaceCard.astro";
 import AtlasPage from "../../layouts/AtlasPage.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Button from "../../components/ui/Button.astro";
 import Link from "../../components/ui/Link.astro";
-import PageHeading from "../../components/ui/PageHeading.astro";
-import SpecTable from "../../components/ui/SpecTable.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import DataTable from "../../components/ui/DataTable.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy } from "../../lib/credits";
@@ -28,25 +29,25 @@ const fields: [string[], string][] = [
 ];
 ---
 <AtlasPage page="data" {title} {description}>
-  <PageHeading {title} {description}>
+  <PageHeader {title} {description}>
     <nav class="page-actions" aria-label="Data and methods">
       <Link href={pageHref("methods")}>How the data is made</Link>
       <Link href="#gis">GIS layers</Link>
       <Link href="#rights">Rights and credits</Link>
     </nav>
-  </PageHeading>
+  </PageHeader>
 
   <section id="downloads" class="download-grid" aria-label="Downloads" data-downloads={publication}>
-    <article class="reference-card download-card">
+    <SurfaceCard as="article" class="download-card">
       <h2>Right now</h2>
       <p>Tree-cover hotspots from the latest snapshot.</p>
       <ul class="download-files" data-current-files hidden></ul>
-      <p class="reference-meta" data-current-state role="status">○ Snapshot links unavailable.</p>
+      <p class="reference-meta" data-current-state role="status">Snapshot links unavailable.</p>
       <noscript><Link href="https://data.fimra.cloud/published/latest.json">Latest snapshot index (JSON)</Link></noscript>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
-    </article>
+    </SurfaceCard>
 
-    <article class="reference-card download-card">
+    <SurfaceCard as="article" class="download-card">
       <h2>A day or month</h2>
       <p>Point records in CSV and GeoParquet, plus H3 counts. Archive periods use UTC.</p>
       <Button data-browse aria-expanded="false" aria-controls="download-picker" hidden>Browse daily and monthly downloads</Button>
@@ -58,11 +59,11 @@ const fields: [string[], string][] = [
         </div>
         <ul class="download-files" data-archive-files></ul>
       </div>
-      <p class="reference-meta" data-archive-state role="status">○ Archive picker unavailable.</p>
+      <p class="reference-meta" data-archive-state role="status">Archive picker unavailable.</p>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
-    </article>
+    </SurfaceCard>
 
-    <article class="reference-card download-card">
+    <SurfaceCard as="article" class="download-card">
       <h2>Places and seasons</h2>
       <p>Rolling counts, daily bins and national season comparisons in JSON.</p>
       <div class="download-controls" data-area-controls hidden>
@@ -71,10 +72,10 @@ const fields: [string[], string][] = [
         <label>Season <select data-season-year></select></label>
       </div>
       <ul class="download-files" data-area-files hidden></ul>
-      <p class="reference-meta" data-area-state role="status">○ Place and season links unavailable.</p>
+      <p class="reference-meta" data-area-state role="status">Place and season links unavailable.</p>
       <p class="reference-links"><Link href={pageHref("places")}>Explore places</Link><Link href={pageHref("season")}>Compare seasons</Link></p>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
-    </article>
+    </SurfaceCard>
     <p class="reference-meta save-state" data-save-state role="status"></p>
   </section>
 
@@ -91,20 +92,20 @@ const fields: [string[], string][] = [
 
   <AtlasSection id="freshness" title="Snapshot and feed freshness">
     <div class="reference-columns">
-      <div class="reference-card"><PublishedCounts /></div>
-      <div class="reference-card"><SourceFreshness showPoll /></div>
+      <SurfaceCard as="div"><PublishedCounts /></SurfaceCard>
+      <SurfaceCard as="div"><SourceFreshness showPoll /></SurfaceCard>
     </div>
     <div class="reference-links" data-metadata-links hidden></div>
   </AtlasSection>
 
   <AtlasSection id="schema" title="File contract">
     <p class="reference-note">The rolling point files carry a compact set of fields. Use the daily or monthly files for sensor details and linked records.</p>
-    <SpecTable caption="Hotspot and H3 fields" columns={["Fields", "Meaning and units"]}>
+    <DataTable caption="Hotspot and H3 fields" columns={["Fields", "Meaning and units"]}>
       {fields.map(([names, meaning]) => <tr>
         <th scope="row">{names.map((name, i) => <><code>{name}</code>{i < names.length - 1 && ", "}</>)}</th>
         <td>{meaning}</td>
       </tr>)}
-    </SpecTable>
+    </DataTable>
   </AtlasSection>
 
   {briefsEnabled && <AtlasSection id="fire-briefs" title="Fire brief files">
@@ -119,7 +120,7 @@ const fields: [string[], string][] = [
 
   <AtlasSection id="rights" title="Rights and credits">
     <p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p>
-    <p class="reference-meta" data-rights-state role="status">○ Published source credits unavailable.</p>
+    <p class="reference-meta" data-rights-state role="status">Published source credits unavailable.</p>
     <div class="rights-table" data-rights-table hidden></div>
     <p class="reference-links"><Link href={pageHref("methods")}>Read the processing methods and limits</Link></p>
   </AtlasSection>

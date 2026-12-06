@@ -11,15 +11,17 @@ export const feedLabels = {
 };
 export type FeedState = keyof typeof feedLabels;
 
-export const feedIcons: Record<FeedState, string> = {
-  current: "✓",
-  delayed: "▲",
-  archive: "■",
-  disabled: "⊘",
-  unreported: "○",
-  retired: "■",
-  unavailable: "○",
-};
+import { statusIcons, type StatusTone } from "../../components/ui/icons";
+
+export function feedTone(state: FeedState): StatusTone {
+  return state === "current" ? "ok" : state === "delayed" ? "warn" : "neutral";
+}
+
+export function feedIcon(state: FeedState) {
+  if (state === "disabled") return "disabled";
+  if (state === "archive" || state === "retired") return "archive";
+  return statusIcons[feedTone(state)];
+}
 
 export function feedState(feeds: Feed[], enabled?: boolean): FeedState {
   if (enabled === false) return "disabled";

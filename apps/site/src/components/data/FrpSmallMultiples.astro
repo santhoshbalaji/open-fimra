@@ -1,4 +1,5 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
 import ChartTable from "./ChartTable.astro";
 import SensorMark from "./SensorMark.astro";
 import { sensors, sensorLabels, type Sensor } from "../../lib/sensors";
@@ -18,7 +19,7 @@ const x = (timestamp: string) => end === start ? 139 : 32 + 214 * (Date.parse(ti
 const y = (mw: number) => 91 - mw / maxMw * 76;
 const ticks = [0, maxMw];
 ---
-<figure class="data-card">
+<SurfaceCard as="figure">
   <figcaption class="chart-title">Fire radiative power by sensor</figcaption>
   <p class="chart-note">Individual observations in megawatts (MW). Panels share the same time and power scales.</p>
   {all.length ? <>
@@ -29,7 +30,7 @@ const ticks = [0, maxMw];
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><SensorMark {sensor} /></svg>
           {sensorLabels[sensor]}
         </p>
-        <svg viewBox="0 0 256 103" width="256" height="103" aria-hidden="true">
+        <svg viewBox="0 0 256 103" width="256" height="103" aria-hidden="true" data-responsive-axis>
           {ticks.map(tick => <g>
             <line class="chart-gridline" x1="32" x2="246" y1={y(tick)} y2={y(tick)} />
             <text x="28" y={y(tick) + 4} text-anchor="end" class="chart-axis">{formatMeasurement(tick)}</text>
@@ -42,7 +43,7 @@ const ticks = [0, maxMw];
       rows={panels.flatMap(({ sensor, points }) =>
         points.map(({ timestamp, mw }) => [sensorLabels[sensor], snapshotLabel(timestamp), formatMeasurement(mw)]))} />
   </> : <p>No FRP observations.</p>}
-</figure>
+</SurfaceCard>
 
 <style>
   .frp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
@@ -51,3 +52,8 @@ const ticks = [0, maxMw];
   .sensor-label { display: flex; align-items: center; gap: var(--space-4); font-size: var(--type-control-size); }
   .range { margin-block-start: var(--space-4); font-variant-numeric: var(--type-numeric); }
 </style>
+
+<script>
+  import { keepAxisTextSize } from "../ui/chart-axis";
+  document.querySelectorAll<SVGSVGElement>("[data-responsive-axis]").forEach(keepAxisTextSize);
+</script>

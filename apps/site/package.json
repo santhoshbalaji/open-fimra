@@ -6,12 +6,12 @@
   "scripts": {
     "dev": "node scripts/orbit.mjs && astro dev",
     "build": "node scripts/orbit.mjs && astro build",
-    "check": "node scripts/orbit.mjs && astro check",
+    "check": "node scripts/check-design-system.mjs && node scripts/orbit.mjs && astro check",
     "lint": "node ../web/scripts/theme.mjs --check && node --test ../web/scripts/theme.test.mjs",
     "preview": "astro preview",
     "test:browser": "node scripts/check-browser.mjs",
     "test:briefs": "node scripts/check-briefs.mjs",
-    "test": "node --experimental-strip-types --test scripts/publication.test.mjs"
+    "test": "node scripts/check-design-system.mjs && node --experimental-strip-types --test scripts/publication.test.mjs"
   },
   "dependencies": {
     "astro": "^5.18.0",

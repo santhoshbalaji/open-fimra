@@ -94,6 +94,13 @@
       "#ffd166"
     ]
   },
+  "fireRamp": [
+    "#f7dfae",
+    "#f2b36b",
+    "#e0703a",
+    "#b8322a",
+    "#7a1f1f"
+  ],
   "orbitalColours": {
     "sky": "#050c10",
     "horizon": "#527c99",

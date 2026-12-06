@@ -25,7 +25,7 @@ function fileRow(label: string, href: string, size: string) {
   const row = element("li");
   const anchor = link(label, href);
   anchor.download = new URL(href).pathname.split("/").at(-1)!.replace(/^[a-f0-9]{64}-/, "");
-  row.append(anchor, element("span", size, "mono"));
+  row.append(anchor, element("span", size, "reference-meta"));
   return row;
 }
 
@@ -51,24 +51,19 @@ async function saveInlineFile(event: MouseEvent, panel: HTMLElement) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     status.textContent = "Download ready.";
   } catch {
-    status.textContent = "○ Download unavailable. Select the link again to open the file directly.";
+    status.textContent = "Download unavailable. Select the link again to open the file directly.";
     anchor.dataset.openDirectly = "true";
   } finally {
     anchor.removeAttribute("aria-busy");
   }
 }
 
-// The CDN exposes Content-Length on the binary file. For small area JSON
-// files it can omit the header, so read their decoded length directly.
-async function measure(row: HTMLLIElement, href: string, method: "HEAD" | "GET") {
+async function measure(row: HTMLLIElement, href: string) {
   const size = row.querySelector("span")!;
   try {
-    const response = await fetch(href, { method, signal: AbortSignal.timeout(5_000) });
+    const response = await fetch(href, { signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error("File size unavailable");
-    const length = method === "HEAD"
-      ? Number(response.headers.get("Content-Length") ?? NaN)
-      : (await response.arrayBuffer()).byteLength;
-    size.textContent = fileSize(length);
+    size.textContent = fileSize((await response.arrayBuffer()).byteLength);
   } catch {
     size.textContent = "Size unavailable";
   }
@@ -84,7 +79,10 @@ function loadCurrent(panel: HTMLElement, version: PublishedVersion) {
     bytes > 0 ? fileSize(bytes) + " gzip" : "Size unavailable"), weekRow);
   files.hidden = false;
   panel.querySelector("[data-current-state]")!.textContent = "";
-  void measure(weekRow, week, "HEAD");
+  const size = weekRow.querySelector("span")!;
+  void version.weekSize().then(bytes => {
+    size.textContent = bytes === undefined ? "" : fileSize(bytes);
+  }).catch(() => { size.textContent = ""; });
 }
 
 async function archivePeriods(version: PublishedVersion) {
@@ -126,13 +124,13 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
       return;
     }
     button.setAttribute("aria-disabled", "true");
-    status.textContent = "◷ Reading the archive manifest…";
+    status.textContent = "Reading the archive manifest…";
     try {
       const periods = await archivePeriods(version);
       const kinds = ["daily", "monthly"] as const;
       if (kinds.every(kind => !periods[kind].size)) {
         button.hidden = true;
-        status.textContent = "○ No daily or monthly files in this snapshot.";
+        status.textContent = "No daily or monthly files in this snapshot.";
         return;
       }
       const dates = (kind: keyof typeof periods) => [...periods[kind].keys()].sort().reverse();
@@ -165,7 +163,7 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
       button.setAttribute("aria-expanded", "true");
       status.textContent = "";
     } catch {
-      status.textContent = "○ The archive manifest is unavailable. Try again.";
+      status.textContent = "The archive manifest is unavailable. Try again.";
     } finally {
       button.removeAttribute("aria-disabled");
     }
@@ -198,9 +196,9 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
       if (choice !== periodSelection) return;
       const summaryRow = fileRow(`${name} summary (JSON)`, summary, "Checking size…");
       files.replaceChildren(summaryRow);
-      void measure(summaryRow, summary, "GET");
+      void measure(summaryRow, summary);
     } catch {
-      if (choice === periodSelection) files.replaceChildren(element("li", "○ Summary file unavailable.", "reference-meta"));
+      if (choice === periodSelection) files.replaceChildren(element("li", "Summary file unavailable.", "reference-meta"));
     }
     if (!stamp || choice !== periodSelection) return;
     try {
@@ -209,9 +207,9 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
       if (choice !== periodSelection) return;
       const seasonRow = fileRow(`${name} ${seasonLabel(stamp)} season (JSON)`, href, "Checking size…");
       files.append(seasonRow);
-      void measure(seasonRow, href, "GET");
+      void measure(seasonRow, href);
     } catch {
-      if (choice === periodSelection) files.append(element("li", "○ Season file unavailable.", "reference-meta"));
+      if (choice === periodSelection) files.append(element("li", "Season file unavailable.", "reference-meta"));
     }
   }
 
@@ -234,7 +232,7 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
       district.append(new Option("All districts", ""), ...list.map(item => new Option(item.name, item.lgd_code)));
       districtControl.hidden = false;
     } catch {
-      if (choice === selection) status.textContent = "○ District list unavailable.";
+      if (choice === selection) status.textContent = "District list unavailable.";
     }
   });
   district.addEventListener("change", () => void showFiles());
@@ -271,7 +269,7 @@ export async function loadDownloads(panel: HTMLElement, endpoint: string) {
   panel.addEventListener("click", event => void saveInlineFile(event, panel));
   const states = panel.querySelectorAll<HTMLElement>("[data-current-state], [data-archive-state], [data-area-state]");
   const defaults = [...states].map(status => status.textContent);
-  states.forEach(status => { status.textContent = "◷ Reading the publication index…"; });
+  states.forEach(status => { status.textContent = "Reading the publication index…"; });
   let version: PublishedVersion;
   try {
     version = await pagePublication(endpoint);

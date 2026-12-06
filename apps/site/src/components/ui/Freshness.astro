@@ -1,14 +1,14 @@
 ---
 import Timestamp from "./Timestamp.astro";
-import StatusBadge from "./StatusBadge.astro";
-import { feedIcons, feedLabels, type FeedState } from "../../lib/fire-map/feed-status";
+import StatusPill from "./StatusPill.astro";
+import { feedIcon, feedTone, feedLabels, type FeedState } from "../../lib/fire-map/feed-status";
 import type { Source } from "../../lib/fire-map/publication";
 interface Props { source: string; state: FeedState; datetime?: string; liveSource?: Source; detail?: string; showPoll?: boolean }
 const { source, state, datetime, liveSource, detail, showPoll } = Astro.props;
 ---
 <div class="freshness" data-feed-state={state} data-live-source={liveSource}>
   <span>{source}</span>
-  <StatusBadge icon={feedIcons[state]} label={feedLabels[state]} />
+  <StatusPill tone={feedTone(state)} icon={feedIcon(state)} label={feedLabels[state]} />
   {datetime && <Timestamp {datetime} />}
   {liveSource && showPoll && <span class="mono live-detail" data-feed-poll hidden>Last successful poll <time></time></span>}
   {liveSource && <span class="mono" data-feed-observation hidden>Latest observation <time></time></span>}

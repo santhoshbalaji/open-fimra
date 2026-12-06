@@ -1,9 +1,11 @@
 ---
+import AsyncState from "./ui/AsyncState.astro";
 import { publication } from "../lib/fire-map/config";
 ---
 <div data-snapshot-counts={publication}>
   <p>Tree-cover hotspots in India, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>
-  <p role="status" data-count-status>Snapshot counts unavailable.</p>
+  {publication && <AsyncState state="loading" description="Reading the published snapshot…" data-count-loading />}
+  <AsyncState state="error" description="Snapshot counts unavailable." data-count-error hidden />
   <button type="button" data-load-counts hidden>Load snapshot counts</button>
   <dl hidden>
     <div><dt>Last 24 hours</dt><dd data-count-day></dd></div>
@@ -18,9 +20,9 @@ import { publication } from "../lib/fire-map/config";
     margin: var(--space-12) 0 0; padding-block: var(--space-12);
     border-block: var(--site-rule) solid var(--site-divider);
   }
-  dt, [data-count-status], button { font-size: var(--type-control-size); }
-  [data-count-status]:empty { margin: 0; }
-  dd { margin: 0; font: var(--type-heading-size)/var(--type-heading-line-height) var(--type-mono); font-variant-numeric: var(--type-numeric); }
+  dt, [data-count-loading], button { font-size: var(--type-control-size); }
+  [data-count-loading]:empty { margin: 0; }
+  dd { margin: 0; font: var(--type-kpi-weight) var(--type-heading-size)/var(--type-kpi-line-height) var(--type-family); font-variant-numeric: var(--type-numeric); }
   button { min-height: var(--site-touch); }
   .cutoff { color: var(--site-muted); font-size: var(--type-meta-size); }
 </style>
@@ -31,14 +33,15 @@ import { publication } from "../lib/fire-map/config";
   import { snapshotLabel } from "../lib/timestamps";
 
   async function showCounts(panel: HTMLElement, endpoint: string, loadLargeFile = false) {
-    const status = panel.querySelector("[data-count-status]")!;
-    const button = panel.querySelector("button")!;
+    const loading = panel.querySelector<HTMLElement>("[data-count-loading]")!;
+    const error = panel.querySelector<HTMLElement>("[data-count-error]")!;
+    const button = panel.querySelector<HTMLButtonElement>("[data-load-counts]")!;
     button.hidden = true;
-    status.textContent = "Reading the published snapshot…";
+    loading.hidden = false;
+    error.hidden = true;
     try {
       const version = await pagePublication(endpoint);
       if (!loadLargeFile && version.snapshot.map_budget.points_24h_gzip_bytes > initialDataBytes) {
-        status.textContent = "";
         button.hidden = false;
         return;
       }
@@ -51,16 +54,17 @@ import { publication } from "../lib/fire-map/config";
       time.textContent = snapshotLabel(time.dateTime);
       panel.querySelector("dl")!.hidden = false;
       time.parentElement!.hidden = false;
-      status.textContent = "";
     } catch {
-      status.textContent = "Snapshot counts unavailable.";
+      error.hidden = false;
+    } finally {
+      loading.hidden = true;
     }
   }
 
   for (const panel of document.querySelectorAll<HTMLElement>("[data-snapshot-counts]")) {
     const endpoint = panel.dataset.snapshotCounts;
     if (!endpoint) continue;
-    panel.querySelector("button")!.addEventListener("click", () => void showCounts(panel, endpoint, true));
+    panel.querySelectorAll("button").forEach(button => button.addEventListener("click", () => void showCounts(panel, endpoint, true)));
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();

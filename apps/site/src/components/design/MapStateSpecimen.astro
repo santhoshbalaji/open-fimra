@@ -34,7 +34,7 @@ const states = [
     update(false);
     picker.hidden = false;
     select.addEventListener("change", () => update(true));
-    demo.querySelector("[data-map-retry]")?.addEventListener("click", () => {
+    demo.querySelector("[data-async-retry]")?.addEventListener("click", () => {
       select.value = "loading";
       select.focus();
       update(true);

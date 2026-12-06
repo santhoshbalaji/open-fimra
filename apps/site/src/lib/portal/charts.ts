@@ -1,3 +1,4 @@
+import { countTicks, keepAxisTextSize } from "../../components/ui/chart-axis";
 import { formatCount } from "../numbers";
 import { type Areas, type NationalSeason, type SeasonBins } from "./areas";
 import { element, graphic, table, tableFallback } from "./dom";
@@ -23,6 +24,7 @@ export function miniLine(values: readonly number[]) {
   const points = values.map((value, i) => [
     2 + i * (w - 4) / Math.max(1, values.length - 1), h - 3 - value / max * (h - 7),
   ]);
+  svg.append(graphic("line", { x1: 0, x2: w, y1: h - 3, y2: h - 3, class: "chart-gridline" }));
   svg.append(graphic("polyline", { points: points.map(point => point.join(",")).join(" "),
     fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linejoin": "round" }));
   const last = points.at(-1);
@@ -31,7 +33,7 @@ export function miniLine(values: readonly number[]) {
 }
 
 export function kpi(label: string, count: number, bins: [string, number][] = [], periodLabel = "") {
-  const tile = element("div", "", "data-card kpi");
+  const tile = element("div", "", "surface-card kpi");
   const title = element("p", label, "chart-note");
   const value = element("p", formatCount(count), "kpi-number");
   tile.append(title, value);
@@ -64,7 +66,7 @@ export const orderedSeasons = (seasons: NationalSeason[]) => seasons.sort((a, b)
 
 /** Monthly VIIRS family bins are distinct from the publisher's matched-day cohort. */
 export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = false) {
-  const figure = element("figure", "", "data-card season-figure");
+  const figure = element("figure", "", "surface-card season-figure");
   figure.append(element("figcaption", "Season curve", "chart-title"));
   figure.append(element("p", sameElapsed
     ? "Cumulative tree-cover hotspots from the VIIRS family through the same elapsed, complete IST months."
@@ -85,17 +87,16 @@ export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = 
       return { value: sum += values[column], partial: national.start_year === current.start_year && month === latestMonth };
     });
   });
-  const max = Math.max(4, ...counts.flatMap(row => row.map(point => point?.value ?? 0)));
-  const magnitude = 10 ** Math.floor(Math.log10(max / 4));
-  const step = Math.ceil(max / (4 * magnitude)) * magnitude;
-  const plotX = (i: number) => 91 + i * 52;
-  const plotY = (n: number) => 159 - n / (step * 4) * 145;
+  const ticks = countTicks(Math.max(0, ...counts.flatMap(row => row.map(point => point?.value ?? 0))));
+  const plotX = (i: number) => 112 + i * 54;
+  const plotY = (n: number) => 159 - n / ticks.at(-1)! * 145;
   const svg = graphic("svg", { viewBox: "0 0 520 191", "aria-hidden": "true", class: "season-chart" });
-  for (let tick = 0; tick <= 4; tick++) {
-    const y = plotY(tick * step);
-    const label = graphic("text", { x: 60, y: y + 4, "text-anchor": "end", class: "chart-axis" });
-    label.textContent = formatCount(tick * step);
-    svg.append(graphic("line", { x1: 66, x2: 507, y1: y, y2: y, class: "chart-gridline" }), label);
+  keepAxisTextSize(svg);
+  for (const tick of ticks) {
+    const y = plotY(tick);
+    const label = graphic("text", { x: 97, y: y + 4, "text-anchor": "end", class: "chart-axis" });
+    label.textContent = formatCount(tick);
+    svg.append(graphic("line", { x1: 103, x2: 507, y1: y, y2: y, class: "chart-gridline" }), label);
   }
   months.forEach((month, i) => {
     const label = graphic("text", { x: plotX(i), y: 181, "text-anchor": "middle", class: "chart-axis" });
@@ -136,7 +137,7 @@ export function seasonCurve(series: SeasonSeries[], areas: Areas, sameElapsed = 
 
 export function matchedDays(national: NationalSeason, bins: SeasonBins, heading: "h2" | "h3" = "h2") {
   const { comparison } = national.coverage;
-  const section = element("div", "", "data-card matched-days");
+  const section = element("div", "", "surface-card matched-days");
   section.append(element(heading, "Same elapsed IST days", "chart-title"));
   if (!bins.comparison || comparison.previous_start_year == null) {
     section.append(element("p", "No matched archive dates are available yet.", "chart-note"));

@@ -1,4 +1,5 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
 import ChartTable from "./ChartTable.astro";
 import { densitySteps, densityThresholds } from "../../lib/map-symbols";
 import { formatCount } from "../../lib/numbers";
@@ -33,7 +34,7 @@ const days = counts.map((count, index) => {
 const months = days.filter(({ date, week }, index) => index === 0 || date.getUTCDate() === 1 && week >= 2);
 const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
 ---
-<figure class="data-card">
+<SurfaceCard as="figure">
   <figcaption class="chart-title">{title}</figcaption>
   <p class="chart-note">Hotspots per day · India Standard Time</p>
   <div class="calendar-scroll" role="region" aria-label={`${title} chart`} tabindex="0">
@@ -61,7 +62,7 @@ const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
   <ChartTable caption={title} columns={["Day (IST)", "Hotspots"]} rows={days.map(({ date, count }) => [
     dateLabel.format(date), count === null ? "Cloud unknown" : formatCount(count),
   ])} />
-</figure>
+</SurfaceCard>
 
 <style>
   .calendar-scroll { overflow-x: auto; }

@@ -149,6 +149,9 @@ function siteCss() {
     ...rule(':root', [
       ...themeEntries('light'),
       ...entries('role', semantic.color, reference),
+      ...entries('radius', { xs: 'primitives.radiusPx.micro', sm: 'primitives.radiusPx.small',
+        md: 'primitives.radiusPx.medium', lg: 'primitives.radiusPx.large', pill: 'primitives.radiusPx.pill' }, reference),
+      ...numbered('fire-ramp', map.fireRamp),
       ...entries('primitive-radius', primitives.radiusPx, px),
       ...entries('primitive-focus', primitives.focusPx, px),
       ...entries('focus', semantic.focusPx, reference),
@@ -215,6 +218,7 @@ function mapValues() {
     ageCutoffs: tokens.map.age.hours,
     forestOpacity: tokens.map.forestOpacity,
     densityRamp: tokens.map.density,
+    fireRamp: tokens.map.fireRamp,
     orbitalColours: tokens.map.orbital,
     sourceShapes: tokens.map.sources,
     confidenceMarks: tokens.map.confidence,

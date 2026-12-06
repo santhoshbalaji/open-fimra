@@ -1,0 +1,63 @@
+.surface-card {
+  min-inline-size: 0;
+  background: var(--site-surface);
+  border: var(--site-rule) solid var(--site-divider);
+  border-radius: var(--radius-md);
+  padding: clamp(var(--space-12), 2vw, var(--space-20));
+}
+
+.data-table {
+  position: relative;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: auto;
+  border: var(--site-rule) solid var(--site-divider);
+  border-radius: var(--radius-md);
+  background: var(--site-surface);
+}
+.data-table table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: var(--type-numeric); }
+.data-table caption { text-align: start; padding: var(--space-8); color: var(--site-secondary); font-weight: 600; }
+.data-table :is(th, td) {
+  text-align: start;
+  vertical-align: middle;
+  padding: var(--space-8);
+  border-block-end: var(--site-rule) solid var(--site-divider);
+  font-size: var(--type-control-size);
+}
+.data-table thead { background: var(--site-subtle); }
+.data-table tbody th { font-weight: 500; }
+.data-table tbody tr:last-child > * { border-block-end: 0; }
+.data-table tbody tr:focus-within { background: var(--site-selected); }
+.data-table .numeric-cell { text-align: end; }
+.data-table :is(th, td):has(> a:only-child) { padding: 0; }
+.data-table :is(th, td) > a:only-child { display: flex; align-items: center; padding: var(--space-8); }
+.data-table code { white-space: nowrap; }
+.data-table td p { margin-block-start: var(--space-4); }
+
+@media (width < 768px) {
+  .data-table[data-overflow]:not(:focus-within) {
+    mask-image: linear-gradient(to right, var(--site-ink) calc(100% - var(--space-12)), transparent);
+  }
+}
+
+.kpi-number {
+  font: var(--type-kpi-weight) var(--type-kpi-size)/var(--type-kpi-line-height) var(--type-family);
+  font-variant-numeric: var(--type-numeric);
+  overflow-wrap: anywhere;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--site-subtle);
+  color: var(--site-secondary);
+  font-size: var(--type-meta-size);
+  font-weight: 600;
+}
+.status-pill svg { display: block; }
+.status-pill[data-tone=ok] { color: var(--role-success-text); background: var(--site-ok-background); }
+.status-pill[data-tone=warn] { color: var(--role-warning-text); background: var(--site-warn-background); }
+.status-pill[data-tone=error] { color: var(--role-danger); background: var(--site-error-background); }

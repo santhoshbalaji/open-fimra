@@ -1,7 +1,7 @@
 ---
 import AtlasPage from "../layouts/AtlasPage.astro";
 import FireMap from "../components/map/FireMap.astro";
-import PageHeading from "../components/ui/PageHeading.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import PublicationHead from "../components/PublicationHead.astro";
 import { mapHost, publication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
@@ -12,7 +12,7 @@ const description = "Satellite observations of possible fires across India, with
 <AtlasPage page="map" {title} {description} mainClass={publication ? "fire-main" : "wrap"}>
   <Fragment slot="head">{publication && <PublicationHead endpoint={publication} map />}</Fragment>
   {publication ? <FireMap endpoint={publication} /> : <>
-    <PageHeading {title} description="The live map runs on the Fire Map host." />
+    <PageHeader {title} description="The live map runs on the Fire Map host." />
     <p>This copy of the site has no published observations.</p>
     <div class="page-actions">
       {mapHost && <a href={mapHost}>Open the live Fire Map</a>}

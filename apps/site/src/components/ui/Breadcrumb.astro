@@ -1,0 +1,16 @@
+---
+interface Props { items: readonly { label: string; href?: string }[]; dynamic?: boolean; hidden?: boolean }
+const { items, dynamic, hidden } = Astro.props;
+---
+<nav aria-label="Breadcrumb" data-place-crumbs={dynamic ? "" : undefined} {hidden}>
+  <ol>
+    {items.map(({ label, href }) => <li>
+      {href ? <a href={href}>{label}</a> : <span aria-current="page">{label}</span>}
+    </li>)}
+  </ol>
+</nav>
+<style>
+  nav :global(ol) { display: flex; flex-wrap: wrap; align-items: center; list-style: none; gap: 0 var(--space-8); margin: 0; padding: 0; }
+  nav :global(li) { display: flex; align-items: center; gap: var(--space-8); color: var(--site-secondary); font-size: var(--type-control-size); }
+  nav :global(li + li::before) { content: "/" / ""; }
+</style>

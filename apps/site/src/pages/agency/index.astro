@@ -7,9 +7,9 @@ import Grid from "../../components/ui/Grid.astro";
 import GridCell from "../../components/ui/GridCell.astro";
 import Link from "../../components/ui/Link.astro";
 import Notice from "../../components/ui/Notice.astro";
-import PageHeading from "../../components/ui/PageHeading.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
-import SpecTable from "../../components/ui/SpecTable.astro";
+import DataTable from "../../components/ui/DataTable.astro";
 import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
@@ -30,7 +30,7 @@ const planned = [
 ];
 ---
 <AtlasPage page="agency" {title} {description}>
-  <PageHeading {title} {description} />
+  <PageHeader {title} {description} />
   <Notice title="Early development"><p>The agency edition is not ready for real use. {demoUrl && "Open FIMRA hosts the demo using made-up data."}</p></Notice>
   <div class="page-actions">
     {demoUrl && <Link href={demoUrl} variant="primary" external>Try the demo</Link>}
@@ -56,8 +56,8 @@ const planned = [
 
     <AtlasSection id="implementation" title="Implementation status">
       <Grid contained={false}>
-        <GridCell desktop={7}><SpecTable caption="Implemented" rows={implemented} /></GridCell>
-        <GridCell desktop={5}><SpecTable caption="Planned" rows={planned} /></GridCell>
+        <GridCell desktop={7}><DataTable caption="Implemented" rows={implemented} /></GridCell>
+        <GridCell desktop={5}><DataTable caption="Planned" rows={planned} /></GridCell>
       </Grid>
       <div class="page-actions"><Link href={source + "/blob/main/PLAN.md#101-agency-edition"} external>Read the agency roadmap</Link></div>
     </AtlasSection>

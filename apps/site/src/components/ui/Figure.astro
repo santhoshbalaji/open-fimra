@@ -6,7 +6,7 @@ const { caption, source, sourceHref, index } = Astro.props;
 <figure>
   <slot />
   <figcaption>
-    <span>{index && <span class="mono">Fig. {index} </span>}{caption}</span>
+    <span>{index && <span class="numeric">Fig. {index} </span>}{caption}</span>
     <span>Source · {sourceHref ? <Link href={sourceHref}>{source}</Link> : source}</span>
   </figcaption>
 </figure>

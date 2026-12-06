@@ -1,4 +1,5 @@
 ---
+import Breadcrumb from "../components/ui/Breadcrumb.astro";
 import SiteHead from "../components/SiteHead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
@@ -26,26 +27,9 @@ const agencyGuide = page === "deploy" || page === "integrate";
     <SkipLink />
     <SiteHeader current={page} />
     <main id="main" class={mainClass} tabindex="-1">
-      {agencyGuide && <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href={pageHref("agency")}>{pages.agency.label}</a>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">{pages[page].label}</span>
-      </nav>}
+      {agencyGuide && <Breadcrumb items={[{ label: pages.agency.label, href: pageHref("agency") }, { label: pages[page].label }]} />}
       <slot />
     </main>
     <SiteFooter current={page} />
   </body>
 </html>
-
-<style>
-  .breadcrumbs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-    margin-block-start: var(--space-16);
-    color: var(--site-secondary);
-    font-size: var(--type-control-size);
-  }
-  .breadcrumbs a { display: inline-flex; align-items: center; min-block-size: var(--site-touch); }
-</style>

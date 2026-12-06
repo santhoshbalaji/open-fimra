@@ -1,5 +1,5 @@
 ---
-import StatusBadge from "../ui/StatusBadge.astro";
+import StatusPill from "../ui/StatusPill.astro";
 import { formatCount } from "../../lib/numbers";
 
 interface Props { expectedPasses?: number }
@@ -8,4 +8,4 @@ const label = expectedPasses
   ? `Not seen in ${formatCount(expectedPasses)} expected ${expectedPasses === 1 ? "pass" : "passes"} · cloud unknown`
   : "Cloud unknown";
 ---
-<StatusBadge icon="☁" {label} tone="unknown" />
+<StatusPill icon="cloud" {label} />

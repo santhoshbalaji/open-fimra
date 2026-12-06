@@ -58,4 +58,12 @@ export function publishedPlaceIndex(endpoint: string): PlaceSearchIndex {
   };
 }
 
-export const isFireId = (query: string) => /^IN-\d{4}-[A-Z]{2,3}-\d{4,}$/i.test(query);
+export const isFireId = (query: string) => /^IN-/i.test(query);
+
+export async function searchFireId(query: string): Promise<PlaceSearchResult[]> {
+  const id = query.toUpperCase();
+  if (id.length !== 34) return [];
+  const { publishedFireId, validId } = await import("./dossier/data");
+  if (!validId(id) || !await publishedFireId(id)) return [];
+  return [{ label: id, detail: "Fire page", href: pageHref("dossier") + "?" + new URLSearchParams({ id }) }];
+}

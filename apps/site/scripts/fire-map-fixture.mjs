@@ -177,6 +177,7 @@ export async function buildPublication(dir, mode = "live") {
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
+    points_7d_bytes: mode === "live" ? 68_000 : undefined,
     downloads: prefix + "downloads.json",
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json" }),

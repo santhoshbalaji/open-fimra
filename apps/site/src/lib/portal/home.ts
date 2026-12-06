@@ -86,7 +86,7 @@ function rankTable(ranks: RankedPlace[], caption: string) {
     bar.style.setProperty("--bar-fill", `${count / (ranks[0]?.count || 1) * 100}%`);
     total.append(bar, element("span", formatCount(count)));
     return [label, total];
-  }));
+  }), [1]);
 }
 
 async function showRankings(board: HTMLElement, areas: Areas, india: Awaited<ReturnType<Areas["india"]>>) {

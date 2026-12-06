@@ -95,7 +95,8 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           const id = dossierIds[name];
           assert.equal((await page.goto(dossier + "?id=" + id)).status(), 200);
           const heading = name === "heat" ? "Persistent heat" : "Fire";
-          await page.getByRole("heading", { level: 1, name: `${heading} in Example district · ${id}` }).waitFor();
+          await page.getByRole("heading", { level: 1, name: `${heading} in Example district` }).waitFor();
+          await page.locator(".dossier-id").getByText(id, { exact: true }).waitFor();
           await page.getByText(title, { exact: true }).waitFor();
           assert.equal(await page.locator("meta[name=robots]").getAttribute("content"), "noindex");
           assert.equal(await page.locator("a[href*='/fires/?']").count(), 0);

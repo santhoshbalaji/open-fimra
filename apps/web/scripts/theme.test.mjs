@@ -45,6 +45,11 @@ for (const theme of themes) {
       passes(`Focus on ${surfaceName}`, role('focus'), surface, 3);
     }
     passes('Figure scope on the subtle surface', role('textMuted'), role('surfaceSubtle'), 4.5);
+    const site = name => resolve(`components.site.${name}`, theme);
+    passes('Atlas solid action label', site('onAccentSolid'), site('accentSolid'), 4.5);
+    passes('Atlas current pill', role('successText'), site('okBackground'), 4.5);
+    passes('Atlas delayed pill', role('warningText'), site('warnBackground'), 4.5);
+    passes('Atlas error pill', role('danger'), site('errorBackground'), 4.5);
     passes('Action label', role('actionText'), role('action'), 4.5);
     passes('Action hover label', role('actionText'), role('actionHover'), 4.5);
     passes('Body text on subtle surface', role('textSecondary'), role('surfaceSubtle'), 4.5);

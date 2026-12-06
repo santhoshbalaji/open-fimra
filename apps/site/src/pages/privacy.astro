@@ -2,7 +2,7 @@
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
 import Link from "../components/ui/Link.astro";
-import PageHeading from "../components/ui/PageHeading.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
 import { pageHref } from "../lib/pages";
 
@@ -10,9 +10,9 @@ const title = "Privacy notice";
 const description = "What happens when you visit the Open FIMRA site, load Fire Map data or use the hosted agency demo.";
 ---
 <AtlasPage page="privacy" {title} {description}>
-  <PageHeading {title} {description}>
+  <PageHeader {title} {description}>
     <p>Last updated <time datetime="2026-12-02">2 December 2026</time></p>
-  </PageHeading>
+  </PageHeader>
 
   <AtlasSection id="operator" title="Who runs this site">
     <Prose>

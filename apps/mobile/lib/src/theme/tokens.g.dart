@@ -133,23 +133,23 @@ const lightPalette = FimraPalette._roles(
   canvas: Color(0xFFF6F5F0),
   surface: Color(0xFFFFFFFF),
   text: Color(0xFF14191B),
-  textSecondary: Color(0xFF434E52),
-  divider: Color(0xFFDDDAD0),
+  textSecondary: Color(0xFF424D51),
+  divider: Color(0xFFDCD8CE),
   action: Color(0xFF1F5A70),
   actionText: Color(0xFFFFFFFF),
   selected: Color(0xFFE3EDF0),
   danger: Color(0xFFA62218),
   scrim: Color(0x59000000),
   surfaceRaised: Color(0xFFFFFFFF),
-  controlBoundary: Color(0xFF6D7A7E),
+  controlBoundary: Color(0xFF6C797D),
   focus: Color(0xFF1F5A70),
-  successText: Color(0xFF1D6438),
+  successText: Color(0xFF1C6337),
   shadow: Color(0xFF000000),
-  textMuted: Color(0xFF5B676B),
-  surfaceSubtle: Color(0xFFECEAE2),
+  textMuted: Color(0xFF5A666A),
+  surfaceSubtle: Color(0xFFEEECE4),
   surfaceHover: Color(0xFFE5E2D8),
-  actionHover: Color(0xFF17485A),
-  warningText: Color(0xFF8E5200),
+  actionHover: Color(0xFF164658),
+  warningText: Color(0xFF8A4F00),
   treeCover: Color(0xFF246548),
   mapBackground: Color(0xFFCDE0E8),
   mapLine: Color(0xFF6E8C98),
@@ -172,25 +172,25 @@ const lightPalette = FimraPalette._roles(
 );
 
 const darkPalette = FimraPalette._roles(
-  canvas: Color(0xFF0C1317),
+  canvas: Color(0xFF0B1216),
   surface: Color(0xFF121C22),
   text: Color(0xFFEDF2F4),
-  textSecondary: Color(0xFFA9BAC2),
+  textSecondary: Color(0xFFA8B9C2),
   divider: Color(0xFF23333C),
-  action: Color(0xFF7AC4DC),
+  action: Color(0xFF6FBCD6),
   actionText: Color(0xFF07141A),
-  selected: Color(0xFF172D38),
-  danger: Color(0xFFF77F76),
+  selected: Color(0xFF172E3A),
+  danger: Color(0xFFF57D74),
   scrim: Color(0x85000000),
-  surfaceRaised: Color(0xFF18252D),
-  controlBoundary: Color(0xFF657D89),
-  focus: Color(0xFF7AC4DC),
-  successText: Color(0xFF69CE90),
+  surfaceRaised: Color(0xFF1A2831),
+  controlBoundary: Color(0xFF637A86),
+  focus: Color(0xFF6FBCD6),
+  successText: Color(0xFF68CD8F),
   shadow: Color(0xFF000000),
   textMuted: Color(0xFF8397A1),
-  surfaceSubtle: Color(0xFF18252D),
-  surfaceHover: Color(0xFF1F303A),
-  actionHover: Color(0xFF96D3E7),
+  surfaceSubtle: Color(0xFF17242C),
+  surfaceHover: Color(0xFF1A2831),
+  actionHover: Color(0xFF8BCCE2),
   warningText: Color(0xFFEAB455),
   treeCover: Color(0xFF52B788),
   mapBackground: Color(0xFF081218),
@@ -263,12 +263,12 @@ abstract final class FimraSize {
   /// Smallest touch target on the phone app, in logical pixels.
   static const double touchTarget = 48;
   static const double spaceUnit = 4;
-  static const spaceSteps = [4, 8, 12, 16, 24, 32, 48, 64, 96];
+  static const spaceSteps = [4, 8, 12, 16, 20, 24, 32, 48, 64, 96];
   static const double focusWidth = 3;
   static const double focusOffset = 2;
-  static const double radiusControl = 6;
-  static const double radiusCard = 8;
-  static const double radiusPanel = 12;
+  static const double radiusControl = 4;
+  static const double radiusCard = 6;
+  static const double radiusPanel = 10;
   static const double radiusPill = 9999;
 }
 

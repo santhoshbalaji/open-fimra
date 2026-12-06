@@ -1,10 +1,4 @@
-.data-card {
-  min-inline-size: 0;
-  background: var(--site-surface);
-  border: var(--site-rule) solid var(--site-divider);
-  border-radius: var(--site-radius-control);
-  padding: var(--space-16);
-}
+svg:has(.chart-axis) { --chart-scale: 1; }
 .chart-title {
   font-weight: var(--type-ui-title-weight);
   margin-block-end: var(--space-8);
@@ -12,7 +6,7 @@
 .chart-note, .chart-key { color: var(--site-secondary); font-size: var(--type-meta-size); }
 .chart-key { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); margin-block: var(--space-8); }
 .chart-key > span { display: inline-flex; align-items: center; gap: var(--space-4); }
-.chart-axis { fill: var(--site-secondary); font: 12px var(--type-mono); font-variant-numeric: var(--type-numeric); }
+.chart-axis { fill: var(--site-secondary); font: calc(12px / var(--chart-scale, 1)) var(--type-family); font-variant-numeric: var(--type-numeric); }
 .chart-gridline { stroke: var(--site-divider); }
 .chart-table { border-block-start: var(--site-rule) solid var(--site-divider); margin-block-start: var(--space-8); }
 .chart-table summary {

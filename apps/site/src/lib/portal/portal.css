@@ -2,7 +2,7 @@
 
 .portal { padding-block: var(--space-24) var(--space-48); }
 .portal h1 { margin-block: var(--space-8); }
-.portal .lede { color: var(--site-secondary); max-inline-size: 65ch; }
+.portal .lede { color: var(--site-secondary); max-inline-size: 62ch; }
 .portal .chart-title { font: var(--type-ui-title-weight) var(--type-ui-title-size)/var(--type-ui-title-line-height) var(--type-family); }
 .portal .matched-days .chart-title { margin-block-start: 0; }
 .portal .section-title { margin-block: 0 var(--space-8); }
@@ -18,26 +18,9 @@
 .kpi-grid { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .kpi-grid:empty { display: none; }
 .kpi { position: relative; }
-.kpi-number {
-  margin-block: var(--space-4);
-  font: var(--type-heading-size)/var(--type-heading-line-height) var(--type-mono);
-  font-variant-numeric: var(--type-numeric);
-}
 .spark { display: block; width: 100%; max-height: 2.5rem; color: var(--site-accent); margin-block: var(--space-8); }
 .season-chart { width: 100%; display: block; margin-block-start: var(--space-12); }
 
-.portal-table { overflow-x: auto; min-inline-size: 0; margin-block-start: var(--space-8); }
-.portal-table table { width: 100%; border-collapse: collapse; font-size: var(--type-control-size); }
-.portal-table caption { color: var(--site-secondary); text-align: start; padding-block: var(--space-4); font-size: var(--type-meta-size); }
-.portal-table td, .portal-table th { text-align: start; vertical-align: middle; padding: var(--space-8) var(--space-8); border-block-end: var(--site-rule) solid var(--site-divider); }
-.portal-table thead th { color: var(--site-secondary); font-weight: 600; }
-.portal-table tbody th { font-weight: 500; }
-.portal-table td { font-variant-numeric: var(--type-numeric); }
-.portal-table td a, .portal-table th a { display: inline-flex; align-items: center; min-height: var(--site-touch); }
-.portal-table tbody tr:last-child :is(td, th) { border-block-end: 0; }
-.portal-table tr:hover { background: var(--site-selected); }
-.portal-table td:first-child, .portal-table th:first-child { padding-inline-start: var(--space-4); }
-.portal-table td:last-child, .portal-table th:last-child { padding-inline-end: var(--space-4); }
 .rank-place { display: grid; }
 .rank-place small { color: var(--site-secondary); }
 .rank-value { display: grid; grid-template-columns: minmax(1.5rem, 1fr) auto; gap: var(--space-12); align-items: center; }
@@ -58,15 +41,12 @@
   .portal { padding-block-start: var(--space-16); }
 }
 
-.place-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-12); font-size: var(--type-control-size); }
-.place-crumbs > :not(:first-child)::before { content: "/"; margin-inline-end: var(--space-8); color: var(--site-secondary); }
-.place-crumbs a { display: inline-flex; min-height: var(--site-touch); align-items: center; }
 .place-code { margin-block-start: var(--space-8); color: var(--site-accent); }
-.directory-sort { padding: 0; background: none; border: 0; font-weight: 600; color: var(--site-accent); min-block-size: var(--site-touch); text-align: start; }
+.directory-sort { padding: 0; background: none; border: 0; font-weight: 600; color: var(--site-accent); min-block-size: var(--site-touch); text-align: inherit; }
 [aria-sort=ascending] .directory-sort::after, [aria-sort=descending] .directory-sort::after { display: inline-block; margin-inline-start: .3em; }
 [aria-sort=descending] .directory-sort::after { content: "↓"; }
 [aria-sort=ascending] .directory-sort::after { content: "↑"; }
-.directory-count { display: grid; gap: var(--space-4); width: min(100%, 6rem); }
+.directory-count { margin-inline-start: auto; display: grid; gap: var(--space-4); width: min(100%, 6rem); }
 
 .calendar-months { display: flex; flex-wrap: wrap; gap: var(--space-12); margin-block-start: var(--space-12); }
 .calendar-month { display: grid; align-content: start; gap: var(--space-4); }

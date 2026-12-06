@@ -5,9 +5,9 @@ import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Grid from "../../components/ui/Grid.astro";
 import GridCell from "../../components/ui/GridCell.astro";
 import Link from "../../components/ui/Link.astro";
-import PageHeading from "../../components/ui/PageHeading.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
-import SpecTable from "../../components/ui/SpecTable.astro";
+import DataTable from "../../components/ui/DataTable.astro";
 import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
@@ -20,13 +20,13 @@ const targets = [
 ];
 ---
 <AtlasPage page="deploy" {title} {description}>
-  <PageHeading {title} {description} />
+  <PageHeader {title} {description} />
   <div class="page-actions"><Link href={source + "/blob/main/CONTRIBUTING.md#setting-up"} external variant="primary">Run the development setup on GitHub</Link></div>
   <div class="page-content">
     <AtlasSection id="deployment" title="Deployment options">
       <Grid contained={false}>
         <GridCell desktop={7}>
-          <SpecTable caption="Planned targets" rows={targets} />
+          <DataTable caption="Planned targets" rows={targets} />
           <p class="reading-note">Server sizes are to be confirmed by load testing.</p>
         </GridCell>
         <GridCell desktop={5}><AgencyScene scene="deployment" /></GridCell>

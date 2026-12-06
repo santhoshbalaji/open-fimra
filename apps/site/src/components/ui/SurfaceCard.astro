@@ -1,0 +1,10 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  "aria-labelledby"?: string;
+  as?: "div" | "section" | "article" | "figure" | "li";
+}
+const { as: Tag = "section", class: className, ...attributes } = Astro.props;
+---
+<Tag {...attributes} class:list={["surface-card", className]}><slot /></Tag>

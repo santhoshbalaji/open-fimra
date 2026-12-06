@@ -1,4 +1,5 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
 import { asset } from "../../lib/paths";
 import placement from "../../assets/fire-map/etopo-placement.json";
 
@@ -11,7 +12,7 @@ const [[west, north], [east], [, south]] = placement;
 const x = (lon: number) => (lon - west) / (east - west) * 680;
 const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) - mercator(south)) * 680;
 ---
-<figure class="data-card overview-card">
+<SurfaceCard as="figure" class="overview-card">
   <figcaption class="chart-title">India overview</figcaption>
   <p class="chart-note">Tree-cover hotspots in the last 24 hours</p>
   <div class="overview-stage">
@@ -34,7 +35,7 @@ const y = (lat: number) => (mercator(north) - mercator(lat)) / (mercator(north) 
   <p class="chart-note">Physical relief from NOAA ETOPO. Cloud coverage is unknown.</p>
   <p class="portal-status" role="status" data-overview-status>Hotspot locations are unavailable.</p>
   <div data-overview-table></div>
-</figure>
+</SurfaceCard>
 
 <script>
   const image = document.querySelector<HTMLImageElement>("[data-overview-image]");

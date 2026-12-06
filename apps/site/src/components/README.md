@@ -1,11 +1,15 @@
-# Public site components
+# Atlas components
 
-- The header, footer, skip link and page head live here. Public routes compose them through `src/layouts/AtlasPage.astro` and use the route labels and paths in `src/lib/pages.ts`.
-- `ui/` contains layout, editorial, control and data-display components.
-- `map/` contains map chrome. Pass observation data and attribution as props or slots. Use `HotspotSelection` around markers, result rows and detail cards with matching hotspot IDs. Selection changes emit `hotspot-selection-change` from the wrapper. The scrubber emits `map-time-change` for the host to apply the time filter.
-- `illustration/` contains themed stills, motion and diagrams. Use `HeroGlobe eager` only in the first view and set `sizes` to match its layout. Mount one `SatellitePass` per page. Pass unique IDs to the satellite and terrain steppers.
-- `design/` composes synthetic specimens for `/design`. It has no data dependencies or MapLibre load.
+Use the examples on `/design/` when building a public page or map panel. The public site, agency theme, and map share `docs/design-system/tokens.json`. Edit it at the source, then run `node apps/web/scripts/theme.mjs` from the repository root to regenerate the CSS, map palette, and agency theme values.
 
-Use the semantic, site and map tokens generated from `docs/design-system/tokens.json` for colours, typography, spacing, motion and surfaces. Keep raw colours and primitive token references out of components. The reference page resolves colour values at build time for its swatches and contrast table.
+- Use **PageHeader** with **Breadcrumb**, named `metadata` and `actions` slots. Lead with the human place name and put administrative codes and timestamps in metadata.
+- Use **SurfaceCard** for content grouped on the page. Use **DataTable** for tabular data, a caption for its accessible name, and explicit numeric columns where headings need right alignment. Scroll the table within its frame at narrow widths. Client-rendered publications use the same card class and `table()` renderer in `lib/portal/dom.ts`.
+- Use **KpiTile** for headline numbers, with the source and period in its scope. Keep sparkline data available in a table. Use **RankedBarList** for comparisons and **CalendarHeatmap** for daily activity. For responsive SVG, use `keepAxisTextSize` and choose a fitted scale with `countTicks`. Provide the original values as a table.
+- Use **StatusPill** and the local **Icon** set for status. Use **AsyncState** for loading, empty results, delayed data, and failures. Wire the error state's Retry button to the original request. Keep available data visible during delays.
+- Use **Button**, **Field**, **Toggle**, and **SegmentedControl** for controls. **Field** supports a select. Keep the actual hit area at least 44 × 44 CSS pixels, including links and summaries. Label images, icons and controls by what they show or do.
 
-`src/lib/map-symbols.ts` is the shared glyph source. Astro uses its vector paths for inline SVG. MapLibre can register `mapSymbolImage(spec, theme, pixelRatio)` with `map.addImage(id, image, { pixelRatio })`. Re-register the images with the new theme when the theme changes.
+Use semantic colours, Inter for text and numbers, Newsreader for editorial headings, and FIMRA Mono for IDs, coordinates, times and code. Keep prose at 62 characters per line. Hindi text needs normal tracking, at least 1.62 line height and wrapping controls. Cards are flat with 1 px rules. Reserve elevation for floating surfaces. Copper belongs to the logo and fire colours belong to mapped or charted data. The two additional data palettes in `lib/fire-map/recurrence-colours.ts` and `lib/fire-map/outlook.ts` encode recurrence and outlook bands.
+
+Keep the public independence notice and 112 link. Describe satellite detections as possible fires and use “tree cover” for land cover. Put a time window and source beside counts. Leave reviewed caveats and ground-report, outlook, settlement, crop and briefs wording as approved. Keep village names out of public copy and use synthetic data in examples.
+
+Run `npm run check`, `npm test` and `npm run test:browser` from `apps/site` after building the site. CI checks generated tokens, custom-property references, raw colours, status glyphs, canonical table markup, and new card and table styles. Chromium checks light and dark routes for reflow, 44 px targets, 12 px chart axes and axe violations. Existing layout hooks for chart disclosures, the overview, download and rules sections, rights, and design specimens wrap the canonical components.
