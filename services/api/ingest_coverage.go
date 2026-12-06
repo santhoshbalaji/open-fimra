@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 )
 
@@ -25,29 +26,27 @@ func loadIngestCoverage(ctx context.Context, db rowQuerier) (ingestCoverage, err
 	if err != nil {
 		return coverage, err
 	}
-	var bounds []float64
 	if box != nil {
-		bounds = []float64{box.West, box.South, box.East, box.North}
+		coverage.box = *box
+		err = db.QueryRow(ctx, `
+			SELECT ST_AsEWKB(ST_Normalize(ST_MakeEnvelope($1, $2, $3, $4, 4326)))
+		`, box.West, box.South, box.East, box.North).Scan(&coverage.shape)
+	} else {
+		var west, south, east, north *float64
+		err = db.QueryRow(ctx, `
+			SELECT shape, west, south, east, north
+			FROM ingest_coverage_cache WHERE revisions = ingest_coverage_revisions()
+		`).Scan(&coverage.shape, &west, &south, &east, &north)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = db.QueryRow(ctx, `SELECT shape, west, south, east, north FROM refresh_ingest_coverage_cache()`).
+				Scan(&coverage.shape, &west, &south, &east, &north)
+		}
+		if err == nil && west != nil {
+			coverage.box = firms.Bounds{West: *west, South: *south, East: *east, North: *north}
+		}
 	}
-	var west, south, east, north *float64
-	err = db.QueryRow(ctx, `
-		WITH area AS (
-			SELECT CASE WHEN $1::float8[] IS NOT NULL
-				THEN ST_MakeEnvelope(($1)[1], ($1)[2], ($1)[3], ($1)[4], 4326)
-				ELSE (SELECT ST_Union(
-				          CASE WHEN COALESCE((settings->>'areaMarginMetres')::float8, 0) > 0
-				               THEN ST_Buffer(boundary::geography, (settings->>'areaMarginMetres')::float8)::geometry
-				               ELSE boundary END) FROM workspaces
-				      WHERE NOT ST_IsEmpty(boundary) AND workspace_matching_enabled(settings))
-			END AS geom
-		)
-		SELECT ST_AsEWKB(ST_Normalize(geom)), ST_XMin(geom), ST_YMin(geom), ST_XMax(geom), ST_YMax(geom) FROM area
-	`, bounds).Scan(&coverage.shape, &west, &south, &east, &north)
 	if err != nil {
 		return coverage, fmt.Errorf("read the installation coverage area: %w", err)
-	}
-	if west != nil {
-		coverage.box = firms.Bounds{West: *west, South: *south, East: *east, North: *north}
 	}
 	return coverage, nil
 }
