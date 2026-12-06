@@ -695,6 +695,9 @@ try {
           const still = page.getByRole("tabpanel", { name: "Control room" }).locator("[data-tour-still]");
           assert.equal(await still.isVisible(), colorScheme === "light");
           assert.equal(await still.locator("img").evaluate(img => getComputedStyle(img).filter), "none");
+          const controlRoom = page.getByRole("tabpanel", { name: "Control room" });
+          assert.equal(await controlRoom.locator("figcaption").isVisible(), colorScheme === "light",
+            `${label} hides the tour caption with its light-only still`);
         }
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);

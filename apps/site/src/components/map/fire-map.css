@@ -104,7 +104,7 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.fire-map :is(.map-layer-panel, .inspector) { max-block-size: calc(100% - var(--map-inset) - var(--map-toolbar-space)); }
+.fire-map :is(.map-layer-panel, .inspector) { max-block-size: calc(100% - var(--map-inset) - var(--map-toolbar-space) - var(--space-12)); }
 .fire-map .map-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .fire-map .map-panel-heading h2 {
   font: 600 var(--type-control-size)/1.2 var(--type-family);
