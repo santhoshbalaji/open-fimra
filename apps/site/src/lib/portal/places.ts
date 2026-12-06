@@ -338,7 +338,7 @@ export async function nationalSeasons(board: HTMLElement, endpoint: string) {
       ])), element("p", "Satellite coverage varies by place and date. A zero count can occur on a day with unknown coverage.", "chart-note"));
     content.append(seasonCurve(seasons.map(national => ({ national, bins: national })), areas),
       monthly, coverage, matchedDays(seasons[0], seasons[0]));
-    setCutoff(board, areas);
+    setCutoff(board, areas.index.as_of);
     status.textContent = "";
   } catch {
     status.textContent = "Published season data is unavailable.";
