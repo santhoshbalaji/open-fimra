@@ -645,7 +645,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   await search.route("**/events/latest.json", async route => {
     await search.getByText("Searching…", { exact: true }).waitFor();
     await route.continue();
-  });
+  }, { times: 1 });
   await input.fill(dossierIds.large.toLowerCase());
   await search.getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
   await input.press("ArrowDown");
