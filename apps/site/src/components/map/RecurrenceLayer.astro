@@ -1,5 +1,6 @@
 ---
 import { pageHref } from "../../lib/pages";
+import { briefsEnabled } from "../../lib/fire-map/config";
 import { recurrenceColours } from "../../lib/fire-map/recurrence-colours";
 import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
 ---
@@ -11,6 +12,7 @@ import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
     <select>
       <option value="seasons">Fire seasons</option>
       <option value="years">Calendar years</option>
+      {briefsEnabled && <option value="repeated_seasons" disabled hidden>Repeated detections in past seasons</option>}
     </select>
   </label>
   <ul class="recurrence-key" data-recurrence-key aria-label="Periods per 5 km cell" role="list">

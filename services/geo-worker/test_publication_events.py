@@ -29,6 +29,8 @@ from publication_dossier import (
     MAX_FRP_ROWS, MAX_METEOSAT_ROWS, MAX_PASSES, MAX_STEPS, PASS_BYTES, SUMMARY_BYTES,
     event_context, footprint_context, products_detail,
 )
+from publication_briefs import week_key
+from publication_area_cache import IST
 from publication_events import (
     HOME_BYTES, LISTING_BYTES, OUTLINE_BYTES, ID, bounded_summary, event_core, event_detail, event_prefix, id_shards,
     json_bytes, outline, pass_series,
@@ -854,10 +856,16 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                     self.assertTrue((partial_root / partial[name]).is_file())
                 self.assertTrue((partial_root / "events/changes/latest.json").is_file())
 
-            run(publish_events=True, ogc_url="https://gis.example.test/published/ogc")
+            version = run(publish_events=True, publish_briefs=True, ogc_url="https://gis.example.test/published/ogc")
             old = pointer()
             sizes(old)
             sighting, archived, first, second, survivor = ids[3], ids[4], *ids[6:9]
+            large_id = ids[-1]
+            observed = datetime.fromisoformat(core(old, large_id)["last_seen"]).astimezone(IST).date()
+            brief = read_json(base.asset(root / "v" / version, f"briefs/{week_key(observed)}.json"))
+            self.assertEqual(brief["india"]["largest_events"], [{
+                "id": large_id, "last_observed_day": observed.isoformat(), "tree_cover_count": 3,
+            }])
             gis = read_json(root / "ogc/collections/fire-events/items.geojson")
             event_ids = {feature["id"] for feature in gis["features"]}
             self.assertIn(sighting, event_ids)

@@ -2234,3 +2234,50 @@ The site also requires `FIRE_GROUND_REPORTS=1` in the Public site workflow, or
 `PUBLIC_FIRE_GROUND_REPORTS=1` in a local build, with dossiers enabled. The site
 flag controls visibility and fetching from the browser. Registry removal or
 withdrawal removes references from the current static data.
+
+## Fire briefs
+
+The briefs and repeated-detection ranking ship off. After wording review, set
+`FIMRA_PUBLISH_BRIEFS=1` for the Fire Map publisher. Check the new `briefs`
+object in `published/latest.json` against the known archive coverage and
+inspect a weekly and seasonal brief before enabling `FIRE_BRIEFS=1` in the
+public site workflow. The site build needs access to the publication index to
+make the week and slug-plus-LGD place routes. For a self-hosted static site,
+rebuild weekly to add the new named week routes. The current week and latest
+season pages read their live publication keys.
+
+ISO weeks use Monday through Sunday and the fire season uses November through
+June, both in IST. Current periods include available observations on the
+in-progress day. Previous-week changes use recorded observations on matched
+completed weekdays. Earlier season comparisons use completed days entirely covered by
+successful NOAA-20 and NOAA-21 VIIRS archive receipts, with both satellites
+required for every day in both periods. The index records the start of the
+installed detection archive. The first season has partial archived coverage.
+The brief lists which earlier seasons have matched coverage, which can be
+zero. Archive receipts describe the available files and leave cloud and
+overpass limitations in place.
+
+The briefs use the published event catalogue when `FIMRA_PUBLISH_EVENTS=1`.
+On builds with `FIRE_DOSSIER=1`, the event IDs link to their dossiers.
+
+After recurrence is approved for display, enable `FIMRA_PUBLISH_BRIEF_PRIORITY=1`
+alongside `FIMRA_PUBLISH_BRIEFS=1`. Verify the seasons used in the
+repeated-detection object and keep the site’s `RECURRENCE` flag enabled to show
+the ranking and grid metric. The ranking needs at least two complete seasons
+with both satellite receipts covering each whole season. Each listed district
+and cell had at least one eligible recurrence detection in each of at least
+two of those seasons. All VIIRS satellites in the loaded recurrence archive
+can contribute detections. Order districts by the number of qualifying
+seasons with detections, descending, then by numerical district LGD code.
+The tile count is carried in the existing 5 km recurrence grid.
+
+Briefs reuse the incremental area cache, the event dossier catalogue and the
+recurrence cache. The first enabled cycle writes older weeks back to the start
+of the installed archive. Subsequent cycles reuse completed period objects
+unless archive coverage, counts, place codes or published events change.
+Each period points to sparse state shards, with district rows keyed by LGD
+code. Briefs and the district ranking use names and LGD codes for area
+references. The existing publisher and database schema are sufficient. To
+remove the feature from delivery,
+turn off the corresponding publisher switch and rebuild the site with the
+site switch off. Old object URLs follow the existing snapshot retirement rules.

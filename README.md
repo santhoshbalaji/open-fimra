@@ -33,6 +33,9 @@ The full plan is in [PLAN.md](PLAN.md): modules, tech stack, deployment, roadmap
 
 ## Public Fire Map operation
 
+See the [fire briefs runbook](services/geo-worker/README.md#fire-briefs) for
+the publisher and site switches, archive coverage rules, and rollout checks.
+
 See the [fire weather outlook runbook](services/geo-worker/README.md#fire-weather-outlook)
 for publication flags, freshness and source switching.
 

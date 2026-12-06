@@ -6,4 +6,5 @@ export const dossierPublication = configured?.trim() || legacy?.trim() || "https
 export const mapHost = import.meta.env.PUBLIC_FIRE_MAP_HOST_URL;
 export const outlookEnabled = import.meta.env.PUBLIC_FIRE_WEATHER_OUTLOOK === "1";
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
+export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";

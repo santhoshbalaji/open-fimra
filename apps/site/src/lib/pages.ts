@@ -6,6 +6,7 @@ export const pages = {
   dossier: { label: "Fire dossier", path: "fires/" },
   places: { label: "Places", path: "places/" },
   season: { label: "Season", path: "season/" },
+  briefs: { label: "Fire briefs", path: "briefs/" },
   agency: { label: "Agency edition", path: "agency/" },
   deploy: { label: "Self-hosting", path: "agency/deploy/" },
   integrate: { label: "Feed and GIS integration", path: "agency/integrate/" },

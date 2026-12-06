@@ -22,8 +22,11 @@ from psycopg.rows import dict_row
 
 from admin_assignment import admin_archive_version
 from fire_weather_outlook import CPC_ID, source_id
-from publication_area_cache import ARCHIVE_START, refreshed_cache
+from publication_area_cache import ARCHIVE_START, IST, refreshed_cache
 from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, AreaFiles, place_registry, write_areas
+from publication_briefs import (
+    INDEX as BRIEFS_INDEX, SCHEMA as BRIEFS_SCHEMA, complete_archive_days, full_seasons, write_briefs,
+)
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
 from publication_event_inputs import oldest_writer
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, build_events, expired_event_objects
@@ -336,7 +339,8 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
-            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None):
+            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None,
+            publish_briefs=False, publish_priority=False):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
     with publisher_lock(root), ExitStack() as stack:
@@ -390,6 +394,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         stationary = stationary_roots(db, archive)
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
         recurrence_seasons = season_coverage(archive, cutoff)
+        covered = complete_archive_days(archive) if publish_briefs else set()
+        priority_seasons = None
+        recurrence_identity = [RECURRENCE_SCHEMA, recurrence, places, recurrence_seasons]
+        if publish_briefs and publish_priority:
+            priority_seasons = full_seasons(covered, cutoff.astimezone(IST).date())
+            recurrence_identity.append([BRIEFS_SCHEMA, priority_seasons])
         area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
         area_cache = stack.enter_context(refreshed_cache(
             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
@@ -406,8 +416,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "map_as_of": utc_text(data_cutoff),
             "as_of": utc_text(cutoff),
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
-            "recurrence_inputs": digest([RECURRENCE_SCHEMA, recurrence, places, recurrence_seasons]),
+            "recurrence_inputs": digest(recurrence_identity),
         }
+        if publish_briefs:
+            state_data["briefs"] = BRIEFS_SCHEMA
         if ogc_url:
             state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
@@ -434,7 +446,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["outlook_inputs"] = digest([outlook_status, outlook_record, admin_version, places])
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year,
-                                 outlook_source=outlook_status.get("attribution") if outlook_status else None)
+                                 outlook_source=outlook_status.get("attribution") if outlook_status else None,
+                                 briefs=publish_briefs, priority=priority_seasons is not None)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
@@ -500,8 +513,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 write_recurrence(
                     output, scratch,
                     state.get("recurrence_inputs") == state_data["recurrence_inputs"],
-                    work, db, recurrence, archive, stationary, places, recurrence_seasons, threshold=threshold, sites=sites,
-                    mask=mask, admin_version=admin_version,
+                    work, db, recurrence, archive, stationary, places, recurrence_seasons,
+                    threshold=threshold, sites=sites,
+                    mask=mask, admin_version=admin_version, priority_seasons=priority_seasons,
                 )
                 if outlook_status:
                     write_outlook(output, scratch, state.get("outlook_inputs") == state_data["outlook_inputs"],
@@ -512,6 +526,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     prior = {}
                 area_state = write_areas(output, prior, area_cache, places, data_cutoff, feeds)
                 write_json(stage / ".areas.json", {**area_state, "schema_version": AREA_SCHEMA})
+                if publish_briefs:
+                    brief_state_path = previous_path / ".briefs.json" if previous else None
+                    prior = read_json(brief_state_path) if brief_state_path and brief_state_path.is_file() else {}
+                    brief_state = write_briefs(output, root, db, area_cache, prior, places, cutoff, covered,
+                                               state_data.get("event_catalogue"))
+                    write_json(stage / ".briefs.json", brief_state)
                 files.update(output.files)
                 write_json(stage / "manifest.json", {
                     "asset_layout": 1, "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
@@ -547,6 +567,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         }
         if OUTLOOK_INDEX in files:
             pointer["outlook"] = files[OUTLOOK_INDEX]["path"]
+        if BRIEFS_INDEX in files:
+            pointer["briefs"] = files[BRIEFS_INDEX]["path"]
         if RECURRENCE_TILES in files:
             pointer["recurrence_tiles"] = files[RECURRENCE_TILES]["path"]
         if event_pointer is not None:
@@ -602,6 +624,7 @@ def warm_targets(root, pointer):
     targets = {pointer[key] for key in ("manifest", "freshness", "rights", "points_24h", "areas", "state_directory")}
     targets.add(pointer["h3"]["3"])
     targets.add(pointer.get("daily_points", {}).get(pointer["map_as_of"][:10]))
+    targets.add(pointer.get("briefs"))
     areas = read_json(root / pointer["areas"])
     targets.add(areas.get("objects", {}).get(areas["india"]))
     events = pointer.get("events", {})
@@ -648,6 +671,8 @@ def main():
     enabled_sources = configured_sources()
     admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
     publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
+    publish_briefs = os.environ.get("FIMRA_PUBLISH_BRIEFS", "0") == "1"
+    publish_priority = os.environ.get("FIMRA_PUBLISH_BRIEF_PRIORITY", "0") == "1"
     ogc_url = os.environ.get("FIMRA_PUBLISH_OGC_URL", OGC_URL) if os.environ.get("FIMRA_PUBLISH_OGC", "0") == "1" else None
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
@@ -682,6 +707,7 @@ def main():
                                   enabled_sources=enabled_sources, admin_source_version=admin_source_version,
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope,
+                                  publish_briefs=publish_briefs, publish_priority=publish_priority,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   ground_registry=Path(ground_registry) if ground_registry else None)
                 if marker_roots and publish_events:

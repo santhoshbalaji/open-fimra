@@ -41,6 +41,20 @@ published files, set the GitHub repository variable `RECURRENCE=1` and run the
 Public site workflow on `main`. For a local build use `PUBLIC_RECURRENCE=1`.
 The map loads the recurrence archive on demand using HTTP byte ranges.
 
+Fire briefs are omitted by default. After wording review, verify the publisher
+has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the
+Public site workflow. The opt-in weekly build refreshes named week routes.
+With a local build, set `PUBLIC_FIRE_BRIEFS=1` and use a build-reachable
+`PUBLIC_FIRE_MAP_DATA_URL` so Astro can enumerate the weekly and place routes.
+`/briefs/current/` and `/briefs/season/` read the latest published periods.
+Each place has one static route with a period selector and a
+`?period=<key>` link. Briefs load the pinned JSON in the browser and the print
+stylesheet keeps the report, its coverage and comparisons.
+
+The repeated-detection page and the map’s repeated-detection view also require
+`PUBLIC_RECURRENCE=1` and the publisher’s repeated-detection objects. Event
+dossier links require `PUBLIC_FIRE_DOSSIER=1`.
+
 ## Files and map display
 
 | File | Browser use |

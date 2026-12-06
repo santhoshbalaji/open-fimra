@@ -9,6 +9,8 @@ on:
       - docs/design-system/tokens.json
       - .github/workflows/site-pages.yml
   workflow_dispatch:
+  schedule:
+    - cron: '27 1 * * 1'
 
 permissions:
   contents: read
@@ -28,11 +30,12 @@ env:
   PUBLIC_FIRE_IMAGERY_CROPS: ${{ vars.FIRE_IMAGERY_CROPS }}
   PUBLIC_FIRE_WEATHER_OUTLOOK: ${{ vars.FIRE_WEATHER_OUTLOOK }}
   PUBLIC_RECURRENCE: ${{ vars.RECURRENCE }}
+  PUBLIC_FIRE_BRIEFS: ${{ vars.FIRE_BRIEFS }}
   PUBLIC_AGENCY_DEMO_URL: ${{ vars.AGENCY_DEMO_URL }}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.FIRE_BRIEFS == '1')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

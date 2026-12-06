@@ -11,8 +11,9 @@ from pyproj import Transformer
 
 from publication_area_cache import DAY, INDIA, IST
 from publication_areas import bounds, current_season
+from publication_briefs import MIN_SEASONS, PRIORITY_INDEX
 from publication_files import digest
-from publication_rows import as_datetime, observations, product_satellites, utc_text
+from publication_rows import as_datetime, compact, observations, product_satellites, utc_text
 
 SCHEMA = 1
 INDEX = "areas/recurrence/index.json"
@@ -166,7 +167,7 @@ def refresh(cache, db, revisions, days, stationary, selection):
             cache.execute("INSERT OR REPLACE INTO inputs VALUES (?, ?)", (stamp, revision))
 
 
-def write_grid(path, rows):
+def write_grid(path, rows, priority=False):
     # EPSG:6933 grid lines follow meridians and parallels in Web Mercator.
     with gdal.config_options({"GDAL_NUM_THREADS": "1"}), gdal.ExceptionMgr(), ogr.ExceptionMgr(), osr.ExceptionMgr():
         srs = osr.SpatialReference()
@@ -176,9 +177,10 @@ def write_grid(path, rows):
             ["NAME=Detection recurrence", "MINZOOM=5", "MAXZOOM=8", "MAX_SIZE=1000000"],
         ) as dataset:
             layer = dataset.CreateLayer("recurrence", srs, ogr.wkbPolygon)
-            for field in ("years", "seasons"):
+            fields = ("years", "seasons", "repeated_seasons") if priority else ("years", "seasons")
+            for field in fields:
                 layer.CreateField(ogr.FieldDefn(field, ogr.OFTInteger))
-            for x, y, years, seasons in rows:
+            for x, y, *counts in rows:
                 x0, y0 = x * CELL_METRES, y * CELL_METRES
                 x1, y1 = x0 + CELL_METRES, y0 + CELL_METRES
                 ring = ogr.Geometry(ogr.wkbLinearRing)
@@ -187,16 +189,32 @@ def write_grid(path, rows):
                 square = ogr.Geometry(ogr.wkbPolygon)
                 square.AddGeometry(ring)
                 feature = ogr.Feature(layer.GetLayerDefn())
-                feature.SetField("years", years)
-                feature.SetField("seasons", seasons)
+                for field, count in zip(fields, counts, strict=True):
+                    if field != "repeated_seasons" or count >= MIN_SEASONS:
+                        feature.SetField(field, count)
                 feature.SetGeometry(square)
                 layer.CreateFeature(feature)
 
 
-def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary, places, seasons, **selection):
+def repeated_districts(cache, places, qualifying):
+    rows = cache.execute("""
+        SELECT area, count(DISTINCT season) AS seasons FROM areas
+        WHERE season IN (SELECT value FROM json_each(?)) AND area LIKE 'district/%'
+        GROUP BY area HAVING seasons >= ?
+    """, (compact(qualifying), MIN_SEASONS))
+    ranked = sorted(((area, count) for area, count in rows if area in places),
+                    key=lambda row: (-row[1], int(places[row[0]]["lgd_code"])))
+    return [{
+        **{field: places[area][field] for field in ("name", "lgd_code", "state_name", "state_lgd_code")},
+        "seasons_with_detections": count,
+    } for area, count in ranked]
+
+
+def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary, places, seasons,
+                     *, priority_seasons=None, **selection):
     if reuse:
         for name in output.previous_files:
-            if name.startswith("areas/recurrence/"):
+            if name.startswith("areas/recurrence/") or (priority_seasons is not None and name == PRIORITY_INDEX):
                 output.reuse(name)
         return
 
@@ -209,10 +227,7 @@ def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary
             SELECT area, count(DISTINCT substr(day, 1, 4)), count(DISTINCT nullif(season, 0))
             FROM areas GROUP BY area
         """)}
-        rows = cache.execute("""
-            SELECT x, y, count(DISTINCT substr(day, 1, 4)), count(DISTINCT nullif(season, 0))
-            FROM cells GROUP BY x, y ORDER BY x, y
-        """)
+        priority = priority_seasons is not None
         empty = {"years": 0, "seasons": 0}
         has_grid = INDIA in totals
         output.put(INDEX, 15_000, {
@@ -224,7 +239,14 @@ def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary
             },
             "india": totals.get(INDIA, empty), "district_template": DISTRICT,
             "tiles": TILES if has_grid else None, "rights": "rights.json",
+            **({"priority_seasons": priority_seasons} if priority else {}),
         })
+        if priority:
+            output.put(PRIORITY_INDEX, 60_000, {
+                "schema_version": 1, "seasons_used": priority_seasons, "minimum_seasons": MIN_SEASONS,
+                "tree_cover_share_min_percent": selection["threshold"]["tree_cover_threshold"],
+                "districts": repeated_districts(cache, places, priority_seasons), "rights": "rights.json",
+            })
         for area, place in places.items():
             if area.startswith("district/"):
                 output.put(DISTRICT.format(lgd=place["lgd_code"]), 5_000, {
@@ -232,7 +254,14 @@ def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary
                     **totals.get(area, empty), "coverage": INDEX, "rights": "rights.json",
                 })
         if has_grid:
+            repeated = "" if not priority else """,
+                count(DISTINCT CASE WHEN season IN (SELECT value FROM json_each(?)) THEN season END)
+            """
+            rows = cache.execute(f"""
+                SELECT x, y, count(DISTINCT substr(day, 1, 4)), count(DISTINCT nullif(season, 0)){repeated}
+                FROM cells GROUP BY x, y ORDER BY x, y
+            """, (compact(priority_seasons),) if priority else ())
             path = stage / TILES
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_grid(path, rows)
+            write_grid(path, rows, priority)
             output.move(TILES, path)

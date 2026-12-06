@@ -11,7 +11,7 @@ import SatellitePass from "../components/illustration/SatellitePass.astro";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 import PublishedCounts from "../components/PublishedCounts.astro";
 import { blankMapNotice, wc } from "../lib/credits";
-import { outlookEnabled, publication, recurrenceEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from "../lib/fire-map/config";
 import { publicSources, recurrenceComparisonNote, type Source } from "../lib/fire-map/publication";
 import { sourceLabels } from "../lib/map-symbols";
 import { pageHref } from "../lib/pages";
@@ -132,6 +132,23 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
         <p>A complete season has loaded archive coverage for every IST day from November 1 through June 30. Counts include detections from partial seasons and the season in progress. {recurrenceComparisonNote}</p>
         <p>More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
         <p><Link href={pageHref("season") + "#detection-recurrence"}>See the satellite mix by year</Link> · <Link href={pageHref("data") + "#rights"}>Data licences and credits</Link></p>
+      </div>
+    </AtlasSection>}
+    {briefsEnabled && <AtlasSection id="fire-briefs" title="Weekly and seasonal fire briefs">
+      <div class="reference-card rule-card">
+        <p>ISO weeks run from Monday through Sunday. Fire seasons run from November through June. Dates use India Standard Time (IST). A fire day is a day with at least one satellite detection in tree cover in that area. Totals use the map’s eligible detections and include the available part of the current day.</p>
+        <p>Previous-week changes use the recorded detections on the same completed weekdays. Satellite coverage can differ between weeks. Earlier season comparisons use NOAA-20 and NOAA-21 VIIRS detections only. Both satellites need successful archive receipts covering every matched day in both periods.</p>
+        <p>Earlier weeks use the same ISO week number, with Thursday assigning the week to a fire season. Season-to-date comparisons use the same number of completed days from the start of each season. End-of-season comparisons use each full season.</p>
+        <p>Each brief lists up to three published large-tier fires last observed within the period. They are ordered by lifetime tree-cover detections, with ties ordered by event ID. Cloud, time between satellite passes and missing archive windows can leave fires unseen.</p>
+        <p><Link href={pageHref("briefs")}>Browse the briefs</Link> · <Link href={pageHref("data") + "#fire-briefs"}>Brief files and credits</Link></p>
+      </div>
+    </AtlasSection>}
+    {briefsEnabled && recurrenceEnabled && <AtlasSection id="repeated-detections" title="Areas with repeated fire detections in past seasons">
+      <div class="reference-card rule-card">
+        <p>We use completed fire seasons with successful NOAA-20 and NOAA-21 VIIRS archive receipts covering every IST day from November through June. At least two such seasons are needed. The ranking lists the seasons used.</p>
+        <p>Districts and 5 km recurrence cells qualify when they have at least one eligible archived VIIRS detection in tree cover in each of at least two of those seasons. We use all VIIRS satellites in the loaded recurrence archive, the map’s tree-cover threshold, and exclude confirmed fixed heat and persistent stationary heat. Districts are ordered by the number of qualifying seasons with detections, highest first. Ties use ascending district LGD code. Cells show the same count on the existing recurrence grid.</p>
+        <p>These are historical satellite observations. Cloud, gaps between passes and differences in satellite coverage affect which detections are recorded.</p>
+        <p><Link href={pageHref("briefs") + "repeated-detections/"}>See the seasons used and district rankings</Link></p>
       </div>
     </AtlasSection>}
     {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
