@@ -1,5 +1,7 @@
 ---
 import AtlasPage from "../../layouts/AtlasPage.astro";
+import PublicationHead from "../../components/PublicationHead.astro";
+import { dossierPublication } from "../../lib/fire-map/config";
 import { dossierCopy as copy } from "../../lib/dossier/copy";
 import "../../lib/portal/portal.css";
 import "../../lib/dossier/dossier.css";
@@ -9,6 +11,7 @@ export function getStaticPaths() {
 }
 ---
 <AtlasPage page="dossier" title={copy.pageTitle} description={copy.description} mainClass="wrap portal dossier" noindex>
+  <PublicationHead slot="head" endpoint={dossierPublication} dossier />
   <div data-dossier>
     <h1>{copy.pageTitle}</h1>
     <p role="status" data-dossier-status></p>

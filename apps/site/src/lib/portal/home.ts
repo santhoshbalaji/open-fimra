@@ -1,5 +1,5 @@
 import placement from "../../assets/fire-map/etopo-placement.json";
-import { hour, initialDataBytes, type HotspotFeature } from "../fire-map/publication";
+import { hour, initialDataBytes, pagePublication, type HotspotFeature } from "../fire-map/publication";
 import { formatCount } from "../numbers";
 import { snapshotLabel } from "../timestamps";
 import { type Areas, type Period, type Place, type RankedCount, collect, pageAreas, periods, placeHref, preparePlaceLinks } from "./areas";
@@ -49,6 +49,8 @@ function showOverview(board: HTMLElement, points: HotspotFeature[], cutoff: numb
 type RankedPlace = { place: Place; count: number };
 
 async function rankDistricts(areas: Areas, india: Awaited<ReturnType<Areas["india"]>>, period: Period) {
+  const published = india.top_districts?.[period];
+  if (published) return published.map(([place, count]) => ({ place, count }));
   // A state's total is an upper bound for each district in it. Skip states
   // only once they cannot enter the top five, including tied counts.
   const states = new Map(areas.index.states.map(state => [state.lgd_code, state]));
@@ -129,17 +131,20 @@ export async function situationBoard(board: HTMLElement, endpoint: string) {
   const mapStatus = board.querySelector("[data-overview-status]")!;
   const countStatus = board.querySelector("[data-india-status]")!;
   const seasonStatus = board.querySelector("[data-season-status]")!;
+  const mapPoints = pagePublication(endpoint).then(version => version.snapshot.map_budget.points_24h_gzip_bytes <= initialDataBytes
+    ? version.dayPoints("points") : null).catch(() => undefined);
   try {
     const areas = await pageAreas(endpoint);
-    const { snapshot } = areas.version;
     const time = board.querySelector<HTMLTimeElement>("[data-board-time]")!;
     time.dateTime = areas.index.as_of;
     time.textContent = snapshotLabel(time.dateTime);
     time.parentElement!.hidden = false;
-    const map = snapshot.map_budget.points_24h_gzip_bytes <= initialDataBytes
-      ? areas.version.dayPoints("points").then(points => showOverview(board, points, Date.parse(areas.index.as_of)))
-        .catch(() => { mapStatus.textContent = "Hotspot locations are unavailable."; return []; })
-      : Promise.resolve([]).then(() => { mapStatus.textContent = "Open the interactive map to see hotspot locations for this snapshot."; return []; });
+    const map = mapPoints.then(points => {
+      if (points) return showOverview(board, points, Date.parse(areas.index.as_of));
+      mapStatus.textContent = points === null ? "Open the interactive map to see hotspot locations for this snapshot."
+        : "Hotspot locations are unavailable.";
+      return [];
+    });
     await Promise.allSettled([
       areas.india().then(async india => {
         const kpis = board.querySelector("[data-india-kpis]")!;

@@ -1,29 +1,19 @@
 import { Map as MapLibreMap, Popup, type ExpressionSpecification, type GeoJSONSource, type ImageSource,
-  type LngLatBoundsLike, type MapGeoJSONFeature } from "maplibre-gl";
+  type MapGeoJSONFeature } from "maplibre-gl";
 import type { Feature, FeatureCollection, Point, Polygon, Position } from "geojson";
-import { cellToBoundary, cellToLatLng, isValidCell, latLngToCell } from "h3-js";
+import { cellToBoundary, cellToLatLng, isValidCell } from "h3-js";
 import tokens from "../../../../../docs/design-system/tokens.json";
 import placement from "../../assets/fire-map/etopo-placement.json";
 import { asset } from "../paths";
-import { mapSymbolImage, sourceLabels, type MapTheme, type RampStep } from "../map-symbols";
+import { mapSymbolImage, sourceLabels, type MapTheme } from "../map-symbols";
 import { openTileArchive } from "./pmtiles";
-import { ageHours, confidenceClass, hour, publicSources, type HotspotFeature, type Source,
+import { confidenceClass, publicSources, type HotspotFeature, type Source,
   type TerrainLayer, type TerrainUrls } from "./publication";
+import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, pointZoom,
+  type Camera, type Cell, type Layer } from "./map-view";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-export const nationalBounds: LngLatBoundsLike = [[67, 6.3], [98, 37]];
-export const nationalPadding = { top: 42, left: 16, right: 16, bottom: 12 };
-export const pointZoom = 6.4;
-export const maxZoom = 13;
-export const layers = ["density", "hotspots", "hillshade", "tree"] as const;
-export type Layer = typeof layers[number];
-export const defaultLayers = ["density", "hotspots", "hillshade", "tree"] as const;
-export type Camera = { lng: number; lat: number; zoom: number };
-export type Cell = { id: string; total: number; other: number };
-export const pointCell = (point: HotspotFeature, resolution: number) =>
-  latLngToCell(point.geometry.coordinates[1], point.geometry.coordinates[0], resolution);
 type CellProperties = { id: string; total: number; other: number };
-export const cameraBounds: [[number, number], [number, number]] = [[45, -6], [120, 50]];
 const imageCoordinates = placement as [[number, number], [number, number], [number, number], [number, number]];
 const { map: palette } = tokens;
 const densityFade: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], pointZoom, 1, 7.8, 0];
@@ -41,11 +31,6 @@ const overviewFadeEnd = 7;
 
 const featureCollection = <T extends Point | Polygon, P>(features: Feature<T, P>[] = []): FeatureCollection<T, P> =>
   ({ type: "FeatureCollection", features });
-
-export function ageIndex(observedAt: string, cutoff: number): RampStep {
-  const hours = (cutoff - Date.parse(observedAt)) / hour;
-  return Math.max(0, ageHours.findLastIndex(start => hours >= start)) as RampStep;
-}
 
 function sprite(text: string, foreground: string, halo: string, kind: "land" | "water" | "count") {
   const canvas = document.createElement("canvas");
@@ -149,7 +134,7 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   const tooltip = new Popup({ closeButton: false, closeOnClick: false, offset: 12, className: "fire-tooltip" });
   let ready = false;
   let currentTheme = theme;
-  let enabled = new Set<Layer>(defaultLayers);
+  let enabled = new Set<Layer>(layers);
   let matchingPoints: HotspotFeature[] = [];
   let cutoff = 0;
   let retainedSelection: HotspotFeature | undefined;

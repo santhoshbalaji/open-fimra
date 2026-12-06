@@ -1,8 +1,9 @@
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
 import { snapshotLabel } from "../timestamps";
 import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
-import { ageIndex, cameraBounds, defaultLayers, layers, makeCartography, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
-  type Camera, type Cartography, type Cell, type Layer } from "./cartography";
+import type { Cartography } from "./cartography";
+import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, pointCell, pointZoom,
+  type Camera, type Cell, type Layer } from "./map-view";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 import { feedIcons, feedLabels, feedState, newestObservation } from "./feed-status";
@@ -62,7 +63,7 @@ function readState(params: URLSearchParams) {
     camera: camera.length === 3 && camera.every(Number.isFinite) && camera[0] >= cameraBounds[0][0] && camera[0] <= cameraBounds[1][0] &&
       camera[1] >= cameraBounds[0][1] && camera[1] <= cameraBounds[1][1] && camera[2] >= 2 && camera[2] <= 15
       ? { lng: camera[0], lat: camera[1], zoom: Math.min(camera[2], maxZoom) } : null,
-    layers: new Set<Layer>(layerParams === null ? defaultLayers : layers.filter(layer => layerParams.split(",").includes(layer))),
+    layers: new Set<Layer>(layerParams === null ? layers : layers.filter(layer => layerParams.split(",").includes(layer))),
     id: id && /^\d+$/.test(id) ? id : "",
   };
 }
@@ -114,6 +115,8 @@ export function startFireMap(root: HTMLElement) {
   let state = readState(new URLSearchParams(location.search));
   let version: PublishedVersion | undefined;
   let cartography: Cartography | undefined;
+  let startingCartography = false;
+  const mapModule = import("./cartography").catch(() => null);
   let mapReady = false;
   let forceLoad = false;
   let attempt = 0;
@@ -169,7 +172,7 @@ export function startFireMap(root: HTMLElement) {
       age: state.age === state.hours ? "" : String(state.age),
       source: state.source,
       confidence: state.confidence,
-      layers: defaultLayers.every(layer => state.layers.has(layer)) ? null : Array.from(state.layers).join(","),
+      layers: layers.every(layer => state.layers.has(layer)) ? null : Array.from(state.layers).join(","),
       ...(recurrenceToggle ? { recurrence: recurrenceToggle.checked ? "1" : "" } : {}),
       hotspot: state.id,
       view: state.camera ? `${state.camera.lng.toFixed(4)},${state.camera.lat.toFixed(4)},${state.camera.zoom.toFixed(2)}` : "",
@@ -417,14 +420,17 @@ export function startFireMap(root: HTMLElement) {
     }
   }
 
-  function startCartography() {
+  async function startCartography() {
     function syncView() {
       const { lat, lng, zoom } = cameraFrom(cartography!);
       find("[data-map-view]").textContent =
         `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${lng.toFixed(2)}° E · z${zoom.toFixed(1)}`;
     }
+    startingCartography = true;
     try {
-      cartography ??= makeCartography(find("[data-map-surface]"), state.camera, theme(), () => version!.terrain(), {
+      const module = await mapModule;
+      if (!module) throw new Error("Map renderer unavailable");
+      cartography = module.makeCartography(find("[data-map-surface]"), state.camera, theme(), () => version!.terrain(), {
         moved: () => {
           syncView();
           if (settingView) return;
@@ -435,17 +441,18 @@ export function startFireMap(root: HTMLElement) {
         select: id => choose(id, false),
         status: renderStatus,
       });
-      void cartography.loaded.then(() => {
-        cartography!.setTheme(theme());
-        mapReady = true;
-        syncView();
-        root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
-        void syncRecurrence();
-        void refresh();
-      });
+      await cartography.loaded;
+      cartography.setTheme(theme());
+      mapReady = true;
+      syncView();
+      root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
+      void syncRecurrence();
+      void refresh();
     } catch {
       renderStatus("The interactive map needs WebGL. Use the hotspot list to browse observations.");
       sheet.dispatchEvent(new CustomEvent("sheet-static", { detail: true }));
+    } finally {
+      startingCartography = false;
     }
   }
 
@@ -458,16 +465,22 @@ export function startFireMap(root: HTMLElement) {
     try {
       const publication = openPublication(root.dataset.endpoint!, location.href);
       const next = publication.version(await publication.latest(revalidate));
-      const [freshness, rights] = await Promise.all([
-        next.freshness().catch(() => undefined), next.rights().catch(() => undefined),
-      ]);
       if (token !== attempt) return;
       version = next;
+      const metadataFiles = Promise.all([
+        next.freshness().catch(() => undefined), next.rights().catch(() => undefined),
+      ]);
       void syncRecurrence();
+      find("[data-map-cutoff]").replaceChildren("Map cutoff ", time(next.snapshot.map_as_of), ` · ${elapsed(next.snapshot.map_as_of)}`);
+      detailId = "";
+      form.hidden = false;
+      if (!cartography && !startingCartography) void startCartography();
+      const observations = refresh();
+      const [freshness, rights] = await metadataFiles;
+      if (token !== attempt) return;
       const stale = Date.now() - Date.parse(next.snapshot.map_as_of) >= publicationStaleAfter;
       const delayed = metadata(freshness);
       const original = `Map cutoff ${snapshotLabel(next.snapshot.map_as_of)} (${elapsed(next.snapshot.map_as_of)}).`;
-      find("[data-map-cutoff]").replaceChildren("Map cutoff ", time(next.snapshot.map_as_of), ` · ${elapsed(next.snapshot.map_as_of)}`);
       status("delayed", stale || delayed, stale ? `The published map is stale. ${original}` :
         `One or more feeds are delayed. ${original}`);
       const upstream = rights?.upstream ?? [];
@@ -483,10 +496,7 @@ export function startFireMap(root: HTMLElement) {
         item.append(link);
         return item;
       }), element("li", terrainNotice));
-      detailId = "";
-      form.hidden = false;
-      if (!cartography) startCartography();
-      await refresh();
+      await observations;
     } catch {
       if (token !== attempt) return;
       loading = false;

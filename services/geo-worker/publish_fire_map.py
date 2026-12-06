@@ -17,7 +17,7 @@ from psycopg.rows import dict_row
 
 from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
-from publication_areas import AREA_SCHEMA, place_registry, write_areas
+from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, place_registry, write_areas
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
@@ -332,6 +332,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             sites=sites, mask=mask, admin_version=admin_version,
         ))
         state_data = {
+            "delivery_index": 1,
             "policy": policy,
             "admin_version": admin_version,
             "days": {stamp: str(path.relative_to(root)) for stamp, path in days.items()},
@@ -387,6 +388,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         link_downloads(stage, path, f"daily/{stamp}", files)
                 for stamp, path in months.items():
                     link_downloads(stage, path, f"monthly/{stamp}", files)
+                write_json(stage / "downloads.json", {name: info["bytes"] for name, info in files.items()})
+                files.update(inventory(stage, ["downloads.json"]))
                 if retain_map:
                     for file in MAP_FILES:
                         os.link(previous_path / file, stage / file)
@@ -441,6 +444,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 "manifest": "manifest.json", "freshness": "freshness.json", "rights": "rights.json",
                 "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
                 "areas": "areas/index.json",
+                "state_directory": STATE_DIRECTORY, "downloads": "downloads.json",
                 "recurrence": RECURRENCE_INDEX,
             }.items()},
             "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},

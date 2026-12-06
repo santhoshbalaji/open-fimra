@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { cellToLatLng, latLngToCell } from "h3-js";
 import { join } from "node:path";
 import { buildDossiers } from "./dossier-fixture.mjs";
+import { checkDelivery } from "./check-delivery.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -90,9 +91,22 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
     await buildRootSite(dist, dataUrl, "", "1", "1", "1");
+    await checkDelivery(browser, url, dataUrl);
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
     const mapUrl = url + "map/";
+    const staticMap = await browser.newPage({ javaScriptEnabled: false });
+    try {
+      const requests = [];
+      staticMap.on("request", request => requests.push(request.url()));
+      await staticMap.goto(mapUrl);
+      const notice = staticMap.locator("noscript .map-noscript");
+      await notice.waitFor();
+      assert.match(await notice.innerText(), /The live map and list need JavaScript\./);
+      assert.ok(!requests.some(href => href.startsWith(dataUrl) || /\/maplibre-gl\.[^/]+\.js$/.test(href)));
+    } finally {
+      await staticMap.close();
+    }
     async function newPage(viewport = sizes.desktop, colorScheme = "light") {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
       const page = await context.newPage();
@@ -454,7 +468,10 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     await pageStates.goto(url + "data/");
     await pageStates.getByRole("link", { name: "Source freshness (JSON)" }).waitFor();
     await pageStates.getByRole("link", { name: "Version manifest (JSON)" }).waitFor();
+    const archive = pageStates.waitForResponse(response => response.url().endsWith("/downloads.json") && response.ok());
+    await pageStates.route("**/manifest.json", () => assert.fail("The download picker fetched the full manifest"));
     await pageStates.getByRole("button", { name: "Browse daily and monthly downloads" }).click();
+    await archive;
     await pageStates.getByRole("link", { name: "Hotspots (CSV)" }).waitFor();
     const readme = pageStates.getByRole("link", { name: "Notice, licence and credits (TXT)" });
     assert.match(await readme.getAttribute("href"), /\/daily\/[^/]+\/README\.txt$/);

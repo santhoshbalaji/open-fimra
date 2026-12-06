@@ -1,6 +1,20 @@
 :8080 {
 	handle /published/* {
-		encode gzip
+		@fullResponse {
+			not header Range *
+			not path *.fgb *.pmtiles
+		}
+		encode @fullResponse gzip
+		@fullFlatGeobuf {
+			path *.fgb
+			method GET
+			not header Range *
+		}
+		encode @fullFlatGeobuf gzip {
+			match {
+				status 200
+			}
+		}
 		reverse_proxy public-api:8080
 	}
 

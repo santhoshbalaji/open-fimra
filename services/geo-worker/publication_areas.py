@@ -20,6 +20,7 @@ SEASON_START_MONTH = 11
 SEASON_END_MONTH = 7  # Exclusive, in the following year.
 PERIODS = ("last_24h", "last_7d", "season_to_date")
 BIN_COLUMNS = ["map_detections", "all_land_detections", "viirs_map_detections"]
+STATE_DIRECTORY = "areas/states.json"
 
 
 def current_season(day):
@@ -358,21 +359,37 @@ def write_areas(stage, previous_path, previous_files, prior, cache, places, cuto
             children[f'state/{place["state_lgd_code"]}'].append(area)
     parents = {area for area in places if not area.startswith("district/")
                and (directory_changed or any(child in summaries for child in children[area]))}
+    district_areas = [area for area in places if area.startswith("district/")]
+    if any(area in summaries for area in district_areas) or STATE_DIRECTORY not in previous_files:
+        parents.add(INDIA)
+
+    def rank(areas, index, name, limit):
+        counts = ((season_counts[area] if name == "season_to_date"
+                   else rollups[area][index]["map_detections"], area) for area in areas)
+        return sorted((-count, area) for count, area in counts if count)[:limit]
+
     for area in places:
         value = summaries.get(area)
         if area in parents and value is None:
             value = json.loads((previous_path / summary_path(area)).read_text(encoding="utf-8"))
         if value is not None and not area.startswith("district/"):
-            def top(index, name):
-                counts = [(season_counts[child] if name == "season_to_date"
-                           else rollups[child][index]["map_detections"], child) for child in children[area]]
-                ranked = sorted(((-count, child) for count, child in counts if count))
-                return [[places[child]["lgd_code"], -count] for count, child in ranked[:10]]
-
-            value["top_areas"] = {name: top(index, name) for index, name in enumerate(PERIODS)}
+            value["top_areas"] = {
+                name: [[places[child]["lgd_code"], -count] for count, child in rank(children[area], index, name, 10)]
+                for index, name in enumerate(PERIODS)
+            }
+            if area == INDIA:
+                value["top_districts"] = {
+                    name: [[places[child], -count] for count, child in rank(district_areas, index, name, 5)]
+                    for index, name in enumerate(PERIODS)
+                }
         output.put(summary_path(area), 15_000, value)
 
     states = [place for area, place in places.items() if area.startswith("state/")]
+    output.put(STATE_DIRECTORY, 12_000, {
+        "schema_version": AREA_SCHEMA, "as_of": utc_text(cutoff), "periods": PERIODS,
+        "rows": [[places[area], *[counts["map_detections"] for counts in rollups[area]], season_counts[area]]
+                 for area in children[INDIA]],
+    })
     search_files = {}
     if directory_changed:
         for prefix, members in search_shards(places).items():

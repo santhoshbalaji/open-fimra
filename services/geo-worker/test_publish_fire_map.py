@@ -298,6 +298,12 @@ class PublicationIntegration(unittest.TestCase):
             self.assertLessEqual(len(gzip.compress((root / "areas/latest.json").read_bytes())), 5_000)
             self.assertEqual(read_json(root / read_json(root / "areas/latest.json")["areas"])["timezone"],
                              "Asia/Kolkata")
+            directory = read_json(root / read_json(root / "latest.json")["state_directory"])
+            state_summary = read_json(v1 / "areas/state/9001/summary.json")
+            self.assertIn([state_summary["place"], *[state_summary["periods"][period]["map_detections"]
+                                                     for period in directory["periods"]]], directory["rows"])
+            national = read_json(v1 / "areas/india/summary.json")
+            self.assertEqual(national["top_districts"]["last_24h"][0][0]["lgd_code"], "9101")
             empty = read_json(v1 / "areas/district/9102/summary.json")
             self.assertEqual(empty["periods"]["season_to_date"]["map_detections"], 0)
             self.assertEqual(empty["place"]["url"], "/places/demo-state-9001/empty-demo-district-9102")
@@ -419,6 +425,9 @@ class PublicationIntegration(unittest.TestCase):
             manifest = read_json(v1 / "manifest.json")
             for name, record in manifest["files"].items():
                 self.assertEqual(sha256(v1 / name), record["sha256"])
+            downloads = read_json(root / pointer["downloads"])
+            self.assertEqual(downloads, {name: record["bytes"] for name, record in manifest["files"].items()
+                                         if name.startswith(("daily/", "monthly/"))})
             self.assertEqual(manifest["derived_data"]["license"], "CC BY 4.0")
 
             month = v1 / "monthly" / "2026-01"

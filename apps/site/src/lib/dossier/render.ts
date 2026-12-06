@@ -298,7 +298,7 @@ export async function showDossier(root: HTMLElement) {
       status.textContent = c.missing;
       return;
     }
-    const { event, path, objectUrl } = record;
+    const { event, path, weather: weatherRequest, objectUrl } = record;
     const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name, event.id);
     const headerBlock = header(event, title, requested !== event.id);
     const panels = element("div", "", "dossier-panels");
@@ -315,7 +315,7 @@ export async function showDossier(root: HTMLElement) {
     const weather = element("div", "", "dossier-weather");
     showWeather(weather, event.dossier?.weather);
     if (!event.dossier?.weather) {
-      void readWeather(path, event.dossier)?.then(data => showWeather(weather, data)).catch(() => {});
+      void (weatherRequest ?? readWeather(path, event.dossier))?.then(data => showWeather(weather, data)).catch(() => {});
     }
     settingPanel.append(weather);
     contextColumn.append(settingPanel, context(event));

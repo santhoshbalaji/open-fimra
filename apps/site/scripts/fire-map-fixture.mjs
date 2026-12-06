@@ -140,6 +140,8 @@ export async function buildPublication(dir, mode = "live") {
   }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
+  await writeFile(join(maps, "downloads.json"), JSON.stringify(
+    Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
   if (mode === "live") {
     const basemap = join(dir, "basemap");
     const terrain = {};
@@ -168,7 +170,9 @@ export async function buildPublication(dir, mode = "live") {
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
-    ...(mode === "live" && { areas: prefix + "areas/index.json", recurrence: prefix + "areas/recurrence/index.json" }),
+    downloads: prefix + "downloads.json",
+    ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
+      recurrence: prefix + "areas/recurrence/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });

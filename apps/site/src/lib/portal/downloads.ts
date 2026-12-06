@@ -89,8 +89,8 @@ function loadCurrent(panel: HTMLElement, version: PublishedVersion) {
 
 async function archivePeriods(version: PublishedVersion) {
   const periods = { daily: new Map(), monthly: new Map() } as Record<"daily" | "monthly", ArchivePeriods>;
-  const { files } = await version.manifest();
-  for (const [path, { bytes }] of Object.entries(files)) {
+  const files = await version.downloadInventory();
+  for (const [path, bytes] of Object.entries(files)) {
     const entry = /^(daily|monthly)\/(\d{4}-\d{2}(?:-\d{2})?)\/([^/]+)$/.exec(path);
     if (!entry) continue;
     const [, kind, date, name] = entry;

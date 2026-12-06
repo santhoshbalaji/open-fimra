@@ -30,11 +30,12 @@ export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/",
       if (!file.startsWith(root + sep)) throw new Error("outside site directory");
       if (!cache.has(file)) {
         const body = await readFile(file);
-        const compressible = /\.(html|js|css|svg|json|geojson|csv)$/.test(file);
+        const compressible = /\.(html|js|css|svg|json|geojson|csv|fgb)$/.test(file);
         cache.set(file, { body, gzip: compressible ? gzipSync(body) : null });
       }
       const { body, gzip } = cache.get(file);
-      const encoded = gzip && request.headers["accept-encoding"]?.includes("gzip");
+      const encoded = gzip && request.headers["accept-encoding"]?.includes("gzip") &&
+        !(request.method === "HEAD" && file.endsWith(".fgb"));
       response.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
       if (isPublished) {
         if (!origin || request.headers.origin === origin) response.setHeader("Access-Control-Allow-Origin", origin ?? "*");
