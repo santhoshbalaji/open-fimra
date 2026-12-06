@@ -1,3 +1,6 @@
+import { numericColumns } from "../../components/ui/table-columns";
+import { watchTable } from "../../components/ui/table-scroll";
+
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K, text = "", className = "",
 ): HTMLElementTagNameMap[K] {
@@ -21,17 +24,18 @@ export function link(label: string, href: string) {
   return node;
 }
 
-export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: readonly (readonly (string | HTMLElement)[])[]) {
-  const scroll = element("div", "", "portal-table");
+export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: readonly (readonly (string | number | HTMLElement)[])[], numeric: readonly number[] = numericColumns(rows, headings.length)) {
+  const scroll = element("div", "", "data-table");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", caption);
   const data = element("table");
   data.createCaption().textContent = caption;
   const header = data.createTHead().insertRow();
-  for (const heading of headings) {
+  for (const [i, heading] of headings.entries()) {
     const cell = element("th");
     cell.scope = "col";
+    if (numeric.includes(i)) cell.className = "numeric-cell";
     cell.append(heading);
     header.append(cell);
   }
@@ -41,11 +45,13 @@ export function table(caption: string, headings: readonly (string | HTMLElement)
     values.forEach((value, i) => {
       const cell = i === 0 ? element("th") : element("td");
       if (i === 0) cell.scope = "row";
-      cell.append(value);
+      if (numeric.includes(i)) cell.className = "numeric-cell";
+      cell.append(typeof value === "number" ? String(value) : value);
       row.append(cell);
     });
   }
   scroll.append(data);
+  watchTable(scroll);
   return scroll;
 }
 

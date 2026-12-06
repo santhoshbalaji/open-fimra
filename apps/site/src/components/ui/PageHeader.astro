@@ -1,0 +1,20 @@
+---
+import Breadcrumb from "./Breadcrumb.astro";
+
+interface Props { title: string; description?: string; crumbs?: readonly { label: string; href?: string }[] }
+const { title, description, crumbs } = Astro.props;
+---
+<header class="page-heading">
+  {crumbs && <Breadcrumb items={crumbs} />}
+  <h1>{title}</h1>
+  {Astro.slots.has("metadata") && <p class="metadata"><slot name="metadata" /></p>}
+  {description && <p>{description}</p>}
+  <slot />
+  <slot name="actions" />
+</header>
+
+<style>
+  .page-heading { padding-block: var(--space-48) var(--space-32); }
+  h1 { margin: 0 0 var(--space-12); }
+  p { max-width: 62ch; color: var(--site-secondary); }
+</style>

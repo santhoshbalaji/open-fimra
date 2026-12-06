@@ -273,6 +273,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       assert.equal(await page.locator("[data-source-freshness]").getByText("Status unavailable", { exact: true }).count(), 4);
       await page.goto(mapUrl);
       await ready(page);
+      await page.locator("[data-map-feed-details] summary").click();
       assert.equal(await page.getByRole("list", { name: "Source freshness" }).getByText("Status unavailable", { exact: true }).count(), 4);
       assert.ok(await page.locator("[data-map-results] button").count(), "Map points still load without feed status");
     } finally {
@@ -313,17 +314,40 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         assert.ok(bytes > 0 && bytes <= 650_000, `Fire Map first load was ${bytes} bytes`);
         console.log(`Fire Map ${viewport.width}px ${color} cold load: ${bytes} bytes`);
         const canvas = page.locator(".maplibregl-canvas");
+        const feedDetails = page.locator("[data-map-feed-details] summary");
+        await feedDetails.click();
         const feeds = page.getByRole("list", { name: "Source freshness" });
         const quiet = feeds.getByRole("listitem").filter({ hasText: "Sentinel-3" });
         const disabled = feeds.getByRole("listitem").filter({ hasText: "EUMETSAT" });
         await quiet.getByText("No report", { exact: true }).waitFor();
         await disabled.getByText("Not enabled", { exact: true }).waitFor();
         assert.doesNotMatch(await feeds.textContent(), /planned/i);
-        assert.notEqual(await quiet.locator("[aria-hidden=true]").textContent(),
-          await disabled.locator("[aria-hidden=true]").textContent(), "The freshness icons are distinct");
-        await page.getByText("Observations grouped in hexagons", { exact: true }).waitFor();
+        assert.notEqual(await quiet.locator("svg path").getAttribute("d"),
+          await disabled.locator("svg path").getAttribute("d"), "The freshness icons are distinct");
+        await feedDetails.click();
+        await page.getByText("Tree-cover hotspots grouped in hexagons", { exact: true }).waitFor();
         await axe(page, `live Fire Map ${viewport.width}px ${color}`);
         await capture(page, `national-${viewport.width}-${color}`);
+        if (viewport.width === 1440) {
+          const bottom = await page.locator(".map-notices").boundingBox();
+          assert.ok(bottom.y + bottom.height <= viewport.height + 1, "The map notice fits in the initial viewport");
+        }
+        const layerMenu = page.locator(".layer-menu");
+        const count = await page.locator("[data-list-count]").textContent();
+        await layerMenu.locator("summary").click();
+        const mode = page.getByRole("group", { name: "Hexagons count" });
+        assert.equal(await mode.getByRole("radio", { name: "Tree cover only" }).isChecked(), true);
+        await mode.getByText("All land", { exact: true }).click();
+        await page.getByText("All-land observations grouped in hexagons", { exact: true }).waitFor();
+        assert.equal(await page.locator("[data-list-count]").textContent(), count);
+        if (viewport.width === 390) {
+          const panel = await layerMenu.boundingBox();
+          const handle = await page.locator("[data-sheet-handle]").boundingBox();
+          assert.ok(panel.y + panel.height <= handle.y, "The open mobile layers panel fits above the list");
+        }
+        await axe(page, `Layers ${viewport.width}px ${color}`);
+        await capture(page, `layers-${viewport.width}-${color}`);
+        await layerMenu.locator("summary").click();
 
         // Centre the canvas on inland terrain beyond the old 39° N crop.
         await page.goto(mapUrl + "?view=90,42,5&layers=");
@@ -374,7 +398,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
             await ready(page);
             const count = page.locator("[data-list-count]");
             const listed = await count.textContent();
-            assert.match(listed, /^[1-9][\d,]* tree-cover hotspots in view$/);
+            assert.match(listed, /^[1-9][\d,]* tree-cover hotspots? in view$/);
             const hotspotPixels = await countHotspotPixels(canvas);
             await menu.click();
             await page.locator("[name=layer][value=hotspots]").uncheck();
@@ -409,6 +433,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
           await handle.press("Escape");
           assert.equal(await page.locator("[data-sheet]").getAttribute("data-snap"), "peek");
           assert.equal(await handle.getAttribute("aria-expanded"), "false");
+          assert.match(await handle.innerText(), /tree-cover hotspots? · Show list/);
         }
         assert.deepEqual(errors, [], `Rendering errors at ${viewport.width} ${color}`);
         await context.close();
@@ -525,6 +550,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     mode = "stale";
     await pageStates.goto(mapUrl);
     await pageStates.locator("[data-map-state=delayed]").getByText(/1 d 7 h ago/).waitFor();
+    await pageStates.locator("[data-map-feed-details] summary").click();
     await pageStates.getByRole("list", { name: "Source freshness" }).getByText("Delayed", { exact: true }).first().waitFor();
     mode = "oversize";
     let dayRequests = 0;
@@ -571,7 +597,8 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       const requests = [];
       off.on("request", request => requests.push(request.url()));
       await off.goto(offSite.url + "fires/?id=" + dossierIds.large);
-      await off.getByRole("heading", { level: 1, name: new RegExp(dossierIds.large) }).waitFor();
+      await off.getByRole("heading", { level: 1, name: "Fire in Example district" }).waitFor();
+      await off.locator(".dossier-id").getByText(dossierIds.large, { exact: true }).waitFor();
       assert.equal(await off.locator(".dossier-ground").count(), 0);
       assert.ok(!requests.some(path => path.endsWith("-ground-reports.json")));
     } finally {

@@ -2,7 +2,7 @@ import { asset } from "./paths";
 
 export const pages = {
   home: { label: "Overview", path: "" },
-  map: { label: "Live map", path: "map/" },
+  map: { label: "Fire Map", path: "map/" },
   dossier: { label: "Fire dossier", path: "fires/" },
   places: { label: "Places", path: "places/" },
   season: { label: "Season", path: "season/" },
@@ -12,6 +12,7 @@ export const pages = {
   integrate: { label: "Feed and GIS integration", path: "agency/integrate/" },
   methods: { label: "Methods", path: "methods/" },
   data: { label: "Data", path: "data/" },
+  notFound: { label: "Page unavailable", path: "404.html" },
   design: { label: "Design", path: "design/" },
   privacy: { label: "Privacy notice", path: "privacy/" },
   terms: { label: "Terms of use", path: "terms/" },
@@ -19,4 +20,4 @@ export const pages = {
 
 export type Page = keyof typeof pages;
 export const pageHref = (page: Page) => asset(pages[page].path);
-export const primaryPages = ["home", "map", "places", "season", "data", "methods", "agency"] as const;
+export const primaryPages = ["home", "map", "places", "season", "data", "methods"] as const;

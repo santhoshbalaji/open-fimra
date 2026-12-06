@@ -490,6 +490,7 @@ class PublicationIntegration(unittest.TestCase):
             first = run(5)
             adopted = read_json(root / "latest.json")
             self.assertEqual(adopted["asset_layout"], 1)
+            self.assertEqual(adopted["points_7d_bytes"], (root / adopted["points_7d"]).stat().st_size)
             self.assertTrue((root / pointer["points_24h"]).exists())
             self.assertEqual(sha256(root / pointer["points_24h"]), sha256(root / adopted["points_24h"]))
             second = run(10)

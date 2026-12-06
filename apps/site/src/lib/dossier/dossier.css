@@ -9,9 +9,19 @@
   overflow-wrap: anywhere;
 }
 .dossier-id {
-  display: inline-block;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
   color: var(--site-secondary);
-  font: 600 clamp(.78rem, 1.5vw, 1.15rem)/1.45 var(--type-family);
+  font-size: var(--type-control-size);
+}
+.dossier-id code { overflow-wrap: anywhere; }
+.dossier-id button {
+  padding-inline: var(--space-12);
+  background: var(--site-surface);
+  border: var(--site-rule) solid var(--site-boundary);
+  border-radius: var(--radius-sm);
 }
 .dossier h2 { font-size: clamp(1.4rem, 2.1vw, 1.85rem); }
 .dossier h3 { font: 650 1rem/1.4 var(--type-family); }
@@ -21,18 +31,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8) var(--space-16);
-}
-.dossier-badge {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  padding: var(--space-4) var(--space-12);
-  font-size: var(--type-meta-size);
-  font-weight: 650;
-  color: var(--site-ink);
-  border: 1px solid var(--site-divider);
-  border-radius: var(--radius-pill);
-  background: var(--site-selected);
 }
 .dossier-unknown {
   background-image: repeating-linear-gradient(-45deg, transparent 0 5px, var(--site-divider) 5px 6px, transparent 6px 9px);
@@ -63,18 +61,11 @@
   min-width: 0;
 }
 .dossier-panels { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
-.dossier-panel {
-  min-width: 0;
-  background: var(--role-surface-subtle);
-  border: 1px solid var(--site-divider);
-  border-radius: var(--space-8);
-  padding: clamp(.85rem, 2vw, 1.4rem);
-}
-.dossier-panel > * + *, .dossier-outlines > * + *, .dossier-panel h3 + p { margin-block-start: var(--space-8); }
-[data-dossier] > .dossier-panel { margin-block-start: var(--space-16); }
-.dossier .portal-table { max-inline-size: 100%; }
-.dossier .portal-table :is(td, th) { min-inline-size: 4.75rem; overflow-wrap: normal; }
-.dossier .portal-table td:last-child { padding-inline-end: var(--space-4); }
+.dossier .surface-card > * + *, .dossier-outlines > * + *, .dossier .surface-card h3 + p { margin-block-start: var(--space-8); }
+[data-dossier] > .surface-card { margin-block-start: var(--space-16); }
+.dossier .data-table { max-inline-size: 100%; }
+.dossier .data-table :is(td, th) { min-inline-size: 4.75rem; overflow-wrap: normal; }
+.dossier .data-table td:last-child { padding-inline-end: var(--space-4); }
 .dossier time { display: inline-block; }
 .dossier-interval { display: grid; }
 .dossier-note {
@@ -98,7 +89,7 @@
   font-weight: 650;
   cursor: pointer;
 }
-.dossier-meteosat .portal-table { max-block-size: 20rem; }
+.dossier-meteosat .data-table { max-block-size: 20rem; }
 .dossier-setting { display: grid; gap: var(--space-16); }
 .dossier-weather, .dossier-ground {
   margin-block-start: var(--space-16);

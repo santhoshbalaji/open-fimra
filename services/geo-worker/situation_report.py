@@ -42,7 +42,7 @@ PERSONAL_DATA = "This report contains no names, phone numbers or other personal 
 # Light-theme colours from docs/design-system/tokens.json. test_situation_report
 # checks them against that file.
 TOKENS = {
-    "text": "#14191b", "textSecondary": "#434e52", "border": "#dddad0", "brand": "#1f5a70",
+    "text": "#14191b", "textSecondary": "#424d51", "border": "#dcd8ce", "brand": "#1f5a70",
     "brandSoft": "#e3edf0", "card": "#ffffff",
 }
 C = {name: colors.HexColor(value) for name, value in TOKENS.items()}

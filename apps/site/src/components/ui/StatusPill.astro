@@ -1,0 +1,11 @@
+---
+import Icon from "./Icon.astro";
+import { statusIcons, type IconName, type StatusTone } from "./icons";
+
+interface Props { label: string; tone?: StatusTone; icon?: IconName }
+const { label, tone = "neutral", icon = statusIcons[tone] } = Astro.props;
+---
+<span class="status-pill" data-tone={tone}>
+  <span data-status-icon><Icon name={icon} /></span>
+  <span data-feed-label>{label}</span>
+</span>

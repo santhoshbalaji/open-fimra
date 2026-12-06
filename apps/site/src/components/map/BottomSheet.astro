@@ -16,13 +16,13 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
 
 <script>
   const snaps = ["peek", "half", "full"];
-  const labels = ["Collapsed", "Half height", "Full height"];
   const phone = matchMedia("(width < 768px)");
 
   for (const sheet of document.querySelectorAll<HTMLElement>("[data-sheet]")) {
     const handle = sheet.querySelector<HTMLButtonElement>("[data-sheet-handle]")!;
     const label = handle.querySelector<HTMLElement>("[data-sheet-position]")!;
     const title = sheet.querySelector("[data-sheet-title]")!.textContent;
+    let countLabel = "";
     const body = sheet.querySelector<HTMLElement>("[data-sheet-body]")!;
     let snap = snaps.indexOf(sheet.dataset.snap!);
     let dragStart: number | undefined;
@@ -37,8 +37,9 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
       body.hidden = compact && snap === 0;
       handle.hidden = !compact;
       handle.setAttribute("aria-expanded", String(snap > 0));
-      handle.setAttribute("aria-label", `${title} sheet height: ${labels[snap]}. Press to change or use the arrow keys.`);
-      label.textContent = labels[snap];
+      const action = snap > 0 ? "Hide list" : "Show list";
+      label.textContent = countLabel ? `${countLabel} · ${action}` : `${title} · ${action}`;
+      sheet.dispatchEvent(new CustomEvent("sheet-change", { bubbles: true, detail: compact && snap > 0 }));
     }
     show(snap);
     sheet.addEventListener("sheet-static", event => {
@@ -46,9 +47,14 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
       show(snap);
     });
     sheet.addEventListener("sheet-reveal", () => { if (snap === 0) show(1); });
+    sheet.addEventListener("sheet-dismiss", () => show(0));
+    sheet.addEventListener("sheet-count", event => {
+      if (event instanceof CustomEvent) countLabel = event.detail;
+      show(snap);
+    });
     phone.addEventListener("change", () => show(snap));
     handle.addEventListener("click", event => {
-      if (!dragged || !event.detail) show((snap + 1) % snaps.length);
+      if (!dragged || !event.detail) show(snap === 0 ? 1 : 0);
       dragged = false;
     });
     handle.addEventListener("keydown", event => {
@@ -97,7 +103,9 @@ const Heading = headingLevel === 2 ? "h2" : "h3";
   button:active { background: var(--site-selected); }
   .grip { width: var(--space-32); height: var(--space-4); border-radius: var(--site-radius-tag); background: var(--site-boundary); }
   @media (width < 768px) {
-    .sheet { box-shadow: var(--site-shadow-float); }
+    .sheet { box-shadow: var(--site-shadow-float); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+    .sheet:has([data-sheet-handle]:not([hidden])) [data-sheet-title] { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .sheet-header:has([data-sheet-handle]:not([hidden])) button { inline-size: 100%; }
     .body { overflow-y: auto; transition: max-block-size var(--motion-dialog) var(--ease-panel); }
     [data-snap="half"] .body { max-block-size: 30svh; }
     [data-snap="full"] .body { max-block-size: 65svh; }

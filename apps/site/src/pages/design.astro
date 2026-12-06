@@ -17,11 +17,15 @@ import GridCell from "../components/ui/GridCell.astro";
 import IllustrativeLabel from "../components/ui/IllustrativeLabel.astro";
 import Link from "../components/ui/Link.astro";
 import Notice from "../components/ui/Notice.astro";
-import PageHeading from "../components/ui/PageHeading.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
-import SpecTable from "../components/ui/SpecTable.astro";
-import Stat from "../components/ui/Stat.astro";
+import DataTable from "../components/ui/DataTable.astro";
+import KpiTile from "../components/ui/KpiTile.astro";
+import AsyncState from "../components/ui/AsyncState.astro";
+import SurfaceCard from "../components/ui/SurfaceCard.astro";
+import StatusPill from "../components/ui/StatusPill.astro";
+import SegmentedControl from "../components/ui/SegmentedControl.astro";
 import Tabs from "../components/ui/Tabs.astro";
 import Timestamp from "../components/ui/Timestamp.astro";
 import Toggle from "../components/ui/Toggle.astro";
@@ -56,7 +60,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
     <main class="wrap design" id="main" tabindex="-1">
       <Grid contained={false} class="intro">
         <GridCell tablet={5} desktop={8}>
-          <PageHeading title="Design system" description="Type, colour and interface specifications for the Open FIMRA public site and Fire Map. The examples use the same components and tokens as the site." />
+          <PageHeader title="Atlas design system" crumbs={[{ label: "Overview", href: asset("") }, { label: "Design system" }]} description="Type, colour and interface specifications for the Open FIMRA public site and Fire Map. The examples use the same components and tokens as the site." />
         </GridCell>
         <GridCell tablet={3} desktop={4}>
           <nav aria-label="On this page" class="contents">
@@ -72,7 +76,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
           {typeRows.map(({ role, family, size, lineHeight, weight, trackingEm }) =>
             <div class="type-row">
               <p class="specimen-type" style={`--sample-family:${symbolFamilies[family]};--sample-role-size:var(--type-${role}-size);--sample-leading:var(--type-${role}-line-height);--sample-weight:var(--type-${role}-weight);--sample-tracking:var(--type-${role}-tracking-em)`}>
-                {role === "telemetry" ? "22.4600° N, 78.3800° E" : role === "meta" ? "Fig. 01 · Central Highlands" : "Satpura Range"}
+                {role === "telemetry" ? "22.4600° N, 78.3800° E"  : role === "kpi" ? "1,433" : role === "meta" ? "Fig. 01 · Central Highlands" : "Satpura Range"}
               </p>
               <p class="mono type-measure"><strong>{role}</strong><span>{family} {weight} · {size} / {lineHeight} · {trackingEm}em</span></p>
             </div>
@@ -84,14 +88,15 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             <Grid contained={false} class="column-sample">
               {Array.from({ length: grid.desktop.columns }, (_, index) => <div aria-hidden="true">{index + 1}</div>)}
             </Grid>
-            <SpecTable caption={`Grid measurements · ${grid.maxPx} px maximum`} columns={["Viewport", "Columns", "Gutter", "Margin"]} rows={[
+            <DataTable caption={`Grid measurements · ${grid.maxPx} px maximum`} columns={["Viewport", "Columns", "Gutter", "Margin"]} rows={[
               ["Phone", grid.phone.columns, `${grid.phone.gutterPx} px`, `${grid.phone.marginPx} px`],
               [`From ${grid.tablet.minPx} px`, grid.tablet.columns, `${grid.tablet.gutterPx} px`, `${grid.tablet.marginPx} px`],
               [`From ${grid.desktop.minPx} px`, grid.desktop.columns, `${grid.desktop.gutterPx} px`, `${grid.desktop.marginPx} px`],
             ]} />
           </GridCell>
           <GridCell tablet={3} desktop={5}>
-            <h3>Spacing scale</h3>
+            <h3>Spacing, corners and elevation</h3>
+            <p>Use 2 px for small marks, 4 px for controls, 6 px for cards and tables, and 10 px for sheets and dialogs. Reserve shadows for floating elements.</p>
             <p>Use a {spacePx.base} px baseline for control padding and the major layout intervals below.</p>
             <ul class="spacing-list">
               {spacePx.steps.map(step => <li><code>--space-{step}</code><span aria-hidden="true" style={`inline-size:var(--space-${step})`}></span><small>{step} px</small></li>)}
@@ -104,7 +109,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
         <SectionHeading title="Colour and contrast" id="colour" index="02" />
         <Prose><p>Ratios use WCAG relative luminance and the specified foreground and background in each theme. Target 4.5:1 for regular text, 3:1 for large text and 3:1 for visual information needed to identify controls. Decorative rules can use the divider token.</p></Prose>
         <div class="colour-table">
-          <SpecTable caption="Semantic colour values and contrast on named surfaces" columns={["Token", "Light", "Dark"]}>
+          <DataTable caption="Semantic colour values and contrast on named surfaces" columns={["Token", "Light", "Dark"]}>
             {colourRows.map(row => <tr>
               <th scope="row"><code>{row.token}</code></th>
               {(["light", "dark"] as const).map(theme => <td>
@@ -114,7 +119,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
                 </dl>}
               </td>)}
             </tr>)}
-          </SpecTable>
+          </DataTable>
         </div>
       </section>
 
@@ -134,6 +139,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
               <Field kind="select" id="site-demo-source" label="Data source" options={[{value:"all",label:"All sources"},{value:"noaa",label:"NOAA VIIRS direct"}]} />
               <Field kind="select" id="site-demo-source-disabled" label="Export format" disabled options={[{value:"json",label:"JSON"}]} />
             </div>
+            <SegmentedControl name="example-window" label="Time window" value="day" options={[{ value: "day", label: "24 h" }, { value: "week", label: "7 days" }]} />
             <Toggle name="example-tree" label="Show tree cover" checked />
             <Toggle name="example-off" label="Show surface water" />
             <Toggle name="example-disabled" label="Contours unavailable" disabled />
@@ -145,7 +151,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
               <div slot="summary"><IllustrativeLabel /><p>A thermal observation over tree cover.</p></div>
               <div slot="record"><IllustrativeLabel /><p>Sample fp-01, observed at <Timestamp datetime="2026-04-14T08:00:00Z" /></p></div>
             </Tabs>
-            <SpecTable caption="Motion durations" rows={[
+            <DataTable caption="Motion durations" rows={[
               ["Control", `${motionMs.fast} ms · ${motionEasing.control}`],
               ["Panel and sheet", `${motionMs.normal} ms · ${motionEasing.panel}`],
               ["Map camera", `${motionMs.camera} ms · ${motionEasing.camera}`],
@@ -154,7 +160,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
           </GridCell>
         </Grid>
         <div class="measure-table">
-          <SpecTable caption="Control anatomy and states" columns={["Component", "Measurements and interaction"]} rows={[
+          <DataTable caption="Control anatomy and states" columns={["Component", "Measurements and interaction"]} rows={[
             ["Header and skip link", "The first Tab reveals the skip link. The header stays visible as you scroll. Use /, Command+K or Control+K to open search."],
             ["Buttons", "44 px target, 8 × 12 px padding and 4 px radius. Primary fills, secondary outlines and quiet text. Hover and press change the surface. Loading replaces the label and disables repeat activation."],
             ["Links", "Underlined in prose. External links include an outward arrow and open in the same tab."],
@@ -171,14 +177,20 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
         <Grid contained={false}>
           <GridCell tablet={5} desktop={7}>
             <IllustrativeLabel />
-            <Stat label="Detections over tree cover" value={24} scope="Satpura Range · 24 hours ending 14 Apr 2026" />
+            <KpiTile label="Detections over tree cover" value={24} scope="Satpura Range · 24 hours ending 14 Apr 2026" />
             <Freshness source="NOAA VIIRS direct" state="current" {datetime} />
             <Freshness source="NASA FIRMS" state="delayed" datetime="2026-04-14T06:00:00Z" />
             <Freshness source="Terra" state="retired" />
-            <div class="notice-samples">
+            <SurfaceCard as="div" class="notice-samples">
+              <StatusPill tone="ok" label="Current" />
+              <StatusPill tone="warn" label="Delayed" />
+              <StatusPill tone="error" label="Unavailable" />
+              <AsyncState state="loading" description="Reading the published snapshot…" />
+              <AsyncState state="empty" description="No tree-cover hotspots in 24 hours. Try 7 days." />
+              <AsyncState state="delayed" description="Showing the latest available observations." />
               <Notice title="Observation limits"><p>Cloud can hide a possible fire.</p></Notice>
               <Notice kind="callout" title="Reading coordinates"><p>Coordinates mark the centre of the observed pixel.</p></Notice>
-            </div>
+            </SurfaceCard>
           </GridCell>
           <GridCell tablet={3} desktop={5}>
             <Figure caption="Illustrative source record format." source="Open FIMRA example" index="01">
@@ -188,11 +200,11 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
         </Grid>
         <DataSpecimen />
         <div class="measure-table">
-          <SpecTable caption="Editorial anatomy" columns={["Component", "Measurements and treatment"]} rows={[
+          <DataTable caption="Editorial anatomy" columns={["Component", "Measurements and treatment"]} rows={[
             ["Page and section headings", "Newsreader display and heading roles. Section titles sit below a 1 px rule with 16 px padding. Use an index only in an ordered reference."],
-            ["Grid, prose and spec table", "12, 8 or 4 columns with asymmetric spans. Prose is capped at 62 characters. Definition rows use a 1 px rule and 8 px cell padding."],
+            ["Grid, prose and data table", "12, 8 or 4 columns with asymmetric spans. Prose is capped at 62 characters. Definition rows use a 1 px rule and 8 px cell padding."],
             ["Figure and code", "Set the caption and source beneath the figure. Code uses 12 px padding and wraps in narrow layouts."],
-            ["Stat and timestamp", "Use a tabular number, a label and a scope line. Time uses fixed-width text with explicit IST and UTC labels and a machine-readable date."],
+            ["KPI tile and timestamp", "Use a tabular number, a label and a scope line. Time uses fixed-width text with explicit IST and UTC labels and a machine-readable date."],
             ["Freshness", "Source, icon and status label on a hairline row. Include the last observation time when available."],
             ["Notice and example label", "Use a 3 px leading rule for a notice or callout. Label synthetic examples with the underlined Illustrative data component."],
             ["Footer", "Use the lockup on canvas with links, data and imagery credits and the independence notice."],
@@ -206,7 +218,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
         <div class="measure-table">
           <Grid contained={false}>
             <GridCell tablet={5} desktop={8}>
-              <SpecTable caption="Map anatomy and behaviour" columns={["Component", "Measurements and interaction"]} rows={[
+              <DataTable caption="Map anatomy and behaviour" columns={["Component", "Measurements and interaction"]} rows={[
                 ["Frame and HUD", "The 1 px frame separates the map and attribution. The HUD lists coordinates and feed freshness in the telemetry and control scales."],
                 ["Layers and legend", "44 px disclosure and toggle rows. Shape identifies the sensor where the feed gives it. The cross marks the mixed NASA FIRMS feed. Fill and ring identify confidence. Age and density have labelled steps. A double outline marks selection."],
                 ["Scrubber", "48 px range target. Left and Right step through hours. The 24 h and 7 d segments set the range. Play advances in discrete steps and pauses on manual input."],
@@ -238,7 +250,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
             </Figure>
           </GridCell>
           <GridCell tablet={5} desktop={8}>
-            <SpecTable caption="Logo and copy rules" columns={["Rule", "Application"]} rows={[
+            <DataTable caption="Logo and copy rules" columns={["Rule", "Application"]} rows={[
               ["Placement", "Place the artwork directly on a quiet surface, with one hotspot diameter of clear space. Keep the original proportions, tilt and spacing."],
               ["Minimum size", "Use the lockup at widths of 120 px and above. Use the five-band mark from 32 px, the three-band mark from 24 px and the pixel-snapped favicon from 16 px."],
               ["Colour", "Reserve copper for the hotspot in the logo. Choose the light or dark variant for the surface. Monochrome artwork needs at least 3:1 contrast against its surface."],

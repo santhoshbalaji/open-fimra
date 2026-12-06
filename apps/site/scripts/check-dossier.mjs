@@ -95,7 +95,8 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           const id = dossierIds[name];
           assert.equal((await page.goto(dossier + "?id=" + id)).status(), 200);
           const heading = name === "heat" ? "Persistent heat" : "Fire";
-          await page.getByRole("heading", { level: 1, name: `${heading} in Example district · ${id}` }).waitFor();
+          await page.getByRole("heading", { level: 1, name: `${heading} in Example district` }).waitFor();
+          await page.locator(".dossier-id").getByText(id, { exact: true }).waitFor();
           await page.getByText(title, { exact: true }).waitFor();
           assert.equal(await page.locator("meta[name=robots]").getAttribute("content"), "noindex");
           assert.equal(await page.locator("a[href*='/fires/?']").count(), 0);
@@ -249,10 +250,13 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.goto(dossier + "?id=../../map/");
     await page.getByRole("status").filter({ hasText: missingPage }).waitFor();
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: "Place name or fire ID" }).fill(dossierIds.large);
     const search = page.getByRole("dialog");
-    await search.getByRole("status").filter({ hasText: /No places found|Place search is unavailable/ }).waitFor();
-    assert.equal(await search.getByRole("option").count(), 0, "Search gives no link for a known event ID");
+    const field = search.getByRole("combobox", { name: "Place name or fire ID" });
+    await field.fill(dossierIds.large);
+    await search.getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
+    await field.fill(dossierIds.absent);
+    await search.getByRole("status").filter({ hasText: "No matching fire ID." }).waitFor();
+    assert.equal(await search.getByRole("option").count(), 0, "Search gives no link for an unpublished event ID");
 
     await page.clock.setFixedTime(new Date("2026-11-09T10:00:00Z"));
     await page.goto(dossier + "?id=" + dossierIds.tracked);

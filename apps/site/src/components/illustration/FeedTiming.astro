@@ -15,10 +15,10 @@ const axis = [0, 30, 60, 90, 120, 150, 180];
 <Figure caption="Typical delays in small samples over India, measured from observation to the milestone on each lane. NOAA, Sentinel-3 and Meteosat show rounded median to 95th percentile. FIRMS shows the rounded first-seen range for NOAA passes. Delays vary between passes." source="Open FIMRA connector tests">
   <div class="chart">
     <p class="axis-title">Typical delay after observation (minutes)</p>
-    <div class="axis mono" aria-hidden="true">{axis.map(tick => <span>{tick}</span>)}</div>
+    <div class="axis numeric" aria-hidden="true">{axis.map(tick => <span>{tick}</span>)}</div>
     <ul aria-label="Typical satellite feed delays in minutes">
       {lanes.map(({ name, start, end, clock }) => <li>
-        <div class="lane-label"><strong>{name}</strong><span class="mono">{start}–{end} min</span></div>
+        <div class="lane-label"><strong>{name}</strong><span class="numeric">{start}–{end} min</span></div>
         <svg viewBox="0 0 180 14" preserveAspectRatio="none" aria-hidden="true">
           <path class="track" d="M0 7H180" />
           {axis.map(tick => <path class="tick" d={`M${tick} 2v10`} />)}

@@ -37,7 +37,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm check
+      - name: Check Astro types and Atlas design rules
+        run: pnpm check
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
       - run: pnpm test:briefs

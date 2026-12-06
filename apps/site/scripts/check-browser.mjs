@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { axe } from "./check-atlas-layout.mjs";
 import { chromium } from "playwright";
+import { dossierIds } from "./dossier-fixture.mjs";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
@@ -18,7 +19,7 @@ const routes = {
   home: "", map: "map/", agency: "agency/", "agency-deploy": "agency/deploy/",
   "agency-integrate": "agency/integrate/", methods: "methods/", data: "data/", design: "design/",
   places: "places/", season: "season/",
-  privacy: "privacy/", terms: "terms/",
+  privacy: "privacy/", terms: "terms/", missing: "404.html",
 };
 const legacyAnchors = ["opening", "scale", "space", "live", "journey", "fire-sources", "roles", "handoffs",
   "product", "deploy", "open-source", "involved", "footer"];
@@ -26,14 +27,6 @@ const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, heig
 if (captures) await mkdir(captures, { recursive: true });
 if (referenceCaptures) await mkdir(referenceCaptures, { recursive: true });
 if (illustrationCaptures) await mkdir(illustrationCaptures, { recursive: true });
-
-async function axe(page, label, scope) {
-  const audit = new AxeBuilder({ page });
-  if (scope) audit.include(scope);
-  const { violations } = await audit.analyze();
-  assert.deepEqual(violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(n => n.target) })), [], label);
-  console.log(`${label}: zero axe violations`);
-}
 
 async function load(page, destination = url) {
   const response = await page.goto(destination);
@@ -122,12 +115,15 @@ async function checkIllustrations(page, size, colorScheme) {
   await hero.scrollIntoViewIfNeeded();
   await hero.evaluate(img => img.decode());
   assert.match(await hero.evaluate(img => img.currentSrc), new RegExp(`hero-${colorScheme}-`));
+  const menuToggle = page.locator(".mobile-menu summary");
+  if (size === "phone") await menuToggle.click();
   const theme = page.getByRole("combobox", { name: "Colour theme" });
   const opposite = colorScheme === "light" ? "dark" : "light";
   await theme.selectOption(opposite);
   await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
     `hero-${opposite}-`);
   await theme.selectOption("system");
+  if (size === "phone") await menuToggle.click();
   await page.waitForFunction(expected => document.querySelector('[data-capture="hero"] img').currentSrc.includes(expected),
     `hero-${colorScheme}-`);
 
@@ -252,7 +248,8 @@ async function checkDesign(page, size, colorScheme) {
   await layerPanel.locator("summary").focus();
   await page.keyboard.press("Enter");
 
-  const time = page.getByRole("group", { name: "Time window" });
+  const time = page.getByRole("region", { name: "Schematic of the Satpura Range" })
+    .getByRole("group", { name: "Time window", exact: true });
   await time.getByRole("radio", { name: "24 h" }).focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await time.getByRole("radio", { name: "7 d" }).isChecked(), true);
@@ -337,50 +334,58 @@ async function checkDesign(page, size, colorScheme) {
 async function checkHeader(page, size, colorScheme) {
   const focus = page.locator(":focus");
   const menu = page.locator(".mobile-menu");
+  const phone = size === "phone";
+  const opener = page.getByRole("button", { name: "Search place or fire ID" });
+  const theme = page.getByRole("combobox", { name: "Colour theme" });
   await page.keyboard.press("Tab");
   assert.equal(await focus.textContent(), "Skip to content");
   await page.keyboard.press("Enter");
   assert.equal(await focus.getAttribute("id"), "main");
-  await page.keyboard.press("Shift+Tab");
-  assert.equal(await focus.getAttribute("data-theme-picker"), "");
   await page.getByRole("banner").getByRole("link", { name: "Open FIMRA home" }).focus();
 
-  if (size === "phone") {
+  if (phone) {
+    assert.equal(Math.round((await page.locator(".site-header").boundingBox()).height), 52);
+    assert.equal(await page.locator(".site-search kbd").isVisible(), false);
+    assert.equal(await theme.count(), 0);
+    await page.keyboard.press("Tab");
+    assert.equal(await opener.evaluate(control => control === document.activeElement), true);
     await page.keyboard.press("Tab");
     assert.equal(await focus.textContent(), "Menu");
     await page.keyboard.press("Enter");
     assert.equal(await menu.getAttribute("open"), "");
+    await axe(page, "Open navigation menu", ".mobile-menu");
   }
-  for (const label of ["Overview", "Live map", "Places", "Season", "Data", "Methods", "Agency"]) {
+  for (const label of ["Overview", "Fire Map", "Places", "Season", "Data", "Methods", "For agencies"]) {
     await page.keyboard.press("Tab");
-    assert.equal(await focus.textContent(), label);
+    assert.equal((await focus.textContent()).trim(), label);
   }
-  if (size === "phone") {
+  if (!phone) {
+    await page.keyboard.press("Tab");
+    assert.equal(await opener.evaluate(control => control === document.activeElement), true);
+  }
+  await page.keyboard.press("Tab");
+  assert.ok(await theme.evaluate(select => select === document.activeElement));
+  assert.equal(await theme.inputValue(), "system");
+  const opposite = colorScheme === "light" ? "dark" : "light";
+  await theme.selectOption(opposite);
+  await page.waitForFunction(value => document.documentElement.dataset.theme === value, opposite);
+  if (phone) {
     await page.keyboard.press("Escape");
     assert.equal(await menu.getAttribute("open"), null);
     assert.equal(await focus.textContent(), "Menu");
   }
-  await page.keyboard.press("Tab");
-  assert.equal(await focus.getAttribute("aria-haspopup"), "dialog");
-  await page.keyboard.press("Tab");
-  const theme = page.getByRole("combobox", { name: "Colour theme" });
-  assert.ok(await theme.evaluate(select => select === document.activeElement));
-  assert.equal(await theme.inputValue(), "system");
-  const opposite = colorScheme === "light" ? "dark" : "light";
-  await page.keyboard.press(opposite[0]);
-  await page.waitForFunction(value => document.documentElement.dataset.theme === value, opposite);
   await page.reload();
+  if (phone) await menu.locator("summary").click();
   assert.equal(await theme.inputValue(), opposite);
-  await theme.focus();
-  await page.keyboard.press("s");
-  assert.equal(await theme.inputValue(), "system");
+  await theme.selectOption("system");
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme);
-  await theme.blur();
+  if (phone) await menu.locator("summary").click();
+  else await theme.blur();
 }
 
 async function checkSearch(page) {
   const focus = page.locator(":focus");
-  const opener = page.getByRole("searchbox", { name: "Open site search" });
+  const opener = page.getByRole("button", { name: "Search place or fire ID" });
   const dialog = page.getByRole("dialog", { name: "Search Open FIMRA" });
   const input = dialog.getByRole("combobox", { name: "Place name or fire ID" });
   const requests = [];
@@ -398,7 +403,7 @@ async function checkSearch(page) {
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-haspopup") === "dialog");
   await page.keyboard.press("Control+k");
   await input.fill("IN-2026-CG-0418");
-  await dialog.getByText("Fire pages are coming", { exact: true }).waitFor();
+  await dialog.getByText("Enter the full fire ID.", { exact: true }).waitFor();
   await input.fill("not a place");
   await dialog.getByText("No places found.", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
@@ -432,7 +437,6 @@ async function checkReferencePages(portalUrl, pointer) {
     ["methods", "Feed source credits"],
   ]) {
     for (const [size, viewport] of Object.entries(sizes)) {
-      if (size === "desktop" && !referenceCaptures) continue;
       for (const colorScheme of ["light", "dark"]) {
         const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
         const page = await context.newPage();
@@ -465,6 +469,7 @@ async function checkReferencePages(portalUrl, pointer) {
           const downloaded = page.waitForEvent("download");
           await snapshot.press("Enter");
           assert.equal((await downloaded).suggestedFilename(), "hotspots-24h.geojson");
+          assert.ok(!requests.some(request => request.method() === "HEAD" && request.url().includes(".fgb")));
           const rights = page.getByRole("table", { name: "Published source terms and credits" });
           await rights.getByText("Contains modified Copernicus Sentinel data 2025–2026.").waitFor();
           const picker = page.getByRole("button", { name: "Browse daily and monthly downloads" });
@@ -523,8 +528,8 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
     state: "Leading districts", district: "Daily activity calendar", season: "Monthly VIIRS hotspot counts",
   };
   for (const [name, path] of Object.entries(paths)) {
-    for (const colorScheme of ["light", "dark"]) {
-      const context = await browser.newContext({ viewport: sizes.phone, colorScheme, reducedMotion: "reduce" });
+    for (const viewport of Object.values(sizes)) for (const colorScheme of ["light", "dark"]) {
+      const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
       const page = await context.newPage();
       await page.clock.setFixedTime(new Date(pointer.generated_at));
       const requests = [];
@@ -537,9 +542,10 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       await checkPublicNotice(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} reflows`);
       const bytes = (await Promise.all(requests)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
-      assert.ok(bytes > 0 && bytes <= 250_000, `${name} phone uses ${bytes} bytes`);
-      console.log(`${name} phone with published areas, ${colorScheme}: ${bytes} bytes`);
-      await axe(page, `${name} with published areas, ${colorScheme}`);
+      if (viewport.width === 390) assert.ok(bytes > 0 && bytes <= 250_000, `${name} phone uses ${bytes} bytes`);
+      console.log(`${name} ${viewport.width} with published areas, ${colorScheme}: ${bytes} bytes`);
+      await axe(page, `${name} ${viewport.width} with published areas, ${colorScheme}`);
+      if (captures) await capturePage(page, `published-${name}-${viewport.width}-${colorScheme}.png`);
       if (name === "district" || name === "season") {
         const recurrence = page.getByRole("region", { name: "Detection recurrence" });
         await recurrence.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
@@ -617,7 +623,7 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   const search = await browser.newPage({ viewport: sizes.phone });
   await search.route("**/places/paths.json", route => route.fulfill({ json: [] }));
   await load(search, portalUrl);
-  await search.getByRole("searchbox", { name: "Open site search" }).click();
+  await search.getByRole("button", { name: "Search place or fire ID" }).click();
   const input = search.getByRole("combobox", { name: "Place name or fire ID" });
   await input.fill("9999");
   const result = search.getByRole("option", { name: /^Demo District/ });
@@ -635,6 +641,16 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   await search.goto(portalUrl + "places/demo-state-999/demo-district-9999/", { waitUntil: "commit" });
   await search.waitForURL(portalUrl + "places/?place=demo-state-999%2Fdemo-district-9999");
   await search.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+  await search.getByRole("button", { name: "Search place or fire ID" }).click();
+  await search.route("**/events/latest.json", async route => {
+    await search.getByText("Searching…", { exact: true }).waitFor();
+    await route.continue();
+  }, { times: 1 });
+  await input.fill(dossierIds.large.toLowerCase());
+  await search.getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await search.waitForURL(portalUrl + "fires/?id=" + dossierIds.large);
   await search.close();
   console.log("Published routes, deep-link fallback, search shards, sorting and chart tables passed");
 }
@@ -729,6 +745,10 @@ try {
             getComputedStyle(cell).overflowWrap === "normal")), `${label} keeps words intact in tables`);
         }
         await axe(page, label);
+        if (route === "missing") {
+          assert.equal(await page.locator(".site-header [aria-current]").count(), 0);
+          assert.ok(await page.getByRole("link", { name: "Browse places" }).isVisible());
+        }
         await checkHeader(page, size, colorScheme);
         if (captures) await capturePage(page, `${route}-${viewport.width}-${colorScheme}.png`);
         if (route === "home" && size === "phone") await checkSearch(page);

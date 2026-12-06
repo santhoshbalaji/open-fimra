@@ -23,7 +23,7 @@
   .briefs { inline-size: 100%; max-inline-size: none; margin: 0; padding: 0; color: black; }
   .briefs :is(a, .brief-date, caption, th, td) { color: black; }
   .briefs table { background: white; inline-size: 100%; }
-  .briefs .portal-table { overflow: visible; }
+  .briefs .data-table { overflow: visible; }
   .briefs :is(h1, h2) { break-after: avoid; }
   .briefs :is(tr, li, .brief-counts) { break-inside: avoid; }
   .briefs thead { display: table-header-group; }

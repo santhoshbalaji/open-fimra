@@ -1,6 +1,5 @@
 ---
-import Notice from "../ui/Notice.astro";
-import Button from "../ui/Button.astro";
+import AsyncState from "../ui/AsyncState.astro";
 export type MapStatus = "loading" | "empty" | "delayed" | "no-results" | "error";
 
 interface Props { state: MapStatus; hidden?: boolean; description?: string }
@@ -15,10 +14,7 @@ const copy = {
 const [title, body] = copy[state];
 ---
 <div class="map-state" data-map-state={state} {hidden}>
-  <Notice {title} kind={state === "delayed" ? "warning" : state === "error" ? "error" : "notice"}>
-    <p>{description ?? body}</p>
-    {state === "error" && <Button data-map-retry>Retry</Button>}
-  </Notice>
+  <AsyncState {title} description={description ?? body} state={state === "no-results" ? "empty" : state} />
 </div>
 
 <style>

@@ -1,9 +1,10 @@
 ---
+import SurfaceCard from "../components/ui/SurfaceCard.astro";
 import AtlasPage from "../layouts/AtlasPage.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
 import Link from "../components/ui/Link.astro";
-import PageHeading from "../components/ui/PageHeading.astro";
-import StatusBadge from "../components/ui/StatusBadge.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import StatusPill from "../components/ui/StatusPill.astro";
 import ChartTable from "../components/data/ChartTable.astro";
 import SensorMark from "../components/data/SensorMark.astro";
 import UncertaintyBadge from "../components/data/UncertaintyBadge.astro";
@@ -35,35 +36,35 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
 ];
 ---
 <AtlasPage page="methods" {title} {description}>
-  <PageHeading {title} {description}>
+  <PageHeader {title} {description}>
     <nav class="page-actions" aria-label="Data and methods">
       <Link href={pageHref("data")}>Download the data</Link>
       <Link href="#limits">What satellites can miss</Link>
     </nav>
-  </PageHeading>
+  </PageHeader>
 
   <div data-methods={publication}>
     <AtlasSection id="pipeline" title="From satellite to snapshot">
       <ol class="pipeline" role="list">
-        {stages.map(([id, name, metric, explanation]) => <li class="reference-card" data-stage={id}>
+        {stages.map(([id, name, metric, explanation]) => <SurfaceCard as="li" data-stage={id}>
           <h3>{name}</h3>
-          <dl><dt>{metric}</dt><dd><time hidden></time><span>○ Time unavailable</span></dd></dl>
+          <dl><dt>{metric}</dt><dd><time hidden></time><span>Time unavailable</span></dd></dl>
           <p>{explanation}</p>
-        </li>)}
+        </SurfaceCard>)}
       </ol>
     </AtlasSection>
 
     <div class="reference-columns" id="weekly">
       <AtlasSection id="fire-feed-methods" title="How recent are the feeds?">
-        <div class="reference-card">
+        <SurfaceCard as="div">
           <p class="reference-note">Poll age is time since we last fetched a feed successfully. Observation age is time since its newest detection. A successful poll may bring no new detections.</p>
-          <p class="reference-meta" data-timing-note>○ Live feed timing unavailable.</p>
+          <p class="reference-meta" data-timing-note>Live feed timing unavailable.</p>
           <ul class="feed-timing" role="list">
             {(Object.keys(publicSources) as Source[]).map(source =>
               <li data-timing-source={source} data-feed-state="unavailable">
                 <div class="feed-name">
                   <strong>{sourceLabels[publicSources[source]]}</strong>
-                  <StatusBadge icon="○" label="Status unavailable" />
+                  <StatusPill label="Status unavailable" />
                 </div>
                 <dl hidden>
                   <div data-age="poll"><dt>Last successful poll</dt><dd><span data-age-value></span><span class="age-track" aria-hidden="true"><span></span></span></dd></div>
@@ -77,11 +78,11 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
             <summary>Feed source credits</summary>
             <FireSourceCredits />
           </details>
-        </div>
+        </SurfaceCard>
       </AtlasSection>
 
       <AtlasSection id="footprints" title="How much ground does a pixel cover?">
-        <div class="reference-card">
+        <SurfaceCard as="div">
           <p class="reference-note">Nominal ground footprints, drawn at one scale. Polar pixels grow towards the edge of the scan. Meteosat’s footprint here is approximate over India.</p>
           <svg class="footprints" viewBox="0 0 420 136" aria-hidden="true">
             <path d="M22 18v-4h26v4" fill="none" stroke="currentColor" />
@@ -95,78 +96,78 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
           <div class="footprint-key">
             {footprints.map(({ sensor, label, size }) => <div>
               <strong><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><SensorMark {sensor} /></svg>{label}</strong>
-              <span class="mono">{size}</span>
+              <span class="numeric">{size}</span>
             </div>)}
           </div>
           <ChartTable caption="Nominal ground pixel footprints" columns={["Sensor", "Footprint"]}
             rows={footprints.map(({ label, size }) => [label, size])} />
-        </div>
+        </SurfaceCard>
       </AtlasSection>
     </div>
 
     <AtlasSection id="tree-cover" title="Which hotspots appear as points?">
       <div class="reference-columns">
-        <div class="reference-card rule-card">
+        <SurfaceCard as="div" class="rule-card">
           <h3>At least 50% tree cover</h3>
           <figure class="tree-rule">
             <div class="tree-cells" aria-hidden="true">{[true, true, false, false, true, true, true, false, true, true, false, false, true, false, false, false].map(tree =>
               <span class:list={{ trees: tree }}></span>)}</div>
-            <figcaption><strong class="mono">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
+            <figcaption><strong class="numeric">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
           </figure>
           <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
-        </div>
-        <div class="reference-card rule-card">
+        </SurfaceCard>
+        <SurfaceCard as="div" class="rule-card">
           <h3>Confirmed fixed heat sites are masked</h3>
           <p>Heat that repeats at the same location across months can flag a candidate, such as a kiln. A confirmed, active site masks the point when any linked observation falls in its grid cell.</p>
           <p>These observations stay in the general H3 counts. Place and season summaries exclude them.</p>
           <PublishedCounts />
-        </div>
+        </SurfaceCard>
       </div>
     </AtlasSection>
 
     {recurrenceEnabled && <AtlasSection id="detection-recurrence" title="Detection recurrence">
-      <div class="reference-card rule-card">
+      <SurfaceCard as="div" class="rule-card">
         <p class="reference-note" data-recurrence-methods role="status">Detection recurrence data is unavailable.</p>
         <p>We count distinct fire seasons and calendar years with at least one eligible VIIRS hotspot in each 5 km equal-area grid cell and district. We use the map’s current tree-cover threshold and exclude confirmed fixed heat and persistent stationary heat in the event ledger.</p>
         <p>The 5 km grid keeps the map compact while showing local patterns. Calendar years use UTC. Fire seasons run from November through June in IST. A hotspot in July through October only contributes to the calendar year count.</p>
         <p>A complete season has loaded archive coverage for every IST day from November 1 through June 30. Counts include detections from partial seasons and the season in progress. {recurrenceComparisonNote}</p>
         <p>More satellites give more chances to detect heat. Cloud and gaps between passes can hide hotspots.</p>
         <p><Link href={pageHref("season") + "#detection-recurrence"}>See the satellite mix by year</Link> · <Link href={pageHref("data") + "#rights"}>Data licences and credits</Link></p>
-      </div>
+      </SurfaceCard>
     </AtlasSection>}
     {briefsEnabled && <AtlasSection id="fire-briefs" title="Weekly and seasonal fire briefs">
-      <div class="reference-card rule-card">
+      <SurfaceCard as="div" class="rule-card">
         <p>ISO weeks run from Monday through Sunday. Fire seasons run from November through June. Dates use India Standard Time (IST). A fire day is a day with at least one satellite detection in tree cover in that area. Totals use the map’s eligible detections and include the available part of the current day.</p>
         <p>Previous-week changes use the recorded detections on the same completed weekdays. Satellite coverage can differ between weeks. Earlier season comparisons use NOAA-20 and NOAA-21 VIIRS detections only. Both satellites need successful archive receipts covering every matched day in both periods.</p>
         <p>Earlier weeks use the same ISO week number, with Thursday assigning the week to a fire season. Season-to-date comparisons use the same number of completed days from the start of each season. End-of-season comparisons use each full season.</p>
         <p>Each brief lists up to three published large-tier fires last observed within the period. They are ordered by lifetime tree-cover detections, with ties ordered by event ID. Cloud, time between satellite passes and missing archive windows can leave fires unseen.</p>
         <p><Link href={pageHref("briefs")}>Browse the briefs</Link> · <Link href={pageHref("data") + "#fire-briefs"}>Brief files and credits</Link></p>
-      </div>
+      </SurfaceCard>
     </AtlasSection>}
     {briefsEnabled && recurrenceEnabled && <AtlasSection id="repeated-detections" title="Areas with repeated fire detections in past seasons">
-      <div class="reference-card rule-card">
+      <SurfaceCard as="div" class="rule-card">
         <p>We use completed fire seasons with successful NOAA-20 and NOAA-21 VIIRS archive receipts covering every IST day from November through June. At least two such seasons are needed. The ranking lists the seasons used.</p>
         <p>Districts and 5 km recurrence cells qualify when they have at least one eligible archived VIIRS detection in tree cover in each of at least two of those seasons. We use all VIIRS satellites in the loaded recurrence archive, the map’s tree-cover threshold, and exclude confirmed fixed heat and persistent stationary heat. Districts are ordered by the number of qualifying seasons with detections, highest first. Ties use ascending district LGD code. Cells show the same count on the existing recurrence grid.</p>
         <p>These are historical satellite observations. Cloud, gaps between passes and differences in satellite coverage affect which detections are recorded.</p>
         <p><Link href={pageHref("briefs") + "repeated-detections/"}>See the seasons used and district rankings</Link></p>
-      </div>
+      </SurfaceCard>
     </AtlasSection>}
     {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
-      <div class="reference-card rule-card">
+      <SurfaceCard as="div" class="rule-card">
         <p>The outlook uses NOAA CPC’s 0.5° GEFS ensemble mean for the Canadian Fire Weather Index (FWI). It displays the first three lead days to focus on short-range conditions. We select cells whose centres fall inside the country view mask and show their full footprints on the map.</p>
         <p>We use the <Link href="https://gwis.jrc.ec.europa.eu/about-gwis/technical-background/fire-danger-forecast">GWIS global FWI classes</Link>. In order, the class breaks are 11.2, 21.3, 38, 50 and above 70. The fixed classes describe modeled fire weather and fuel dryness.</p>
         <p>State and district means weight each cell by its overlapping area. Class shares use the part of the region with model values. Coverage is reported separately, and missing readings are left blank. Run time and valid dates are shown in IST. The outlook expires 60 hours after the model run.</p>
         <p><Link href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook</Link> · <Link href={pageHref("data") + "#fire-weather-outlook"}>Outlook files and credits</Link></p>
-      </div>
+      </SurfaceCard>
     </AtlasSection>}
     <AtlasSection id="limits" title="Limits of satellite observations">
       <p class="reference-note">{blankMapNotice}</p>
       <dl class="limits">
-        <div class="reference-card"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></div>
-        <div class="reference-card"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></div>
-        <div class="reference-card"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></div>
-        <div class="reference-card"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></div>
-        <div class="reference-card"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></div>
+        <SurfaceCard as="div"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></SurfaceCard>
       </dl>
       <details class="reading-note" id="pass">
         <summary>See how a satellite pass works</summary>
@@ -175,9 +176,9 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
     </AtlasSection>
 
     <AtlasSection id="fire-events" title="Fire event pages">
-      <div class="reference-card rule-card">
+      <SurfaceCard as="div" class="rule-card">
         <p>Fire pages cover large fires of any age and other eligible fires last seen since the start of the current fire season. Detections from fires without pages still appear on the map and in place and season totals.</p>
-      </div>
+      </SurfaceCard>
     </AtlasSection>
   </div>
 </AtlasPage>
@@ -240,7 +241,7 @@ const footprints: { sensor: Sensor; label: string; size: string; x: number; widt
     background: var(--site-subtle);
     border-radius: var(--site-radius-control);
     color: var(--site-secondary);
-    font: .75rem var(--type-mono);
+    font: var(--type-meta-size) var(--type-family);
   }
   .footprint-key { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.7fr); margin-block: var(--space-8); text-align: center; }
   .footprint-key strong { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-4); overflow-wrap: anywhere; font-size: var(--type-control-size); }

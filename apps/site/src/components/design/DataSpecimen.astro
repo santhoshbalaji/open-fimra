@@ -1,8 +1,9 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
 import CalendarHeatmap from "../data/CalendarHeatmap.astro";
 import FrpSmallMultiples from "../data/FrpSmallMultiples.astro";
-import KpiSparkTile from "../data/KpiSparkTile.astro";
-import RankedBarList from "../data/RankedBarList.astro";
+import KpiTile from "../ui/KpiTile.astro";
+import RankedBarList from "../ui/RankedBarList.astro";
 import SeasonCurve from "../data/SeasonCurve.astro";
 import SensorLegend from "../data/SensorLegend.astro";
 import UncertaintyBadge from "../data/UncertaintyBadge.astro";
@@ -20,7 +21,7 @@ const calendar = Array.from({ length: 242 }, (_, index) => {
   <h3>Portal charts and status</h3>
   <IllustrativeLabel />
   <div class="specimen-grid">
-    <KpiSparkTile label="Tree-cover hotspots" value={190010} scope="Illustrative region · past seven days" {trend} />
+    <KpiTile label="Tree-cover hotspots" value={190010} scope="Illustrative region · past seven days" {trend} />
     <RankedBarList title="Tree-cover hotspots by district" rows={[
       { label: "Sample district C", count: 316 },
       { label: "Sample district A", count: 1906 },
@@ -32,11 +33,11 @@ const calendar = Array.from({ length: 242 }, (_, index) => {
     { label: "2024–25", counts: [190, 970, 1230, 2600, 5570, 8980, 9120, 9390] },
   ]} />
   <CalendarHeatmap id="sample-calendar" title="Daily hotspot calendar" start="2025-11-01" counts={calendar} />
-  <div class="data-card">
+  <SurfaceCard as="div">
     <p class="chart-title">Sensor and uncertainty key</p>
     <SensorLegend />
     <UncertaintyBadge expectedPasses={2} />
-  </div>
+  </SurfaceCard>
   <FrpSmallMultiples samples={{
     viirs: [{ timestamp: "2026-04-14T00:18:00Z", mw: 12.4 }, { timestamp: "2026-04-14T10:55:00Z", mw: 32.8 }],
     modis: [{ timestamp: "2026-04-14T05:42:00Z", mw: 14.5 }],

@@ -199,7 +199,7 @@ interface Shard {
   prefixes?: Record<string, string>;
 }
 
-async function lookupShard(index: string, id: string, splits?: string[]) {
+async function lookupShard(index: string, id: string, splits?: string[], allowMissing = false) {
   const prefix = token(id);
   if (objectFilename(index) === "id-index.json") {
     for (let offset = 0; offset <= prefix.length; offset += 2) {
@@ -214,7 +214,8 @@ async function lookupShard(index: string, id: string, splits?: string[]) {
   } else {
     const firstSize = Array.isArray(splits) && splits.includes(prefix.slice(0, 2)) ? 4 : 2;
     for (let size = firstSize; size <= prefix.length; size += 2) {
-      const shard = await read<Shard>(index + prefix.slice(0, size) + ".json");
+      const shard = await read<Shard>(index + prefix.slice(0, size) + ".json", allowMissing);
+      if (allowMissing && !shard) return null;
       if (shard?.split === true) continue;
       if (shard?.ids) return shard;
       break;
@@ -223,7 +224,7 @@ async function lookupShard(index: string, id: string, splits?: string[]) {
   throw new Error("Invalid ID shard");
 }
 
-async function resolve(id: string, reload = false) {
+async function idIndex(reload = false) {
   const pointer = await read<{ events?: { schema_version: number; id_index: string; id_split_prefixes?: string[] } }>(
     "events/latest.json", true, reload);
   if (!pointer?.events) throw new Error("Catalogue unavailable");
@@ -232,6 +233,18 @@ async function resolve(id: string, reload = false) {
       (objectFilename(index) !== "id-index.json" && !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index))) {
     throw new Error("Invalid catalogue");
   }
+  return { index, splits };
+}
+
+export async function publishedFireId(id: string) {
+  if (!validId(id)) return false;
+  const { index, splits } = await idIndex();
+  const shard = await lookupShard(index, id, splits, true);
+  return hash.test(shard?.ids?.[id] ?? "");
+}
+
+async function resolve(id: string, reload = false) {
+  const { index, splits } = await idIndex(reload);
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);

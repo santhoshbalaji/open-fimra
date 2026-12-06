@@ -4,7 +4,7 @@ const { title, id, index } = Astro.props;
 ---
 <header>
   <h2 id={id}>{title}</h2>
-  {index && <span class="mono" aria-hidden="true">{index}</span>}
+  {index && <span class="numeric" aria-hidden="true">{index}</span>}
 </header>
 
 <style>

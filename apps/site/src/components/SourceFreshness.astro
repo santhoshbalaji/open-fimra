@@ -17,7 +17,8 @@ const { liveOnly = false, showPoll = false } = Astro.props;
 </div>
 
 <script>
-  import { feedIcons, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../lib/fire-map/feed-status";
+  import { setStatusTone } from "./ui/icons";
+  import { feedIcon, feedTone, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../lib/fire-map/feed-status";
   import { pagePublication, type Source } from "../lib/fire-map/publication";
   import { snapshotLabel } from "../lib/timestamps";
 
@@ -31,7 +32,7 @@ const { liveOnly = false, showPoll = false } = Astro.props;
         const state = feedState(reports, enabled?.[source]);
         row.dataset.feedState = state;
         row.querySelector("[data-feed-label]")!.textContent = feedLabels[state];
-        row.querySelector("[data-feed-icon]")!.textContent = feedIcons[state];
+        setStatusTone(row.querySelector(".status-pill")!, feedTone(state), feedIcon(state));
         if (state === "disabled") continue;
         for (const [selector, date] of [
           ["[data-feed-observation]", newestObservation(reports)],

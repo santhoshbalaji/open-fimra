@@ -564,6 +564,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "daily_points": {day: files[f"daily/{day}/points.csv"]["path"]
                              for day in map(str, recent_days) if f"daily/{day}/points.csv" in files},
             "map_budget": manifest["map_budget"],
+            "points_7d_bytes": files[MAP_FILES[1]]["bytes"],
         }
         if OUTLOOK_INDEX in files:
             pointer["outlook"] = files[OUTLOOK_INDEX]["path"]

@@ -1,4 +1,5 @@
-import { feedIcons, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../fire-map/feed-status";
+import { setStatusTone } from "../../components/ui/icons";
+import { feedIcon, feedTone, feedLabels, feedState, lastSuccessfulPoll, newestObservation } from "../fire-map/feed-status";
 import { pagePublication, publicSources, recurrenceCoverageLabel, type Freshness, type Source } from "../fire-map/publication";
 import { sourceLabels } from "../map-symbols";
 import { snapshotLabel } from "../timestamps";
@@ -42,7 +43,7 @@ function showAges(panel: HTMLElement, freshness: Freshness) {
   for (const feed of feeds) {
     const row = panel.querySelector<HTMLElement>(`[data-timing-source=${feed.source}]`)!;
     row.dataset.feedState = feed.state;
-    row.querySelector("[data-feed-icon]")!.textContent = feedIcons[feed.state];
+    setStatusTone(row.querySelector(".status-pill")!, feedTone(feed.state), feedIcon(feed.state));
     row.querySelector("[data-feed-label]")!.textContent = feedLabels[feed.state];
     if (feed.state === "disabled" || feed.state === "archive") continue;
     for (const [id, age] of [

@@ -1,3 +1,4 @@
+import { svgIcon } from "../../components/ui/icons";
 import { sourceLabels, symbolPaths, treeLayerLabel, type Confidence, type MapTheme } from "../map-symbols";
 import { snapshotLabel } from "../timestamps";
 import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
@@ -6,7 +7,7 @@ import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPaddin
   type Camera, type Cell, type Layer } from "./map-view";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
-import { feedIcons, feedLabels, feedState, newestObservation } from "./feed-status";
+import { feedIcon, feedLabels, feedState, newestObservation } from "./feed-status";
 import { outlookEnabled, recurrenceEnabled } from "./config";
 import type { bindOutlook } from "./outlook-map";
 import type { bindRecurrence } from "./recurrence-map";
@@ -58,6 +59,7 @@ function readState(params: URLSearchParams) {
   const id = params.get("hotspot");
   return {
     hours,
+    hexagons: params.get("hexagons") === "all" ? "all" : "tree",
     age: oldestHours.includes(age) && age <= hours ? age : hours,
     source: Object.hasOwn(publicSources, source) ? source : "",
     confidence: ["high", "nominal", "low"].includes(confidence) ? confidence : "",
@@ -166,7 +168,7 @@ export function startFireMap(root: HTMLElement) {
   function status(name: string, visible: boolean, text?: string) {
     const notice = states.find(node => node.dataset.mapState === name)!;
     notice.hidden = !visible;
-    if (text) notice.querySelector("p")!.textContent = text;
+    if (text) notice.querySelector("p > span")!.textContent = text;
   }
 
   function renderStatus(text: string) {
@@ -177,6 +179,7 @@ export function startFireMap(root: HTMLElement) {
 
   function syncControls() {
     find<HTMLInputElement>(`[name=window][value="${state.hours}"]`).checked = true;
+    find<HTMLInputElement>(`[name=hexagons][value="${state.hexagons}"]`).checked = true;
     ageInput.max = String(oldestHours.indexOf(state.hours));
     ageInput.value = String(oldestHours.indexOf(state.age));
     ageInput.setAttribute("aria-valuetext", `${state.age} hours`);
@@ -190,6 +193,7 @@ export function startFireMap(root: HTMLElement) {
     const url = new URL(location.href);
     for (const [key, value] of Object.entries({
       window: state.hours === 168 ? "7d" : "",
+      hexagons: state.hexagons === "all" ? "all" : "",
       age: state.age === state.hours ? "" : String(state.age),
       source: state.source,
       confidence: state.confidence,
@@ -209,15 +213,16 @@ export function startFireMap(root: HTMLElement) {
     const strip = find("[data-map-feeds]");
     strip.replaceChildren();
     let delayed = false;
+    let current = 0;
     for (const source of Object.keys(publicSources) as Source[]) {
       const rows = freshness?.feeds.filter(row => row.source === source) ?? [];
       const state = freshness ? feedState(rows, freshness.enabled_sources?.[source]) : "unavailable";
       delayed ||= state === "delayed";
+      if (state === "current") current++;
       const newest = newestObservation(rows);
       const item = element("li");
       item.dataset.status = state;
-      const icon = element("span", feedIcons[state]);
-      icon.setAttribute("aria-hidden", "true");
+      const icon = svgIcon(feedIcon(state));
       item.append(icon, element("strong", shortSource[source]), element("span", feedLabels[state]));
       if (newest && state !== "disabled") {
         const timestamp = time(newest);
@@ -227,7 +232,11 @@ export function startFireMap(root: HTMLElement) {
       }
       strip.append(item);
     }
-    strip.hidden = false;
+    const details = find("[data-map-feed-details]");
+    details.hidden = false;
+    const summary = find("[data-feed-summary]");
+    summary.textContent = `${current} feed${current === 1 ? "" : "s"} current`;
+    summary.dataset.status = delayed ? "delayed" : "";
     return delayed;
   }
 
@@ -235,8 +244,10 @@ export function startFireMap(root: HTMLElement) {
     const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
       ? document.activeElement.dataset.hotspot : undefined;
     const cutoff = Date.parse(version!.snapshot.map_as_of);
-    find("[data-list-count]").textContent = message ??
-      (visiblePoints.length ? `${number.format(visiblePoints.length)} tree-cover hotspots in view` : "No tree-cover hotspots in view.");
+    const count = visiblePoints.length;
+    const countLabel = `${number.format(count)} tree-cover hotspot${count === 1 ? "" : "s"}`;
+    find("[data-list-count]").textContent = message ?? (count ? `${countLabel} in view` : "No tree-cover hotspots in view.");
+    sheet.dispatchEvent(new CustomEvent("sheet-count", { detail: message ? "" : countLabel }));
     find("[data-list-empty]").hidden = Boolean(message || visiblePoints.length);
     const rows = visiblePoints.slice(0, limit).map(point => {
       const p = point.properties;
@@ -378,8 +389,11 @@ export function startFireMap(root: HTMLElement) {
         wantDensity ? active.cells(resolution) : Promise.resolve([]),
       ]);
       if (token !== update || active !== version) return;
+      const pointsReady = wantWeek || wantDay;
+      const useListDensity = wantDensity && pointsReady && state.hexagons === "tree";
       const grouped = new Map<string, Cell>();
-      for (const [id, , source, age, count] of density) {
+      for (const [id, land, source, age, count] of useListDensity ? [] : density) {
+        if (state.hexagons === "tree" && land !== "in_tree_cover") continue;
         const ageIndex = ageBuckets.indexOf(age);
         if (ageIndex < 0 || oldestHours[ageIndex] > state.age || state.source && source !== state.source) continue;
         const cell = grouped.get(id) ?? { id, total: 0, other: 0 };
@@ -390,8 +404,15 @@ export function startFireMap(root: HTMLElement) {
       activePoints = points.filter(({ properties: p }) => (cutoff - Date.parse(p.observed_at)) < state.age * hour &&
         (!state.source || state.source === p.source) && (!state.confidence || state.confidence === confidenceClass(p.confidence)));
       for (const point of activePoints) {
-        const cell = grouped.get(pointCell(point, resolution));
-        if (cell) cell.other = Math.max(0, cell.other - 1);
+        const id = pointCell(point, resolution);
+        if (useListDensity) {
+          const cell = grouped.get(id) ?? { id, total: 0, other: 0 };
+          cell.total++;
+          grouped.set(id, cell);
+        } else {
+          const cell = grouped.get(id);
+          if (cell) cell.other = Math.max(0, cell.other - 1);
+        }
       }
       visiblePoints = activePoints.filter(p => !bounds || bounds.contains(p.geometry.coordinates as [number, number]))
         .sort((a, b) => Date.parse(b.properties.observed_at) - Date.parse(a.properties.observed_at));
@@ -401,7 +422,6 @@ export function startFireMap(root: HTMLElement) {
         if (index >= limit) limit = index + 1;
         if (detailId !== state.id) sheet.dispatchEvent(new CustomEvent("sheet-reveal"));
       }
-      const pointsReady = wantWeek || wantDay;
       updateList(pointsReady ? undefined : state.hours === 168
         ? "Zoom in to list seven-day hotspots in view."
         : "Load the hotspot list or zoom in to see points.");
@@ -411,11 +431,12 @@ export function startFireMap(root: HTMLElement) {
         cartography!.setPoints(activePoints, cutoff, selected);
         cartography!.applyLayers(state.layers, wantDensity, pointsReady);
       }
+      const hexagonScope = state.hexagons === "tree" ? "Tree-cover hotspots" : "All-land observations";
       find("[data-map-mode]").textContent = recurrenceToggle?.checked ? "Detection recurrence · Archive grid at zoom 5 and above" :
         state.confidence ? "Confidence filter applies to tree-cover points" :
-        zoom >= 7.8 && pointsReady && state.layers.has("hotspots") ? "Tree-cover points · Other observations grouped in cells" :
-        "Observations grouped in hexagons";
-      const empty = wantDensity && density.length === 0 && points.length === 0 && !state.source;
+        zoom >= 7.8 && pointsReady && state.layers.has("hotspots") ? `Tree-cover points · ${hexagonScope} grouped in cells` :
+        `${hexagonScope} grouped in hexagons`;
+      const empty = wantDensity && grouped.size === 0 && points.length === 0 && !state.source;
       const filtered = Boolean(state.source || state.confidence || state.age !== state.hours);
       status("empty", empty);
       status("no-results", !empty && filtered && (wantDensity || pointsReady) && !grouped.size && !visiblePoints.length);
@@ -531,14 +552,24 @@ export function startFireMap(root: HTMLElement) {
     }
   }
 
+  const phone = matchMedia("(width < 768px)");
+  const panels = root.querySelectorAll<HTMLDetailsElement>("details[name=fire-map-tools]");
+  for (const panel of panels) panel.addEventListener("toggle", () => {
+    if (panel.open && phone.matches) sheet.dispatchEvent(new Event("sheet-dismiss"));
+  });
+  sheet.addEventListener("sheet-change", event => {
+    if (event instanceof CustomEvent && event.detail) panels.forEach(panel => { panel.open = false; });
+  });
+
   form.addEventListener("submit", event => event.preventDefault());
   root.addEventListener("change", event => {
     const input = event.target as HTMLInputElement;
-    if (!["source", "confidence", "window", "layer"].includes(input.name)) return;
+    if (!["source", "confidence", "window", "layer", "hexagons"].includes(input.name)) return;
     if (input.name === "window") {
       state.hours = Number(input.value);
       state.age = state.hours;
-    } else if (input.name === "source") state.source = sourceInput.value as Source;
+    } else if (input.name === "hexagons") state.hexagons = input.value === "all" ? "all" : "tree";
+    else if (input.name === "source") state.source = sourceInput.value as Source;
     else if (input.name === "confidence") state.confidence = confidenceInput.value as Confidence;
     else if (input.name === "layer") {
       const layer = input.value as Layer;
@@ -557,7 +588,7 @@ export function startFireMap(root: HTMLElement) {
     void refresh();
   });
   loadLayers.addEventListener("click", () => { forceLoad = true; void refresh(); });
-  find("[data-map-retry]").addEventListener("click", () => { void load(true); });
+  find("[data-map-state=error] [data-async-retry]").addEventListener("click", () => { void load(true); });
   find("[data-clear-selection]").addEventListener("click", () => {
     const row = Array.from(list.querySelectorAll("button")).find(button => button.dataset.hotspot === state.id);
     choose("", false);

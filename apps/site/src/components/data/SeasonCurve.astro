@@ -1,4 +1,6 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
+import { countTicks } from "../ui/chart-axis";
 import ChartTable from "./ChartTable.astro";
 import { formatCount } from "../../lib/numbers";
 
@@ -10,11 +12,10 @@ interface Props {
 const { title, current, past } = Astro.props;
 const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 const seasons = [current, ...past];
-const maximum = Math.max(4, ...seasons.flatMap(season => season.counts.map(count => count ?? 0)));
-const step = Math.ceil(maximum / 4);
-const ticks = [0, step, step * 2, step * 3, step * 4];
+const maximum = Math.max(0, ...seasons.flatMap(season => season.counts.map(count => count ?? 0)));
+const ticks = countTicks(maximum);
 const x = (month: number) => 72 + month * 58;
-const y = (count: number) => 174 - count / (step * 4) * 158;
+const y = (count: number) => 174 - count / ticks.at(-1)! * 158;
 const stroke = (index: number) => index === 0 ? "var(--site-accent)" : `var(--chart-series-${2 + (index - 1) % 7})`;
 const dash = (index: number) => index === 0 ? undefined : `${2 + index * 2} 4`;
 const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
@@ -23,11 +24,11 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   return `${counts[month - 1] == null ? "M" : "L"}${x(month)} ${y(count)}`;
 }).join(" ");
 ---
-<figure class="data-card">
+<SurfaceCard as="figure">
   <figcaption class="chart-title">{title} since 2024</figcaption>
   <p class="chart-note">Cumulative hotspots · November to June</p>
   <div class="chart-scroll" role="region" aria-label="Season curve" tabindex="0">
-    <svg viewBox="0 0 500 205" width="500" height="205" aria-hidden="true">
+    <svg viewBox="0 0 500 205" width="500" height="205" aria-hidden="true" data-responsive-axis>
       {ticks.map(tick => <g>
         <line class="chart-gridline" x1="72" x2="478" y1={y(tick)} y2={y(tick)} />
         <text class="chart-axis" x="66" y={y(tick) + 4} text-anchor="end">{formatCount(tick)}</text>
@@ -50,9 +51,14 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   </div>
   <ChartTable caption={`${title} since 2024`} columns={["Month", ...seasons.map(({ label }) => label)]}
     rows={months.map((month, index) => [month, ...seasons.map(({ counts }) => counts[index] == null ? "No value" : formatCount(counts[index]))])} />
-</figure>
+</SurfaceCard>
 
 <style>
   .chart-scroll { overflow-x: auto; }
   .chart-scroll svg { display: block; width: 100%; min-width: 320px; height: auto; }
 </style>
+
+<script>
+  import { keepAxisTextSize } from "../ui/chart-axis";
+  document.querySelectorAll<SVGSVGElement>("[data-responsive-axis]").forEach(keepAxisTextSize);
+</script>

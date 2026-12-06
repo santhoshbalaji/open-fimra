@@ -1,4 +1,5 @@
 ---
+import SurfaceCard from "../ui/SurfaceCard.astro";
 import { publication } from "../../lib/fire-map/config";
 import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
 import { pageHref } from "../../lib/pages";
@@ -9,7 +10,7 @@ const { districtCode } = Astro.props;
 <section class="portal-section" id="detection-recurrence" aria-labelledby="recurrence-heading"
   data-recurrence-publication={publication} data-recurrence-district={districtCode}>
   <h2 class="section-title" id="recurrence-heading">Detection recurrence</h2>
-  <div class="portal-stack reference-card">
+  <SurfaceCard as="div" class="portal-stack">
     <p class="portal-status" data-recurrence-status role="status">Detection recurrence data is unavailable.</p>
     <div data-recurrence-totals></div>
     <p class="reference-note" data-recurrence-caveat hidden>{recurrenceComparisonNote} Different satellite mixes give different chances to detect heat.</p>
@@ -21,7 +22,7 @@ const { districtCode } = Astro.props;
       <a href={pageHref("map") + "?recurrence=1"}>Explore detection recurrence on the map</a>
       <a href={pageHref("methods") + "#detection-recurrence"}>Detection recurrence method</a>
     </div>
-  </div>
+  </SurfaceCard>
 </section>
 
 <script>
