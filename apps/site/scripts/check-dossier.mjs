@@ -214,7 +214,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           if (name === "heat") assert.equal(await page.getByRole("heading", { name: "Satellites cannot tell how a fire started" }).count(), 0);
           await page.waitForLoadState("networkidle");
           assert.equal(await page.locator("canvas").count(), 0);
-          assert.deepEqual(requests.filter(href => /maplibre|outline\.geojson/.test(href)), [],
+          assert.deepEqual(requests.filter(href => /maplibre|outline\.geojson|physical\.json/.test(href)), [],
             "The first view defers MapLibre and uses the published overview");
           assert.ok(requests.some(href => href.endsWith(`etopo-${colorScheme}.webp`)), "The preview uses real terrain");
           await page.locator(".dossier-map-overview").waitFor();
@@ -226,7 +226,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
           const wire = async () => (await Promise.all(transfers)).reduce((sum, size) =>
             sum + size.responseHeadersSize + size.responseBodySize, 0);
           const initial = await wire();
-          assert.ok(initial <= 250_000, `Dossier initial transfer was ${initial} bytes`);
+          assert.ok(initial <= 220_000, `Dossier initial transfer was ${initial} bytes`);
           await axe(page, `dossier ${name} ${size} ${colorScheme}`);
           if (captures) {
             await page.evaluate(() => { window.scrollTo(0, 0); return document.fonts.ready; });

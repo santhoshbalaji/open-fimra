@@ -23,8 +23,7 @@ const features = (current: Outline, previous: Outline[]): FeatureCollection => (
   })),
 });
 
-export function createOutlineMap(container: HTMLElement, bounds: Bounds, shape: Outline, previous: Outline[],
-  physical: Promise<FeatureCollection>) {
+export function createOutlineMap(container: HTMLElement, bounds: Bounds, shape: Outline, previous: Outline[]) {
   const preference = matchMedia("(prefers-color-scheme: dark)");
   const theme = () => (document.documentElement.dataset.theme ?? (preference.matches ? "dark" : "light")) === "dark" ? "dark" : "light";
   const palette = () => tokens.map[theme()];
@@ -84,9 +83,12 @@ export function createOutlineMap(container: HTMLElement, bounds: Bounds, shape: 
   observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
   preference.addEventListener("change", changeTheme);
 
-  void Promise.all([ready, physical]).then(([, data]) => {
+  void ready.then(async () => {
+    const response = await fetch(asset("fire-map/physical.json"), { signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) return;
+    const data: FeatureCollection = await response.json();
     if (!destroyed) map.getSource<GeoJSONSource>("physical")?.setData(data);
-  }).catch(() => {});
+  }).catch(() => { /* The bundled relief remains available without vector data. */ });
 
   return {
     ready,

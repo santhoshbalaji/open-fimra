@@ -299,7 +299,9 @@ function weatherPanel(weather?: Weather | null) {
   if (weather.rain_end_at) rows.push([c.rainEnding, when(weather.rain_end_at)]);
   const source = weather.source === "era5_land" ? c.weatherEra5 : c.weatherSource;
   const credit = weather.source === "era5_land" && weather.credit ? ` ${weather.credit}` : "";
-  return section(c.weather, facts(rows), element("p", source + credit, "dossier-muted"));
+  const panel = section(c.weather, facts(rows), element("p", source + credit, "dossier-muted"));
+  panel.classList.add("dossier-weather");
+  return panel;
 }
 
 const verificationDate = new Intl.DateTimeFormat("en-GB", {

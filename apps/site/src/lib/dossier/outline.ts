@@ -1,4 +1,4 @@
-import type { FeatureCollection, Geometry, Position } from "geojson";
+import type { Position } from "geojson";
 import placement from "../../assets/fire-map/etopo-placement.json";
 import { mapHost, publication } from "../fire-map/config";
 import { asset } from "../paths";
@@ -13,12 +13,6 @@ export const reliefCorners = placement as [[number, number], [number, number], [
 const mercator = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + latitude * Math.PI / 360)) * 180 / Math.PI;
 const toRadians = Math.PI / 180;
 const earthRadiusKm = 6371;
-
-async function physicalBasemap(): Promise<FeatureCollection> {
-  const response = await fetch(asset("fire-map/physical.json"), { signal: AbortSignal.timeout(8_000) });
-  if (!response.ok) throw new Error("Physical basemap unavailable");
-  return response.json();
-}
 
 function polygons(shape: Outline) {
   return shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
@@ -57,7 +51,7 @@ function extent(shapes: Outline[]): Bounds | undefined {
   return patch.every(Number.isFinite) ? patch : undefined;
 }
 
-function locator(bounds: Bounds, physical: Promise<FeatureCollection>) {
+function locator(bounds: Bounds) {
   const [west, south, east, north] = bounds;
   const longitude = (west + east) / 2;
   const latitude = (south + north) / 2;
@@ -70,12 +64,9 @@ function locator(bounds: Bounds, physical: Promise<FeatureCollection>) {
     (index ? "L" : "M") + project(lon, lat).map(value => value.toFixed(1)).join(",")).join("") + (close ? "Z" : "")).join("");
 
   const svg = graphic("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", class: "dossier-locator" });
-  const background = graphic("g");
-  const fills = graphic("g");
   const relief = graphic("g");
-  const lines = graphic("g");
   const outlines = graphic("g");
-  svg.append(background, fills, relief, lines, outlines);
+  svg.append(relief, outlines);
   const [x, y] = project(...reliefCorners[0]);
   const [right, bottom] = project(...reliefCorners[2]);
   const overview = graphic("svg", { viewBox: "0 0 100 110", class: "dossier-map-overview", "aria-hidden": "true" });
@@ -89,29 +80,6 @@ function locator(bounds: Bounds, physical: Promise<FeatureCollection>) {
     cx: 100 * (width / 2 - x) / (right - x), cy: 110 * (height / 2 - y) / (bottom - y), r: 3.5,
     class: "dossier-map-overview-point",
   }));
-
-  function physicalPath(geometry: Geometry) {
-    switch (geometry.type) {
-      case "Polygon": return path(geometry.coordinates, true);
-      case "MultiPolygon": return geometry.coordinates.map(rings => path(rings, true)).join("");
-      case "LineString": return path([geometry.coordinates]);
-      case "MultiLineString": return path(geometry.coordinates);
-      default: return "";
-    }
-  }
-  void physical.then(({ features }) => {
-    for (const { properties, geometry } of features) {
-      if (!properties || !geometry) continue;
-      const d = physicalPath(geometry);
-      if (!d) continue;
-      if (properties.layer === "land") {
-        fills.append(graphic("path", { d, class: "dossier-locator-land", "fill-rule": "evenodd" }));
-        lines.append(graphic("path", { d, class: "dossier-locator-coast" }));
-      } else if (properties.layer === "rivers" || properties.layer === "lakes") {
-        lines.append(graphic("path", { d, class: `dossier-locator-${properties.layer}`, "fill-rule": "evenodd" }));
-      }
-    }
-  }).catch(() => { /* The local terrain image remains visible. */ });
 
   function draw(current: Outline, earlier: Outline[], label: string) {
     svg.setAttribute("aria-label", label + " on a terrain and coastline basemap");
@@ -153,8 +121,7 @@ export function outlinePanel(event: EventSummary, combined?: Outline | null, loa
     return panel;
   }
 
-  const physical = physicalBasemap();
-  const { fallback, draw, latitude, longitude, span } = locator(bounds, physical);
+  const { fallback, draw, latitude, longitude, span } = locator(bounds);
   const zoom = Math.max(2, Math.min(13, Math.log2(360 / span)));
   const view = [longitude.toFixed(4), latitude.toFixed(4), zoom.toFixed(2)].join(",");
   const mapUrl = new URL((!publication && mapHost) || pageHref("map"), location.href);
@@ -228,7 +195,7 @@ export function outlinePanel(event: EventSummary, combined?: Outline | null, loa
       await mapStyles;
       interactive.dataset.loading = "";
       interactive.hidden = false;
-      const map = createOutlineMap(interactive, bounds, shape, earlier, physical);
+      const map = createOutlineMap(interactive, bounds, shape, earlier);
       update = map.update;
       destroy = map.destroy;
       await map.ready;

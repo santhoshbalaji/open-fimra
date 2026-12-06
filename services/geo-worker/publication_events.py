@@ -612,7 +612,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                       if "lsasaf" in entry[4] or ERA5_LAND_SOURCE["id"] in entry[4])
     crop_limit = crops.event_limit if crops else None
     if prior.get("crop_limit") != crop_limit or (not crops and "watermark" not in prior):
-        wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6)
+        wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6 and entry[6])
 
     large_rows = list(db.execute(LARGE_ROWS, (season_start is not None,))) if crops else ()
     if rebuild is not None:

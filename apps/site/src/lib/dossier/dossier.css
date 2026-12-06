@@ -109,14 +109,6 @@
 }
 .dossier-map-overview-point { fill: var(--fire-ramp-4); stroke: var(--site-surface); stroke-width: 1.5; }
 .dossier-locator, .dossier-map { display: block; inline-size: 100%; aspect-ratio: 620 / 350; background: var(--site-selected); }
-.dossier-locator-land { fill: var(--site-subtle); }
-.dossier-locator-coast, .dossier-locator-rivers {
-  fill: none;
-  stroke: var(--site-accent);
-  stroke-opacity: .45;
-  stroke-width: 1.15;
-}
-.dossier-locator-lakes { fill: var(--site-selected); }
 .dossier-relief-dark, :root[data-theme=dark] .dossier-relief-light { display: none; }
 :root[data-theme=dark] .dossier-relief-dark { display: block; }
 @media (prefers-color-scheme: dark) {
