@@ -1,61 +1,19 @@
 ---
 import SurfaceCard from "../ui/SurfaceCard.astro";
-import { publication } from "../../lib/fire-map/config";
-import { recurrenceComparisonNote } from "../../lib/fire-map/publication";
+import PublicationPanel from "./PublicationPanel.astro";
 import { pageHref } from "../../lib/pages";
-
-interface Props { districtCode?: string }
-const { districtCode } = Astro.props;
+const { national } = Astro.props as { national?: boolean };
 ---
-<section class="portal-section" id="detection-recurrence" aria-labelledby="recurrence-heading"
-  data-recurrence-publication={publication} data-recurrence-district={districtCode}>
-  <h2 class="section-title" id="recurrence-heading">Detection recurrence</h2>
-  <SurfaceCard as="div" class="portal-stack">
-    <p class="portal-status" data-recurrence-status role="status">Detection recurrence data is unavailable.</p>
-    <div data-recurrence-totals></div>
-    <p class="reference-note" data-recurrence-caveat hidden>{recurrenceComparisonNote} Different satellite mixes give different chances to detect heat.</p>
-    <details class="reading-note" data-recurrence-coverage hidden>
-      <summary>VIIRS satellites by calendar year</summary>
-      <div data-recurrence-years></div>
-    </details>
-    <div class="portal-links">
-      <a href={pageHref("map") + "?recurrence=1"}>Explore detection recurrence on the map</a>
-      <a href={pageHref("methods") + "#detection-recurrence"}>Detection recurrence method</a>
-    </div>
-  </SurfaceCard>
-</section>
-
-<script>
-  import { pagePublication, recurrenceCoverageLabel } from "../../lib/fire-map/publication";
-  import { table } from "../../lib/portal/dom";
-
-  const panel = document.querySelector<HTMLElement>("[data-recurrence-publication]");
-  if (panel?.dataset.recurrencePublication) void showRecurrence(panel, panel.dataset.recurrencePublication);
-
-  async function showRecurrence(panel: HTMLElement, setting: string) {
-    const get = (selector: string) => panel.querySelector<HTMLElement>(selector)!;
-    const status = get("[data-recurrence-status]");
-    try {
-      const version = await pagePublication(setting);
-      const { index, district } = await version.recurrence();
-      const { coverage } = index;
-      status.textContent = recurrenceCoverageLabel(coverage);
-      if (coverage.first_year === null) return;
-      const code = panel.dataset.recurrenceDistrict;
-      const { seasons, years } = code ? await district(code) : index.india;
-      get("[data-recurrence-totals]").append(table(
-        "Periods with at least one eligible VIIRS detection",
-        ["Period", "Count"], [["Fire seasons", String(seasons)], ["Calendar years", String(years)]],
-      ));
-      const rows: [string, string][] = [];
-      for (let year = coverage.first_year; year <= coverage.last_year!; year++) {
-        rows.push([String(year), coverage.satellites_by_year[year]?.join(", ") || "No archive coverage"]);
-      }
-      get("[data-recurrence-years]").append(table("Loaded VIIRS archive coverage", ["Year", "Satellites"], rows));
-      get("[data-recurrence-caveat]").hidden = false;
-      get("[data-recurrence-coverage]").hidden = false;
-    } catch {
-      status.textContent = "Detection recurrence data is unavailable.";
-    }
-  }
-</script>
+<SurfaceCard as="section" id="detection-recurrence" aria-labelledby="recurrence-heading">
+  <h2 class="chart-title" id="recurrence-heading">Repeat detections</h2>
+  <p class="chart-note">Repeat detections, or recurrence, shows how often past fire seasons had tree-cover hotspots in the same small map cell.</p>
+  <PublicationPanel name="recurrence" loading="Loading recurrence coverage…" error="Couldn’t load recurrence coverage.">
+    <p class="chart-note" data-recurrence-status></p>
+    <div data-recurrence-preview></div>
+    {national && <p class="chart-note">The state preview counts seasons with at least one VIIRS detection anywhere in that state. See the map for repeated detections in the same cell.</p>}
+  </PublicationPanel>
+  <div class="section-line">
+    <a data-recurrence-map href={pageHref("map") + "?recurrence=1"}>Explore repeat detections on Fire Map</a>
+    <a href={pageHref("methods") + "#detection-recurrence"}>Read the recurrence method</a>
+  </div>
+</SurfaceCard>

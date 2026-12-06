@@ -4,12 +4,15 @@ import { countTicks } from "../ui/chart-axis";
 import ChartTable from "./ChartTable.astro";
 import { formatCount } from "../../lib/numbers";
 
-interface Props {
+interface SampleProps {
   title: string;
   current: { label: string; counts: readonly (number | null)[] };
   past: readonly { label: string; counts: readonly (number | null)[] }[];
 }
-const { title, current, past } = Astro.props;
+type Props = (SampleProps & { live?: false }) | { live: true; title: string; href?: string };
+const { title, live } = Astro.props;
+const href = live ? Astro.props.href : undefined;
+const { current, past } = live ? { current: { label: "", counts: [] }, past: [] } : Astro.props;
 const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 const seasons = [current, ...past];
 const maximum = Math.max(0, ...seasons.flatMap(season => season.counts.map(count => count ?? 0)));
@@ -24,7 +27,11 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   return `${counts[month - 1] == null ? "M" : "L"}${x(month)} ${y(count)}`;
 }).join(" ");
 ---
-<SurfaceCard as="figure">
+{live ? <SurfaceCard as="section">
+  <div class="section-line"><h2 class="chart-title" data-curve-title>{title}</h2>{href && <a href={href}>Season details</a>}</div>
+  <p class="chart-note" data-curve-note></p>
+  <div data-curve-plot></div>
+</SurfaceCard> : <SurfaceCard as="figure">
   <figcaption class="chart-title">{title} since 2024</figcaption>
   <p class="chart-note">Cumulative hotspots · November to June</p>
   <div class="chart-scroll" role="region" aria-label="Season curve" tabindex="0">
@@ -51,7 +58,7 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   </div>
   <ChartTable caption={`${title} since 2024`} columns={["Month", ...seasons.map(({ label }) => label)]}
     rows={months.map((month, index) => [month, ...seasons.map(({ counts }) => counts[index] == null ? "No value" : formatCount(counts[index]))])} />
-</SurfaceCard>
+</SurfaceCard>}
 
 <style>
   .chart-scroll { overflow-x: auto; }

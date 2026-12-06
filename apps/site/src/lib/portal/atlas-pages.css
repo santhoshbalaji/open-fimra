@@ -1,0 +1,31 @@
+@import "../../components/data/charts.css";
+
+.atlas-publication { padding-block-end: var(--space-48); }
+.atlas-publication .chart-title {
+  margin: 0;
+  font: var(--type-heading-weight) var(--type-subhead-size)/var(--type-subhead-line-height) var(--type-editorial);
+}
+.atlas-publication .chart-note { overflow-wrap: anywhere; }
+.atlas-stack { display: grid; gap: var(--space-16); min-inline-size: 0; }
+.atlas-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
+.atlas-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+.atlas-tiles.takeaways { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.atlas-tiles .kpi-tile figcaption { min-block-size: 2lh; }
+.atlas-tiles .kpi-number { font-size: clamp(1.55rem, 3vw, var(--type-kpi-size)); }
+.section-line { display: flex; align-items: center; justify-content: space-between; gap: 0 var(--space-12); flex-wrap: wrap; }
+.section-line a { font-size: var(--type-control-size); }
+.atlas-prose-note { max-width: 62ch; color: var(--site-secondary); }
+.atlas-prose-note > * + * { margin-block-start: var(--space-8); }
+.atlas-publication .season-chart { display: block; width: 100%; margin-block-start: var(--space-12); }
+.atlas-publication .surface-card > [data-panel] { margin-block-start: var(--space-8); }
+.atlas-publication [data-panel-content] > p + * { margin-block-start: var(--space-8); }
+
+@media (width < 800px) {
+  .atlas-pair { grid-template-columns: minmax(0, 1fr); }
+  .atlas-tiles, .atlas-tiles.takeaways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .atlas-tiles.takeaways > :last-child { grid-column: 1 / -1; }
+}

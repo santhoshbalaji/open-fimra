@@ -1,48 +1,138 @@
 ---
+import AsyncState from "../ui/AsyncState.astro";
 import Breadcrumb from "../ui/Breadcrumb.astro";
+import KpiTile from "../ui/KpiTile.astro";
+import Link from "../ui/Link.astro";
+import PageHeader from "../ui/PageHeader.astro";
+import RankedBarList from "../ui/RankedBarList.astro";
+import SurfaceCard from "../ui/SurfaceCard.astro";
+import CalendarHeatmap from "../data/CalendarHeatmap.astro";
+import SeasonCurve from "../data/SeasonCurve.astro";
+import TrackedFires from "../fires/TrackedFires.astro";
 import AtlasPage from "../../layouts/AtlasPage.astro";
-import { outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
-import Recurrence from "./Recurrence.astro";
+import { dossierEnabled, outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
-import type { Place } from "../../lib/portal/areas";
-import "../../lib/portal/portal.css";
+import { displayPlace, type Place } from "../../lib/portal/areas";
+import Cutoff from "./Cutoff.astro";
+import GlossaryNote from "./GlossaryNote.astro";
+import PlacesDirectory from "./PlacesDirectory.astro";
+import PublicationPanel from "./PublicationPanel.astro";
+import Recurrence from "./Recurrence.astro";
+import "../../lib/portal/atlas-pages.css";
 
 interface Props { state?: Place; district?: Place; path?: string }
 const { state, district, path } = Astro.props;
 const place = district ?? state;
-const title = place?.name ?? "Places";
-const description = place
-  ? `Satellite hotspot activity and fire season observations in ${place.name}.`
+const title = place ? displayPlace(place.name) : "Places";
+const description = place ? `Satellite hotspot activity and fire season observations in ${title}.`
   : "Compare tree-cover hotspots by state and union territory, or look up a district.";
 ---
-<AtlasPage page="places" {title} {description} mainClass="wrap portal">
+<AtlasPage page="places" {title} {description} mainClass="wrap atlas-publication">
   <div data-place-board={publication} data-place-path={path}>
-    <header class="portal-heading">
-      <Breadcrumb dynamic hidden={!place} items={[
-        { label: "Places", href: pageHref("places") },
-        ...(district ? [{ label: state!.name, href: pageHref("places") + state!.slug + "/" }] : []),
-        ...(place ? [{ label: place.name }] : []),
-      ]} />
-      <h1 data-place-heading>{title}</h1>
-      <p class="place-code mono" data-place-code hidden={!place}>{place && `LGD ${district ? "district" : "state / union territory"} ${place.lgd_code}`}</p>
-      <p class="lede" data-place-lede>{place ? "Satellite observations of possible fires in tree cover." : "Tree-cover hotspots by state and union territory."}</p>
-      <p class="portal-cutoff" hidden>Data as of <time data-place-time></time></p>
-    </header>
-    <p class="portal-status" role="status" data-place-status>Published place data is unavailable.</p>
-    <div class="portal-stack" data-place-content></div>
-    {outlookEnabled && <section class="portal-section" id="fire-weather-outlook" aria-labelledby="place-outlook-heading" data-regional-outlook hidden>
-      <h2 class="section-title" id="place-outlook-heading">Fire weather outlook</h2>
-      <p class="reference-note">Model-based regional summary</p>
-      <p class="portal-status" data-regional-outlook-status role="status">Loading outlook.</p>
-      <div data-regional-outlook-data></div>
-      <a href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook on the map</a>
-    </section>}
+    {!place && <PlacesDirectory />}
+    <div data-place-detail hidden={!place} class="atlas-stack">
+      <PageHeader {title} dynamicTitle>
+        <Breadcrumb slot="breadcrumb" dynamic hidden={!place} items={[
+          { label: "Places", href: pageHref("places") },
+          ...(district && state ? [{ label: displayPlace(state.name), href: pageHref("places") + state.slug + "/" }] : []),
+          ...(place ? [{ label: title }] : []),
+        ]} />
+        <div slot="metadata">
+          <span class="place-metadata">
+            <span data-place-type>{place && (district && state ? `District of ${displayPlace(state.name)}` : "State or union territory")}</span>
+            <span class="mono" data-place-code>{place && `LGD ${place.lgd_code}`}</span>
+          </span>
+          <Cutoff />
+        </div>
+        <p class="atlas-prose-note">Satellites detect possible fires in tree cover. One fire can produce several hotspots.</p>
+        <GlossaryNote terms={["hotspot", "tree", "season"]} />
+        <div slot="actions" class="page-actions" data-place-actions hidden>
+          <Link href={pageHref("map")} data-place-map variant="primary">Open Fire Map</Link>
+          <Link href={pageHref("data")} data-place-download variant="secondary">Download place data</Link>
+        </div>
+      </PageHeader>
+      {publication ? <PublicationPanel name="place" loading="Loading observations for this place…" error="Couldn’t load published observations for this place.">
+        <AsyncState state="empty" description="This place is missing from the published directory." data-place-not-found hidden>
+          <a href={pageHref("places")}>Browse places</a>
+        </AsyncState>
+        <div class="atlas-stack" data-place-observations hidden>
+          <section class="atlas-tiles" aria-label="Key figures" data-place-kpis>
+            <KpiTile label="Tree-cover hotspots, last 24 h" />
+            <KpiTile label="Tree-cover hotspots, last 7 days" />
+            <KpiTile label="Season to date (since 1 Nov)" />
+            <KpiTile label="Days with detections this season" />
+          </section>
+          {dossierEnabled && <TrackedFires place={place ? title : undefined} />}
+          <div data-place-districts hidden>
+            <PublicationPanel name="districts" loading="Loading district rankings…" error="Couldn’t load district rankings.">
+              <RankedBarList title="Leading districts" detail="Tree-cover hotspots, last 7 days · published satellite observations" live link={{ href: pageHref("places"), label: "All districts" }}>
+                <AsyncState state="empty" description="No districts recorded tree-cover hotspots in the last 7 days." data-rank-empty hidden />
+              </RankedBarList>
+            </PublicationPanel>
+          </div>
+          <PublicationPanel name="place-season" loading="Loading fire season comparisons…" error="Couldn’t load fire season comparisons.">
+            <div class="atlas-stack">
+              <SeasonCurve title="Season comparison" live />
+              <CalendarHeatmap title="Days with detections" live />
+            </div>
+          </PublicationPanel>
+          <div class="atlas-pair" data-place-charts>
+            {recurrenceEnabled && <Recurrence />}
+            <SurfaceCard as="section">
+              <h2 class="chart-title">Heat output by sensor</h2>
+              <p class="chart-note">Heat output (fire radiative power) is measured in megawatts (MW). Higher values mean more intense heat. Compare within a sensor because pixel sizes differ.</p>
+              <p class="chart-note">Tree-cover hotspots this season. The bar shows the range and the tick shows the median when known.</p>
+              <div data-heat-plot></div>
+            </SurfaceCard>
+          </div>
+          <SurfaceCard as="section">
+            <h2 class="chart-title">About this data</h2>
+            <div class="atlas-prose-note chart-note">
+              <p>Place names and codes come from the Local Government Directory. Survey of India boundaries are used for lookup on the data host.</p>
+              <p>Days with detections count IST calendar dates since 1 November. Cloud can hide fires, and coverage varies by sensor and date.</p>
+            </div>
+            <a href={pageHref("methods")}>Read the satellite methods</a>
+          </SurfaceCard>
+        </div>
+      </PublicationPanel> : <AsyncState state="empty" description="Published place data is unavailable." />}
+      {outlookEnabled && <section id="fire-weather-outlook" aria-labelledby="place-outlook-heading" data-regional-outlook hidden>
+        <h2 class="section-title" id="place-outlook-heading">Fire weather outlook</h2>
+        <p class="reference-note">Model-based regional summary</p>
+        <p class="portal-status" data-regional-outlook-status role="status">Loading outlook.</p>
+        <div data-regional-outlook-data></div>
+        <a href={pageHref("map") + "?outlook=1"}>Explore the fire weather outlook on the map</a>
+      </section>}
+    </div>
   </div>
-  {recurrenceEnabled && district && <Recurrence districtCode={district.lgd_code} />}
 </AtlasPage>
 
 <script>
   import { placeBoard } from "../../lib/portal/places";
   const board = document.querySelector<HTMLElement>("[data-place-board]");
-  if (board) void placeBoard(board, board.dataset.placeBoard ?? "");
+  if (board) placeBoard(board, board.dataset.placeBoard ?? "");
 </script>
+
+<style>
+  .place-metadata { display: inline-flex; align-items: center; gap: var(--space-8); margin-inline-end: var(--space-8); }
+  [data-place-code]:not(:empty) { border-radius: var(--radius-sm); background: var(--site-subtle); padding: 0 var(--space-4); }
+  [data-place-detail] :global(.page-heading) { padding-block: var(--space-24) var(--space-8); }
+  [data-place-detail] :global(h1) { margin-block: var(--space-8); }
+  [data-place-detail] :global(.page-heading > p) { margin-block-start: var(--space-8); }
+  [data-place-charts]:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  [data-heat-plot] :global(ul) { margin: var(--space-8) 0; padding-inline-start: var(--space-16); }
+  @media (width >= 900px) {
+    [data-place-detail] :global(.page-heading) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--space-24);
+      align-items: start;
+    }
+    [data-place-detail] :global(.page-heading > *) { grid-column: 1; }
+    [data-place-detail] :global(.page-heading > .page-actions) {
+      grid-column: 2;
+      grid-row: 2 / span 2;
+      align-self: end;
+      margin-block-start: 0;
+    }
+  }
+</style>

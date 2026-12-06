@@ -1,0 +1,11 @@
+---
+import AsyncState from "../ui/AsyncState.astro";
+
+interface Props { name: string; loading: string; error: string; class?: string }
+const { name, loading, error, class: className } = Astro.props;
+---
+<div data-panel={name} class={className}>
+  <AsyncState state="loading" description={loading} />
+  <AsyncState state="error" description={error} hidden />
+  <div data-panel-content hidden><slot /></div>
+</div>

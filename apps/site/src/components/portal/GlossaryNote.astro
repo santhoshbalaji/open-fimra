@@ -1,0 +1,22 @@
+---
+const entries = {
+  hotspot: ["Hotspot", "A satellite pixel where unusual heat was detected. It shows a possible fire."],
+  tree: ["Tree cover", "Land mapped as trees by ESA WorldCover. At least half the pixel must be tree cover for these counts."],
+  season: ["Fire season", "1 November to 30 June (IST). Season to date counts from 1 November."],
+  pass: ["Satellite pass", "One overflight. Polar satellites pass over India a few times a day. Geostationary feeds observe more often at coarser detail."],
+} as const;
+interface Props { terms: readonly (keyof typeof entries)[] }
+const { terms } = Astro.props;
+---
+<details class="glossary-note">
+  <summary>What {terms.length === 1 ? `is ${entries[terms[0]][0].toLowerCase()}?` : "do these terms mean?"}</summary>
+  <dl>{terms.map(term => <div><dt>{entries[term][0]}</dt><dd>{entries[term][1]}</dd></div>)}</dl>
+</details>
+<style>
+  .glossary-note { color: var(--site-secondary); font-size: var(--type-meta-size); max-width: 62ch; }
+  summary { color: var(--site-accent); cursor: pointer; align-content: center; }
+  dl { margin: 0; }
+  dl > div + div { margin-block-start: var(--space-8); }
+  dt { font-weight: var(--type-ui-title-weight); }
+  dd { margin: 0; }
+</style>

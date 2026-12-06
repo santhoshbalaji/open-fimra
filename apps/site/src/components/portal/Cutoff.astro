@@ -1,0 +1,13 @@
+---
+import StatusPill from "../ui/StatusPill.astro";
+interface Props { timestamp?: boolean; age?: boolean }
+const { timestamp = true, age = true } = Astro.props;
+---
+<span class="cutoff" hidden data-cutoff>
+  {age && <span data-cutoff-age><StatusPill label="Updating" icon="clock" /></span>}
+  {timestamp && <span>Data as of <time></time></span>}
+</span>
+
+<style>
+  .cutoff { display: inline-flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; color: var(--site-secondary); font-size: var(--type-meta-size); }
+</style>

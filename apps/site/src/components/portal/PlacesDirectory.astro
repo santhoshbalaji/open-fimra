@@ -1,0 +1,51 @@
+---
+import AsyncState from "../ui/AsyncState.astro";
+import Field from "../ui/Field.astro";
+import PageHeader from "../ui/PageHeader.astro";
+import Toggle from "../ui/Toggle.astro";
+import SurfaceCard from "../ui/SurfaceCard.astro";
+import Cutoff from "./Cutoff.astro";
+import PublicationPanel from "./PublicationPanel.astro";
+import GlossaryNote from "./GlossaryNote.astro";
+import { publication } from "../../lib/fire-map/config";
+---
+<div data-directory>
+  <PageHeader title="Places" dynamicTitle description="Compare tree-cover hotspots reported by satellites across India.">
+    <Cutoff slot="metadata" />
+    <GlossaryNote terms={["hotspot", "tree", "season"]} />
+  </PageHeader>
+  {publication ? <SurfaceCard>
+    <PublicationPanel name="directory" loading="Loading states and union territories…" error="Couldn’t load the places directory.">
+      <div class="directory-controls">
+        <Field kind="search" id="directory-filter" label="Find a state or district" placeholder="Name or LGD code" />
+        <Toggle name="directory-active" label="Only places with activity" />
+      </div>
+      <p class="chart-note">Activity means at least one tree-cover hotspot in any period shown.</p>
+      <p class="chart-note" data-directory-message role="status"></p>
+      <div data-directory-results></div>
+      <AsyncState state="empty" hidden data-directory-empty description="No places match. Try a different name, LGD code or activity setting." />
+      <p class="chart-note">Place names and codes come from the Local Government Directory. Counts depend on area, tree cover and satellite coverage. A single fire can produce several hotspots.</p>
+    </PublicationPanel>
+  </SurfaceCard> : <AsyncState state="empty" description="Published place data is unavailable." />}
+</div>
+
+<style>
+  .directory-controls { display: grid; grid-template-columns: minmax(0, 26rem) auto; gap: var(--space-8) var(--space-24); align-items: end; }
+  [data-directory-results] { margin-block: var(--space-12); }
+  [data-directory-message]:empty { display: none; }
+  [data-directory-results] :global(.directory-sort) { border: 0; padding: 0; background: transparent; color: var(--site-accent); font-size: inherit; font-weight: var(--type-ui-title-weight); text-align: inherit; cursor: pointer; }
+  [data-directory-results] :global([aria-sort="ascending"] .directory-sort::after) { content: " ↑" / ""; }
+  [data-directory-results] :global([aria-sort="descending"] .directory-sort::after) { content: " ↓" / ""; }
+  [data-directory-results] :global([data-india] > *) { font-weight: var(--type-ui-title-weight); background: var(--site-subtle); }
+  [data-directory-results] :global(small) { color: var(--site-secondary); display: block; }
+  [data-directory-results] :global(th > a) { align-items: start; flex-direction: column; justify-content: center; }
+  [data-directory-results] :global(.directory-share) { display: grid; grid-template-columns: minmax(var(--space-16), 1fr) auto; gap: var(--space-8); align-items: center; }
+  [data-directory-results] :global(.share-track) { border-radius: var(--radius-pill); block-size: var(--space-8); background: var(--site-subtle); overflow: hidden; }
+  [data-directory-results] :global(.share-track::before) { content: ""; display: block; inline-size: var(--share-fill, 0%); block-size: 100%; background: var(--site-accent); border-radius: inherit; }
+  [data-directory-results] :global([data-india] .share-track) { background: var(--site-surface); }
+  @media (width < 640px) {
+    .directory-controls { grid-template-columns: minmax(0, 1fr); }
+    [data-directory-results] :global(.directory-sort) { display: block; font-size: var(--type-meta-size); width: 100%; }
+    [data-directory-results] :global(tr > :last-child) { display: none; }
+  }
+</style>

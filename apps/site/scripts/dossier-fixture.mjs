@@ -186,16 +186,28 @@ export async function buildDossiers(dir, addressed = false) {
     reports: [{ agency: "Example Agency", outcome: "vegetation_fire", verified_on: "2000-06-30", area_class: "under_1_ha" }],
   }));
   const ground_reports = { [dossierIds.large]: ground.path };
+  const listing = { schema_version: 1, truncated: false, items: [{
+    id: dossierIds.large, tier: "large", last_seen: "2026-04-14T09:00:00Z",
+    state_name: "Demo State", district_name: "Demo District", district_lgd_code: 9999, state_lgd_code: 999,
+    location: [77.18, 22.19],
+  }, {
+    id: dossierIds.tracked, tier: "tracked", last_seen: "2026-04-13T09:00:00Z",
+    state_name: "Demo State", district_name: "Second District", district_lgd_code: 10000, state_lgd_code: 999,
+    location: [77.21, 22.33],
+  }] };
+  const listingPath = (await writeObject(dir, "listing.json", JSON.stringify(listing))).path;
+  const homePath = (await writeObject(dir, "home.json", JSON.stringify(listing))).path;
+  const catalogue = { schema_version: 1, listing: listingPath, home: homePath };
   if (addressed) {
     const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
     const leaf = await put("id.json", { ids: records, weather: [dossierIds.large], ground_reports });
     const branch = await put("id.json", { prefixes: { "00": leaf } });
     const index = await put("id-index.json", { prefixes: { "00": branch } });
-    await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
+    await write(dir, "events/latest.json", { events: { ...catalogue, id_index: index } });
     return;
   }
   const index = `v/${"f".repeat(64)}/events/id/`;
-  await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index, id_split_prefixes: ["00"] } });
+  await write(dir, "events/latest.json", { events: { ...catalogue, id_index: index, id_split_prefixes: ["00"] } });
   await write(dir, index + "00.json", { split: true });
   await write(dir, index + "0000.json", { ids: records, weather: [dossierIds.large], ground_reports });
 }
