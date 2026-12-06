@@ -7,6 +7,7 @@ import { buildAreas } from "./area-fixture.mjs";
 
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
 export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from February, partial) to 2025-26 (in progress). 2 complete seasons.";
+const firePage = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE";
 const hour = 3_600_000;
 const ages = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"];
 const sources = ["firms", "noaa_nodd", "cdse"];
@@ -16,7 +17,10 @@ function point(id, coordinates, age, source, now, admin = false) {
     type: "Feature", geometry: { type: "Point", coordinates },
     properties: {
       hotspot_id: String(id), observed_at: new Date(now - age * hour).toISOString(),
-      source, tree_cover_share: 72.5, confidence: ["high", "nominal", "low"][id % 3],
+      source, tree_cover_share: 72.5, confidence: id === 1 ? "55" : ["high", "nominal", "low"][id % 3],
+      satellite: source === "cdse" ? "Sentinel-3A" : source === "firms" ? "Terra" : "NOAA-20",
+      instrument: source === "cdse" ? "SLSTR" : source === "firms" ? "MODIS" : "VIIRS",
+      frp_mw: id === 3 ? 42 : id === 5 ? 3.1 : 18.6,
       state: admin ? "Demo State" : "", state_lgd_code: admin ? "999" : "",
       district: admin ? "Demo District" : "", district_lgd_code: admin ? "9999" : "",
     },
@@ -37,6 +41,7 @@ export async function buildPublication(dir, mode = "live") {
   const first = [point(1, landscape, 1, "firms", now, true),
     point(2, [78.48, 22.51], 2, "noaa_nodd", now, true),
     point(3, [78.34, 22.5], 12, "cdse", now, true), point(4, [78.4, 22.42], 52, "firms", now, true)];
+  const duplicate = point(5, [78.385, 22.461], 1, "firms", now, true);
   const clustered = [[78.38, 22.46], [76.62, 11.55], [92.72, 23.48], [84, 18.5], [80.3, 24.4],
     [74.8, 15.65], [86.9, 22.1], [73.3, 20.8], [77.2, 13.9], [94.1, 25.4], [77, 29.1],
     [73.7, 25.7], [82.5, 25.1], [79.5, 11.1], [93.4, 27.1]];
@@ -51,7 +56,7 @@ export async function buildPublication(dir, mode = "live") {
     return point(i + 10, [x + (random() - 0.5) * 1.2, y + (random() - 0.5) * 0.94],
       3 + random() * 154, sources[i % 3], now, i % 15 === 0);
   });
-  const points = mode === "empty" ? [] : [...first, ...extras];
+  const points = mode === "empty" ? [] : [...first, duplicate, ...extras];
   const day = { type: "FeatureCollection", features: points.filter(p => Date.parse(p.properties.observed_at) > now - 24 * hour) };
   const week = { type: "FeatureCollection", features: points };
   const dayJson = JSON.stringify(day);
@@ -140,6 +145,7 @@ export async function buildPublication(dir, mode = "live") {
     feeds, as_of: time, enabled_sources: { firms: true, noaa_nodd: true, cdse: true, lsasaf: false },
   }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
+  if (mode === "live") await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(maps, "downloads.json"), JSON.stringify(
     Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
@@ -180,7 +186,7 @@ export async function buildPublication(dir, mode = "live") {
     points_7d_bytes: mode === "live" ? 68_000 : undefined,
     downloads: prefix + "downloads.json",
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
-      recurrence: prefix + "areas/recurrence/index.json" }),
+      recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });

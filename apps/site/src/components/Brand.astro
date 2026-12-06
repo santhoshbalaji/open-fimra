@@ -1,10 +1,19 @@
 ---
 import { asset } from "../lib/paths";
 
-interface Props { href: string; lazy?: boolean; }
-const { href, lazy = false } = Astro.props;
+interface Props { href: string; lazy?: boolean; compactTitle?: string }
+const { href, lazy = false, compactTitle } = Astro.props;
 ---
-<a href={href} class="brand" aria-label="Open FIMRA home">
+<a href={href} class="brand" class:list={[compactTitle && "compact"]} aria-label="Open FIMRA home">
   <img class="logo-light" loading={lazy ? "lazy" : "eager"} src={asset("media/lockup-light.svg")} width="249" height="48" alt="" />
   <img class="logo-dark" loading={lazy ? "lazy" : "eager"} src={asset("media/lockup-dark.svg")} width="249" height="48" alt="" />
 </a>
+{compactTitle && <span class="compact-title" aria-hidden="true">{compactTitle}</span>}
+
+<style>
+  .compact-title { display: none; }
+  @media (width < 768px) {
+    .compact img { inline-size: 28px; block-size: 24px; object-fit: cover; object-position: left; }
+    .compact-title { display: inline; flex: 1; font: 400 1.25rem/1 var(--type-editorial); }
+  }
+</style>

@@ -4,6 +4,9 @@ import { ageHours, hour, type HotspotFeature } from "./publication";
 
 export const nationalBounds: [[number, number], [number, number]] = [[67, 6.3], [98, 37]];
 export const nationalPadding = { top: 42, left: 16, right: 16, bottom: 12 };
+export const placePadding = () => matchMedia("(width < 768px)").matches
+  ? { top: 72, left: 16, right: 16, bottom: Math.min(300, Math.round(innerHeight * .32)) }
+  : { top: 52, left: 40, right: 64, bottom: 112 };
 export const pointZoom = 6.4;
 export const maxZoom = 13;
 export const layers = ["density", "hotspots", "hillshade", "tree"] as const;

@@ -795,7 +795,7 @@ try {
 
   await checkSatellitePlayback();
   await checkPagesNotice(browser);
-  await checkFireMap({ browser, axe, sizes, checkPortal, checkDossier });
+  await checkFireMap({ browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkPortal, checkDossier });
 
   const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
   const issues = collectProblems(tour);

@@ -1,9 +1,11 @@
 ---
-interface Props { name: string; label: string; checked?: boolean; disabled?: boolean }
-const { name, label, checked, disabled } = Astro.props;
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"input"> { label: string; align?: "start" | "end" }
+const { label, align = "start", ...attributes } = Astro.props;
 ---
-<label>
-  <input class="sr-only" type="checkbox" role="switch" {name} {checked} {disabled} />
+<label data-align={align}>
+  <input {...attributes} class="sr-only" type="checkbox" role="switch" />
   <span class="track" aria-hidden="true"></span>
   <span>{label}</span>
 </label>
@@ -13,6 +15,9 @@ const { name, label, checked, disabled } = Astro.props;
     display: flex; align-items: center; gap: var(--space-12); position: relative;
     min-block-size: var(--site-touch); cursor: pointer; font-size: var(--type-control-size);
   }
+  label[data-align=end] { justify-content: space-between; }
+  label[data-align=end] .track { order: 1; inline-size: 40px; block-size: 22px; border-radius: var(--radius-pill); }
+  label[data-align=end] .track::before { width: var(--space-16); }
   .track {
     flex: none; inline-size: var(--space-32); block-size: var(--space-16);
     border: var(--site-rule) solid var(--site-boundary); border-radius: var(--site-radius-control);
@@ -23,10 +28,10 @@ const { name, label, checked, disabled } = Astro.props;
     content: ""; display: block; height: 100%; width: var(--space-8);
     border-radius: var(--site-radius-tag); background: var(--site-muted);
   }
-  input:checked + .track { background: var(--site-accent); border-color: var(--site-accent); }
-  input:checked + .track::before { margin-inline-start: auto; background: var(--site-on-accent); }
+  input:checked + .track { background: var(--site-accent-solid); border-color: var(--site-accent); }
+  input:checked + .track::before { margin-inline-start: auto; background: var(--site-on-accent-solid); }
   label:hover input:not(:checked, :disabled) + .track { background: var(--role-surface-hover); }
-  label:hover input:checked:not(:disabled) + .track { background: var(--site-hover); }
+  label:hover input:checked:not(:disabled) + .track { filter: brightness(.9); }
   label:active input:not(:disabled) + .track { box-shadow: 0 0 0 var(--focus-offset) var(--site-selected); }
   input:focus-visible + .track { outline: var(--focus-width) solid var(--site-focus); outline-offset: var(--focus-offset); }
   label:has(input:disabled) { color: var(--site-muted); cursor: default; }

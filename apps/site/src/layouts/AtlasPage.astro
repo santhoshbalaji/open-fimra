@@ -25,7 +25,7 @@ const agencyGuide = page === "deploy" || page === "integrate";
   </head>
   <body>
     <SkipLink />
-    <SiteHeader current={page} />
+    <SiteHeader current={page} mapWorkspace={page === "map" && mainClass === "fire-main"} />
     <main id="main" class={mainClass} tabindex="-1">
       {agencyGuide && <Breadcrumb items={[{ label: pages.agency.label, href: pageHref("agency") }, { label: pages[page].label }]} />}
       <slot />
