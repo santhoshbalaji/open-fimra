@@ -8,6 +8,7 @@ name: open-fimra-dev
 
 services:
   db:
+    init: true
     image: postgis/postgis:17-3.5
     environment:
       POSTGRES_DB: ${FIMRA_DB_NAME:-fimra}
@@ -20,12 +21,13 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
-      timeout: 5s
+      timeout: 10s
       retries: 20
     mem_limit: 2g
     restart: unless-stopped
 
   keycloak:
+    init: true
     image: quay.io/keycloak/keycloak:26.4.0
     # Imports the development realm (clients and demo users) on first start.
     command: ["start-dev", "--http-port=8080", "--import-realm"]
@@ -57,6 +59,7 @@ services:
     restart: unless-stopped
 
   mailpit:
+    init: true
     profiles: [mail]
     image: axllent/mailpit@sha256:94f6b70c1436defae6799d9ac7ff0eeff9540465b842026d5cdb018f1c0234ea
     ports:
@@ -72,6 +75,7 @@ services:
   # Self-hosted push server for field app notifications (UnifiedPush).
   # ntfy is open source under the Apache 2.0 and GPLv2 licences.
   ntfy:
+    init: true
     profiles: [push]
     image: binwiederhier/ntfy:v2.37.2@sha256:1875ddcf815c8a3c981d6d78c67a93452d0abba79b1ab9520b1f5f5238902bd7
     command: ["serve"]
@@ -91,6 +95,7 @@ services:
     read_only: true
 
   geo-worker:
+    init: true
     profiles: [geo]
     extends:
       file: compose.geo.yml
