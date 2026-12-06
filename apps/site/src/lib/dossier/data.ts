@@ -1,6 +1,7 @@
 import type { MultiPolygon, Polygon } from "geojson";
-import { dossierPublication } from "../fire-map/config";
+import { dossierPublication, groundReportsEnabled } from "../fire-map/config";
 import { eventPointerUrl, objectFilename, takeEarlyPointer } from "../fire-map/publication";
+import { dossierCopy } from "./copy";
 
 const pointer = eventPointerUrl(dossierPublication, location.href);
 const base = new URL("../", pointer);
@@ -173,9 +174,27 @@ async function read<T>(path: string, optional = false, reload = false): Promise<
   return response.json();
 }
 
+export interface GroundReport {
+  agency: string;
+  outcome: keyof typeof dossierCopy.groundOutcomes;
+  verified_on: string;
+  area_class?: keyof typeof dossierCopy.groundAreas;
+}
+
+async function readGroundReports(path: string, id: string) {
+  const data = await read<{ schema_version: number; event_id: string; reports: GroundReport[] }>(path, true);
+  if (data?.schema_version !== 1 || data.event_id !== id || !Array.isArray(data.reports) || data.reports.length > 16) return [];
+  return data.reports.filter(item => item && typeof item.agency === "string" && item.agency.length > 0 &&
+    item.agency.length <= 200 && Object.hasOwn(dossierCopy.groundOutcomes, item.outcome) &&
+    typeof item.verified_on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.verified_on) &&
+    Number.isFinite(Date.parse(item.verified_on)) &&
+    (item.area_class === undefined || Object.hasOwn(dossierCopy.groundAreas, item.area_class)));
+}
+
 interface Shard {
   ids?: Record<string, string>;
   weather?: string[];
+  ground_reports?: Record<string, string>;
   split?: boolean;
   prefixes?: Record<string, string>;
 }
@@ -228,7 +247,10 @@ async function resolve(id: string, reload = false) {
     if (!event || event.id !== id || event.schema_version !== 1) throw new Error("Invalid event summary");
     if (event.kind === "event") {
       if (event.dossier?.version !== 1) delete event.dossier;
-      return { event, path, weather, objectUrl: new URL(path, base).href };
+      const reportPath = groundReportsEnabled ? shard?.ground_reports?.[id] : undefined;
+      const reports = typeof reportPath === "string" && objectFilename(reportPath) === "ground-reports.json"
+        ? readGroundReports(reportPath, id).catch(() => []) : undefined;
+      return { event, path, weather, reports, objectUrl: new URL(path, base).href };
     }
     if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
     id = event.survivor;

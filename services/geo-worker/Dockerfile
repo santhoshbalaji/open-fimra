@@ -18,6 +18,7 @@ FROM gdal
 WORKDIR /app
 ENV PATH="/opt/geo-worker/bin:${PATH}" PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PROJ_NETWORK=OFF
 COPY requirements.lock .
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 # Keep the GDAL bindings that ship with the base image.
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv venv --python /usr/bin/python3 --system-site-packages /opt/geo-worker && \

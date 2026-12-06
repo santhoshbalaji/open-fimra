@@ -64,6 +64,7 @@ func (a api) reviewIncidentPublicEvent(w http.ResponseWriter, r *http.Request) {
 			INSERT INTO incident_public_event_links (incident_id,event_id,decision)
 			VALUES ($1,$2,$3)
 			ON CONFLICT (incident_id,event_id) DO UPDATE SET decision=excluded.decision, decided_at=excluded.decided_at
+			WHERE incident_public_event_links.decision <> excluded.decision
 		)
 		INSERT INTO audit_log (workspace_id,actor_kind,actor_id,action,target_type,target_id,details)
 		VALUES ($4,'user',$5,$6,'incident',$1::text,jsonb_build_object('publicEventId',$2::text))`,

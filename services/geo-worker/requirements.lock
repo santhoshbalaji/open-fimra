@@ -4,6 +4,7 @@ cdsapi==0.7.7
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.2
+cryptography==51.0.1
 defusedxml==0.7.1
 eccodes==2.50.1
 eccodeslib==2.50.0.34

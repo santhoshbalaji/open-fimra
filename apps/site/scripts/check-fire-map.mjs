@@ -19,11 +19,11 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0", groundReports = "0") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
       PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_IMAGERY_CROPS: optical,
-      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook },
+      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook, PUBLIC_FIRE_GROUND_REPORTS: groundReports },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -101,7 +101,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1");
+    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1", "1");
     await checkDelivery(browser, url, dataUrl);
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
@@ -562,6 +562,22 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       .getAttribute("href"), "/data/#rights");
     await states.context.close();
     console.log("Fire Map publication states, retry, budget gate and downloads passed");
+
+    const offDist = join(root, "without-ground-reports");
+    await buildRootSite(offDist, "/published/", "", "1");
+    const offSite = await serveDist({ base: "/", directory: offDist, published: () => addressed });
+    const off = await browser.newPage();
+    try {
+      const requests = [];
+      off.on("request", request => requests.push(request.url()));
+      await off.goto(offSite.url + "fires/?id=" + dossierIds.large);
+      await off.getByRole("heading", { level: 1, name: new RegExp(dossierIds.large) }).waitFor();
+      assert.equal(await off.locator(".dossier-ground").count(), 0);
+      assert.ok(!requests.some(path => path.endsWith("-ground-reports.json")));
+    } finally {
+      await off.close();
+      await new Promise(resolve => offSite.server.close(resolve));
+    }
   } finally {
     await Promise.all([site, data].filter(Boolean).map(({ server }) => new Promise(resolve => server.close(resolve))));
     await rm(root, { recursive: true, force: true });

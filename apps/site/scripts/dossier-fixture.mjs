@@ -181,9 +181,14 @@ export async function buildDossiers(dir, addressed = false) {
       rain_end_at: date(10),
     });
   }
+  const ground = await writeObject(dir, "ground-reports.json", JSON.stringify({
+    schema_version: 1, event_id: dossierIds.large,
+    reports: [{ agency: "Example Agency", outcome: "vegetation_fire", verified_on: "2000-06-30", area_class: "under_1_ha" }],
+  }));
+  const ground_reports = { [dossierIds.large]: ground.path };
   if (addressed) {
     const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
-    const leaf = await put("id.json", { ids: records, weather: [dossierIds.large] });
+    const leaf = await put("id.json", { ids: records, weather: [dossierIds.large], ground_reports });
     const branch = await put("id.json", { prefixes: { "00": leaf } });
     const index = await put("id-index.json", { prefixes: { "00": branch } });
     await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
@@ -192,5 +197,5 @@ export async function buildDossiers(dir, addressed = false) {
   const index = `v/${"f".repeat(64)}/events/id/`;
   await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index, id_split_prefixes: ["00"] } });
   await write(dir, index + "00.json", { split: true });
-  await write(dir, index + "0000.json", { ids: records, weather: [dossierIds.large] });
+  await write(dir, index + "0000.json", { ids: records, weather: [dossierIds.large], ground_reports });
 }

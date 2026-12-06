@@ -83,10 +83,14 @@ details AS (
            END IS TRUE AS overdue,
            i.created_at, i.merged_into::text AS merged_into, i.merged_at,
            CASE WHEN $3 IS NOT NULL THEN incident_public_event_reviewable($1,$2,p.id) END AS can_review_public_events,
+           CASE WHEN $3 IS NOT NULL THEN EXISTS (SELECT FROM public_outcome_sharing WHERE workspace_id=i.workspace_id)
+                END AS public_outcome_sharing,
            CASE WHEN $3 IS NOT NULL THEN (
                WITH suggestions AS MATERIALIZED (SELECT * FROM incident_public_event_suggestions($1,$2,p.id))
                SELECT COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'status',e.status,'updatedAt',e.updated_at,
-                       'url',e.detail_url,'decision',COALESCE(l.decision,'suggested'),'evidence',s.evidence)
+                       'url',e.detail_url,'decision',COALESCE(l.decision,'suggested'),'evidence',s.evidence,
+                       'publicOutcome',CASE WHEN o.event_id IS NOT NULL THEN jsonb_build_object(
+                           'outcome',o.outcome,'verified_on',o.verified_on,'area_class',o.area_class) END)
                    ORDER BY CASE l.decision WHEN 'confirmed' THEN 0 WHEN 'rejected' THEN 2 ELSE 1 END,
                             e.updated_at DESC,e.id),'[]')
                FROM (
@@ -96,6 +100,7 @@ details AS (
                JOIN agency_public_events e ON e.id=ids.event_id AND e.status IS NOT NULL
                LEFT JOIN incident_public_event_links l ON l.incident_id=COALESCE(i.merged_into,i.id) AND l.event_id=e.id
                LEFT JOIN suggestions s ON s.event_id=e.id
+               LEFT JOIN shareable_public_event_outcomes o ON o.event_id=e.id AND o.incident_id=i.id
            ) END AS public_events,
            p.last_time AS last_observed_time, p.activity_at, p.cursor_time,
            floor(extract(epoch FROM p.last_time))::bigint AS last_observed_at,

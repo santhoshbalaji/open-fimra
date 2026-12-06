@@ -125,7 +125,7 @@ class EventRebuildTests(unittest.TestCase):
         self.history = {}
 
     def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False,
-                scope="all", context_dirty=(), floor="0"):
+                scope="all", context_dirty=(), floor="0", ground_reports=None):
         self.db.reset_mock()
         current = {(row["event_id"], row["sequence"]): row for row in rows}
         self.history.update(current)
@@ -150,7 +150,7 @@ class EventRebuildTests(unittest.TestCase):
         ):
             catalogue, pointer, sources, _, progress = events.build_events(
                 self.db, self.root, cutoff, MASK, [], POLICY, previous, context_version=context, limit=limit,
-                full_scan=full_scan, event_scope=scope)
+                full_scan=full_scan, event_scope=scope, ground_reports=ground_reports)
         return catalogue, {"events": pointer}, sources, progress, render.call_count
 
     def ledger_rows(self):
@@ -159,6 +159,52 @@ class EventRebuildTests(unittest.TestCase):
                      parameter_version=VERSION, footprint_key="inside", alias_footprint=None, input_digest=None,
                      era5_weather=None, gfs_weather=None, has_meteosat=False, recorded_at=STAMP)
                 for n in range(3)]
+
+    def test_ground_reports_follow_catalogue_scope_and_retract_without_rendering(self):
+        rows = self.ledger_rows()
+        recent, old, large = (row["event_id"] for row in rows)
+        for row in rows[1:]:
+            seen = (NOW - timedelta(days=400)).isoformat()
+            row["summary"].update(first_seen=seen, last_seen=seen)
+        rows[2]["summary"]["tier"] = "large"
+        unheard = identity(2200)[0]
+        report = {"agency": "Example Agency", "outcome": "vegetation_fire", "verified_on": "2000-06-30"}
+        unfiltered, _, _, _, _ = self.rebuild(rows, limit=3, ground_reports={old: [report]})
+        with self.assertLogs(events.__name__, "WARNING"):
+            current, pointer, _, _, _ = self.rebuild(
+                rows, unfiltered, limit=1, scope="season-large",
+                ground_reports=dict.fromkeys([recent, old, large, unheard], [report]))
+
+        def report_path(pointer, event_id):
+            node = pointer["events"]["id_index"]
+            token = event_prefix(event_id)
+            while node:
+                shard = read_json(self.root / node)
+                if "ids" in shard:
+                    return shard.get("ground_reports", {}).get(event_id)
+                node, token = shard["prefixes"].get(token[:2]), token[2:]
+            return None
+
+        path = report_path(pointer, recent)
+        self.assertEqual(read_json(self.root / path), {
+            "schema_version": 1, "event_id": recent, "reports": [report],
+        })
+        branches = read_json(self.root / "v" / current / "events/.index.json")
+        self.assertIn(path, branches[event_prefix(recent)[:2]][2])
+        self.assertIsNotNone(report_path(pointer, large))
+        self.assertIsNone(report_path(pointer, old))
+        self.assertIsNone(report_path(pointer, unheard))
+        current, pointer, _, _, _ = self.rebuild(
+            rows, current, limit=3, scope="season-large", ground_reports={recent: [report], large: [report]})
+        steady, same, _, _, rendered = self.rebuild(
+            rows, current, limit=3, scope="season-large", ground_reports={recent: [report], large: [report]})
+        self.assertEqual((steady, same, rendered), (current, pointer, 0))
+        self.assertEqual(report_path(same, recent), path)
+        _, retracted, _, _, rendered = self.rebuild(
+            rows, steady, limit=0, scope="season-large", ground_reports={large: [report]})
+        self.assertEqual(rendered, 0)
+        self.assertIsNone(report_path(retracted, recent))
+        self.assertEqual(report_path(retracted, large), report_path(same, large))
 
     def test_stale_rollback_rebuilds_without_missing_a_deleted_event(self):
         rows = self.ledger_rows()
