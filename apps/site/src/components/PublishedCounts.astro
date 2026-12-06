@@ -31,6 +31,7 @@ const { masked = false } = Astro.props;
 
 <script>
   import { initialDataBytes, pagePublication } from "../lib/fire-map/publication";
+  import { pageAreas } from "../lib/portal/areas";
   import { formatCount } from "../lib/numbers";
   import { snapshotLabel } from "../lib/timestamps";
 
@@ -51,15 +52,25 @@ const { masked = false } = Astro.props;
     error.hidden = true;
     try {
       const version = await pagePublication(endpoint);
-      if (!loadLargeFile && version.snapshot.map_budget.points_24h_gzip_bytes > initialDataBytes) {
+      const masked = panel.hasAttribute("data-count-masked");
+      const india = !masked && version.snapshot.areas
+        ? await pageAreas(endpoint).then(areas => areas.india()).catch(() => null)
+        : null;
+      if (!india && !loadLargeFile && version.snapshot.map_budget.points_24h_gzip_bytes > initialDataBytes) {
         button.hidden = false;
         return;
       }
-      const masked = panel.hasAttribute("data-count-masked");
-      const [day, total] = await Promise.all([version.dayPoints("points"), masked ? treeCoverTotal(version) : version.weekCount()]);
-      const secondary = masked ? total - day.length : total;
-      if (!Number.isSafeInteger(secondary) || secondary < 0) throw new Error("Inconsistent tree-cover counts");
-      panel.querySelector("[data-count-day]")!.textContent = formatCount(day.length);
+      const [day, total] = india
+        ? [india.periods.last_24h.map_detections, india.periods.last_7d.map_detections]
+        : await Promise.all([
+          version.dayPoints("points").then(points => points.length),
+          masked ? treeCoverTotal(version) : version.weekCount(),
+        ]);
+      const secondary = masked ? total - day : total;
+      if (!Number.isSafeInteger(day) || day < 0 || !Number.isSafeInteger(secondary) || secondary < 0) {
+        throw new Error("Inconsistent tree-cover counts");
+      }
+      panel.querySelector("[data-count-day]")!.textContent = formatCount(day);
       panel.querySelector("[data-count-week]")!.textContent = formatCount(secondary);
       const time = panel.querySelector("time")!;
       time.dateTime = version.snapshot.map_as_of;
@@ -77,11 +88,6 @@ const { masked = false } = Astro.props;
     const endpoint = panel.dataset.snapshotCounts;
     if (!endpoint) continue;
     panel.querySelectorAll("button").forEach(button => button.addEventListener("click", () => void showCounts(panel, endpoint, true)));
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      void showCounts(panel, endpoint);
-    });
-    observer.observe(panel);
+    void showCounts(panel, endpoint);
   }
 </script>

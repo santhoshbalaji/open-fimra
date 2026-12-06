@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   const state = { name: "Demo State", lgd_code: "999", slug: "demo-state-999", url: "/places/demo-state-999",
     map_bounds: [76, 21, 79, 24] };
-  const quiet = { name: "Quiet And Still Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98" };
+  const quiet = { name: "Quiet And Still Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98", map_bounds: [75, 29, 76, 30] };
   const otherStates = Array.from({ length: 34 }, (_, i) => {
     const lgd_code = String(9001 + i);
     const slug = `synthetic-territory-${lgd_code}`;
@@ -14,7 +14,8 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   const districts = ["Demo District", "Second District"].map((name, index) => {
     const code = String(9999 + index);
     const slug = name.toLowerCase().replaceAll(" ", "-") + "-" + code;
-    return { name, lgd_code: code, slug, url: state.url + "/" + slug, state_lgd_code: state.lgd_code, state_name: state.name };
+    return { name, lgd_code: code, slug, url: state.url + "/" + slug, state_lgd_code: state.lgd_code, state_name: state.name,
+      map_bounds: index ? [77.8, 22, 78.2, 22.3] : [78.3, 22.36, 78.52, 22.54] };
   });
   const nights = [8, 7, 3, 0, 22, 45, 10, 5, 5, 2, 0, 15];
   const daily = nights.map((count, i) => [`2026-04-${String(i + 3).padStart(2, "0")}`, [count, count * 2, count]]);
@@ -96,8 +97,7 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     const parts = prefix === "99" ? places.map(place => [place]) : [places];
     search[prefix] = parts.map((part, i) => {
       const path = `areas/search/${prefix}-${i + 1}.json`;
-      files[path] = { places: part.map(place => place.lgd_code === "9999"
-        ? { ...place, map_bounds: [78.3, 22.36, 78.52, 22.54] } : place) };
+      files[path] = { places: part };
       return path;
     });
   }

@@ -101,7 +101,7 @@ export async function buildPublication(dir, mode = "live") {
     if (!daily.has(date)) daily.set(date, []);
     daily.get(date).push({
       ...p, longitude: geometry.coordinates[0], latitude: geometry.coordinates[1],
-      satellite: p.source === "cdse" ? "Sentinel-3A" : "NOAA-20", scan_m: 375, track_m: 390, frp_mw: 18.6,
+      satellite: p.source === "cdse" ? "Sentinel-3A" : "NOAA-20", scan_m: 375, track_m: 390, frp_mw: p.hotspot_id === "1" ? 18.4 : 18.6,
       source_records: JSON.stringify([{ id: p.hotspot_id, source: p.source, product: "Synthetic VIIRS",
         satellite: "NOAA-20", observed_at: p.observed_at }]),
     });

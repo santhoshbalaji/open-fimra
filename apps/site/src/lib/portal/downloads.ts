@@ -244,8 +244,11 @@ async function loadAreas(panel: HTMLElement, version: PublishedVersion) {
   void showFiles();
 }
 
-function safeLink(label: string, href: string) {
-  return /^https?:\/\//i.test(href) ? link(label, href) : label;
+function safeLink(label: string, href: string, prose = false) {
+  if (!/^https?:\/\//i.test(href)) return label;
+  const anchor = link(label, href);
+  anchor.toggleAttribute("data-prose-link", prose);
+  return anchor;
 }
 
 async function loadRights(version: PublishedVersion) {
@@ -258,7 +261,7 @@ async function loadRights(version: PublishedVersion) {
   });
   const target = document.querySelector<HTMLElement>("[data-rights-table]")!;
   document.querySelector("[data-derived-rights]")!.replaceChildren(
-    `Credit ${derived.credit} for derived data (`, safeLink(derived.license, derived.url),
+    `Credit ${derived.credit} for derived data (`, safeLink(derived.license, derived.url, true),
     "). Keep source credits and terms with reused data.",
   );
   target.replaceChildren(table("Published source terms and credits", ["Dataset", "Terms and credit"], rows, [], { stacked: "key-value" }));

@@ -29,6 +29,7 @@ type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
 interface TableOptions {
   stacked?: "cards" | "sortable" | "key-value";
   rowLinks?: boolean;
+  visuallyHideCaption?: boolean;
 }
 
 export function table(
@@ -44,7 +45,9 @@ export function table(
     scroll.dataset.stacked = options.stacked;
     data.setAttribute("role", "table");
   }
-  data.createCaption().textContent = caption;
+  const label = data.createCaption();
+  label.textContent = caption;
+  if (options?.visuallyHideCaption) label.className = "sr-only";
   const head = data.createTHead();
   const header = head.insertRow();
   if (options?.stacked) {
@@ -95,8 +98,8 @@ export function fillTableRows(
   body.replaceChildren(content);
 }
 
-export function tableFallback(caption: string, columns: readonly string[], rows: readonly (readonly string[])[]) {
+export function tableFallback(caption: string, columns: readonly string[], rows: readonly (readonly string[])[], label = "View data table") {
   const details = element("details", "", "chart-table");
-  details.append(element("summary", "View data table"), table(caption, columns, rows));
+  details.append(element("summary", label), table(caption, columns, rows));
   return details;
 }

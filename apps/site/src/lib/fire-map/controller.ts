@@ -152,6 +152,7 @@ export function startFireMap(root: HTMLElement) {
   const stage = find(".map-stage");
   const shimmer = find("[data-map-shimmer]");
   const resultsSheet = find("[data-results-sheet]");
+  const tools = find("[data-map-tools]");
   const summary = find<HTMLDetailsElement>("[data-region-summary]");
   const panels = {
     layers: { button: find<HTMLButtonElement>('[data-panel="layers"]'), panel: find("#fire-map-layers") },
@@ -184,6 +185,40 @@ export function startFireMap(root: HTMLElement) {
   let detailId = "";
   let loading = false;
   let settingView = false;
+  let framedBounds: Awaited<ReturnType<typeof resolveMapBounds>>;
+  let fitPhoneBounds = !state.camera;
+  let followSelection = false;
+  const bottomPadding = () => Math.round(resultsSheet.getBoundingClientRect().height);
+  const fitPadding = () => framedBounds ? placePadding(bottomPadding()) : nationalPadding(bottomPadding());
+
+  function centerSelected(zoom: number) {
+    if (!cartography || !selected) return;
+    const { map } = cartography;
+    const area = stage.getBoundingClientRect();
+    const sheetTop = inspector.hidden ? area.bottom : inspector.getBoundingClientRect().top;
+    // Move the point into the unobstructed midpoint without retaining camera padding.
+    map.easeTo({ center: selected.geometry.coordinates as [number, number], zoom, duration: 0,
+      offset: [0, phone.matches ? (sheetTop - area.bottom) / 2 : 0] });
+  }
+
+  const sheetResize = new ResizeObserver(() => {
+    if (!phone.matches || !mapReady || settingView) return;
+    const map = cartography!.map;
+    if (followSelection && !inspector.hidden && !stage.hasAttribute("data-phone-panel")) {
+      settingView = true;
+      centerSelected(map.getZoom());
+      settingView = false;
+      state.camera = cameraFrom(cartography!);
+      writeState(false);
+    } else if (fitPhoneBounds && !resultsSheet.hidden) {
+      settingView = true;
+      map.fitBounds(framedBounds ?? nationalBounds, { padding: fitPadding(), duration: 0 });
+      settingView = false;
+      void refresh();
+    }
+  });
+  sheetResize.observe(resultsSheet);
+  sheetResize.observe(inspector);
 
   async function syncOutlook() {
     if (!outlookToggle || !mapReady || !version) return;
@@ -442,7 +477,7 @@ export function startFireMap(root: HTMLElement) {
     const heading = ref ? placeLink(ref, place) : element("p", place);
     heading.className = "map-place";
     const pill = find<HTMLTemplateElement>("[data-detection-pill]").content.cloneNode(true);
-    const position = element("span", `${lat.toFixed(4)}°, ${lng.toFixed(4)}°`);
+    const position = element("span", `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lng).toFixed(4)}° ${lng < 0 ? "W" : "E"}`);
     position.className = "mono";
     const fields = element("dl");
     function field(label: string, value: Node | string) {
@@ -455,7 +490,8 @@ export function startFireMap(root: HTMLElement) {
     field("Seen", time(p.observed_at));
     const source = field("Source", sourceLabel(p.instrument));
     const confidence = field("Confidence", confidenceLabel(p.confidence, true));
-    const heat = field("Heat output", power(p.frp_mw) >= 0 ? `${number.format(power(p.frp_mw))} MW` : "Checking source record…");
+    const publishedHeat = power(p.frp_mw ?? legacyRecords.get(id)?.frp_mw);
+    const heat = field("Heat output", publishedHeat >= 0 ? `${number.format(publishedHeat)} MW` : "Checking source record…");
     field("Land", `Tree cover · ${number.format(p.tree_cover_share)}% of pixel`);
     field("Position", position);
     const actions = element("div");
@@ -470,12 +506,12 @@ export function startFireMap(root: HTMLElement) {
     const sourceRecords = element("details");
     sourceRecords.className = "map-detail-sources";
     const recordSummary = element("summary", "Source records and measurements");
-    const explanation = element("p", "Heat output (fire radiative power) is the heat the pixel gave off. Higher means more intense within the same sensor.");
+    const explanation = element("p", "Heat output (fire radiative power) is measured in megawatts (MW). Compare readings from the same sensor.");
     explanation.className = "map-meta";
     const recordBody = element("div", "Loading source records…");
     recordBody.setAttribute("aria-live", "polite");
-    sourceRecords.append(recordSummary, explanation, recordBody);
-    detailContent.append(heading, pill, fields, actions, sourceRecords);
+    sourceRecords.append(recordSummary, recordBody);
+    detailContent.append(heading, pill, fields, explanation, actions, sourceRecords);
     if (import.meta.env.PUBLIC_FIRE_DOSSIER === "1") {
       void snapshot.hotspotEvent(id).then(event => {
         if (!event || token !== detailUpdate) return;
@@ -489,8 +525,14 @@ export function startFireMap(root: HTMLElement) {
       if (token !== detailUpdate) return;
       source.textContent = sourceLabel(record.instrument ?? p.instrument);
       confidence.textContent = confidenceLabel(record.confidence || p.confidence, true);
-      const mw = power(record.frp_mw || p.frp_mw);
-      heat.textContent = mw >= 0 ? `${number.format(mw)} MW` : "Unreported";
+      if (publishedHeat < 0) {
+        const mw = power(record.frp_mw);
+        heat.textContent = mw >= 0 ? `${number.format(mw)} MW` : "Unreported";
+        if (mw >= 0) {
+          legacyRecords.set(id, { ...legacyRecords.get(id), frp_mw: record.frp_mw });
+          updateList();
+        }
+      }
       const links = element("ul");
       for (const s of linked) {
         const item = element("li", `Record ${s.id} · ${sourceName(s.source)}`);
@@ -503,7 +545,7 @@ export function startFireMap(root: HTMLElement) {
         links, external(download, "Download the daily records (CSV)"));
     } catch {
       if (token !== detailUpdate) return;
-      if (power(p.frp_mw) < 0) heat.textContent = "Source record unavailable";
+      if (publishedHeat < 0) heat.textContent = "Source record unavailable";
       const retry = element("button", "Retry source records");
       retry.type = "button";
       retry.className = "atlas-control";
@@ -522,10 +564,12 @@ export function startFireMap(root: HTMLElement) {
     if (!version) return;
     selected = activePoints.find(point => point.properties.hotspot_id === id);
     state.id = selected ? id : "";
-    if (selected && move && cartography) {
+    followSelection = Boolean(selected && phone.matches);
+    if (selected) fitPhoneBounds = false;
+    void showDetail(selected);
+    if (selected && cartography && (move || followSelection)) {
       settingView = true;
-      cartography.map.jumpTo({ center: selected.geometry.coordinates as [number, number],
-        zoom: Math.max(8, cartography.map.getZoom()) });
+      centerSelected(move ? Math.max(8, cartography.map.getZoom()) : cartography.map.getZoom());
       settingView = false;
       state.camera = cameraFrom(cartography);
     }
@@ -533,9 +577,8 @@ export function startFireMap(root: HTMLElement) {
     if (selected) sheet.dispatchEvent(new CustomEvent("sheet-reveal"));
     if (mapReady) cartography!.setPoints(activePoints, Date.parse(version!.snapshot.map_as_of), selected);
     updateList();
-    void showDetail(selected);
     if (selected && (phone.matches || move)) find("[data-clear-selection]").focus({ preventScroll: true });
-    if (move) void refresh();
+    if (move || followSelection) void refresh();
   }
 
   async function refresh() {
@@ -604,7 +647,7 @@ export function startFireMap(root: HTMLElement) {
       selected = activePoints.find(p => p.properties.hotspot_id === state.id);
       if (selected && detailId !== state.id) sheet.dispatchEvent(new CustomEvent("sheet-reveal"));
       listMessage = pointsReady ? undefined : state.hours === 168
-        ? "Zoom in to list hotspots from the last 7 days. The map shows counts."
+        ? "Zoom in to list individual hotspots in this time window. The map shows counts."
         : "Load the hotspot list or zoom in to see individual hotspots.";
       updateList();
       void showDetail(selected);
@@ -659,17 +702,20 @@ export function startFireMap(root: HTMLElement) {
     try {
       const [module, bounds] = await Promise.all([mapModule, state.camera ? undefined : resolveMapBounds(location.hash, version)]);
       if (!module) throw new Error("Map renderer unavailable");
+      framedBounds = bounds;
       cartography = module.makeCartography(find("[data-map-surface]"), state.camera, theme(), () => version!.terrain(), {
         moved: () => {
           syncView();
           if (settingView) return;
+          fitPhoneBounds = false;
+          followSelection = false;
           state.camera = cameraFrom(cartography!);
           writeState(false);
           void refresh();
         },
         select: id => choose(id, false),
         status: renderStatus,
-      }, bounds);
+      }, bounds, fitPadding());
       await cartography.loaded;
       cartography.setTheme(theme());
       mapReady = true;
@@ -773,11 +819,15 @@ export function startFireMap(root: HTMLElement) {
   }
   function placeControls() {
     if (phone.matches) {
+      form.insertBefore(panels.layers.button, panels.filters.button);
+      stage.append(panels.filters.panel);
       find("[data-phone-scrub]").append(scrubber);
       find("[data-phone-legend]").append(legend);
       find("[data-phone-list-caption]").append(caption);
       if (Object.values(panels).every(({ panel }) => !panel.hidden)) setPanel("filters", false, false);
     } else {
+      tools.prepend(panels.layers.button);
+      form.append(panels.filters.panel);
       form.insertBefore(scrubber, panels.filters.button);
       find("[data-desktop-legend]").append(legend);
       railHeader.append(caption);
@@ -880,8 +930,9 @@ export function startFireMap(root: HTMLElement) {
     button.addEventListener("click", () => {
       const map = cartography!.map;
       if (button.dataset.zoom === "india") {
-        map.fitBounds(nationalBounds, { padding: nationalPadding() });
         if (phone.matches && !panels.layers.panel.hidden) setPanel("layers", false);
+        framedBounds = undefined;
+        map.fitBounds(nationalBounds, { padding: fitPadding() });
       }
       else if (button.dataset.zoom === "in") map.zoomIn();
       else map.zoomOut();
@@ -897,9 +948,12 @@ export function startFireMap(root: HTMLElement) {
       const next = state;
       const bounds = next.camera ? undefined : await resolveMapBounds(location.hash, version);
       if (next !== state) return;
+      framedBounds = bounds;
+      fitPhoneBounds = !next.camera;
+      followSelection = false;
       settingView = true;
       if (next.camera) cartography.map.jumpTo({ center: [next.camera.lng, next.camera.lat], zoom: next.camera.zoom });
-      else cartography.map.fitBounds(bounds ?? nationalBounds, { padding: bounds ? placePadding() : nationalPadding(), duration: 0 });
+      else cartography.map.fitBounds(bounds ?? nationalBounds, { padding: fitPadding(), duration: 0 });
       settingView = false;
     }
     syncControls();

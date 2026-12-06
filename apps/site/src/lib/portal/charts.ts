@@ -41,7 +41,7 @@ export function matchedComparison(national: NationalSeason, bins: SeasonBins = n
   const previous = bins.comparison.previous_viirs_map_detections;
   const value = previous
     ? new Intl.NumberFormat("en-IN", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" })
-      .format((current - previous) / previous)
+      .format((current - previous) / previous).replace(/^-/, "−")
     : unavailable;
   const totals = `${formatCount(current)} vs ${formatCount(previous)} hotspots`;
   const scope = `${totals} over ${formatCount(comparison.matched_days)} matched IST days. ${comparison.satellites.join(" and ")} VIIRS. Days with known gaps are excluded from both seasons.${previous ? "" : " Last season’s count was zero."}`;
@@ -63,6 +63,7 @@ export function drawSeasonChart(content: HTMLElement, source: SeasonSeries[], ar
   const completed = current.monthly.filter(([month]) => month < current.coverage.complete_days_end_exclusive.slice(0, 7)).length;
   const bars = local && completed < 2;
   if (local) {
+    plot.toggleAttribute("data-early-season", bars);
     heading.textContent = bars ? "Early season compared" : "Season comparison";
     note.textContent = bars
       ? completed ? "November is the first complete month. Compare its VIIRS tree-cover hotspots across seasons."

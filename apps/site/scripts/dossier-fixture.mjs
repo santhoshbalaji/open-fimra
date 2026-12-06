@@ -200,11 +200,11 @@ export async function buildDossiers(dir, addressed = false) {
   const listing = { schema_version: 1, truncated: false, items: [{
     id: dossierIds.large, tier: "large", last_seen: "2026-04-14T09:00:00Z",
     state_name: "Demo State", district_name: "Demo District", district_lgd_code: 9999, state_lgd_code: 999,
-    location: [77.18, 22.19],
+    location: [77.18, 22.19], viirs_count: 16,
   }, {
     id: dossierIds.tracked, tier: "tracked", last_seen: "2026-04-13T09:00:00Z",
     state_name: "Demo State", district_name: "Second District", district_lgd_code: 10000, state_lgd_code: 999,
-    location: [77.21, 22.33],
+    location: [77.21, 22.33], viirs_count: 1,
   }] };
   const catalogue = {
     schema_version: 1,

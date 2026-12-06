@@ -13,18 +13,21 @@ const { id } = Astro.props;
 <div data-satellite-pass
   data-light={asset("media/illustration/earth-light.webp")}
   data-dark={asset("media/illustration/earth-dark.webp")}>
-  <IllustrativeLabel />
-  <Figure caption="Watch NOAA-20 follow an archived southbound track over India. Cross-track scans build a 3,040 km swath and reveal illustrative hotspots in hills with tree cover." source={orbitSource}>
+  <Figure class="pass-figure" caption="Watch NOAA-20 follow an archived southbound track over India. Cross-track scans build a 3,040 km swath and reveal illustrative hotspots in hills with tree cover." source={orbitSource}>
     <div class="pass-stage" id={`${id}-stage`}>
       <div data-pass-poster><ScenePicture scene="pass-hotspot" alt="A satellite above a curved scan swath and clusters of hotspots across India." /></div>
       <div data-pass-live role="img" aria-label="Animated NOAA-20 pass with a growing scan swath and hotspots that appear as the sensor passes over them." hidden></div>
     </div>
+    <IllustrativeLabel slot="before-caption" />
+    <Fragment slot="caption-actions">
+      <div class="pass-controls" data-pass-controls hidden>
+        <Button variant="primary" data-pass-play aria-controls={`${id}-stage`}>Play pass</Button>
+        <Button data-pass-stop disabled>Stop</Button>
+      </div>
+      <p class="pass-status" data-pass-status role="status"></p>
+      <slot />
+    </Fragment>
   </Figure>
-  <div class="pass-controls" data-pass-controls hidden>
-    <Button variant="primary" data-pass-play aria-controls={`${id}-stage`}>Play pass</Button>
-    <Button data-pass-stop disabled>Stop</Button>
-  </div>
-  <p class="pass-status" data-pass-status role="status"></p>
   <details data-pass-steps>
     <summary>View pass in still frames</summary>
     <SceneSteps id={`${id}-frames`} label="Satellite pass steps" steps={passSteps} source={orbitSource} />
@@ -38,6 +41,12 @@ const { id } = Astro.props;
 </script>
 
 <style>
+  [data-satellite-pass] :global(.pass-figure),
+  [data-satellite-pass] :global(.pass-figure > figcaption) { display: grid; min-inline-size: 0; align-content: start; gap: var(--space-12); }
+  [data-satellite-pass] :global(.pass-figure > figcaption) { border: 0; padding-block: 0; font-size: var(--type-control-size); }
+  @media (width >= 900px) {
+    [data-satellite-pass] :global(.pass-figure) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-24); }
+  }
   .pass-stage { position: relative; aspect-ratio: 3 / 2; background: var(--orbital-background); }
   [data-pass-live] { position: absolute; inset: 0; }
   [data-pass-live] :global(canvas) { display: block; inline-size: 100%; block-size: 100%; }

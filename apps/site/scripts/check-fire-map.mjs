@@ -312,6 +312,21 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         const safety = page.locator("[data-map-rights] summary");
         if (viewport.width === 390) {
           assert.ok((await page.locator(".map-notices").boundingBox()).height <= 48);
+          assert.ok(await page.getByText("Possible fires, not confirmed. A blank area does not mean no fire.", { exact: true }).isVisible());
+          const toolbar = await page.locator(".map-timebar").evaluate(node =>
+            [...node.querySelectorAll(":scope > :is(fieldset, button)")].map(control => control.getBoundingClientRect().toJSON()));
+          assert.ok(toolbar.slice(1).every((box, i) => box.y > toolbar[i].y || box.x - toolbar[i].right >= 7.9),
+            "Phone toolbar controls have token-sized gaps");
+          await page.waitForFunction(() => {
+            const stage = document.querySelector(".map-stage").getBoundingClientRect();
+            const sheet = document.querySelector("[data-results-sheet]").getBoundingClientRect();
+            const camera = document.querySelector("[data-map-view]").textContent.match(/([\d.]+)° N.* · z([\d.]+)/);
+            if (!camera) return false;
+            const [, lat, zoom] = camera.map(Number);
+            const mercator = value => -Math.asinh(Math.tan(value * Math.PI / 180)) / (2 * Math.PI);
+            const tip = stage.height / 2 + (mercator(8) - mercator(lat)) * 512 * 2 ** zoom;
+            return tip < sheet.top - stage.top;
+          });
           await safety.getByText("Safety and credits").click();
           assert.ok(await page.locator(".map-safety-text").isVisible());
           await safety.getByText("Safety and credits").click();
@@ -345,6 +360,13 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await feedDetails.click();
         assert.equal(await page.locator("[data-map-mode]").textContent(), "Tree-cover hotspots grouped in hexagons");
         await axe(page, `live Fire Map ${viewport.width}px ${color}`);
+        if (viewport.width >= 768) {
+          const legend = page.locator("[data-desktop-legend]");
+          await legend.getByText("Legend", { exact: true }).click();
+          assert.ok(await legend.locator("dl").evaluate(list => list.scrollHeight <= list.clientHeight + 1));
+          await capture(page, `legend-${viewport.width}-${color}`);
+          await legend.getByText("Legend", { exact: true }).click();
+        }
         await capture(page, `national-${viewport.width}-${color}`);
         const bottom = await page.locator(".map-notices").boundingBox();
         assert.ok(bottom.y + bottom.height <= viewport.height + 1, "The map notice fits in the initial viewport");
@@ -433,20 +455,39 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
         await ready(page);
         await capture(page, `detail-${viewport.width}-${color}`);
         const center = await canvas.evaluate(node => ({ x: node.clientWidth / 2, y: node.clientHeight / 2 }));
-        await canvas.hover({ position: center });
-        await page.locator(".fire-tooltip-content, .fire-tooltip .maplibregl-popup-content").waitFor();
-        await canvas.click({ position: center });
+        if (viewport.width === 390) {
+          await page.locator("button[data-hotspot='1']").click();
+        } else {
+          await canvas.hover({ position: center });
+          await page.locator(".fire-tooltip-content, .fire-tooltip .maplibregl-popup-content").waitFor();
+          await canvas.click({ position: center });
+        }
         await page.locator("[data-map-detail]").getByText("18.6 MW", { exact: true }).waitFor();
         assert.match(page.url(), /hotspot=1/);
         assert.equal(await page.locator("button[data-hotspot='1']").getAttribute("aria-pressed"), "true");
         const inspector = page.locator("[data-map-detail]");
         await inspector.getByText("Nominal (55 of 100)", { exact: true }).waitFor();
+        await inspector.getByText("22.4600° N, 78.3800° E", { exact: true }).waitFor();
+        assert.ok(await inspector.getByText(/measured in megawatts/).isVisible());
+        if (viewport.width === 390) {
+          await page.waitForFunction(() => {
+            const camera = new URLSearchParams(location.search).get("view")?.split(",").map(Number);
+            if (!camera) return false;
+            const stage = document.querySelector(".map-stage").getBoundingClientRect();
+            const detail = document.querySelector("[data-map-detail]").getBoundingClientRect();
+            const mercator = value => -Math.asinh(Math.tan(value * Math.PI / 180)) / (2 * Math.PI);
+            const y = stage.height / 2 + (mercator(22.46) - mercator(camera[1])) * 512 * 2 ** camera[2];
+            return Math.abs(y - (detail.top - stage.top) / 2) < 20;
+          });
+        }
         await inspector.getByText("Satellite detection · not confirmed", { exact: true }).waitFor();
         assert.match(await inspector.getByRole("link", { name: "Demo District, Demo State" }).getAttribute("href"), /\/places\/(?:\?place=)?demo-state-999/);
         assert.equal(await inspector.getByRole("link", { name: "Fire page" }).getAttribute("href"), "/fires/?id=" + dossierIds.tracked);
         await capture(page, `selected-${viewport.width}-${color}`);
         await inspector.getByText("Source records and measurements", { exact: true }).click();
         await page.getByText(/375 × 390 m/, { exact: false }).waitFor();
+        assert.equal(await inspector.getByText("18.6 MW", { exact: true }).textContent(),
+          await page.locator("button[data-hotspot='1'] .map-heat").textContent());
         await page.getByRole("link", { name: "Download the daily records (CSV)" }).waitFor();
         const panel = await inspector.boundingBox();
         assert.ok(panel.y + panel.height <= bottom.y + 1, "The inspector fits above the safety notice");
@@ -511,8 +552,12 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     await page.goto(mapUrl + "?window=168");
     await ready(page);
     assert.ok(await page.getByRole("radio", { name: "7 days" }).isChecked(), "Previously shared links restore the weekly window");
-    await page.getByText(/Zoom in to list hotspots from the last 7 days\. The map shows counts\./).waitFor();
+    await page.getByText(/Zoom in to list individual hotspots in this time window\. The map shows counts\./).waitFor();
     await page.getByRole("button", { name: "Load 7 days of tree-cover hotspots in view" }).waitFor();
+    const age = page.getByRole("slider", { name: "Showing hotspots from the last" });
+    await age.press("Home");
+    await age.press("ArrowRight");
+    await page.getByText(/Last 24 hours · all sources\. Zoom in to list individual hotspots in this time window/).waitFor();
 
     const [cellLat, cellLng] = cellToLatLng(latLngToCell(22.46, 78.38, 3));
     await page.goto(mapUrl + `?view=${cellLng},${cellLat},5.5`);

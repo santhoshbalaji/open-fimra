@@ -1,4 +1,5 @@
 ---
+import AsyncState from "./ui/AsyncState.astro";
 import Icon from "./ui/Icon.astro";
 import { publication } from "../lib/fire-map/config";
 ---
@@ -18,7 +19,8 @@ import { publication } from "../lib/fire-map/config";
     <input id="site-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
       aria-controls="site-search-results" autocomplete="off" spellcheck="false" placeholder="Place name or fire ID" autofocus />
     <p class="search-note" role="status"></p>
-    <ul id="site-search-results" role="listbox" aria-label="Search results" hidden></ul>
+    <AsyncState state="loading" description="Searching…" data-search-loading hidden />
+    <div id="site-search-results" role="listbox" aria-label="Search results" hidden></div>
   </dialog>
 </div>
 
@@ -30,17 +32,19 @@ import { publication } from "../lib/fire-map/config";
     const dialog = shell.querySelector("dialog")!;
     const field = dialog.querySelector("input")!;
     const close = dialog.querySelector("button")!;
-    const list = dialog.querySelector("ul")!;
-    const status = dialog.querySelector("[role=status]")!;
+    const list = dialog.querySelector<HTMLElement>("[role=listbox]")!;
+    const loading = dialog.querySelector<HTMLElement>("[data-search-loading]")!;
+    const status = dialog.querySelector(".search-note")!;
     let returnFocus: HTMLElement | null = null;
     let results: readonly PlaceSearchResult[] = [];
     let active = -1;
     let searchVersion = 0;
 
     function highlight(position: number) {
-      list.children[active]?.setAttribute("aria-selected", "false");
+      const options = list.querySelectorAll("[role=option]");
+      options[active]?.setAttribute("aria-selected", "false");
       active = position;
-      const option = list.children[active];
+      const option = options[active];
       if (!option) {
         field.removeAttribute("aria-activedescendant");
         return;
@@ -62,6 +66,7 @@ import { publication } from "../lib/fire-map/config";
       results = [];
       list.replaceChildren();
       list.hidden = true;
+      loading.hidden = true;
       field.setAttribute("aria-expanded", "false");
 
       if (!query) {
@@ -77,14 +82,23 @@ import { publication } from "../lib/fire-map/config";
         status.textContent = "Fire ID lookup is unavailable on this site.";
         return;
       }
-      status.textContent = "Searching…";
+      status.textContent = "";
+      loading.hidden = false;
       try {
         const matches = await (fire ? searchFireId(query) : index.search(query));
         if (version !== searchVersion || !dialog.open) return;
         results = matches;
         status.textContent = results.length ? "" : fire ? "No matching fire ID." : "No places found.";
+        const group = document.createElement("div");
+        group.setAttribute("role", "group");
+        const groupLabel = document.createElement("div");
+        groupLabel.id = "site-search-group";
+        groupLabel.className = "search-group-label";
+        groupLabel.textContent = fire ? "Fire pages" : "Places";
+        group.setAttribute("aria-labelledby", groupLabel.id);
+        group.append(groupLabel);
         for (const [position, result] of results.entries()) {
-          const option = document.createElement("li");
+          const option = document.createElement("div");
           option.id = `site-search-option-${position}`;
           option.setAttribute("role", "option");
           option.setAttribute("aria-selected", "false");
@@ -92,12 +106,15 @@ import { publication } from "../lib/fire-map/config";
           const detail = document.createElement("small");
           detail.textContent = result.detail;
           option.append(result.label, detail);
-          list.append(option);
+          group.append(option);
         }
+        list.append(group);
         list.hidden = !results.length;
         field.setAttribute("aria-expanded", String(!list.hidden));
       } catch {
         if (version === searchVersion && dialog.open) status.textContent = "Search is unavailable. Try again.";
+      } finally {
+        if (version === searchVersion) loading.hidden = true;
       }
     }
 
@@ -206,16 +223,18 @@ import { publication } from "../lib/fire-map/config";
   .search-heading button:hover { background: var(--role-surface-hover); }
   #site-search-query { inline-size: 100%; }
   .search-note:not(:empty) { color: var(--site-secondary); margin-block-start: var(--space-12); }
-  ul { list-style: none; margin: var(--space-8) 0 0; padding: 0; max-block-size: 14rem; overflow: auto; }
-  ul :global(li) {
+  [data-search-loading] { margin-block-start: var(--space-8); }
+  :global(.search-group-label) { padding: var(--space-4) var(--space-12); color: var(--site-secondary); font-size: var(--type-meta-size); font-weight: var(--type-ui-title-weight); }
+  #site-search-results { margin: var(--space-8) 0 0; padding: 0; max-block-size: 14rem; overflow: auto; }
+  #site-search-results :global([role=option]) {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
     min-block-size: var(--site-touch); padding: var(--space-8) var(--space-12);
     gap: var(--space-4) var(--space-12); cursor: pointer;
   }
-  ul :global(li) { overflow-wrap: anywhere; }
-  ul :global(li small) { color: var(--site-secondary); }
-  ul :global(li:hover), ul :global(li[aria-selected=true]) { background: var(--site-selected); }
-  @media (pointer: coarse) { .search-field input, .search-heading button, #site-search-query, ul :global(li) { min-block-size: var(--space-48); } }
+  #site-search-results :global([role=option]) { overflow-wrap: anywhere; }
+  #site-search-results :global([role=option] small) { color: var(--site-secondary); }
+  #site-search-results :global([role=option]:hover), #site-search-results :global([role=option][aria-selected=true]) { background: var(--site-selected); }
+  @media (pointer: coarse) { .search-field input, .search-heading button, #site-search-query, #site-search-results :global([role=option]) { min-block-size: var(--space-48); } }
   @media (pointer: coarse), (width < 1120px) { .search-field kbd { display: none; } }
   @media (width < 600px) { .search-field { justify-content: center; } .search-field > span { display: none; } }
 </style>

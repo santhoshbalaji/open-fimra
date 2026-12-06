@@ -27,3 +27,22 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON detection_footprint_context_pending TO f
 GRANT EXECUTE ON FUNCTION ref_admin.has_version(text) TO fimra_public_publisher, fimra_public_enrichment;
 GRANT EXECUTE ON FUNCTION ref_admin.assign_point(text, double precision[], double precision[])
     TO fimra_public_enrichment;
+
+-- Publish a coarse, outward-padded camera rectangle only. The actual geometry
+-- stays private and the publisher still has no SELECT grant on geom.
+CREATE OR REPLACE FUNCTION ref_admin.place_camera(version text, kind text, code integer)
+RETURNS double precision[]
+LANGUAGE sql STABLE STRICT SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT ARRAY[
+        (floor(public.ST_XMin(u.geom) * 10) - 1) / 10,
+        (floor(public.ST_YMin(u.geom) * 10) - 1) / 10,
+        (ceil(public.ST_XMax(u.geom) * 10) + 1) / 10,
+        (ceil(public.ST_YMax(u.geom) * 10) + 1) / 10
+    ]
+    FROM ref_admin.units u
+    WHERE u.source_version = version AND u.level = kind AND u.lgd_code = code
+$$;
+REVOKE ALL ON FUNCTION ref_admin.place_camera(text, text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ref_admin.place_camera(text, text, integer) TO fimra_public_publisher;

@@ -2,6 +2,7 @@
 import Brand from "./Brand.astro";
 import GlobalSearch from "./GlobalSearch.astro";
 import NonOfficialStrip from "./NonOfficialStrip.astro";
+import { shortIndependence } from "../lib/credits";
 import { pageHref, pages, primaryPages, type Page } from "../lib/pages";
 
 interface Props { current: Page; mapWorkspace?: boolean }
@@ -34,6 +35,10 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
           <span>Colour theme</span>
           <select data-theme-picker><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
         </label>
+        <div class="menu-safety">
+          <p>{shortIndependence}</p>
+          <a href="tel:112" aria-label="Emergency 112">Emergency 112</a>
+        </div>
       </div>
     </details>
   </div>
@@ -92,7 +97,9 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
     border-radius: var(--radius-md);
     box-shadow: var(--site-shadow-float);
   }
-  .menu-panel a { display: flex; }
+  .menu-panel a { display: flex; min-block-size: var(--space-48); }
+  .menu-safety { border-block-start: var(--site-rule) solid var(--site-divider); padding-block-start: var(--space-8); font-size: var(--type-meta-size); color: var(--site-secondary); }
+  .menu-safety p { margin-inline: var(--space-8); }
   .menu-agency { border-block-start: var(--site-rule) solid var(--site-divider); }
   .theme-selector { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); font-size: var(--type-control-size); }
   .theme-selector select { padding-inline: var(--space-4); max-inline-size: 100%; }

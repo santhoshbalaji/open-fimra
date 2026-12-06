@@ -53,8 +53,9 @@ const map = (!publication && mapHost) || pageHref("map");
 
     <section id="scale" class="atlas-pair home-pair" aria-label="Season and sources">
       {publication ? <PublicationPanel name="curve" loading="Loading the India fire season…" error="Couldn’t load the India fire season.">
-        <SeasonCurve title="India fire season" live href={pageHref("season")} />
-        <GlossaryNote terms={["season"]} />
+        <SeasonCurve title="India fire season" live href={pageHref("season")}>
+          <GlossaryNote terms={["season"]} />
+        </SeasonCurve>
       </PublicationPanel> : <SurfaceCard>
         <h2 class="chart-title">India fire season</h2><GlossaryNote terms={["season"]} />
         <a href={pageHref("season")}>Season details</a>
@@ -83,12 +84,12 @@ const map = (!publication && mapHost) || pageHref("map");
       <div id="product" class="atlas-stack resource-links">
         <SurfaceCard as="section">
           <h2 class="chart-title">Open data</h2>
-          <p class="chart-note">Download snapshots and archive files.</p>
+          <p class="chart-note">Download snapshots and archive files in CSV, GeoJSON or FlatGeobuf, or connect your GIS to the live OGC feed.</p>
           <a href={pageHref("data")}>Data and licences</a>
         </SurfaceCard>
         <SurfaceCard as="section">
           <h2 class="chart-title">For forest agencies</h2>
-          <p class="chart-note">Self-host monitoring and field reporting.</p>
+          <p class="chart-note">Self-host monitoring and field reporting. The agency edition is in early development.</p>
           <div class="section-line" id="roles">
             <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
             <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
@@ -113,12 +114,15 @@ const map = (!publication && mapHost) || pageHref("map");
   .read-steps li { padding-inline-start: var(--space-8); font-size: var(--type-control-size); }
   .read-steps li + li { margin-block-start: var(--space-8); }
   .read-steps li::marker { color: var(--site-accent); font-weight: var(--type-ui-title-weight); }
-  .resource-links { align-content: start; }
+  .resource-links { grid-auto-rows: 1fr; }
+  .resource-links :global(.surface-card) { display: flex; flex-direction: column; gap: var(--space-8); }
+  .resource-links :global(.surface-card) > :last-child { align-self: start; margin-block-start: auto; }
   .home-pair { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .home-pair:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
   .home-pair > :global([data-panel] > [data-panel-content]) { min-block-size: 100%; display: flex; flex-direction: column; }
   .home-pair > :global([data-panel] > [data-panel-content] > .surface-card) { flex: 1; }
   @media (width < 800px) {
+    .resource-links { grid-auto-rows: auto; }
     .home-intro, .home-pair { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
   }
 </style>

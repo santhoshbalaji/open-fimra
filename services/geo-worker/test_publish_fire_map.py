@@ -353,6 +353,9 @@ class PublicationIntegration(unittest.TestCase):
                     self.assertFalse(db.execute("""
                         SELECT has_column_privilege('ref_admin.units', 'geom', 'SELECT') AS allowed
                     """).fetchone()["allowed"])
+                    self.assertEqual(db.execute("""
+                        SELECT has_function_privilege('ref_admin.place_camera(text,text,integer)', 'EXECUTE') AS allowed
+                    """).fetchone()["allowed"], role == publisher)
                     context_privileges = db.execute("""
                         SELECT has_table_privilege('detection_footprint_context', 'SELECT') AS read_context,
                                has_table_privilege('detection_footprint_context', 'INSERT') AS write_context,
@@ -392,6 +395,11 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(empty["periods"]["season_to_date"]["map_detections"], 0)
             self.assertEqual(empty["place"]["url"], "/places/demo-state-9001/empty-demo-district-9102")
             self.assertEqual(empty["place"]["name_hi"], None)
+            west, south, east, north = empty["place"]["map_bounds"]
+            self.assertLess(west, PRIVATE_VERTEX[0])
+            self.assertLess(south, PRIVATE_VERTEX[1])
+            self.assertEqual((east, north), (78.1, 26.1))
+            self.assertEqual(state_summary["place"]["map_bounds"], [72.9, 12.9, 85.1, 27.1])
             self.assertEqual(read_json(asset(v1, "areas/search/em.json"))["places"], [empty["place"]])
             self.assert_private_boundary_absent(root / "o")
             self.assert_private_boundary_absent(root / "areas")

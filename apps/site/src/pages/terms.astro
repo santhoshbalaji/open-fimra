@@ -25,7 +25,7 @@ const sections = [
   <LegalContents {sections}>
     <AtlasSection {...sections[0]}>
       <Prose>
-        <p><strong>In an emergency in India, call <a href="tel:112">112</a>.</strong> To report a fire, contact the local forest department. Do not use the Fire Map for emergencies.</p>
+        <p><strong>In an emergency in India, call <a data-prose-link href="tel:112">112</a>.</strong> To report a fire, contact the local forest department. Do not use the Fire Map for emergencies.</p>
         <p>Satellite hotspots show possible fires. Fires can be missed and other sources of heat can appear as hotspots. Data may arrive late. Follow guidance from the responsible authorities.</p>
       </Prose>
     </AtlasSection>
@@ -40,8 +40,8 @@ const sections = [
 
     <AtlasSection {...sections[2]}>
       <Prose>
-        <p>Follow the licences and credit requirements listed on <Link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
-        <p>For questions or corrections, open a <Link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. For anything personal or private, email <Link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
+        <p>Follow the licences and credit requirements listed on <Link data-prose-link href={pageHref("data") + "#rights"}>Fire Map data</Link>. The terms of each source still apply to material from that source.</p>
+        <p>For questions or corrections, open a <Link data-prose-link href={source + "/issues"}>GitHub issue in the Open FIMRA repository</Link>. For anything personal or private, email <Link data-prose-link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>.</p>
       </Prose>
     </AtlasSection>
 

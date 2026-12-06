@@ -79,7 +79,10 @@ const width = left + cell * (1 + (days.at(-1)?.week ?? 0));
 
 <style>
   .calendar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
-  .calendar-grid :global(.calendar-days) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-4); margin-block-start: var(--space-4); }
+  @media (width >= 900px) {
+    .calendar-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), calc(7 * var(--space-32) + 6 * var(--space-4)))); }
+  }
+  .calendar-grid :global(.calendar-days) { display: grid; grid-template-columns: repeat(7, minmax(0, var(--space-32))); gap: var(--space-4); margin-block-start: var(--space-4); }
   .date-swatch, .calendar-grid :global(.calendar-day) {
     display: block; aspect-ratio: 1; border-radius: var(--radius-xs); border: var(--site-rule) solid var(--site-divider); background: var(--site-subtle);
   }

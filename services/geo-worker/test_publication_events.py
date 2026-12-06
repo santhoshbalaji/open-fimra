@@ -417,8 +417,9 @@ class EventRebuildTests(unittest.TestCase):
             row["summary"]["last_seen"] = (NOW - timedelta(days=8)).isoformat()
         _, pointer, _, _, rendered = self.rebuild(rows)
         self.assertEqual(rendered, 1)
-        self.assertEqual([item["id"] for item in read_json(self.root / pointer["events"]["listing"])["items"]],
-                         [rows[-1]["event_id"]])
+        listing = read_json(self.root / pointer["events"]["listing"])["items"]
+        self.assertEqual([item["id"] for item in listing], [rows[-1]["event_id"]])
+        self.assertEqual(listing[0]["viirs_count"], rows[-1]["summary"]["viirs_count"])
 
     def test_failed_batch_flush_leaves_no_promoted_objects(self):
         rows = self.ledger_rows()

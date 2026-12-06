@@ -44,7 +44,7 @@ const layers = [
       </div>
     </details>
     <a class="map-data-link" href={pageHref("data")}>Data and credits</a>
-    <aside class="map-independence" aria-label="Public safety notice" data-public-notice>
+    <aside class="map-independence" aria-label="Not an official government service." data-public-notice>
       <span class="map-independence-full">Not an official government service.</span>
       <span class="map-independence-short" aria-hidden="true">Not official ·</span>
       <a href="tel:112" aria-label="112">112</a>
@@ -98,7 +98,7 @@ const layers = [
           <div data-phone-legend></div>
           <details class="map-boundaries">
             <summary>About the basemap</summary>
-            <p class="map-meta">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
+            <p class="map-meta">This map shows coastlines and physical features only. It does not show international, state or district boundaries. Hotspots are selected for India on our server, so observations near borders and coasts may be missing. For India's official boundaries, see the <a data-prose-link href="https://www.surveyofindia.gov.in/">maps of the Survey of India</a>.</p>
           </details>
           <Button class="map-phone-reset" variant="quiet" data-zoom="india">Reset to India</Button>
         </section>
@@ -156,11 +156,11 @@ const layers = [
   </div>
   <div class="map-notices">
     <p data-map-notice>{fireMapNotice} {blankMapNotice}</p>
-    <span class="map-phone-independence">Not an official government service.</span>
+    <p class="map-phone-notice">Possible fires, not confirmed. A blank area does not mean no fire.</p>
     <details data-map-rights>
       <summary><span class="map-rights-label">Observation rights</span><span class="map-safety-label">Safety and credits</span></summary>
       <div class="map-float map-rights-panel">
-        <p class="map-safety-text">{fireMapNotice} {blankMapNotice}</p>
+        <p class="map-safety-text">Not an official government service. {fireMapNotice} {blankMapNotice}</p>
         <ul><li>{sentinelCreditFallback}</li></ul>
         <a href={pageHref("data") + "#rights"}>Data licences and credits</a>
       </div>

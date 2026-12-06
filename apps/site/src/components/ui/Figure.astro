@@ -1,13 +1,15 @@
 ---
 import Link from "./Link.astro";
-interface Props { caption: string; source: string; sourceHref?: string; index?: string }
-const { caption, source, sourceHref, index } = Astro.props;
+interface Props { caption: string; source: string; sourceHref?: string; index?: string; class?: string }
+const { caption, source, sourceHref, index, class: className } = Astro.props;
 ---
-<figure>
+<figure class={className}>
   <slot />
   <figcaption>
+    <slot name="before-caption" />
     <span>{index && <span class="numeric">Fig. {index} </span>}{caption}</span>
     <span>Source · {sourceHref ? <Link href={sourceHref}>{source}</Link> : source}</span>
+    <slot name="caption-actions" />
   </figcaption>
 </figure>
 

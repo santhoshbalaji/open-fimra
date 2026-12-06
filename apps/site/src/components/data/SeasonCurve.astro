@@ -31,6 +31,7 @@ const line = (counts: readonly (number | null)[]) => months.map((_, month) => {
   <div class="section-line"><h2 class="chart-title" data-curve-title>{title}</h2>{href && <a href={href}>Season details</a>}</div>
   <p class="chart-note" data-curve-note></p>
   <div data-curve-plot></div>
+  <slot />
 </SurfaceCard> : <SurfaceCard as="figure">
   <figcaption class="chart-title">{title}</figcaption>
   <p class="chart-note">Cumulative hotspots · November to June</p>

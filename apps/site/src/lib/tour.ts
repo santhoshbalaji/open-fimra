@@ -1,3 +1,15 @@
+const darkStills = document.querySelectorAll<HTMLSourceElement>("[data-tour-still] source");
+if (darkStills.length) {
+  const applyTheme = () => {
+    const theme = document.documentElement.dataset.theme;
+    for (const source of darkStills) {
+      source.media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+    }
+  };
+  applyTheme();
+  new MutationObserver(applyTheme).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+}
+
 document.querySelectorAll<HTMLElement>(".tour-figure").forEach(figure => {
   const video = figure.querySelector("video")!;
   const button = figure.querySelector("button")!;
@@ -34,7 +46,7 @@ document.querySelectorAll<HTMLElement>(".tour-figure").forEach(figure => {
       if (!requested) return;
       pause();
       video.hidden = true;
-      status.textContent = "The clip could not be played. The screenshot is available.";
+      status.textContent = "The clip could not be played.";
     }
   });
   const visibility = new IntersectionObserver(([entry]) => {

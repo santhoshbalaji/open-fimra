@@ -23,7 +23,7 @@ const { place, national } = Astro.props;
         <span class="chart-note" data-fire-when></span>
       </a></li>
     </template>
-    <p class="chart-note" data-tracked-source>{national ? "Fire pages with satellite detections in the last 7 days." : "Recent entries in the published fire catalogue."}</p>
+    <p class="chart-note" data-tracked-source hidden>{national ? "Fire pages with satellite detections in the last 7 days." : "Recent entries in the published fire catalogue."} Hotspot counts cover each fire page’s first to last detection.</p>
   </PublicationPanel>
 </SurfaceCard>
 

@@ -1,6 +1,7 @@
 import { statusPill } from "../ui/icons";
 import { eventPointerUrl, objectFilename } from "../../lib/fire-map/publication";
 import { firePageHref, firePageTitle } from "../../lib/pages";
+import { formatCount } from "../../lib/numbers";
 import { timeLabel } from "../../lib/timestamps";
 import { displayPlace, type Place } from "../../lib/portal/areas";
 import { loadPanel } from "../../lib/portal/panels";
@@ -13,7 +14,7 @@ export interface TrackedFire {
   district_name?: string;
   state_lgd_code?: number;
   district_lgd_code?: number;
-  location?: [number, number];
+  viirs_count?: number | null;
 }
 
 type Catalogue = { schema_version: number; items: TrackedFire[]; truncated: boolean };
@@ -48,6 +49,7 @@ export async function showTrackedFires(board: HTMLElement, endpoint: string, opt
     const rows = nearby.filter(item => !seasonStart || Date.parse(item.last_seen) >= Date.parse(seasonStart)).slice(0, place ? 5 : 3);
     const empty = content.querySelector<HTMLElement>("[data-tracked-empty]")!;
     empty.hidden = rows.length > 0;
+    content.querySelector<HTMLElement>("[data-tracked-source]")!.hidden = !rows.length;
     empty.querySelector("p span")!.textContent = place
       ? `No recent tracked fires in the published listing for this ${place.state_lgd_code ? "district" : "state"} this season.`
       : "No recent tracked fires in the published listing.";
@@ -59,7 +61,10 @@ export async function showTrackedFires(board: HTMLElement, endpoint: string, opt
         ? firePageTitle(displayPlace(item.district_name)) : "Fire page";
       row.querySelector("[data-fire-detail]")!.textContent =
         !place && item.state_name ? displayPlace(item.state_name) : item.id;
-      row.querySelector("[data-fire-when]")!.textContent = "Last seen " + timeLabel(item.last_seen);
+      const when = "Last seen " + timeLabel(item.last_seen);
+      const count = item.viirs_count;
+      row.querySelector("[data-fire-when]")!.textContent = typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+        ? `${formatCount(count)} ${count === 1 ? "hotspot" : "hotspots"} · ${when}` : when;
       row.querySelector("[data-fire-tier]")!.replaceWith(statusPill(item.tier === "large" ? "Large" : "Tracked"));
       return row;
     }));

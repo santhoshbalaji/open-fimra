@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const origin = "http://127.0.0.1:18305";
+const origin = process.env.FIMRA_DEMO_ORIGIN ?? "http://127.0.0.1:18305";
 const notice = "Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.";
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 
