@@ -508,6 +508,7 @@ class PublicationIntegration(unittest.TestCase):
 
             def run(cutoff):
                 return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2,
+                                            ogc_url="https://gis.example.test/published/ogc",
                                             enabled_sources={"firms": True, "noaa_nodd": False, "cdse": False,
                                                              "lsasaf": False})
 
@@ -518,7 +519,9 @@ class PublicationIntegration(unittest.TestCase):
             manifest = read_json(v1 / "manifest.json")
             for name, record in manifest["files"].items():
                 self.assertEqual(sha256(root / record["path"]), record["sha256"])
-            self.assertEqual({path.name for path in v1.iterdir()}, {"manifest.json", ".state.json", ".areas.json"})
+            self.assertEqual({path.name for path in v1.iterdir()}, {"manifest.json", ".state.json", ".areas.json", "ogc"})
+            self.assertEqual(pointer["ogc"], "ogc")
+            self.assertEqual((root / "ogc").resolve(), v1 / "ogc")
             downloads = read_json(root / pointer["downloads"])
             self.assertEqual(downloads, {name: {key: record[key] for key in ("sha256", "bytes")}
                                          for name, record in manifest["files"].items()
@@ -586,7 +589,11 @@ class PublicationIntegration(unittest.TestCase):
             with patch.object(Path, "replace", interrupted), self.assertRaises(OSError):
                 run(second_time)
             self.assertEqual(read_json(root / "latest.json"), pointer)
+            self.assertEqual((root / "ogc").resolve(), v1 / "ogc")
             v2 = run(second_time)
+            self.assertEqual((root / "ogc").resolve(), v2 / "ogc")
+            page = read_json(root / "ogc" / "collections/hotspots-24h/items.geojson")
+            self.assertIn(str(primary), {item["id"] for item in page["features"]})
             self.assertEqual([(item["op"], item["point"]["hotspot_id"], item["point"]["product"])
                               for item in changes(v2)], [("updated", str(primary), "VIIRS_NOAA20_SP")])
             poll(db, second_time, None, False)

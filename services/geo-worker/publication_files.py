@@ -40,7 +40,8 @@ def sync_tree(path):
         folder = Path(directory)
         for file in files:
             entry = folder / file
-            if entry.stat().st_nlink == 1:
+            # Aliases can point to their final location before a staged tree is promoted.
+            if not entry.is_symlink() and entry.stat().st_nlink == 1:
                 sync(entry)
         sync(folder)
 
