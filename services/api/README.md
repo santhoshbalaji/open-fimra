@@ -1541,3 +1541,58 @@ supervising officer with access to every member can confirm or reject a link.
 The incident list can filter by confirmed links. When public IDs are retired,
 the newest decision follows their published successors. Reviews are audited
 in the agency database. The importer only makes read requests to the Fire Map.
+
+## Share ground outcomes with the public Fire Map
+
+Sharing starts disabled. A root workspace administrator can enable **Public
+outcome sharing** under **Settings → Incident response**. On installations with
+more than one workspace, the workspace that enables sharing controls the
+setting and supplies the outcomes. The audit log records changes to the
+setting and each share or retraction under `public_outcome_sharing.*`.
+
+A supervising officer with access to every incident member can open a confirmed
+**Public Fire Map event** link in an incident and select an outcome and
+verification date. A burned-area band is optional when burning was confirmed.
+The officer can update or retract that outcome from the same incident. An
+installation can share one outcome per public event. Rejecting a link or
+merging an incident withdraws its outcome. Reporting for a different event
+requires a fresh selection. Turning the setting off withdraws all reports.
+Enabling it again starts with no shared outcomes.
+
+Keep the signing key outside the static directory and backups subject to the
+installation's key access controls. Generate a key with the agency API binary
+and give the printed Base64 public key and an agreed installation ID to the
+Fire Map operator over a trusted channel.
+
+```sh
+fimra public-outcomes -generate-key -key /private/outcome-signing.key
+fimra public-outcomes -issuer example-agency -key /private/outcome-signing.key \
+  -output /static/ground-outcomes.json
+```
+
+Run the second command in the agency profile with the agency database
+configuration. Serve only the generated JSON on an installation-controlled
+HTTPS URL with `Cache-Control: no-cache` so the publisher can see retractions
+as soon as a new snapshot is available. The command replaces the file atomically. Schedule it at least
+daily and run it immediately after a correction, retraction or opt-out.
+Snapshot sequences increase across exports, including across key rotations.
+Each snapshot replaces the installation's entire previous snapshot. The feed
+limits active outcomes to 4,096 and fills any spare slots with explicit
+retractions. An omitted outcome also counts as withdrawn. The payload contains
+only the public event ID, outcome code, verification date, optional area band,
+or a retraction, plus the installation ID and snapshot metadata.
+
+For planned rotation, generate a separate key and ask the Fire Map operator
+to register it alongside the old key. Export with the new key and keep the
+previous key active until the operator confirms receipt. Then revoke the old
+key in the registry and retire the private file. If a key is compromised,
+ask the operator to revoke it immediately and export with a fresh key.
+To end participation, turn off sharing, publish the withdrawal snapshot and
+ask the operator to disable the registration before taking down the URL.
+
+The versioned envelope contains the SHA-256 fingerprint of the raw Ed25519
+public key, a Base64 payload and a Base64 signature. Ed25519 signs the UTF-8
+prefix `open-fimra:agency-exchange:v1`, one zero byte and the exact payload
+bytes. The signed payload kind is `event_outcomes`. Signing aggregate extracts
+is follow-up work. A separate payload kind can use the same envelope and key
+with its own opt-in and publication rules.

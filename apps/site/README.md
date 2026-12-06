@@ -30,6 +30,12 @@ The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
 The static host's `404.html` also forwards `/fires/<event ID>` to the same lookup.
 It uses the configured publication root or `https://data.fimra.cloud/published/`.
 
+Agency ground reports are hidden by default. After wording approval, set
+`FIRE_GROUND_REPORTS=1` alongside `FIRE_DOSSIER=1` in the Public site workflow.
+For a local build use `PUBLIC_FIRE_GROUND_REPORTS=1`. The static dossier reads
+reports only for the resolved event. See the
+[publisher registration guide](../../services/geo-worker/README.md#publish-agency-ground-outcomes).
+
 Detection recurrence is off by default. To enable it after reviewing the
 published files, set the GitHub repository variable `RECURRENCE=1` and run the
 Public site workflow on `main`. For a local build use `PUBLIC_RECURRENCE=1`.
