@@ -597,7 +597,8 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       const requests = [];
       off.on("request", request => requests.push(request.url()));
       await off.goto(offSite.url + "fires/?id=" + dossierIds.large);
-      await off.getByRole("heading", { level: 1, name: new RegExp(dossierIds.large) }).waitFor();
+      await off.getByRole("heading", { level: 1, name: "Fire in Example district" }).waitFor();
+      await off.locator(".dossier-id").getByText(dossierIds.large, { exact: true }).waitFor();
       assert.equal(await off.locator(".dossier-ground").count(), 0);
       assert.ok(!requests.some(path => path.endsWith("-ground-reports.json")));
     } finally {
