@@ -15,8 +15,21 @@
 		request_body {
 			max_size 1KB
 		}
-		@fullResponse not header Range *
+		@fullResponse {
+			not header Range *
+			not path *.fgb *.pmtiles
+		}
 		encode @fullResponse gzip
+		@fullFlatGeobuf {
+			path *.fgb
+			method GET
+			not header Range *
+		}
+		encode @fullFlatGeobuf gzip {
+			match {
+				status 200
+			}
+		}
 		reverse_proxy public-api:8080 {
 			header_down -X-Content-Type-Options
 		}

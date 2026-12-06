@@ -1,0 +1,47 @@
+---
+import { eventPointerUrl, pointerUrl } from "../lib/fire-map/publication";
+import { asset } from "../lib/paths";
+
+interface Props { endpoint: string; dossier?: boolean; map?: boolean; }
+const { endpoint, dossier = false, map = false } = Astro.props;
+const local = new URL(Astro.url.pathname, "https://site.invalid");
+let pointer = "";
+let origin = "";
+try {
+  const url = (dossier ? eventPointerUrl : pointerUrl)(endpoint, local.href);
+  if (url.origin !== local.origin) origin = url.origin;
+  pointer = origin ? url.href : url.pathname + url.search;
+} catch { /* The page reports an invalid publication endpoint. */ }
+const assets = asset("fire-map/");
+---
+{origin && <link rel="preconnect" href={origin} crossorigin="anonymous" />}
+{map && <meta name="fire-map-modulepreload" content="" />}
+<script define:vars={{ pointer, dossier, map, assets }}>
+  if (pointer && (!dossier || /^IN-[0-9]{4}-[A-Z2-7]{26}$/.test(new URLSearchParams(location.search).get("id") ?? ""))) {
+    const url = new URL(pointer, location.href).href;
+    const response = fetch(url, {
+      credentials: dossier ? "omit" : "same-origin",
+      signal: AbortSignal.timeout(dossier ? 12_000 : 20_000),
+    });
+    window.fimraEarlyPointer = { url, response };
+    response.catch(() => {});
+  }
+  if (map) {
+    const preload = (href, rel, as) => {
+      const link = document.createElement("link");
+      link.rel = rel;
+      if (as) link.as = as;
+      link.crossOrigin = "anonymous";
+      link.href = href;
+      document.head.append(link);
+    };
+    const module = document.querySelector('meta[name="fire-map-modulepreload"]')?.content;
+    if (module) preload(module, "modulepreload");
+    preload(assets + "physical.json", "preload", "fetch");
+    const layers = new URLSearchParams(location.search).get("layers");
+    if (layers === null || layers.split(",").includes("hillshade")) {
+      const dark = document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      preload(assets + `etopo-${dark}.webp`, "preload", "fetch");
+    }
+  }
+</script>

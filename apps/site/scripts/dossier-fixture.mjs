@@ -181,7 +181,7 @@ export async function buildDossiers(dir) {
     });
   }
   const index = `v/${"f".repeat(64)}/events/id/`;
-  await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
+  await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index, id_split_prefixes: ["00"] } });
   await write(dir, index + "00.json", { split: true });
-  await write(dir, index + "0000.json", { ids: records });
+  await write(dir, index + "0000.json", { ids: records, weather: [dossierIds.large] });
 }

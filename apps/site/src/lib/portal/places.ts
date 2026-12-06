@@ -2,6 +2,7 @@ import { formatCount, formatMeasurement } from "../numbers";
 import { pageHref } from "../pages";
 import { stateNames } from "../place-search";
 import { snapshotLabel } from "../timestamps";
+import { pagePublication } from "../fire-map/publication";
 import { areaPath, collect, pageAreas, periods, placeHref, preparePlaceLinks, words,
   type Areas, type NationalSeason, type Period, type Place, type Summary } from "./areas";
 import { dailySeries, dateLabel, istDate, kpi, matchedDays, months, orderedSeasons,
@@ -10,9 +11,9 @@ import { element, graphic, link, table, tableFallback } from "./dom";
 
 const metric = (n: number | null) => n == null ? unavailable : formatMeasurement(n);
 
-function setCutoff(board: HTMLElement, areas: Areas) {
+function setCutoff(board: HTMLElement, cutoff: string) {
   const time = board.querySelector<HTMLTimeElement>("[data-place-time]")!;
-  time.dateTime = areas.index.as_of;
+  time.dateTime = cutoff;
   time.textContent = snapshotLabel(time.dateTime);
   time.parentElement!.hidden = false;
 }
@@ -27,12 +28,15 @@ function countCell(count: number | undefined, maximum: number) {
   return cell;
 }
 
-async function stateDirectory(content: HTMLElement, areas: Areas) {
-  const records = await collect(areas.index.states, async place => ({
-    place, periods: (await areas.summary(place).catch(() => null))?.periods,
-  }));
-  const keys = periods.map(([key]) => key);
-  const max = keys.map(key => Math.max(1, ...records.map(record => record.periods?.[key].map_detections ?? 0)));
+interface StateDirectory {
+  schema_version: number;
+  as_of: string;
+  periods: Period[];
+  rows: [Place, number, number, number][];
+}
+
+function stateDirectory(content: HTMLElement, records: { place: Place; counts: (number | undefined)[] }[]) {
+  const max = periods.map((_, i) => Math.max(1, ...records.map(record => record.counts[i] ?? 0)));
   const labels = ["State or union territory", ...periods.map(([, label]) => label)];
   const headers = labels.map(label => {
     const button = element("button", label, "directory-sort");
@@ -42,7 +46,7 @@ async function stateDirectory(content: HTMLElement, areas: Areas) {
   });
   const view = table("Tree-cover hotspot counts by state or union territory", headers, records.map(record => [
     link(record.place.name, placeHref(record.place)),
-    ...keys.map((key, i) => countCell(record.periods?.[key].map_detections, max[i])),
+    ...record.counts.map((count, i) => countCell(count, max[i])),
   ]));
   const body = view.querySelector("tbody")!;
   const rows = records.map((record, i) => ({ ...record, row: body.rows[i] }));
@@ -55,12 +59,11 @@ async function stateDirectory(content: HTMLElement, areas: Areas) {
       button.parentElement!.removeAttribute("aria-sort");
       if (i === column) button.parentElement!.setAttribute("aria-sort", ascending ? "ascending" : "descending");
     });
-    const key = keys[column - 1];
     rows.sort((a, b) => {
       const names = a.place.name.localeCompare(b.place.name, "en-IN");
-      if (!key) return ascending ? names : -names;
-      const one = a.periods?.[key].map_detections;
-      const two = b.periods?.[key].map_detections;
+      if (column === 0) return ascending ? names : -names;
+      const one = a.counts[column - 1];
+      const two = b.counts[column - 1];
       if (one == null || two == null) return Number(one == null) - Number(two == null) || names;
       return (ascending ? one - two : two - one) || names;
     });
@@ -70,7 +73,9 @@ async function stateDirectory(content: HTMLElement, areas: Areas) {
   sort(2);
   const card = element("section", "", "data-card");
   card.append(view, element("p", "Totals are counts of detections. They are affected by the size of each area, tree cover and satellite coverage.", "chart-note"));
-  if (records.some(record => !record.periods)) card.append(element("p", "Some state counts are unavailable.", "chart-note"));
+  if (records.some(record => record.counts.some(count => count === undefined))) {
+    card.append(element("p", "Some state counts are unavailable.", "chart-note"));
+  }
   content.append(card);
 }
 
@@ -241,13 +246,33 @@ export async function placeBoard(board: HTMLElement, endpoint: string) {
   if (fallbackName) board.querySelector("[data-place-heading]")!.textContent = fallbackName;
   if (!endpoint) return;
   status.textContent = "Reading published place data…";
+  const links = preparePlaceLinks();
   try {
-    const areas = await pageAreas(endpoint);
-    await preparePlaceLinks();
-    setCutoff(board, areas);
     if (!path && !legacy) {
-      await stateDirectory(content, areas);
+      const version = await pagePublication(endpoint);
+      const directory = await version.stateDirectory<StateDirectory>();
+      if (directory) {
+        if (directory.schema_version !== 1 || directory.as_of !== version.snapshot.map_as_of ||
+            directory.periods.join(",") !== periods.map(([key]) => key).join(",")) {
+          throw new Error("Unsupported state directory");
+        }
+        await links;
+        setCutoff(board, directory.as_of);
+        stateDirectory(content, directory.rows.map(([place, ...counts]) => ({ place, counts })));
+      } else {
+        const areas = await pageAreas(endpoint);
+        const records = await collect(areas.index.states, async place => {
+          const details = await areas.summary(place).catch(() => null);
+          return { place, counts: periods.map(([key]) => details?.periods[key].map_detections) };
+        });
+        await links;
+        setCutoff(board, areas.index.as_of);
+        stateDirectory(content, records);
+      }
     } else {
+      const areas = await pageAreas(endpoint);
+      await links;
+      setCutoff(board, areas.index.as_of);
       const found = await findPlace(areas, path, legacy);
       if (!found) {
         status.textContent = "This place is missing from the published directory.";

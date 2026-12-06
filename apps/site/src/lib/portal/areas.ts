@@ -32,6 +32,7 @@ export interface Summary {
   periods: Record<Period, Counts>;
   daily: [date: string, values: number[]][];
   top_areas?: Record<Period, RankedCount[]>;
+  top_districts?: Record<Period, [Place, number][]>;
 }
 type Dates = [start: string, endExclusive: string];
 interface Coverage {

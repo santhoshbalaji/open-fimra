@@ -19,6 +19,7 @@ const agencyGuide = page === "deploy" || page === "integrate";
 <html lang="en-IN">
   <head>
     <SiteHead title={page === "home" ? title : `${title} | Open FIMRA`} {description} />
+    <slot name="head" />
     {noindex && <meta name="robots" content="noindex" />}
   </head>
   <body>

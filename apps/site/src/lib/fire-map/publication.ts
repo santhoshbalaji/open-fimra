@@ -18,6 +18,8 @@ export interface Snapshot {
   rights: string;
   freshness: string;
   areas?: string;
+  state_directory?: string;
+  downloads?: string;
   recurrence?: string;
   points_24h: string;
   points_7d: string;
@@ -107,6 +109,20 @@ export function pointerUrl(setting: string, page: string): URL {
   return url;
 }
 
+export function eventPointerUrl(setting: string, page: string): URL {
+  const pointer = pointerUrl(setting, page);
+  const base = new URL(/\/(areas|events)\/latest\.json$/.test(pointer.pathname) ? "../" : ".", pointer);
+  return new URL("events/latest.json", base);
+}
+
+export function takeEarlyPointer(href: string) {
+  const host = globalThis as typeof globalThis & { fimraEarlyPointer?: { url: string; response: Promise<Response> } };
+  const early = host.fimraEarlyPointer;
+  if (early?.url !== href) return undefined;
+  delete host.fimraEarlyPointer;
+  return early.response;
+}
+
 export function openPublication(setting: string, page: string, request = fetch) {
   const pointer = pointerUrl(setting, page);
   const root = new URL(pointer.pathname.endsWith("/areas/latest.json") ? "../" : ".", pointer);
@@ -128,7 +144,10 @@ export function openPublication(setting: string, page: string, request = fetch) 
 
   return {
     async latest(revalidate = false) {
-      const snapshot = await json<Snapshot>(pointer.href, { cache: revalidate ? "no-cache" : "default" });
+      const early = !revalidate && request === fetch ? takeEarlyPointer(pointer.href) : undefined;
+      const response = await (early ?? read(pointer.href, { cache: revalidate ? "no-cache" : "default" }));
+      if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`);
+      const snapshot: Snapshot = await response.json();
       if (!snapshot.version || !Number.isFinite(Date.parse(snapshot.map_as_of)) ||
           !Number.isFinite(Date.parse(snapshot.generated_at))) throw new Error("Invalid publication pointer");
       return snapshot;
@@ -158,6 +177,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }, 1);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
+        stateDirectory<T>() {
+          const path = snapshot.state_directory;
+          if (!path) return null;
+          const href = url(path);
+          if (href !== new URL("areas/states.json", versionRoot).href) throw new Error("Invalid state directory");
+          return json<T>(href);
+        },
         async areas<T>() {
           if (!snapshot.areas) throw new Error("Areas are unavailable in this publication");
           const index = new URL(url(snapshot.areas));
@@ -194,7 +220,15 @@ export function openPublication(setting: string, page: string, request = fetch) 
           return freshness;
         },
         rights: () => rightsFile(url(snapshot.rights)),
-        manifest: () => json<Manifest>(manifestUrl),
+        async downloadInventory() {
+          if (snapshot.downloads) {
+            const href = url(snapshot.downloads);
+            if (href !== new URL("downloads.json", versionRoot).href) throw new Error("Invalid download inventory");
+            return json<Record<string, number>>(href);
+          }
+          const { files } = await json<Manifest>(manifestUrl);
+          return Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]));
+        },
         async weekCount() {
           const { readMetadata } = await import("flatgeobuf/generic");
           return (await readMetadata(url(snapshot.points_7d))).featuresCount;

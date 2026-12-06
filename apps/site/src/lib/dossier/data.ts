@@ -1,10 +1,9 @@
 import type { MultiPolygon, Polygon } from "geojson";
-import { pointerUrl } from "../fire-map/publication";
+import { dossierPublication } from "../fire-map/config";
+import { eventPointerUrl, takeEarlyPointer } from "../fire-map/publication";
 
-const source = import.meta.env.PUBLIC_FIRE_MAP_DATA_URL?.trim()
-  || import.meta.env.PUBLIC_FIMRA_PUBLISH_URL?.trim() || "https://data.fimra.cloud/published/";
-const pointer = pointerUrl(source, location.href);
-const base = new URL(/\/(areas|events)\/latest\.json$/.test(pointer.pathname) ? "../" : ".", pointer);
+const pointer = eventPointerUrl(dossierPublication, location.href);
+const base = new URL("../", pointer);
 const eventId = /^IN-[0-9]{4}-[A-Z2-7]{26}$/;
 const hash = /^[0-9a-f]{64}$/;
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -156,9 +155,11 @@ function token(id: string) {
 class ImmutableObjectUnavailable extends Error {}
 
 async function read<T>(path: string, optional = false, reload = false): Promise<T | null> {
-  const response = await fetch(new URL(path, base), {
+  const url = new URL(path, base);
+  const early = !reload && url.href === pointer.href ? takeEarlyPointer(url.href) : undefined;
+  const response = await (early ?? fetch(url, {
     credentials: "omit", cache: reload ? "reload" : "default", signal: AbortSignal.timeout(12_000),
-  }).catch(error => {
+  })).catch(error => {
     // A pruned object can return a 404 without CORS headers, which Fetch
     // reports as a network error to a cross-origin reader.
     if (!optional && error instanceof TypeError) throw new ImmutableObjectUnavailable();
@@ -173,30 +174,37 @@ async function read<T>(path: string, optional = false, reload = false): Promise<
 }
 
 async function resolve(id: string, reload = false) {
-  const pointer = await read<{ events?: { schema_version: number; id_index: string } }>("events/latest.json", true, reload);
+  const pointer = await read<{ events?: { schema_version: number; id_index: string; id_split_prefixes?: string[] } }>(
+    "events/latest.json", true, reload);
   if (!pointer?.events) throw new Error("Catalogue unavailable");
-  const { schema_version, id_index: index } = pointer.events;
+  const { schema_version, id_index: index, id_split_prefixes: splits } = pointer.events;
   if (schema_version !== 1 || !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index)) throw new Error("Invalid catalogue");
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);
     const prefix = token(id);
     let key: string | undefined;
-    for (let size = 2; size <= prefix.length; size += 2) {
-      const shard = await read<{ ids?: Record<string, string>; split?: boolean }>(index + prefix.slice(0, size) + ".json");
+    let hasWeather = false;
+    const firstSize = Array.isArray(splits) && splits.includes(prefix.slice(0, 2)) ? 4 : 2;
+    for (let size = firstSize; size <= prefix.length; size += 2) {
+      const shard = await read<{ ids?: Record<string, string>; split?: boolean; weather?: string[] }>(
+        index + prefix.slice(0, size) + ".json");
       if (shard?.split === true) continue;
       if (!shard?.ids) throw new Error("Invalid ID shard");
       key = shard.ids[id];
+      hasWeather = Array.isArray(shard.weather) && shard.weather.includes(id);
       break;
     }
     if (key === undefined) return null;
     if (!hash.test(key)) throw new Error("Invalid event object");
     const path = `v/${key}/events/${id}/`;
-    const event = await read<EventSummary | Tombstone>(path + "summary.json");
+    const summary = read<EventSummary | Tombstone>(path + "summary.json");
+    const weather = hasWeather ? read<Weather>(path + "weather.json", true).catch(() => null) : undefined;
+    const event = await summary;
     if (!event || event.id !== id || event.schema_version !== 1) throw new Error("Invalid event summary");
     if (event.kind === "event") {
       if (event.dossier?.version !== 1) delete event.dossier;
-      return { event, path, objectUrl: new URL(path, base).href };
+      return { event, path, weather, objectUrl: new URL(path, base).href };
     }
     if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
     id = event.survivor;

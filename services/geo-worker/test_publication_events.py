@@ -443,12 +443,14 @@ class EventPublicationUnitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prefix = "v/synthetic/events/id/"
-            for name, data in id_shards(entries):
+            weather_id = next(iter(entries))
+            for name, data in id_shards(entries, {weather_id}):
                 path = root / "v/synthetic/events" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
             self.assertEqual(read_json(root / prefix / "ab.json"), {"split": True})
             self.assertEqual(read_json(root / prefix / "abcd.json"), {"split": True})
+            self.assertEqual(read_json(root / prefix / f"{event_prefix(weather_id)[:6]}.json")["weather"], [weather_id])
             for event_id, key in entries.items():
                 self.assertEqual(resolve(root, {"events": {"id_index": prefix}}, event_id).parts[-4], key)
                 token = event_prefix(event_id)

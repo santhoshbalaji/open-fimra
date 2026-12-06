@@ -4,6 +4,12 @@ import { dirname, join } from "node:path";
 export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   const state = { name: "Demo State", lgd_code: "999", slug: "demo-state-999", url: "/places/demo-state-999" };
   const quiet = { name: "Quiet Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98" };
+  const otherStates = Array.from({ length: 34 }, (_, i) => {
+    const lgd_code = String(9001 + i);
+    const slug = `synthetic-territory-${lgd_code}`;
+    return { name: `Synthetic Territory ${lgd_code}`, lgd_code, slug, url: "/places/" + slug };
+  });
+  const states = [state, quiet, ...otherStates];
   const districts = ["Demo District", "Second District"].map((name, index) => {
     const code = String(9999 + index);
     const slug = name.toLowerCase().replaceAll(" ", "-") + "-" + code;
@@ -27,13 +33,25 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     season_to_date: [["10000", 219], ["9999", 193]],
   };
   const files = {
-    "areas/india/summary.json": summary({ name: "India" }, [dayCount, weekCount, 6400], stateTop),
+    "areas/india/summary.json": {
+      ...summary({ name: "India" }, [dayCount, weekCount, 6400], stateTop),
+      top_districts: Object.fromEntries(Object.entries(districtTop).map(([key, ranks]) =>
+        [key, ranks.map(([code, count]) => [districts.find(place => place.lgd_code === code), count])])),
+    },
     "areas/state/999/summary.json": summary(state, [25, 80, 412], districtTop),
     "areas/state/98/summary.json": summary(quiet, [0, 0, 0], { last_24h: [], last_7d: [], season_to_date: [] }, []),
     "areas/state/999/districts.json": { places: districts },
     "areas/state/98/districts.json": { places: [] },
     "areas/district/9999/summary.json": summary(districts[0], [19, 53, 193]),
     "areas/district/10000/summary.json": summary(districts[1], [6, 27, 219]),
+  };
+  for (const place of otherStates) {
+    files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, [0, 0, 0], undefined, []);
+    files[`areas/state/${place.lgd_code}/districts.json`] = { places: [] };
+  }
+  files["areas/states.json"] = {
+    schema_version: 1, as_of: cutoff, periods: ["last_24h", "last_7d", "season_to_date"],
+    rows: states.map(place => [place, ...(place === state ? [25, 80, 412] : [0, 0, 0])]),
   };
   const years = [2023, 2024, 2025];
   const seasons = {};
@@ -85,7 +103,7 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     schema_version: 1, as_of: cutoff, timezone: "Asia/Kolkata", current_season: 2025, archive_starts_at: "2024-02-01T00:00:00Z",
     season_series_start: "2025-11-01", season_series_end_exclusive: "2026-04-15",
     bin_columns: ["map_detections", "all_land_detections", "viirs_map_detections"],
-    india: "areas/india/summary.json", states: [state, quiet],
+    india: "areas/india/summary.json", states,
     state_summary_template: "areas/state/{lgd}/summary.json",
     district_summary_template: "areas/district/{lgd}/summary.json",
     district_registry_template: "areas/state/{lgd}/districts.json", search, seasons, rights: "rights.json",

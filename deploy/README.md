@@ -103,6 +103,12 @@ The host health script checks the private API and its database. Browser
 requests use simple GETs and single byte ranges. The CORS allowlist governs
 which sites can read responses from browser scripts. The files are public.
 
+Reload the Caddy configuration when deploying the Fire Map delivery update.
+Full FlatGeobuf GETs accept gzip. A request with `Range` receives bytes from
+the original file, and PMTiles responses always use the original encoding.
+The site can read older snapshots during the rollout. The next publisher
+cycle adds the state directory, download inventory and dossier lookup hints.
+
 ### Configure Cloudflare
 
 1. Create one public Tunnel hostname, `data.fimra.cloud`, pointing to
@@ -263,9 +269,15 @@ data=https://data.fimra.cloud/published
 curl -fsSI -H 'Origin: https://fimra.cloud' "$data/latest.json"
 weekly=$(curl -fsS -H 'Origin: https://fimra.cloud' "$data/latest.json" | \
   python3 -c 'import json, sys; print(json.load(sys.stdin)["points_7d"])')
+curl -fsS --compressed -D - -o /dev/null "$data/$weekly"
 curl -fsS -D - -o /dev/null -H 'Origin: https://fimra.cloud' -H 'Range: bytes=0-7' "$data/$weekly"
 python3 deploy/scripts/public-load.py "$data/" --clients 8
 ```
+
+On the Caddy origin, the first weekly GET should return `200` and
+`Content-Encoding: gzip`. The range GET should return `206` with
+`Content-Range: bytes 0-7/…` and use identity encoding. Check the CDN
+endpoint as well to verify its encoding and range behavior.
 
 The replay starts concurrent clients with empty local caches. Each reads
 `latest.json`, the national overview, 24-hour points and two byte ranges of

@@ -1036,16 +1036,18 @@ switching database installations or restoring a database to an earlier point.
 |---|---|
 | `latest.json` | Small pointer with relative paths, version, generated time, map cutoff and compressed map sizes. Cache lifetime is 15 seconds. |
 | `v/<version>/manifest.json` | Schema and policy versions, rights and non-official notice, file paths, lengths in bytes and SHA-256 of each public file except the manifest itself. |
+| `v/<version>/downloads.json` | Archive file paths and byte lengths for the daily and monthly download picker. The pointer exposes it as `downloads`. |
 | `v/<version>/rights.json` | Licence and attribution for derived data and each upstream dataset. Applies to the map and downloads. |
 | `v/<version>/freshness.json` | Feed status, last successful poll or archive fetch, newest observation, delay in seconds at `as_of`, known gaps and satellite details. |
 | `v/<version>/hotspots-24h.geojson` | Compact point features with ID, time, source, confidence, optional administrative names and codes, and tree-cover share. Caddy serves gzip to clients that accept it. |
-| `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Use its spatial index and HTTP byte ranges to fetch visible points as needed. |
+| `v/<version>/hotspots-7d.fgb` | Indexed FlatGeobuf with the same properties. Full responses support gzip. Use the spatial index and HTTP byte ranges to fetch visible points from the original encoding. |
 | `v/<version>/h3-r{3,4,5,6}.json` | Seven-day cell counts grouped by tree-cover class, preferred source and age. |
 | `v/<version>/daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and a `README.txt` with the safety notice, licence and source credits. Days and months start at midnight UTC. |
 | `v/<version>/changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. |
 | `areas/latest.json` | Alias of `latest.json`. Its `areas` field points to the area index in the same immutable version. |
 | `v/<version>/areas/index.json` | Area schema version, cutoff, season dates, state directory, file templates, search shard paths, season files and rights link. |
-| `v/<version>/areas/india/summary.json`, `areas/state/<lgd>/summary.json` and `areas/district/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. |
+| `v/<version>/areas/states.json` | State and union territory metadata with tree-cover hotspot counts in period order. The pointer exposes it as `state_directory`. |
+| `v/<version>/areas/india/summary.json`, `areas/state/<lgd>/summary.json` and `areas/district/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. The national summary includes the five leading districts for each period. |
 | `v/<version>/areas/state/<lgd>/districts.json` | District directory for one state. |
 | `v/<version>/areas/search/<prefix>.json` | Place search records. A large prefix can have numbered parts. |
 | `v/<version>/seasons/<start-year>/summary.json` | National monthly bins, comparison periods, source coverage and links to per-area season files. |
@@ -1618,13 +1620,17 @@ the VIIRS observation window extended by one day at either end.
 Keep one checkpoint throughout a lookup.
 
 1. Decode the base32 token after `IN-YYYY-` in the ledger ID as 16 bytes and
-   express it as lowercase hex. Read `<id_index>/<first two hex digits>.json`.
+   express it as lowercase hex. Start with the first two digits, or the
+   first four if `events.id_split_prefixes` lists the two-digit prefix.
+   Read `<id_index>/<prefix>.json`.
    If the shard has `"split":true`, append two more hex digits and read again.
 2. In the leaf shard, look up the full ID in `ids`. Read
    `v/<returned hash>/events/<id>/summary.json`. A missing entry has no public
    dossier in this checkpoint. A merged record has `kind: "merged"` and a
    `survivor` ID. Look up that ID using the same checkpoint. The index resolves
    each eligible alias directly to the final eligible survivor.
+   When the leaf's optional `weather` list includes the full ID, the dossier
+   can request `weather.json` from the same object alongside the summary.
 3. A record with `kind: "event"` has the published ledger revision and reason,
    tracking version, tier, pass status, first and last VIIRS times, VIIRS
    counts, tree-cover share, and nullable state and district names and LGD

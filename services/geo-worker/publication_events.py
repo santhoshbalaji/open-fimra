@@ -174,9 +174,13 @@ def listing(rows, cap, limit):
     return json_bytes({"schema_version": SCHEMA, "items": items, "truncated": False})
 
 
-def id_shards(entries):
+def id_shards(entries, weather=()):
     def write(prefix, rows):
-        data = json_bytes({"ids": {event_id: key for _, event_id, key in rows}})
+        shard = {"ids": {event_id: key for _, event_id, key in rows}}
+        with_weather = [event_id for event_id in shard["ids"] if event_id in weather]
+        if with_weather:
+            shard["weather"] = with_weather
+        data = json_bytes(shard)
         if len(gzip.compress(data, compresslevel=5, mtime=0)) <= SHARD_GZIP_BYTES:
             yield f"id/{prefix}.json", data
         else:
@@ -711,19 +715,26 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
             state["deferred_sequence"] = sequence
         files[".refs.json"] = json_bytes(state)
         prior_events = versions / previous / "events" if previous else None
-        if (prior_events and not objects.pending
+        if (prior_events and (prior_events / ".id-splits.json").is_file() and not objects.pending
                 and all(sha256(prior_events / name) == hashlib.sha256(data).hexdigest()
                         for name, data in files.items())):
             catalogue = previous
+            splits = read_json(prior_events / ".id-splits.json")
         else:
-            files.update(id_shards(public))
+            weather_sources = {ERA5_LAND_SOURCE["id"], GFS_SOURCE["id"]}
+            weather = {event_id for event_id, entry in current.items() if weather_sources.intersection(entry[4])}
+            shards = dict(id_shards(public, weather))
+            splits = [name[3:5] for name, data in shards.items() if len(name) == len("id/00.json")
+                      and data == json_bytes({"split": True})]
+            files.update(shards)
+            files[".id-splits.json"] = json_bytes(splits)
             catalogue = objects.add(files)
             objects.commit()
             sync(root)
     base = f"v/{catalogue}/events"
     carried = sum(event_id in public for event_id in deferred)
     return catalogue, {
-        "schema_version": SCHEMA, "id_index": f"{base}/id/", "listing": f"{base}/listing.json",
+        "schema_version": SCHEMA, "id_index": f"{base}/id/", "id_split_prefixes": splits, "listing": f"{base}/listing.json",
         "home": f"{base}/home.json",
     }, sources, sentinel_years, (len(public) - carried, len(public) + len(deferred) - carried)
 
