@@ -1,6 +1,7 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import { dossierPublication, groundReportsEnabled } from "../fire-map/config";
 import { eventPointerUrl, objectFilename, takeEarlyPointer } from "../fire-map/publication";
+import { collect } from "../portal/areas";
 import { dossierCopy } from "./copy";
 
 const pointer = eventPointerUrl(dossierPublication, location.href);
@@ -64,7 +65,7 @@ export interface Meteosat {
   rows: { observed_at: string; pixel_count: number; sum_mw: number | null; missing_frp_count: number }[];
   partial: boolean;
 }
-interface Credit {
+export interface Credit {
   id?: string;
   dataset: string;
   credit: string;
@@ -134,6 +135,21 @@ export interface EventSummary {
 }
 
 interface Tombstone { schema_version: 1; id: string; kind: "merged"; survivor: string }
+export type FireRow = Pick<EventSummary, "id" | "state_name" | "district_name" | "first_seen" | "last_seen" | "viirs_count"> & {
+  tier: "tracked" | "large";
+};
+
+interface EventPointer {
+  generated_at?: string;
+  map_as_of?: string;
+  events?: {
+    schema_version: number;
+    id_index: string;
+    id_split_prefixes?: string[];
+    directory?: string;
+    listing?: string;
+  };
+}
 
 export function validId(value: string | null): value is string {
   return value !== null && eventId.test(value);
@@ -225,15 +241,82 @@ async function lookupShard(index: string, id: string, splits?: string[], allowMi
 }
 
 async function idIndex(reload = false) {
-  const pointer = await read<{ events?: { schema_version: number; id_index: string; id_split_prefixes?: string[] } }>(
-    "events/latest.json", true, reload);
-  if (!pointer?.events) throw new Error("Catalogue unavailable");
-  const { schema_version, id_index: index, id_split_prefixes: splits } = pointer.events;
+  const snapshot = await read<EventPointer>("events/latest.json", true, reload);
+  if (!snapshot?.events) throw new Error("Catalogue unavailable");
+  const { schema_version, id_index: index, id_split_prefixes: splits, directory, listing } = snapshot.events;
   if (schema_version !== 1 ||
       (objectFilename(index) !== "id-index.json" && !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index))) {
     throw new Error("Invalid catalogue");
   }
-  return { index, splits };
+  return { index, splits, directory, listing, asOf: snapshot.map_as_of, updatedAt: snapshot.generated_at };
+}
+
+function isFireRow<T extends Partial<EventSummary>>(row: T): row is T & FireRow {
+  return (row.tier === "tracked" || row.tier === "large") && validId(row.id ?? null) &&
+    Number.isFinite(Date.parse(row.first_seen ?? "")) && Number.isFinite(Date.parse(row.last_seen ?? "")) &&
+    typeof row.viirs_count === "number" && Number.isSafeInteger(row.viirs_count) && row.viirs_count >= 0;
+}
+
+async function indexEntries(index: string, splits?: string[]) {
+  const entries = new Map<string, string>();
+  const visited = new Set<string>();
+  const addressed = objectFilename(index) === "id-index.json";
+  const prefixes = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+  const splitPrefixes = new Set(Array.isArray(splits) ? splits : []);
+  let paths = addressed ? [index] : prefixes.flatMap(prefix => splitPrefixes.has(prefix)
+    ? prefixes.map(suffix => index + prefix + suffix + ".json") : [index + prefix + ".json"]);
+  for (let depth = 0; paths.length && depth <= 16; depth++) {
+    const next = new Set<string>();
+    await collect(paths, async path => {
+      visited.add(path);
+      const shard = await read<Shard>(path, !addressed).catch(error => {
+        // A legacy split may omit empty prefixes. Some hosts omit CORS on 404.
+        if (!addressed && error instanceof TypeError) return null;
+        throw error;
+      });
+      if (!shard) return;
+      for (const [id, key] of Object.entries(shard.ids ?? {})) {
+        if (validId(id) && hash.test(key)) entries.set(id, key);
+      }
+      if (addressed && shard.prefixes) {
+        for (const child of Object.values(shard.prefixes)) {
+          if (objectFilename(child) !== "id.json") throw new Error("Invalid ID shard reference");
+          if (!visited.has(child)) next.add(child);
+        }
+      } else if (!addressed && shard.split) {
+        for (const prefix of prefixes) next.add(path.slice(0, -5) + prefix + ".json");
+      }
+    });
+    paths = [...next].filter(path => !visited.has(path));
+  }
+  return entries;
+}
+
+export async function listFires(reload = false) {
+  const { index, splits, listing, directory, asOf, updatedAt } = await idIndex(reload);
+  if (directory && objectFilename(directory) === "directory.json") {
+    const record = await read<{ schema_version: number; items: FireRow[] }>(directory);
+    if (record?.schema_version !== 1 || !Array.isArray(record.items)) throw new Error("Invalid fire directory");
+    return { items: record.items.filter(isFireRow), asOf, updatedAt };
+  }
+
+  // Existing snapshots have a short recent listing. Use it for tier hints,
+  // then read the pinned ID index to include older published large fires.
+  const [entries, recent] = await Promise.all([
+    indexEntries(index, splits),
+    listing && objectFilename(listing) === "listing.json"
+      ? read<{ items: Pick<EventSummary, "id" | "tier">[] }>(listing).catch(() => null) : null,
+  ]);
+  const ignored = new Set(recent?.items.filter(row => row.tier !== "tracked" && row.tier !== "large").map(row => row.id));
+  const records = await collect([...entries].filter(([id]) => !ignored.has(id)), ([id, key]) =>
+    read<EventSummary | Tombstone>(`v/${key}/events/${id}/summary.json`, true));
+  const cutoff = Date.parse(asOf ?? updatedAt ?? "");
+  const localDate = new Date(cutoff + 19_800_000);
+  const seasonYear = localDate.getUTCFullYear() - Number(localDate.getUTCMonth() < 10);
+  const seasonStart = Date.UTC(seasonYear, 10, 1) - 19_800_000;
+  const items = records.filter((row): row is EventSummary => row?.kind === "event").filter(isFireRow)
+    .filter(row => row.tier === "large" || !Number.isFinite(seasonStart) || Date.parse(row.last_seen) >= seasonStart);
+  return { items, asOf, updatedAt };
 }
 
 export async function publishedFireId(id: string) {
@@ -271,11 +354,11 @@ async function resolve(id: string, reload = false) {
   throw new Error("Invalid event lineage");
 }
 
-export async function findEvent(id: string) {
+export async function findEvent(id: string, reload = false) {
   try {
-    return await resolve(id);
+    return await resolve(id, reload);
   } catch (error) {
-    if (!(error instanceof ImmutableObjectUnavailable)) throw error;
+    if (reload || !(error instanceof ImmutableObjectUnavailable)) throw error;
     // A cached pointer may outlive its origin objects. Restart with a fresh
     // pointer and keep the new generation pinned throughout the lookup.
     return resolve(id, true);

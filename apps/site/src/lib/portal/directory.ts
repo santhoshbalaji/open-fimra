@@ -49,8 +49,9 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
       button.type = "button";
       return button;
     });
-    const options = { stacked: labels, rowLinks: true };
-    const view = table(state ? "Tree-cover hotspot counts by district" : "Tree-cover hotspot counts by place", headers, [], [1, 2, 3, 4], options);
+    const numeric = [1, 2, 3, 4];
+    const options = { stacked: "sortable", rowLinks: true } as const;
+    const view = table(state ? "Tree-cover hotspot counts by district" : "Tree-cover hotspot counts by place", headers, [], numeric, options);
     results.replaceChildren(view);
     const body = view.querySelector("tbody")!;
     let column = 2;
@@ -85,7 +86,7 @@ export function placesDirectory(board: HTMLElement, endpoint: string, stateSlug:
         if (one === undefined || two === undefined) return Number(one === undefined) - Number(two === undefined) || names;
         return (ascending ? one - two : two - one) || names;
       });
-      fillTableRows(body, [summary, ...rows].map(cells), [1, 2, 3, 4], options);
+      fillTableRows(body, [summary, ...rows].map(cells), numeric, options);
       body.rows[0].dataset.india = "";
       empty.hidden = rows.length > 0;
     }

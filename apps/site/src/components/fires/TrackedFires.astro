@@ -1,6 +1,5 @@
 ---
 import AsyncState from "../ui/AsyncState.astro";
-import StatusPill from "../ui/StatusPill.astro";
 import SurfaceCard from "../ui/SurfaceCard.astro";
 import PublicationPanel from "../portal/PublicationPanel.astro";
 import { pageHref } from "../../lib/pages";
@@ -20,7 +19,7 @@ const { place, national } = Astro.props;
     <template data-tracked-row>
       <li><a>
         <span><strong data-fire-heading></strong><small data-fire-detail></small></span>
-        <StatusPill label="Tracked" />
+        <span data-fire-tier></span>
         <span class="chart-note" data-fire-when></span>
       </a></li>
     </template>

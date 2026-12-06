@@ -20,4 +20,6 @@ export const pages = {
 
 export type Page = keyof typeof pages;
 export const pageHref = (page: Page) => asset(pages[page].path);
+export const firePageHref = (id: string) => pageHref("dossier") + "?" + new URLSearchParams({ id });
+export const firePageTitle = (district: string | null) => district ? `Fire in ${district} district` : "Fire";
 export const primaryPages = ["home", "map", "places", "season", "data", "methods"] as const;

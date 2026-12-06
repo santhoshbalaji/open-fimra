@@ -6,19 +6,20 @@ import { sparkPoints } from "./spark";
 
 interface Props {
   label: string;
-  value?: number;
+  value?: number | string;
   scope?: string;
+  compact?: boolean;
   trend?: readonly { period: string; count: number }[];
   trendLabel?: string;
   live?: boolean;
 }
-const { label, value, scope, trend = [], trendLabel, live } = Astro.props;
+const { label, value, scope, compact, trend = [], trendLabel, live } = Astro.props;
 const points = sparkPoints(trend.map(point => point.count));
 const last = points.at(-1);
 ---
 <SurfaceCard as="figure" class="kpi-tile">
   <figcaption class="chart-note" data-kpi-label>{label}</figcaption>
-  <p class="kpi-number" data-kpi-value>{value === undefined ? "—" : formatCount(value)}</p>
+  <p class:list={["kpi-number", compact && "compact"]} data-kpi-value>{typeof value === "number" ? formatCount(value) : value ?? "—"}</p>
   <p class="chart-note" data-kpi-scope hidden={!scope}>{scope}</p>
   {(live || last) && <svg class="trend" width="200" height="36" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true" data-empty={!last || undefined} data-kpi-trend>
     <path d="M0 32H200" class="chart-gridline" vector-effect="non-scaling-stroke" />
@@ -31,6 +32,7 @@ const last = points.at(-1);
 
 <style>
   .kpi-tile { display: flex; flex-direction: column; gap: var(--space-4); }
+  .compact { font-size: 1.25rem; }
   .trend[data-empty] { display: none; }
   .trend { display: block; width: 100%; color: var(--site-accent); margin-block-start: auto; }
 </style>

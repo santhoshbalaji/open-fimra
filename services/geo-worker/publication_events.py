@@ -194,6 +194,27 @@ def listing(rows, cap, limit):
     return json_bytes({"schema_version": SCHEMA, "items": items, "truncated": False})
 
 
+def directory_row(summary):
+    if summary["tier"] not in {"tracked", "large"}:
+        return None
+    return {key: summary.get(key) for key in (
+        "id", "tier", "state_name", "district_name", "first_seen", "last_seen", "viirs_count",
+    )}
+
+
+def directory_listing(current, versions, season_start):
+    rows = []
+    for event_id, entry in current.items():
+        if len(entry) < 8:
+            # Backfill unchanged dossiers once using the exact published revision.
+            summary = read_json(versions / entry[1] / "events" / event_id / "summary.json")
+            entry = [*entry, *([None] if len(entry) == 6 else []), directory_row(summary)]
+            current[event_id] = entry
+        if entry[7] is not None and in_page_scope(entry[7], season_start):
+            rows.append(entry[7])
+    return json_bytes({"schema_version": SCHEMA, "items": sorted(rows, key=lambda row: row["id"])})
+
+
 def prefix_rows(entries):
     prefixes = defaultdict(list)
     for event_id, key in entries.items():
@@ -591,7 +612,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                       if "lsasaf" in entry[4] or ERA5_LAND_SOURCE["id"] in entry[4])
     crop_limit = crops.event_limit if crops else None
     if prior.get("crop_limit") != crop_limit or (not crops and "watermark" not in prior):
-        wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6)
+        wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6 and entry[6])
 
     large_rows = list(db.execute(LARGE_ROWS, (season_start is not None,))) if crops else ()
     if rebuild is not None:
@@ -749,9 +770,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             })
             key = objects.add(files, links)
             # The change feed reads the sequence and object key from this entry.
-            entry = [row["sequence"], key, location, event_token(token, manifest, crops), sorted(used), sorted(years)]
-            if manifest:
-                entry.append(manifest)
+            entry = [row["sequence"], key, location, event_token(token, manifest, crops), sorted(used), sorted(years),
+                     manifest, directory_row(core)]
             cached[event_id] = entry
 
     merged = ({row["event_id"]: row["merged_into"] for row in db.execute(MERGE_TARGETS, (list(aliases),))}
@@ -855,7 +875,9 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
             policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan,
             season_start=season_start)
-        lists = {"listing": listing(recent, 128, LISTING_BYTES),
+        directory_start = event_season_start(cutoff, "season-large")
+        lists = {"directory": directory_listing(current, versions, directory_start),
+                 "listing": listing(recent, 128, LISTING_BYTES),
                  "home": listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)}
         list_paths = {name: object_path(f"{name}.json", hashlib.sha256(data).hexdigest())
                       for name, data in lists.items()}
@@ -877,7 +899,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         prior_events = versions / previous / "events" if previous else None
         prior_assets = (read_json(prior_events / ".assets.json")
                         if prior_events and (prior_events / ".assets.json").is_file() else {})
-        if (prior_assets and not objects.pending and all(prior_assets[name] == path for name, path in list_paths.items())
+        if (prior_assets and not objects.pending and all(prior_assets.get(name) == path for name, path in list_paths.items())
                 and sha256(prior_events / ".refs.json") == hashlib.sha256(refs).hexdigest()):
             catalogue = previous
             assets = prior_assets

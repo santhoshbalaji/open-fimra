@@ -2,8 +2,8 @@
 import { eventPointerUrl, pointerUrl } from "../lib/fire-map/publication";
 import { asset } from "../lib/paths";
 
-interface Props { endpoint: string; dossier?: boolean; map?: boolean; }
-const { endpoint, dossier = false, map = false } = Astro.props;
+interface Props { endpoint: string; dossier?: boolean; fireDirectory?: boolean; map?: boolean; }
+const { endpoint, dossier = false, fireDirectory = false, map = false } = Astro.props;
 const local = new URL(Astro.url.pathname, "https://site.invalid");
 let pointer = "";
 let origin = "";
@@ -16,8 +16,9 @@ const assets = asset("fire-map/");
 ---
 {origin && <link rel="preconnect" href={origin} crossorigin="anonymous" />}
 {map && <meta name="fire-map-modulepreload" content="" />}
-<script define:vars={{ pointer, dossier, map, assets }}>
-  if (pointer && (!dossier || /^IN-[0-9]{4}-[A-Z2-7]{26}$/.test(new URLSearchParams(location.search).get("id") ?? ""))) {
+<script define:vars={{ pointer, dossier, fireDirectory, map, assets }}>
+  const id = new URLSearchParams(location.search).get("id");
+  if (pointer && (!dossier || (fireDirectory && id === null) || /^IN-[0-9]{4}-[A-Z2-7]{26}$/.test(id ?? ""))) {
     const url = new URL(pointer, location.href).href;
     const response = fetch(url, {
       credentials: dossier ? "omit" : "same-origin",
