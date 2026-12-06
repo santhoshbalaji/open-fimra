@@ -4,6 +4,7 @@ import gzip
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,8 @@ from psycopg.types.json import Jsonb
 from fire_clusters import VERSION
 from publication_feed_atom import ATOM, NOTICE, PATH as ATOM_PATH
 from publication_files import read_json, sha256
-from publish_fire_map import publish
+from publication_objects import GRACE_SECONDS
+from publish_fire_map import prune, publish
 from test_publication_events import confirm_heat_site, identity, resolve, summary
 from test_publish_fire_map import MASK, NOW, POLICY, PRIVATE_TOKEN, database, insert, threshold
 
@@ -266,6 +268,11 @@ class FeedPublicationTests(unittest.TestCase):
             run(after_retention)
             latest = pointer()
             self.assertGreater(int(latest["floor"]), int(first["cursor"]))
+            self.assertTrue(all(path.exists() for path in paths))
+            now = time.time()
+            for elapsed in (GRACE_SECONDS + 1, 2 * GRACE_SECONDS + 2):
+                with patch("publish_fire_map.time.time", return_value=now + elapsed):
+                    prune(root, read_json(root / "latest.json")["version"], 2)
             self.assertTrue(all(not path.exists() for path in paths))
             self.assertFalse((root / records[0]["detail"]).exists())
             recovery = checkpoint(latest)

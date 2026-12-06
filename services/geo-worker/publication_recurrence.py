@@ -1,7 +1,6 @@
 """Publish archive detection recurrence from the Fire Map's eligible points."""
 
 import math
-import os
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
@@ -11,8 +10,8 @@ from osgeo import gdal, ogr, osr
 from pyproj import Transformer
 
 from publication_area_cache import DAY, INDIA, IST
-from publication_areas import AreaFiles, bounds, current_season
-from publication_files import digest, sha256
+from publication_areas import bounds, current_season
+from publication_files import digest
 from publication_rows import as_datetime, observations, product_satellites, utc_text
 
 SCHEMA = 1
@@ -163,17 +162,13 @@ def write_grid(path, rows):
                 layer.CreateFeature(feature)
 
 
-def write_recurrence(stage, previous_path, previous_files, reuse, work, db, revisions, days,
-                     stationary, places, **selection):
+def write_recurrence(output, stage, reuse, work, db, revisions, days, stationary, places, **selection):
     if reuse:
-        files = {name: info for name, info in previous_files.items() if name.startswith("areas/recurrence/")}
-        for name in files:
-            target = stage / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.link(previous_path / name, target)
-        return files
+        for name in output.previous_files:
+            if name.startswith("areas/recurrence/"):
+                output.reuse(name)
+        return
 
-    output = AreaFiles(stage, previous_path, previous_files)
     coverage = defaultdict(set)
     for day, spans in days.items():
         coverage[day.year].update(satellite for satellite, *_ in spans)
@@ -206,6 +201,6 @@ def write_recurrence(stage, previous_path, previous_files, reuse, work, db, revi
                 })
         if has_grid:
             path = stage / TILES
+            path.parent.mkdir(parents=True, exist_ok=True)
             write_grid(path, rows)
-            output.files[TILES] = {"bytes": path.stat().st_size, "sha256": sha256(path)}
-    return output.files
+            output.move(TILES, path)

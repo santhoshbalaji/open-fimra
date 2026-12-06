@@ -1,6 +1,6 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import { dossierPublication } from "../fire-map/config";
-import { eventPointerUrl, takeEarlyPointer } from "../fire-map/publication";
+import { eventPointerUrl, objectFilename, takeEarlyPointer } from "../fire-map/publication";
 
 const pointer = eventPointerUrl(dossierPublication, location.href);
 const base = new URL("../", pointer);
@@ -173,28 +173,52 @@ async function read<T>(path: string, optional = false, reload = false): Promise<
   return response.json();
 }
 
+interface Shard {
+  ids?: Record<string, string>;
+  weather?: string[];
+  split?: boolean;
+  prefixes?: Record<string, string>;
+}
+
+async function lookupShard(index: string, id: string, splits?: string[]) {
+  const prefix = token(id);
+  if (objectFilename(index) === "id-index.json") {
+    for (let offset = 0; offset <= prefix.length; offset += 2) {
+      const shard = await read<Shard>(index);
+      if (shard?.ids) return shard;
+      if (!shard?.prefixes) throw new Error("Invalid ID index");
+      const child = shard.prefixes[prefix.slice(offset, offset + 2)];
+      if (child === undefined) return null;
+      if (objectFilename(child) !== "id.json") throw new Error("Invalid ID shard reference");
+      index = child;
+    }
+  } else {
+    const firstSize = Array.isArray(splits) && splits.includes(prefix.slice(0, 2)) ? 4 : 2;
+    for (let size = firstSize; size <= prefix.length; size += 2) {
+      const shard = await read<Shard>(index + prefix.slice(0, size) + ".json");
+      if (shard?.split === true) continue;
+      if (shard?.ids) return shard;
+      break;
+    }
+  }
+  throw new Error("Invalid ID shard");
+}
+
 async function resolve(id: string, reload = false) {
   const pointer = await read<{ events?: { schema_version: number; id_index: string; id_split_prefixes?: string[] } }>(
     "events/latest.json", true, reload);
   if (!pointer?.events) throw new Error("Catalogue unavailable");
   const { schema_version, id_index: index, id_split_prefixes: splits } = pointer.events;
-  if (schema_version !== 1 || !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index)) throw new Error("Invalid catalogue");
+  if (schema_version !== 1 ||
+      (objectFilename(index) !== "id-index.json" && !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index))) {
+    throw new Error("Invalid catalogue");
+  }
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);
-    const prefix = token(id);
-    let key: string | undefined;
-    let hasWeather = false;
-    const firstSize = Array.isArray(splits) && splits.includes(prefix.slice(0, 2)) ? 4 : 2;
-    for (let size = firstSize; size <= prefix.length; size += 2) {
-      const shard = await read<{ ids?: Record<string, string>; split?: boolean; weather?: string[] }>(
-        index + prefix.slice(0, size) + ".json");
-      if (shard?.split === true) continue;
-      if (!shard?.ids) throw new Error("Invalid ID shard");
-      key = shard.ids[id];
-      hasWeather = Array.isArray(shard.weather) && shard.weather.includes(id);
-      break;
-    }
+    const shard = await lookupShard(index, id, splits);
+    const key = shard?.ids?.[id];
+    const hasWeather = Array.isArray(shard?.weather) && shard.weather.includes(id);
     if (key === undefined) return null;
     if (!hash.test(key)) throw new Error("Invalid event object");
     const path = `v/${key}/events/${id}/`;

@@ -71,13 +71,8 @@ def identity(number):
 
 
 def resolve(root, pointer, event_id):
-    token = event_prefix(event_id)
-    for length in range(2, 33, 2):
-        shard = read_json(root / pointer["events"]["id_index"] / f"{token[:length]}.json")
-        if "split" not in shard:
-            key = shard["ids"].get(event_id)
-            return root / "v" / key / "events" / event_id / "summary.json" if key else None
-    raise AssertionError("ID index did not end in a leaf")
+    key = events.indexed_event(root, pointer["events"]["id_index"], event_id)
+    return root / "v" / key / "events" / event_id / "summary.json" if key else None
 
 
 def event_query_fixture(db, rows, dirty=(), history=()):
@@ -592,11 +587,20 @@ class EventPublicationIntegrationTests(unittest.TestCase):
 
             def sizes(checkpoint):
                 index = root / checkpoint["events"]["id_index"]
+                shards = {index}
+                pending = [index]
+                while pending:
+                    node = read_json(pending.pop())
+                    for path in node.get("prefixes", {}).values():
+                        shard = root / path
+                        if shard not in shards:
+                            shards.add(shard)
+                            pending.append(shard)
                 parts = {
                     "pointer": [root / "events/latest.json"],
                     "home": [root / checkpoint["events"]["home"]],
                     "listing": [root / checkpoint["events"]["listing"]],
-                    "shards": list(index.glob("*.json")),
+                    "shards": list(shards),
                     "summaries": list((root / "v").glob("*/events/IN-*/summary.json")),
                     "outlines": list((root / "v").glob("*/events/IN-*/outline.geojson")),
                 }
@@ -635,7 +639,7 @@ class EventPublicationIntegrationTests(unittest.TestCase):
             self.assertEqual((root / "latest.json").read_bytes(), original)
             self.assertTrue(all(sha256(root / file) == checksum for file, checksum in original_files.items()))
             self.assertFalse((root / "events/latest.json").exists())
-            self.assertNotIn("fire_events", read_json(root / "v" / baseline / "rights.json")["datasets"])
+            self.assertNotIn("fire_events", read_json(base.asset(root / "v" / baseline, "rights.json"))["datasets"])
 
             with tempfile.TemporaryDirectory() as partial_dir:
                 partial_root = Path(partial_dir)
@@ -860,10 +864,7 @@ class EventPublicationIntegrationTests(unittest.TestCase):
                 current = pointer()["events"]
                 for name in ("listing", "home"):
                     self.assertEqual((root / current[name]).read_bytes(), (root / full_pointer[name]).read_bytes())
-                index = root / current["id_index"]
-                full_index = root / full_pointer["id_index"]
-                self.assertEqual({file.name: file.read_bytes() for file in index.glob("*.json")},
-                                 {file.name: file.read_bytes() for file in full_index.glob("*.json")})
+                self.assertEqual(current["id_index"], full_pointer["id_index"])
                 for event_id in ids:
                     selected = resolve(root, {"events": current}, event_id)
                     rebuilt = resolve(root, {"events": full_pointer}, event_id)

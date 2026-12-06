@@ -4,20 +4,25 @@ import argparse
 import fcntl
 import gzip
 import os
+import re
 import shutil
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from http.client import HTTPException
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from urllib.request import Request, urlopen
 
 import psycopg
 from psycopg.rows import dict_row
 
 from admin_assignment import admin_archive_version
 from publication_area_cache import ARCHIVE_START, refreshed_cache
-from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, place_registry, write_areas
+from publication_areas import AREA_SCHEMA, STATE_DIRECTORY, AreaFiles, place_registry, write_areas
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
@@ -30,9 +35,10 @@ from publication_formats import (
     map_layers,
     monthly,
 )
+from publication_objects import ObjectStore, Retirement, snapshot_file
 from publication_rights import MASK_SHA256, MASK_VERSION, download_readme, rights
 from publication_recurrence import (
-    INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, archive_days, recurrence_inputs,
+    INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
     stationary_roots, write_recurrence,
 )
 from publication_rows import (
@@ -52,6 +58,7 @@ SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 AGENCY_POINTS = "agency-observations.ndjson.gz"
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
+VERSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{20}")
 
 
 @contextmanager
@@ -104,12 +111,10 @@ def artifact(path, build):
     return path
 
 
-def link_downloads(stage, path, relative, files):
-    target = stage / relative
-    target.mkdir(parents=True)
+def add_downloads(store, path, relative, files):
     for name, info in read_json(path / "files.json").items():
-        os.link(path / name, target / name)
-        files[f"{relative}/{name}"] = info
+        logical = f"{relative}/{name}"
+        files[logical] = store.add(logical, info, lambda target: target.hardlink_to(path / name))
 
 
 def build_day(path, db, start, threshold, sites, mask, admin_version):
@@ -216,24 +221,44 @@ def retained_versions(root, latest, keep):
 
 def prune(root, latest, keep, crops=None):
     versions = root / "v"
-    retained = retained_versions(root, latest, keep)
+    retained = set(retained_versions(root, latest, keep))
+    retirement = Retirement(root / ".publisher", time.time())
+    snapshots = {path.name: path for path in versions.iterdir()
+                 if VERSION.fullmatch(path.name) and (path / ".state.json").is_file()}
+    expired = set(retirement.expired("versions", (name for name, path in snapshots.items() if path not in retained)))
+    survivors = [path for name, path in snapshots.items() if name not in expired]
     paths = set()
     feed_objects, event_catalogues = retained_feed(root)
-    for version in retained:
+    for version in survivors:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
         paths.update(state["months"].values())
         if "event_catalogue" in state:
             event_catalogues.add(state["event_catalogue"])
-    expired = [directory for directory in versions.iterdir()
-               if directory not in retained and (directory / ".state.json").is_file()]
-    expired.extend(path for path in expired_event_objects(versions, event_catalogues)
-                   if path.name not in feed_objects)
+    expired_events = retirement.expired("events", (
+        path.name for path in expired_event_objects(versions, event_catalogues) if path.name not in feed_objects
+    ))
+    expired.update(expired_events)
     if expired:
         with tempfile.TemporaryDirectory(prefix="stage-prune-", dir=root / ".publisher") as trash:
-            for directory in expired:
-                directory.rename(Path(trash) / directory.name)
+            for name in expired:
+                (versions / name).rename(Path(trash) / name)
             sync(versions)
+
+    def references():
+        live = set()
+        for version in survivors:
+            live.update(info["path"] for info in read_json(version / "manifest.json")["files"].values()
+                        if "path" in info)
+        for catalogue in event_catalogues:
+            folder = versions / catalogue / "events"
+            if (folder / ".assets.json").is_file():
+                live.update(read_json(folder / ".assets.json").values())
+                live.update(path for branch in read_json(folder / ".index.json").values() for path in branch[2])
+        return live
+
+    retirement.sweep_objects(root, references)
+    retirement.commit()
     for kind in ("days", "months"):
         for period in (root / ".publisher" / kind).glob("*"):
             for path in period.iterdir():
@@ -332,6 +357,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             sites=sites, mask=mask, admin_version=admin_version,
         ))
         state_data = {
+            "asset_layout": 1,
             "delivery_index": 1,
             "policy": policy,
             "admin_version": admin_version,
@@ -382,55 +408,64 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             with tempfile.TemporaryDirectory(prefix="stage-", dir=work) as temp:
                 stage = Path(temp) / "version"
                 stage.mkdir()
+                scratch = Path(temp) / "files"
+                scratch.mkdir()
+                prior_manifest = read_json(previous_path / "manifest.json") if previous else {}
+                previous_files = prior_manifest.get("files", {})
+                store = ObjectStore(root, Path(temp) / "assets",
+                                    (info["path"] for info in previous_files.values() if "path" in info))
                 files = {}
                 for stamp, path in days.items():
                     if stamp >= day_start.isoformat():
-                        link_downloads(stage, path, f"daily/{stamp}", files)
+                        add_downloads(store, path, f"daily/{stamp}", files)
                 for stamp, path in months.items():
-                    link_downloads(stage, path, f"monthly/{stamp}", files)
-                write_json(stage / "downloads.json", {name: info["bytes"] for name, info in files.items()})
-                files.update(inventory(stage, ["downloads.json"]))
+                    add_downloads(store, path, f"monthly/{stamp}", files)
+                output = AreaFiles(store, previous_path, previous_files)
+                output.put("downloads.json", None, {
+                    name: {"bytes": info["bytes"], "sha256": info["sha256"]} for name, info in files.items()
+                })
                 if retain_map:
                     for file in MAP_FILES:
-                        os.link(previous_path / file, stage / file)
-                    map_budget = read_json(previous_path / "manifest.json")["map_budget"]
+                        output.reuse(file)
+                    map_budget = prior_manifest["map_budget"]
                 else:
-                    map_budget = map_layers(stage, [path for stamp, path in days.items()
+                    map_budget = map_layers(scratch, [path for stamp, path in days.items()
                                                     if stamp >= map_start.isoformat()], data_cutoff)
+                    for file in MAP_FILES:
+                        output.move(file, scratch / file)
                 old_downloads = download_days(old_days, state["daily_start"], state["months"]) if previous else {}
                 downloads = download_days(days, state_data["daily_start"], months)
-                changes = write_changes(stage, previous, old_downloads, downloads)
-                write_json(stage / "freshness.json", feeds)
-                write_json(stage / "rights.json", snapshot_rights)
-                files.update(inventory(stage, [*MAP_FILES, "rights.json", "freshness.json", changes["file"]]))
+                changes = write_changes(scratch, previous, old_downloads, downloads)
+                output.put("freshness.json", 100_000, feeds)
+                output.put("rights.json", 100_000, snapshot_rights)
+                output.move(changes["file"], scratch / changes["file"])
                 if publish_events:
-                    if retain_map and (previous_path / AGENCY_POINTS).is_file():
-                        os.link(previous_path / AGENCY_POINTS, stage / AGENCY_POINTS)
+                    if retain_map and AGENCY_POINTS in previous_files:
+                        output.reuse(AGENCY_POINTS)
                     else:
-                        write_agency_observations(db, stage / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
-                    files.update(inventory(stage, [AGENCY_POINTS]))
-                previous_files = read_json(previous_path / "manifest.json")["files"] if previous else {}
-                files.update(write_recurrence(
-                    stage, previous_path, previous_files,
+                        write_agency_observations(db, scratch / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
+                        output.move(AGENCY_POINTS, scratch / AGENCY_POINTS)
+                write_recurrence(
+                    output, scratch,
                     state.get("recurrence_inputs") == state_data["recurrence_inputs"],
                     work, db, recurrence, archive, stationary, places, threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version,
-                ))
+                )
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
-                    prior, previous_files = {}, {}
-                area_files, area_state = write_areas(stage, previous_path, previous_files, prior, area_cache,
-                                                     places, data_cutoff, feeds)
+                    prior = {}
+                area_state = write_areas(output, prior, area_cache, places, data_cutoff, feeds)
                 write_json(stage / ".areas.json", {**area_state, "schema_version": AREA_SCHEMA})
-                files.update(area_files)
+                files.update(output.files)
                 write_json(stage / "manifest.json", {
-                    "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
+                    "asset_layout": 1, "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
                     "map_as_of": utc_text(data_cutoff), "classification": threshold,
                     "country_mask": mask_version,
                     "map_budget": map_budget, "changes": changes, "files": files, **snapshot_rights,
                 })
                 write_json(stage / ".state.json", {**state_data, "cycle": cycle, "previous_version": previous})
+                store.commit()
                 sync_tree(stage)
                 stage.rename(published)
                 sync(version_root)
@@ -438,22 +473,29 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         # Only the pointer varies at this location. The whole version is now
         # addressable even if a client reads the pointer during replacement.
         manifest = read_json(published / "manifest.json")
+        files = manifest["files"]
+        recent_days = dates((data_cutoff - 7 * DAY).date(), data_cutoff.date() + DAY)
         pointer = {
-            "version": version, "generated_at": utc_text(cutoff), "map_as_of": utc_text(data_cutoff),
-            **{key: f"v/{version}/{name}" for key, name in {
-                "manifest": "manifest.json", "freshness": "freshness.json", "rights": "rights.json",
+            "asset_layout": 1, "version": version, "generated_at": utc_text(cutoff), "map_as_of": utc_text(data_cutoff),
+            "manifest": f"v/{version}/manifest.json",
+            **{key: files[name]["path"] for key, name in {
+                "freshness": "freshness.json", "rights": "rights.json",
                 "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
                 "areas": "areas/index.json",
                 "state_directory": STATE_DIRECTORY, "downloads": "downloads.json",
                 "recurrence": RECURRENCE_INDEX,
             }.items()},
-            "h3": {str(n): f"v/{version}/h3-r{n}.json" for n in range(3, 7)},
+            "h3": {str(n): files[f"h3-r{n}.json"]["path"] for n in range(3, 7)},
+            "daily_points": {day: files[f"daily/{day}/points.csv"]["path"]
+                             for day in map(str, recent_days) if f"daily/{day}/points.csv" in files},
             "map_budget": manifest["map_budget"],
         }
+        if RECURRENCE_TILES in files:
+            pointer["recurrence_tiles"] = files[RECURRENCE_TILES]["path"]
         if event_pointer is not None:
             pointer["events"] = event_pointer
-            pointer["agency_observations"] = f"v/{version}/{AGENCY_POINTS}"
-            pointer["agency_observations_sha256"] = manifest["files"][AGENCY_POINTS]["sha256"]
+            pointer["agency_observations"] = files[AGENCY_POINTS]["path"]
+            pointer["agency_observations_sha256"] = files[AGENCY_POINTS]["sha256"]
         else:
             event_pointer_alias(root, False)
         temporary_pointer = root / ".latest.json"
@@ -496,6 +538,41 @@ def configured_sources():
     }
 
 
+def warm_targets(root, pointer):
+    targets = {pointer[key] for key in ("manifest", "freshness", "rights", "points_24h", "areas", "state_directory")}
+    targets.add(pointer["h3"]["3"])
+    targets.add(pointer.get("daily_points", {}).get(pointer["map_as_of"][:10]))
+    areas = read_json(root / pointer["areas"])
+    targets.add(areas.get("objects", {}).get(areas["india"]))
+    events = pointer.get("events", {})
+    targets.update(events.get(key) for key in ("listing", "home", "id_index"))
+    return {path for path in targets if path and (root / path).is_file() and (root / path).stat().st_size <= 4 << 20}
+
+
+def warm_publication(base, root, before, version):
+    pointer = read_json(root / "latest.json")
+    if pointer["version"] != version:
+        return
+    url = urlsplit(base)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.query or url.fragment:
+        raise ValueError("Invalid warming URL")
+    targets = warm_targets(root, pointer) - before
+
+    def warm(path):
+        request = Request(urljoin(base.rstrip("/") + "/", path), headers={"Accept-Encoding": "gzip"})
+        limit = 4 << 20
+        try:
+            with urlopen(request, timeout=2) as response:
+                return len(response.read(limit + 1)) <= limit
+        except (OSError, ValueError, HTTPException):
+            return False
+
+    if targets:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            completed = sum(pool.map(warm, targets))
+        print(f"Fire Map cache warming: {completed} of {len(targets)} ready", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("once", "watch"))
@@ -511,6 +588,7 @@ def main():
     enabled_sources = configured_sources()
     admin_source_version = os.environ.get("FIMRA_ADMIN_SOURCE_VERSION")
     publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
+    warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
 
     crop_options = None
@@ -524,6 +602,12 @@ def main():
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
         started = time.monotonic()
+        before = set()
+        if warm_url and (root / "latest.json").is_file():
+            try:
+                before = warm_targets(root, read_json(root / "latest.json"))
+            except (OSError, KeyError, ValueError):
+                pass
         try:
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
@@ -544,6 +628,12 @@ def main():
             print(f"Fire Map publish failed: {type(error).__name__}{detail}", flush=True)
             if args.mode == "once":
                 return 1
+        else:
+            if warm_url:
+                try:
+                    warm_publication(warm_url, root, before, version)
+                except (OSError, KeyError, ValueError, RuntimeError):
+                    print("Fire Map cache warming skipped", flush=True)
         if args.mode == "once":
             return 0
         time.sleep(interval - time.time() % interval)

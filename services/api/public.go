@@ -9,12 +9,23 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var publicationObject = regexp.MustCompile(`^o/([0-9a-f]{2})/([0-9a-f]{64})-([A-Za-z0-9][A-Za-z0-9._-]*)$`)
+
+func publicationObjectName(name string) string {
+	parts := publicationObject.FindStringSubmatch(name)
+	if len(parts) == 0 || !strings.HasPrefix(parts[2], parts[1]) {
+		return ""
+	}
+	return parts[3]
+}
 
 func checkPublicDatabase(ctx context.Context, db rowQuerier) error {
 	var hasWorkspaces bool
@@ -47,10 +58,21 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		}
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
 		name := chi.URLParam(r, "*")
 		if name == "." || !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
 			http.NotFound(w, r)
 			return
+		}
+		filename := path.Base(name)
+		object := publicationObjectName(name)
+		if strings.HasPrefix(name, "o/") {
+			if object == "" {
+				http.NotFound(w, r)
+				return
+			}
+			filename = object
 		}
 		// Serve regular files only. OpenRoot also confines symlinks to the
 		// publication directory.
@@ -59,7 +81,6 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		if !allowed["*"] {
 			h.Add("Vary", "Origin")
@@ -67,7 +88,6 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		origin := r.Header.Get("Origin")
 		allow := origin != "" && (allowed["*"] || allowed[origin])
 		if r.Method == http.MethodOptions {
-			h.Set("Cache-Control", "no-store")
 			method := r.Header.Get("Access-Control-Request-Method")
 			if !allow || (method != http.MethodGet && method != http.MethodHead) {
 				w.WriteHeader(http.StatusForbidden)
@@ -101,7 +121,7 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 		modified := info.ModTime()
 		etag := fmt.Sprintf(`"%x-%x"`, modified.UnixNano(), info.Size())
 		switch {
-		case strings.HasPrefix(name, "v/") && strings.Contains(name[2:], "/"):
+		case object != "" || strings.HasPrefix(name, "v/") && strings.Contains(name[2:], "/"):
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		case path.Base(name) == "latest.json":
 			digest := sha256.New()
@@ -130,11 +150,14 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 			h.Set("Content-Type", "application/geo+json")
 		case ".parquet", ".geoparquet":
 			h.Set("Content-Type", "application/vnd.apache.parquet")
+			if object != "" {
+				h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+			}
 		case ".fgb", ".pmtiles":
 			h.Set("Content-Type", "application/octet-stream")
 		case ".gz":
 			h.Set("Content-Type", "application/gzip")
 		}
-		http.ServeContent(w, r, path.Base(name), modified, file)
+		http.ServeContent(w, r, filename, modified, file)
 	}
 }

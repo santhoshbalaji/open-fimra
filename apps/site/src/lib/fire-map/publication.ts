@@ -11,6 +11,7 @@ export const ageHours = [0, 6, 24, 72] as const;
 export const initialDataBytes = 60_000;
 
 export interface Snapshot {
+  asset_layout?: 1;
   version: string;
   generated_at: string;
   map_as_of: string;
@@ -21,6 +22,8 @@ export interface Snapshot {
   state_directory?: string;
   downloads?: string;
   recurrence?: string;
+  recurrence_tiles?: string;
+  daily_points?: Record<string, string>;
   points_24h: string;
   points_7d: string;
   h3: Record<number, string>;
@@ -67,6 +70,7 @@ interface Rights {
   upstream: { id: string; dataset?: string; credit: string; terms: string; url: string }[];
 }
 interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
+interface AreaFiles { objects?: Record<string, string>; file_indexes?: Record<string, string> }
 interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
 export type TerrainLayer = "terrain" | "tree";
 export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
@@ -123,6 +127,11 @@ export function takeEarlyPointer(href: string) {
   return early.response;
 }
 
+export function objectFilename(path: string) {
+  const match = /^o\/([0-9a-f]{2})\/([0-9a-f]{64})-([a-zA-Z0-9][a-zA-Z0-9._-]*)$/.exec(path);
+  return match?.[2].startsWith(match[1]) ? match[3] : undefined;
+}
+
 export function openPublication(setting: string, page: string, request = fetch) {
   const pointer = pointerUrl(setting, page);
   const root = new URL(pointer.pathname.endsWith("/areas/latest.json") ? "../" : ".", pointer);
@@ -155,9 +164,40 @@ export function openPublication(setting: string, page: string, request = fetch) 
     version(snapshot: Snapshot) {
       const manifestUrl = url(snapshot.manifest);
       const versionRoot = new URL(".", manifestUrl);
+      const addressed = snapshot.asset_layout === 1;
+      function versionUrl(path: string) {
+        const target = new URL(path, versionRoot);
+        if (!target.href.startsWith(versionRoot.href)) throw new Error("File is outside the current version");
+        return target.href;
+      }
+      function asset(path: string | undefined, name: string) {
+        if (!addressed) {
+          const href = path && url(path);
+          if (href !== versionUrl(name)) throw new Error("File is outside the current version");
+          return href;
+        }
+        if (!path || objectFilename(path) !== name.split("/").at(-1)) throw new Error("Invalid publication object");
+        return url(path);
+      }
+      const readAreaIndex = memoize((href: string) => json<AreaFiles>(href));
+      const readFileIndex = memoize((href: string) => json<Record<string, string>>(href));
+      async function areaHref(path: string, index: AreaFiles) {
+        if (!addressed) return versionUrl(path);
+        if (Object.hasOwn(index.objects ?? {}, path)) return asset(index.objects![path], path);
+        const [, kind, code, district] = path.split("/");
+        const group = kind === "district" && code ? "district-" + code.slice(0, 2)
+          : kind === "recurrence" && code === "district" && district ? "recurrence-" + district.split(".")[0].slice(0, 2)
+          : kind;
+        const fileIndex = index.file_indexes?.[group];
+        if (!fileIndex || !objectFilename(fileIndex)) throw new Error("Invalid area file");
+        const paths = await readFileIndex(url(fileIndex));
+        return asset(paths[path], path);
+      }
+      const dayUrl = (day: string) => addressed ? asset(snapshot.daily_points?.[day], "points.csv")
+        : versionUrl(`daily/${day}/points.csv`);
       const rightsFile = memoize((href: string) => json<Rights>(href));
       const dayFiles = memoize(async (day: string) => {
-        const response = await read(new URL(`daily/${day}/points.csv`, versionRoot).href);
+        const response = await read(dayUrl(day));
         return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
       }, 8);
       const readRecurrence = memoize(async (href: string) => {
@@ -168,10 +208,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
         }
         return {
           index,
-          tiles: index.tiles ? new URL(index.tiles, versionRoot).href : null,
-          district: (code: string) => {
+          tiles: index.tiles ? (addressed ? asset(snapshot.recurrence_tiles, index.tiles) : versionUrl(index.tiles)) : null,
+          district: async (code: string) => {
             if (!/^\d+$/.test(code)) throw new Error("Invalid district LGD code");
-            return json<RecurrenceTotals>(new URL(`areas/recurrence/district/${code}.json`, versionRoot).href);
+            const name = `areas/recurrence/district/${code}.json`;
+            const href = addressed ? await areaHref(name, await readAreaIndex(asset(snapshot.areas, "areas/index.json")))
+              : versionUrl(name);
+            return json<RecurrenceTotals>(href);
           },
         };
       }, 1);
@@ -180,22 +223,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
         stateDirectory<T>() {
           const path = snapshot.state_directory;
           if (!path) return null;
-          const href = url(path);
-          if (href !== new URL("areas/states.json", versionRoot).href) throw new Error("Invalid state directory");
-          return json<T>(href);
+          return json<T>(asset(path, "areas/states.json"));
         },
         async areas<T>() {
           if (!snapshot.areas) throw new Error("Areas are unavailable in this publication");
-          const index = new URL(url(snapshot.areas));
-          if (index.href !== new URL("areas/index.json", versionRoot).href) {
-            throw new Error("Area index is outside the current version");
-          }
-          const href = (path: string) => {
-            const target = new URL(path, versionRoot);
-            if (!target.href.startsWith(versionRoot.href)) throw new Error("Area file is outside the current version");
-            return target.href;
-          };
-          return { index: await json<T>(index.href), href, read: <R>(path: string) => json<R>(href(path)) };
+          const index = await readAreaIndex(asset(snapshot.areas, "areas/index.json"));
+          const href = (path: string) => areaHref(path, index);
+          return { index: index as T, href, read: async <R>(path: string) => json<R>(await href(path)) };
         },
         async terrain(): Promise<TerrainUrls> {
           const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });
@@ -209,10 +243,8 @@ export function openPublication(setting: string, page: string, request = fetch) 
         },
         async recurrence() {
           const path = snapshot.recurrence;
-          if (!path || url(path) !== new URL("areas/recurrence/index.json", versionRoot).href) {
-            throw new Error("Detection recurrence is unavailable in this publication");
-          }
-          return readRecurrence(url(path));
+          if (!path) throw new Error("Detection recurrence is unavailable in this publication");
+          return readRecurrence(asset(path, "areas/recurrence/index.json"));
         },
         async freshness() {
           const freshness = await json<Freshness>(url(snapshot.freshness));
@@ -220,14 +252,14 @@ export function openPublication(setting: string, page: string, request = fetch) 
           return freshness;
         },
         rights: () => rightsFile(url(snapshot.rights)),
-        async downloadInventory() {
+        async downloadInventory(): Promise<Record<string, { bytes: number; sha256?: string }>> {
           if (snapshot.downloads) {
-            const href = url(snapshot.downloads);
-            if (href !== new URL("downloads.json", versionRoot).href) throw new Error("Invalid download inventory");
-            return json<Record<string, number>>(href);
+            const href = asset(snapshot.downloads, "downloads.json");
+            if (addressed) return json<Manifest["files"]>(href);
+            const files = await json<Record<string, number>>(href);
+            return Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, { bytes }]));
           }
-          const { files } = await json<Manifest>(manifestUrl);
-          return Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]));
+          return (await json<Manifest>(manifestUrl)).files;
         },
         async weekCount() {
           const { readMetadata } = await import("flatgeobuf/generic");
@@ -236,11 +268,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
         async weekFile() {
           return new Uint8Array(await (await read(url(snapshot.points_7d))).arrayBuffer());
         },
-        download(path: string) {
+        download(path: string, sha256?: string) {
           if (!/^(daily\/\d{4}-\d{2}-\d{2}|monthly\/\d{4}-\d{2})\/(points\.(csv|geoparquet)|aggregates\.(csv|parquet)|README\.txt)$/.test(path)) {
             throw new Error("Invalid download path");
           }
-          return new URL(path, versionRoot).href;
+          if (!addressed) return versionUrl(path);
+          if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("Invalid download checksum");
+          return url(`o/${sha256.slice(0, 2)}/${sha256}-${path.split("/").at(-1)}`);
         },
         cells: memoize(async (resolution: number) => {
           const { rows, columns } = await json<CellFile>(url(snapshot.h3[resolution]));
@@ -278,7 +312,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
           const record = (await dayFiles(day)).get(point.hotspot_id);
           if (!record) throw new Error("Observation is absent from the daily file");
           return { record, linked: JSON.parse(record.source_records ?? "[]") as SourceRecord[],
-            download: new URL(`daily/${day}/points.csv`, versionRoot).href };
+            download: dayUrl(day) };
         },
       };
     },

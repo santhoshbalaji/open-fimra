@@ -50,13 +50,48 @@ test("resolves the area alias and pins all area files to the same version", asyn
   const files = await source.version(await source.latest()).areas();
   assert.deepEqual(files.index, { schema_version: 1 });
   await files.read("areas/india/summary.json");
-  assert.throws(() => files.href("../second/areas/index.json"), /outside the current version/);
+  await assert.rejects(files.href("../second/areas/index.json"), /outside the current version/);
   await assert.rejects(source.version({ ...latest, areas: "v/second/areas/index.json" }).areas(), /outside the current version/);
   assert.deepEqual(calls, [
     "https://site.test/published/areas/latest.json",
     "https://site.test/published/v/first/areas/index.json",
     "https://site.test/published/v/first/areas/india/summary.json",
   ]);
+});
+
+test("resolves addressed area groups, recurrence and archive files without fetching the manifest", async () => {
+  const object = (name, letter = "a") => `o/${letter.repeat(2)}/${letter.repeat(64)}-${name}`;
+  const district = "areas/district/9999/summary.json";
+  const national = "areas/india/summary.json";
+  const recurrence = "areas/recurrence/district/9999.json";
+  const download = "daily/2026-04-14/points.csv";
+  const pointer = { ...snapshot, asset_layout: 1, areas: object("index.json"), downloads: object("downloads.json"),
+    recurrence: object("index.json", "b"), recurrence_tiles: object("grid.pmtiles") };
+  const replies = {
+    [pointer.areas]: { objects: { [national]: object("summary.json") }, file_indexes: {
+      "district-99": object("district-99.json"), "recurrence-99": object("recurrence-99.json"),
+    } },
+    [object("district-99.json")]: { [district]: object("summary.json", "b") },
+    [object("recurrence-99.json")]: { [recurrence]: object("9999.json") },
+    [object("9999.json")]: { years: 2, seasons: 1 },
+    [pointer.recurrence]: { schema_version: 1, tiles: "areas/recurrence/grid.pmtiles" },
+    [pointer.downloads]: { [download]: { bytes: 200, sha256: "a".repeat(64) } },
+  };
+  const root = "https://data.test/files/";
+  const source = openPublication(root, page, async url => {
+    const path = url.slice(root.length);
+    assert.ok(Object.hasOwn(replies, path), url);
+    return Response.json(replies[path]);
+  });
+  const version = source.version(pointer);
+  const areas = await version.areas();
+  assert.equal(await areas.href(national), root + object("summary.json"));
+  assert.equal(await areas.href(district), root + object("summary.json", "b"));
+  const archive = await version.recurrence();
+  assert.equal(archive.tiles, root + object("grid.pmtiles"));
+  assert.deepEqual(await archive.district("9999"), { years: 2, seasons: 1 });
+  assert.equal(version.download(download, (await version.downloadInventory())[download].sha256), root + object("points.csv"));
+  assert.throws(() => version.download(download, "../wrong"));
 });
 
 test("retries failed immutable reads and caches successful results by version", async () => {

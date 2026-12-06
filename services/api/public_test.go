@@ -48,13 +48,15 @@ func TestPublicConfig(t *testing.T) {
 
 func TestPublishedFiles(t *testing.T) {
 	dir := t.TempDir()
+	object := "o/aa/" + strings.Repeat("a", 64) + "-hotspots-7d.fgb"
+	mismatched := "o/bb/" + strings.Repeat("a", 64) + "-hotspots-7d.fgb"
 	if err := os.WriteFile(filepath.Join(dir, "hotspots.geojson"), []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"v/version/hotspots-7d.fgb", "v/version/.state.json", ".publisher/temporary", "latest.json",
 		"v/hash/events/.refs.json", "v/hash/events/fixture/outline.geojson",
 		"v/feed/events/changes/latest.json", "v/feed/events/changes/summary.atom",
-		"v/feed/events/changes/.feed-state.json"} {
+		"v/feed/events/changes/.feed-state.json", object, mismatched, "o/aa/.refs.json", "o/aa/private.sqlite3"} {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
@@ -142,6 +144,9 @@ func TestPublishedFiles(t *testing.T) {
 	request(http.MethodGet, "/published/v/version/.state.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/v/hash/events/.refs.json", client, nil, http.StatusNotFound)
 	request(http.MethodGet, "/published/.publisher/temporary", client, nil, http.StatusNotFound)
+	for _, name := range []string{mismatched, "o/aa/.refs.json", "o/aa/private.sqlite3", "o/aa/%2erefs.json"} {
+		request(http.MethodGet, "/published/"+name, client, nil, http.StatusNotFound)
+	}
 	request(http.MethodGet, "/published/events/changes/.feed-state.json", client, nil, http.StatusNotFound)
 	feed := request(http.MethodGet, "/published/events/changes/latest.json", client, nil, http.StatusOK)
 	if feed.Header().Get("ETag") == "" || !strings.Contains(feed.Header().Get("Cache-Control"), "max-age=60") {
@@ -204,6 +209,12 @@ func TestPublishedFiles(t *testing.T) {
 	if flat.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" ||
 		flat.Header().Get("Content-Type") != "application/octet-stream" || flat.Header().Get("ETag") != fileTag || flat.Body.String() != "{}" {
 		t.Fatalf("unexpected immutable range response: %v %q", flat.Header(), flat.Body)
+	}
+	addressed := request(http.MethodGet, "/published/"+object, client, map[string]string{"Range": "bytes=0-1"}, http.StatusPartialContent)
+	if addressed.Header().Get("Cache-Control") != flat.Header().Get("Cache-Control") ||
+		addressed.Header().Get("Content-Type") != flat.Header().Get("Content-Type") ||
+		addressed.Header().Get("Content-Range") != "bytes 0-1/3" || addressed.Body.String() != "{}" {
+		t.Fatalf("unexpected content-addressed range response: %v %q", addressed.Header(), addressed.Body)
 	}
 
 	for _, url := range []string{"/healthz", "/api/v1/me", "/ogc/workspaces/demo"} {

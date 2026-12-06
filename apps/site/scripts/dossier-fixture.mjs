@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { writeObject } from "./object-fixture.mjs";
 
 export const dossierIds = {
   sighting: "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -47,7 +48,7 @@ async function opticalFixture(dir, path, dates, geometry) {
   return "imagery/" + await asset(JSON.stringify(manifest), ".json");
 }
 
-export async function buildDossiers(dir) {
+export async function buildDossiers(dir, addressed = false) {
   const days = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
   const date = day => `2026-11-${String(day).padStart(2, "0")}T08:23:00Z`;
   const outline = offset => ({ type: "Polygon", coordinates: [[
@@ -179,6 +180,14 @@ export async function buildDossiers(dir) {
       temperature_max_c: 34, rain_24h_mm: 0, rain_72h_mm: 1.5,
       rain_end_at: date(10),
     });
+  }
+  if (addressed) {
+    const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
+    const leaf = await put("id.json", { ids: records, weather: [dossierIds.large] });
+    const branch = await put("id.json", { prefixes: { "00": leaf } });
+    const index = await put("id-index.json", { prefixes: { "00": branch } });
+    await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index } });
+    return;
   }
   const index = `v/${"f".repeat(64)}/events/id/`;
   await write(dir, "events/latest.json", { events: { schema_version: 1, id_index: index, id_split_prefixes: ["00"] } });
