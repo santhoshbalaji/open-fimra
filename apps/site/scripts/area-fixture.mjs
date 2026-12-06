@@ -2,8 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export async function buildAreas(maps, cutoff, dayCount, weekCount) {
-  const state = { name: "Demo State", lgd_code: "999", slug: "demo-state-999", url: "/places/demo-state-999" };
-  const quiet = { name: "Quiet Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98" };
+  const state = { name: "Demo State", lgd_code: "999", slug: "demo-state-999", url: "/places/demo-state-999",
+    map_bounds: [76, 21, 79, 24] };
+  const quiet = { name: "Quiet And Still Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98" };
   const otherStates = Array.from({ length: 34 }, (_, i) => {
     const lgd_code = String(9001 + i);
     const slug = `synthetic-territory-${lgd_code}`;
@@ -18,7 +19,7 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   const nights = [8, 7, 3, 0, 22, 45, 10, 5, 5, 2, 0, 15];
   const daily = nights.map((count, i) => [`2026-04-${String(i + 3).padStart(2, "0")}`, [count, count * 2, count]]);
   const power = {
-    viirs: { observations: 35, with_frp: 32, min_mw: 3.2, max_mw: 43.1 },
+    viirs: { observations: 35, with_frp: 32, min_mw: 3.2, max_mw: 43.1, median_mw: 12.5 },
     slstr: { observations: 11, with_frp: 0, min_mw: null, max_mw: null },
   };
   const periods = (day, week, season) => Object.fromEntries(

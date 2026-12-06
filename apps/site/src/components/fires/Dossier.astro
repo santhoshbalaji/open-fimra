@@ -15,8 +15,8 @@ const tiles = [
 ];
 ---
 <div data-dossier hidden>
-  <PageHeader title="Fire" crumbs={[{ label: "Fire pages", href: pageHref("dossier") }]}>
-    <div slot="eyebrow" class="dossier-badges" data-dossier-header hidden>
+  <PageHeader title="Fire" dynamicTitle crumbs={[{ label: "Fire pages", href: pageHref("dossier") }]}>
+    <div slot="status" class="dossier-badges" data-dossier-header hidden>
       <span data-fire-tier></span>
       <StatusPill label="Satellite detections · not confirmed on the ground" />
     </div>

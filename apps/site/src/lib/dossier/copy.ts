@@ -1,3 +1,5 @@
+import { firePageTitle } from "../pages";
+
 // Dossier text is kept together for wording review and translation.
 export const dossierCopy = {
   description: "Satellite observations, pass history and setting for a mapped event in India.",
@@ -5,7 +7,7 @@ export const dossierCopy = {
   missing: "No public fire page is available for this ID. We publish pages for current-season fires and large fires from any season. Detections still appear on the map and in place and season totals.",
   unavailable: "The dossier could not load. Try again in a moment.",
   merged: "The record you requested was merged into this one.",
-  title: (district: string | null) => district ? `Fire in ${district} district` : "Fire",
+  title: firePageTitle,
   heatTitle: (district: string | null) => district ? `Persistent heat in ${district} district` : "Persistent heat",
   districtUnknown: "District unavailable",
   lgdCode: "LGD code",

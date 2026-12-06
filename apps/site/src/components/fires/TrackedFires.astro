@@ -1,0 +1,43 @@
+---
+import AsyncState from "../ui/AsyncState.astro";
+import SurfaceCard from "../ui/SurfaceCard.astro";
+import PublicationPanel from "../portal/PublicationPanel.astro";
+import { pageHref } from "../../lib/pages";
+
+interface Props { place?: string; national?: boolean }
+const { place, national } = Astro.props;
+---
+<SurfaceCard as="section" class="tracked-fires">
+  <div class="section-line">
+    <h2 class="chart-title" data-tracked-title>{place ? `Fires being tracked in ${place}` : "Fires being tracked"}</h2>
+    <a href={pageHref("dossier")}>All fire pages</a>
+  </div>
+  <p class="chart-note">A tracked fire groups nearby hotspots across satellite passes so we can follow a possible fire over time. Large fire pages stay published after the season.</p>
+  <PublicationPanel name="tracked" loading="Loading fire pages…" error="Couldn’t load the published fire pages.">
+    <ul data-tracked-list></ul>
+    <AsyncState state="empty" description="No recent tracked fires in the published listing." data-tracked-empty hidden />
+    <template data-tracked-row>
+      <li><a>
+        <span><strong data-fire-heading></strong><small data-fire-detail></small></span>
+        <span data-fire-tier></span>
+        <span class="chart-note" data-fire-when></span>
+      </a></li>
+    </template>
+    <p class="chart-note" data-tracked-source>{national ? "Fire pages with satellite detections in the last 7 days." : "Recent entries in the published fire catalogue."}</p>
+  </PublicationPanel>
+</SurfaceCard>
+
+<style>
+  ul { padding: 0; margin: var(--space-8) 0; list-style: none; }
+  li { border-block-end: var(--site-rule) solid var(--site-divider); }
+  li a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4) var(--space-12); width: 100%; padding-block: var(--space-8); text-decoration: none; }
+  li a:hover strong, li a:focus-visible strong { text-decoration: underline; }
+  li a > span { justify-self: start; }
+  small { display: block; color: var(--site-secondary); font-size: var(--type-meta-size); overflow-wrap: anywhere; }
+  [data-fire-when] { grid-column: 1 / -1; }
+  [data-tracked-source] { margin-block-start: var(--space-8); }
+  @media (width >= 800px) {
+    .tracked-fires:not(:global(.home-pair) *) li a { grid-template-columns: minmax(0, 1fr) 7rem minmax(0, 1fr); }
+    .tracked-fires:not(:global(.home-pair) *) [data-fire-when] { grid-column: auto; justify-self: end; }
+  }
+</style>

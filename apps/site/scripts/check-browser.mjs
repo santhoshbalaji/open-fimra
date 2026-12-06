@@ -428,7 +428,7 @@ async function checkSearch(page) {
   await page.keyboard.press("Enter");
   await page.waitForURL(url + "places/?state=Kerala");
   await page.getByRole("heading", { name: "Kerala", level: 1 }).waitFor();
-  await page.getByText("Published place data is unavailable.", { exact: true }).waitFor();
+  await page.locator("[data-place-detail]").getByText("Published place data is unavailable.", { exact: true }).waitFor();
 }
 
 async function checkReferencePages(portalUrl, pointer) {
@@ -524,8 +524,8 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
   await checkReferencePages(portalUrl, pointer);
   const points = await fetch(dataUrl + pointer.points_24h).then(response => response.json());
   const expected = {
-    home: "Where activity is highest", places: "Tree-cover hotspot counts by state or union territory",
-    state: "Leading districts", district: "Daily activity calendar", season: "Monthly VIIRS hotspot counts",
+    home: "Most activity, last 7 days", places: "Tree-cover hotspot counts by place",
+    state: "Leading districts", district: "Days with detections", season: "Season coverage",
   };
   for (const [name, path] of Object.entries(paths)) {
     for (const viewport of Object.values(sizes)) for (const colorScheme of ["light", "dark"]) {
@@ -534,29 +534,30 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
       await page.clock.setFixedTime(new Date(pointer.generated_at));
       const requests = [];
       const errors = [];
-      page.on("requestfinished", request => requests.push(request.sizes()));
+      page.on("requestfinished", request => requests.push(request));
       page.on("pageerror", error => errors.push(error.message));
       await load(page, portalUrl + path);
       await page.getByText(expected[name], { exact: true }).waitFor();
       await page.waitForLoadState("networkidle");
       await checkPublicNotice(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} reflows`);
-      const bytes = (await Promise.all(requests)).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
+      const bytes = (await Promise.all(requests.map(request => request.sizes()))).reduce((sum, size) => sum + size.responseHeadersSize + size.responseBodySize, 0);
       if (viewport.width === 390) assert.ok(bytes > 0 && bytes <= 250_000, `${name} phone uses ${bytes} bytes`);
       console.log(`${name} ${viewport.width} with published areas, ${colorScheme}: ${bytes} bytes`);
       await axe(page, `${name} ${viewport.width} with published areas, ${colorScheme}`);
       if (captures) await capturePage(page, `published-${name}-${viewport.width}-${colorScheme}.png`);
-      if (name === "district" || name === "season") {
-        const recurrence = page.getByRole("region", { name: "Detection recurrence" });
+      if (["home", "state", "district"].includes(name)) {
+        const tiers = await page.locator("[data-tracked-list] .status-pill").evaluateAll(pills => pills.map(pill => pill.dataset.tone));
+        assert.ok(tiers.length > 0 && tiers.every(tone => tone === "neutral"), `${name} uses neutral fire tiers`);
+      }
+      if (["state", "district", "season"].includes(name)) {
+        const recurrence = page.getByRole("region", { name: "Repeat detections" });
         await recurrence.getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
-        const totals = recurrence.getByRole("table", { name: "Periods with at least one eligible VIIRS detection" });
-        await totals.waitFor();
-        await recurrence.getByText("VIIRS satellites by calendar year").press("Enter");
-        const coverage = recurrence.getByRole("table", { name: "Loaded VIIRS archive coverage" });
-        assert.ok(await coverage.getByRole("row", { name: "2022 No archive coverage" }).isVisible());
-        assert.ok(await coverage.getByRole("row", { name: "2023 NOAA-20, NOAA-21" }).isVisible());
-        assert.match(await totals.getByRole("row", { name: /^Calendar years/ }).innerText(), name === "district" ? /2/ : /4/);
-        await axe(page, `${name} detection recurrence with coverage open, ${colorScheme}`);
+        await recurrence.getByText("View data table").press("Enter");
+        await recurrence.getByRole("table", { name: "VIIRS satellites by calendar year" })
+          .getByText("NOAA-20, NOAA-21", { exact: true }).first().waitFor();
+        await axe(page, `${name} recurrence with coverage open, ${colorScheme}`);
+        await recurrence.getByText("View data table").press("Enter");
       }
       const fallbacks = page.locator("details.chart-table");
       for (const fallback of await fallbacks.all()) {
@@ -569,55 +570,88 @@ async function checkPortal({ url: portalUrl, dataUrl }) {
         assert.equal(await page.locator(".kpi-number").first().textContent(), points.features.length.toLocaleString("en-IN"));
         assert.equal(await page.locator(".kpi-number").nth(1).textContent(), "300");
         assert.equal(await page.locator("canvas").count(), 0);
-        assert.equal(await page.getByRole("link", { name: "Open interactive map" }).getAttribute("href"), "/map/");
+        assert.equal(await page.getByRole("link", { name: "Open Fire Map", exact: true }).getAttribute("href"), "/map/");
         assert.ok(await page.evaluate(() => !performance.getEntriesByType("resource").some(entry => /maplibre|cartography/.test(entry.name))));
-        await page.locator("[data-rank-kind]").selectOption("districts");
-        await page.locator("[data-rank-period]").selectOption("season_to_date");
-        const ranked = page.getByRole("table", { name: "Leading districts · Season to date" });
-        const leader = ranked.locator("tbody tr").first().getByRole("link", { name: "Second District" });
-        assert.equal(await leader.getAttribute("href"),
-          "/places/demo-state-999/second-district-10000/");
+        const fire = page.getByRole("link", { name: /Fire in Demo District district/ });
+        assert.equal(await fire.getAttribute("href"), "/fires/?id=" + dossierIds.large);
+        assert.equal(await page.getByRole("link", { name: "Demo State", exact: true }).getAttribute("href"), "/places/demo-state-999/");
         assert.equal(await page.locator("[data-source-freshness] [data-feed-state=current]").count(), 2);
         await page.getByText("Latest observation", { exact: false }).first().waitFor();
       }
       if (name === "places") {
-        await page.getByRole("button", { name: /^Last 7 d/ }).press("Enter");
+        const directory = page.getByRole("table", { name: "Tree-cover hotspot counts by place" });
+        await page.getByRole("button", { name: "Last 7 days", exact: true }).press("Enter");
         assert.equal(await page.locator("[aria-sort]").getAttribute("aria-sort"), "ascending");
-        assert.match(await page.locator("tbody tr").first().innerText(), /Quiet Territory/);
+        assert.match(await directory.locator("tbody tr").first().innerText(), /India/);
+        await directory.getByRole("row", { name: /^Quiet and Still Territory/ }).waitFor();
+        await page.getByRole("switch", { name: "Only places with activity" }).press("Space");
+        assert.equal(await directory.locator("tbody tr").count(), 2);
+        await page.getByRole("searchbox", { name: "Find a state or district" }).fill("Second");
+        const result = directory.getByRole("row", { name: /^Second District/ });
+        await result.waitFor();
+        await axe(page, `district search results, ${viewport.width}, ${colorScheme}`);
+        const cell = result.getByRole("cell", { name: "219", exact: true });
+        await cell.scrollIntoViewIfNeeded();
+        const count = await cell.boundingBox();
+        assert.ok(count);
+        await page.mouse.click(count.x + count.width / 2, count.y + count.height / 2);
+        await page.waitForURL(portalUrl + "places/demo-state-999/second-district-10000/", { waitUntil: "commit" });
+      }
+      if (name === "state" || name === "district") {
+        const placeName = name === "state" ? "Demo State" : "Demo District";
+        const mapLink = page.getByRole("link", { name: `View ${placeName} on Fire Map` });
+        await mapLink.waitFor();
+        if (name === "state") {
+          assert.equal(await mapLink.getAttribute("href"), "/map/?window=7d#bbox=76,21,79,24");
+        } else {
+          await page.waitForFunction(() => document.querySelector("[data-place-map]").href.includes("view="));
+          const destination = new URL(await mapLink.getAttribute("href"), portalUrl);
+          assert.equal(destination.hash, "#place=9999");
+          const [lon, lat, zoom] = destination.searchParams.get("view").split(",").map(Number);
+          assert.ok(lon > 75 && lon < 80 && lat > 20 && lat < 25 && zoom >= 5);
+        }
+        const download = await page.getByRole("link", { name: `Download ${name} data` }).getAttribute("href");
+        assert.equal((await page.request.get(download)).ok(), true);
+        assert.equal(await page.getByRole("link", { name: /Fire in Demo District district/ }).getAttribute("href"),
+          "/fires/?id=" + dossierIds.large);
       }
       if (name === "state") {
-        await page.locator(".portal-controls select").selectOption("season_to_date");
-        assert.match(await page.getByRole("table", { name: "District rankings" }).locator("tbody tr").first().innerText(), /Second District/);
+        assert.equal(await page.getByRole("link", { name: "All districts" }).getAttribute("href"), "/places/?districts=demo-state-999");
+        assert.equal(await page.getByRole("link", { name: "Demo District", exact: true }).getAttribute("href"),
+          "/places/demo-state-999/demo-district-9999/");
       }
       if (name === "district") {
-        await page.getByText("No FRP measurements.", { exact: true }).waitFor();
-        await page.getByText("32 of 35 measured", { exact: true }).waitFor();
-        assert.ok(await page.locator(".calendar-day[data-gap]").count() > 1);
+        await page.getByText(/median 12.5 MW/).waitFor();
+        assert.equal(await page.locator(".calendar-day[data-gap]").count(), 1);
+        assert.equal(await page.locator(".calendar-day[data-partial]").count(), 1);
         await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Demo State" }).waitFor();
       }
       if (name === "season") {
         await page.getByText("Archive began during the season", { exact: false }).waitFor();
-        await page.getByRole("heading", { name: "Same elapsed IST days" }).waitFor();
+        await page.getByText("March–April", { exact: true }).waitFor();
       }
       assert.deepEqual(errors, []);
       await context.close();
     }
   }
 
-  const legacy = await browser.newPage({ viewport: sizes.phone });
+  const earlyContext = await browser.newContext({ viewport: sizes.phone });
+  const early = await earlyContext.newPage();
   try {
-    await legacy.route("**/areas/recurrence/index.json", async route => {
+    await early.route("**/seasons/2025/summary.json", async route => {
       const response = await route.fetch();
-      const index = await response.json();
-      delete index.coverage.seasons;
-      delete index.coverage.complete_seasons;
-      await route.fulfill({ response, json: index });
+      const season = await response.json();
+      season.coverage.complete_days_end_exclusive = "2025-12-06";
+      await route.fulfill({ response, json: season });
     });
-    await load(legacy, portalUrl + paths.season);
-    await legacy.getByText("Loaded archive years 2020–2026.", { exact: true }).waitFor();
-    await legacy.getByRole("table", { name: "Periods with at least one eligible VIIRS detection" }).waitFor();
+    await load(early, portalUrl + paths.district);
+    await early.getByRole("heading", { name: "Early season compared" }).waitFor();
+    await early.locator("[data-curve-plot] rect").first().waitFor({ state: "attached" });
+    await axe(early, "early-season comparison");
+    await load(early, portalUrl + "places/quiet-territory-98/");
+    await early.getByText("No recent tracked fires in the published listing for this state this season.").waitFor();
   } finally {
-    await legacy.close();
+    await earlyContext.close();
   }
 
   const search = await browser.newPage({ viewport: sizes.phone });

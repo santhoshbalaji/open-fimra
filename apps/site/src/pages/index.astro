@@ -1,92 +1,124 @@
 ---
-import SurfaceCard from "../components/ui/SurfaceCard.astro";
-import AtlasPage from "../layouts/AtlasPage.astro";
-import IndiaOverview from "../components/portal/IndiaOverview.astro";
-import SourceFreshness from "../components/SourceFreshness.astro";
+import AsyncState from "../components/ui/AsyncState.astro";
 import Link from "../components/ui/Link.astro";
-import { publication, mapHost } from "../lib/fire-map/config";
-import { periods } from "../lib/portal/areas";
+import KpiTile from "../components/ui/KpiTile.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import RankedBarList from "../components/ui/RankedBarList.astro";
+import SurfaceCard from "../components/ui/SurfaceCard.astro";
+import SeasonCurve from "../components/data/SeasonCurve.astro";
+import TrackedFires from "../components/fires/TrackedFires.astro";
+import Cutoff from "../components/portal/Cutoff.astro";
+import GlossaryNote from "../components/portal/GlossaryNote.astro";
+import IndiaOverview from "../components/portal/IndiaOverview.astro";
+import PublicationPanel from "../components/portal/PublicationPanel.astro";
+import SourceFreshness from "../components/SourceFreshness.astro";
+import AtlasPage from "../layouts/AtlasPage.astro";
+import { dossierEnabled, publication, mapHost } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
-import "../lib/portal/portal.css";
+import "../lib/portal/atlas-pages.css";
 
-const title = "Satellite hotspots over India";
+const title = "Satellite heat detections over India’s tree cover";
 const description = "Recent tree-cover hotspots across India, activity by state and district, and the fire season so far.";
+const map = (!publication && mapHost) || pageHref("map");
 ---
-<AtlasPage page="home" title={`${title} | Open FIMRA`} {description} mainClass="wrap portal">
-  <div data-situation-board={publication}>
-    <header id="opening" class="portal-heading home-heading">
-      <div>
-        <h1>{title}</h1>
-        <p class="lede">Satellite observations in tree cover. One fire can produce several hotspots.</p>
-        <p class="portal-cutoff" hidden>Data as of <time data-board-time></time></p>
-      </div>
-      <Link href={(!publication && mapHost) || pageHref("map")} variant="primary">Open interactive map</Link>
-    </header>
-
-    <div id="live" class="portal-grid">
-      <div id="space">
-      <IndiaOverview />
-      </div>
-      <div class="portal-stack">
-        <p class="portal-status" role="status" data-india-status>India counts are unavailable.</p>
-        <div class="kpi-grid" data-india-kpis></div>
-        <SurfaceCard as="section" aria-labelledby="activity-heading">
-          <h2 class="chart-title" id="activity-heading">Where activity is highest</h2>
-          <div class="portal-controls">
-            <label>Time period<select data-rank-period disabled>{periods.map(([key, label]) => <option value={key}>{label}</option>)}</select></label>
-            <label>Places<select data-rank-kind disabled><option value="states">States</option><option value="districts">Districts</option></select></label>
-          </div>
-          <div data-rank-results><p class="chart-note">Rankings are unavailable.</p></div>
-          <div class="portal-links subsection"><a href={pageHref("places")}>Browse places</a></div>
-        </SurfaceCard>
-      </div>
-    </div>
-
-    <section id="scale" class="portal-section portal-grid" aria-label="Season and sources">
-      <div class="portal-stack">
-        <div class="portal-links">
-          <h2 class="section-title">India fire season</h2>
-          <a href={pageHref("season")}>Full season view</a>
+<AtlasPage page="home" title={`${title} | Open FIMRA`} {description} mainClass="wrap atlas-publication">
+  <div class="atlas-stack" data-situation-board={publication}>
+    <section class="atlas-pair home-intro" aria-labelledby="opening">
+      <PageHeader {title} id="opening" description="Satellites spot unusual heat over India several times a day. We show detections in tree cover as new observations arrive. Each hotspot shows a possible fire. One fire can produce several hotspots.">
+        <Cutoff slot="status" />
+        <div class="page-actions" slot="actions">
+          <Link href={map} variant="primary">Open Fire Map</Link>
+          <Link href={pageHref("places")} variant="secondary">Find a state or district</Link>
         </div>
-        <p class="portal-status" role="status" data-season-status>Season comparisons are unavailable.</p>
-        <div class="portal-stack" data-india-season></div>
-      </div>
-      <SurfaceCard as="section" id="fire-sources">
-        <h2 class="chart-title">Satellite feed freshness</h2>
-        <p class="chart-note">Poll status and the latest satellite observation are shown separately.</p>
-        <SourceFreshness liveOnly />
-        <div class="portal-links subsection" id="journey"><a href={pageHref("methods")}>Methods and limits</a></div>
+      </PageHeader>
+      <SurfaceCard as="section" class="read-steps">
+        <h2 class="chart-title">How to read this site</h2>
+        <ol>
+          <li><strong>A satellite sees heat.</strong> Each hotspot is one pixel where unusual heat was detected.</li>
+          <li><strong>We keep tree cover.</strong> At least half the pixel must be trees, as mapped by ESA WorldCover.</li>
+          <li><strong>Read with care.</strong> Clouds can hide fires. Check the time and area before comparing totals.</li>
+        </ol>
+        <a href={pageHref("methods")}>How the data is made</a>
       </SurfaceCard>
     </section>
 
-    <slot name="fire-events" />
+    {publication ? <PublicationPanel name="figures" loading="Loading India hotspot counts…" error="Couldn’t load the India hotspot counts.">
+      <section class="atlas-tiles" aria-label="Key figures" data-home-kpis>
+        <KpiTile label="Tree-cover hotspots, last 24 hours" live />
+        <KpiTile label="Tree-cover hotspots, last 7 days" live />
+        <KpiTile label="Season to date (since 1 Nov)" live />
+        <KpiTile label="Compared with the same days last season" live />
+      </section>
+    </PublicationPanel> : <AsyncState state="empty" description="Published hotspot counts are not configured for this preview." />}
 
-    <div id="product" class="portal-section portal-columns">
-      <SurfaceCard as="section">
-        <h2 class="chart-title">Open data</h2>
-        <p class="chart-note">Download snapshots and archive files.</p>
-        <div class="portal-links"><a href={pageHref("data")}>Data and licences</a></div>
+    <section id="scale" class="atlas-pair home-pair" aria-label="Season and sources">
+      {publication ? <PublicationPanel name="curve" loading="Loading the India fire season…" error="Couldn’t load the India fire season.">
+        <SeasonCurve title="India fire season" live href={pageHref("season")} />
+        <GlossaryNote terms={["season"]} />
+      </PublicationPanel> : <SurfaceCard>
+        <h2 class="chart-title">India fire season</h2><GlossaryNote terms={["season"]} />
+        <a href={pageHref("season")}>Season details</a>
+      </SurfaceCard>}
+      <SurfaceCard as="section" id="fire-sources">
+        <h2 class="chart-title">Satellite feeds</h2>
+        <SourceFreshness liveOnly showPoll compact />
+        <GlossaryNote terms={["pass"]} />
+        <div id="journey"><a href={pageHref("methods")}>Methods and limits</a></div>
       </SurfaceCard>
-      <SurfaceCard as="section">
-        <h2 class="chart-title">For forest agencies</h2>
-        <p class="chart-note">Self-host monitoring and field reporting.</p>
-        <div class="portal-links" id="roles">
-          <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
-          <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
-        </div>
-      </SurfaceCard>
-    </div>
+    </section>
+
+    <section id="live" class="atlas-pair home-pair" aria-label="Recent activity">
+      {publication && dossierEnabled && <TrackedFires national />}
+      {publication ? <PublicationPanel name="ranks" loading="Loading activity by state…" error="Couldn’t load activity by state.">
+        <RankedBarList title="Most activity, last 7 days" detail="Tree-cover hotspots by state and union territory" live link={{ href: pageHref("places"), label: "All places" }}>
+          <AsyncState state="empty" description="No states recorded tree-cover hotspots in the last 7 days." data-rank-empty hidden />
+        </RankedBarList>
+      </PublicationPanel> : <SurfaceCard>
+        <h2 class="chart-title">Most activity, last 7 days</h2><a href={pageHref("places")}>Browse places</a>
+      </SurfaceCard>}
+    </section>
+
+    <section id="space" class="atlas-pair home-pair" aria-label="Overview map and resources">
+      <IndiaOverview />
+      <div id="product" class="atlas-stack resource-links">
+        <SurfaceCard as="section">
+          <h2 class="chart-title">Open data</h2>
+          <p class="chart-note">Download snapshots and archive files.</p>
+          <a href={pageHref("data")}>Data and licences</a>
+        </SurfaceCard>
+        <SurfaceCard as="section">
+          <h2 class="chart-title">For forest agencies</h2>
+          <p class="chart-note">Self-host monitoring and field reporting.</p>
+          <div class="section-line" id="roles">
+            <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
+            <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
+          </div>
+        </SurfaceCard>
+      </div>
+    </section>
   </div>
 </AtlasPage>
 
 <script>
   import { situationBoard } from "../lib/portal/home";
   const board = document.querySelector<HTMLElement>("[data-situation-board]");
-  if (board?.dataset.situationBoard) void situationBoard(board, board.dataset.situationBoard);
+  if (board?.dataset.situationBoard) situationBoard(board, board.dataset.situationBoard);
 </script>
 
 <style>
-  .home-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: var(--space-12); }
-  .home-heading a { flex: 0 0 auto; }
-  .portal-section .section-title { margin: 0; }
+  .home-intro { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); align-items: center; gap: var(--space-32); }
+  .home-intro :global(.page-heading) { padding-block-end: var(--space-16); }
+  .home-intro :global(h1) { max-inline-size: 19ch; margin-block-start: var(--space-12); }
+  .read-steps ol { padding-inline-start: var(--space-24); margin-block: var(--space-12) 0; }
+  .read-steps li { padding-inline-start: var(--space-8); font-size: var(--type-control-size); }
+  .read-steps li + li { margin-block-start: var(--space-8); }
+  .read-steps li::marker { color: var(--site-accent); font-weight: var(--type-ui-title-weight); }
+  .resource-links { align-content: stretch; }
+  .home-pair { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+  .home-pair:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .home-pair > :global([data-panel] > [data-panel-content]) { min-block-size: 100%; display: flex; flex-direction: column; }
+  .home-pair > :global([data-panel] > [data-panel-content] > .surface-card) { flex: 1; }
+  @media (width < 800px) {
+    .home-intro, .home-pair { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+  }
 </style>

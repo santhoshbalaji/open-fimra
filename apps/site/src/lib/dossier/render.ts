@@ -44,7 +44,7 @@ function section(title: string, ...nodes: HTMLElement[]) {
 function heading(root: HTMLElement, event: EventSummary, merged: boolean) {
   const select = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name);
-  select("h1").textContent = title;
+  select("[data-page-title]").textContent = title;
   document.title = `${title} · ${event.id} | Open FIMRA`;
   select("[data-fire-tier]").replaceWith(statusPill(c.tier[event.tier]));
   select(".dossier-id code").textContent = event.id;
@@ -89,7 +89,7 @@ function heading(root: HTMLElement, event: EventSummary, merged: boolean) {
 }
 
 function summary(root: HTMLElement, event: EventSummary, outline?: Outline | null, pending = false) {
-  const tiles = root.querySelectorAll<HTMLElement>(".dossier-summary .kpi-number");
+  const tiles = root.querySelectorAll<HTMLElement>(".dossier-summary [data-kpi-value]");
   const passes = event.pass_count_by_sensor.VIIRS;
   tiles[0].replaceChildren(Object.assign(element("time", timeLabel(event.first_seen)), { dateTime: event.first_seen }));
   tiles[1].replaceChildren(Object.assign(element("time", timeLabel(event.last_seen)), { dateTime: event.last_seen }));

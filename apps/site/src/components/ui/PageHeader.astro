@@ -1,13 +1,14 @@
 ---
 import Breadcrumb from "./Breadcrumb.astro";
 
-interface Props { title: string; description?: string; crumbs?: readonly { label: string; href?: string }[] }
-const { title, description, crumbs } = Astro.props;
+interface Props { id?: string; title: string; description?: string; crumbs?: readonly { label: string; href?: string }[]; dynamicTitle?: boolean }
+const { id, title, description, crumbs, dynamicTitle } = Astro.props;
 ---
-<header class="page-heading">
+<header class="page-heading" {id}>
   {crumbs && <Breadcrumb items={crumbs} />}
-  <slot name="eyebrow" />
-  <h1>{title}</h1>
+  <slot name="breadcrumb" />
+  <slot name="status" />
+  <h1 data-page-title={dynamicTitle ? "" : undefined}>{title}</h1>
   {Astro.slots.has("metadata") && <div class="metadata"><slot name="metadata" /></div>}
   {description && <p>{description}</p>}
   <slot />
@@ -17,6 +18,6 @@ const { title, description, crumbs } = Astro.props;
 <style>
   .page-heading { padding-block: var(--space-48) var(--space-32); }
   h1 { margin: 0 0 var(--space-12); }
-  p, .metadata { color: var(--site-secondary); }
-  p { max-width: 62ch; }
+  p { max-width: 62ch; color: var(--site-secondary); }
+  .metadata { color: var(--site-secondary); font-size: var(--type-meta-size); }
 </style>

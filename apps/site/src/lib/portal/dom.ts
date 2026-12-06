@@ -26,49 +26,68 @@ export function link(label: string, href: string) {
 
 type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
 
-export function table(caption: string, headings: readonly (string | HTMLElement)[], rows: TableRows, numeric: readonly number[] = numericColumns(rows, headings.length)) {
+interface TableOptions {
+  stacked?: "cards" | "sortable";
+  rowLinks?: boolean;
+}
+
+export function table(
+  caption: string, headings: readonly (string | HTMLElement)[], rows: TableRows,
+  numeric: readonly number[] = numericColumns(rows, headings.length), options?: TableOptions,
+) {
   const scroll = element("div", "", "data-table");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", caption);
   const data = element("table");
+  if (options?.stacked) {
+    scroll.dataset.stacked = options.stacked;
+    data.setAttribute("role", "table");
+  }
   data.createCaption().textContent = caption;
-  const header = data.createTHead().insertRow();
+  const head = data.createTHead();
+  const header = head.insertRow();
+  if (options?.stacked) {
+    head.setAttribute("role", "rowgroup");
+    header.setAttribute("role", "row");
+  }
   for (const [i, heading] of headings.entries()) {
     const cell = element("th");
     cell.scope = "col";
+    if (options?.stacked) cell.setAttribute("role", "columnheader");
     if (numeric.includes(i)) cell.className = "numeric-cell";
     cell.append(heading);
     header.append(cell);
   }
-  data.createTBody();
-  writeTableRows(data, rows, numeric);
   scroll.append(data);
+  fillTableRows(data.createTBody(), rows, numeric, options);
   watchTable(scroll);
   return scroll;
 }
 
-export function writeTableRows(data: HTMLTableElement, rows: TableRows, numeric: readonly number[]) {
-  const body = data.tBodies[0];
+export function fillTableRows(
+  body: HTMLTableSectionElement, rows: TableRows, numeric: readonly number[], options?: TableOptions,
+) {
   const content = document.createDocumentFragment();
-  const headings = data.tHead?.rows[0].cells;
-  const stacked = data.hasAttribute("data-stacked");
+  const headings = options?.stacked ? body.closest("table")?.tHead?.rows[0]?.cells : undefined;
+  if (options?.stacked) body.setAttribute("role", "rowgroup");
   for (const values of rows) {
     const row = element("tr");
-    if (stacked) row.setAttribute("role", "row");
+    if (options?.stacked) row.setAttribute("role", "row");
+    if (options?.rowLinks && values[0] instanceof HTMLAnchorElement) row.dataset.rowLink = "";
     values.forEach((value, i) => {
       const cell = i === 0 ? element("th") : element("td");
       if (i === 0) cell.scope = "row";
       if (numeric.includes(i)) cell.className = "numeric-cell";
-      cell.append(typeof value === "number" ? String(value) : value);
-      if (stacked) {
+      if (options?.stacked) {
         cell.setAttribute("role", i === 0 ? "rowheader" : "cell");
         if (i && headings?.[i]) {
-          const label = element("span", headings[i].textContent ?? "", "table-cell-label");
+          const label = element("span", headings[i].textContent ?? "", "stacked-label");
           label.setAttribute("aria-hidden", "true");
-          cell.prepend(label);
+          cell.append(label);
         }
       }
+      cell.append(typeof value === "number" ? String(value) : value);
       row.append(cell);
     });
     content.append(row);

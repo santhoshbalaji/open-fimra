@@ -1,5 +1,6 @@
-import { fireList, firePageHref } from "../../components/fires/fire-list";
+import { fireList } from "../../components/fires/fire-list";
 import { formatCount } from "../numbers";
+import { firePageHref } from "../pages";
 import { listFires, validId, type FireRow } from "./data";
 import { fireLoadState, showPublicationTime } from "./view";
 
