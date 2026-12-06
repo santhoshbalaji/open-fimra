@@ -428,7 +428,7 @@ async function checkSearch(page) {
   await page.keyboard.press("Enter");
   await page.waitForURL(url + "places/?state=Kerala");
   await page.getByRole("heading", { name: "Kerala", level: 1 }).waitFor();
-  await page.getByText("Published place data is unavailable.", { exact: true }).waitFor();
+  await page.locator("[data-place-detail]").getByText("Published place data is unavailable.", { exact: true }).waitFor();
 }
 
 async function checkReferencePages(portalUrl, pointer) {
