@@ -10,7 +10,7 @@
         }
         @if (outcomes().length) {
           <button #closeButton hlmBtn type="button" variant="outline" [hlmDropdownMenuTrigger]="menu"
-            [disabled]="busy() || loading() || loadError()">{{ msg('Close {0}…', [subject()]) }}</button>
+            [disabled]="busy() || loading() || loadError()">{{ msg('Close {0}…', [subjectLabel()]) }}</button>
           <ng-template #menu><hlm-dropdown-menu>
             @for (action of outcomes(); track action.step) {
               <button hlmDropdownMenuItem (triggered)="choose(action, closeButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge case') : msg(action.label) }}</button>
@@ -24,7 +24,7 @@
     @if (move(); as action) {
       <form #stepForm class="workflow-step grid gap-2 rounded-control border border-border p-3 my-3"
         (keydown.escape)="cancel($event)" (submit)="$event.preventDefault(); save(stepForm, note.value, reason.value, submit)">
-        <h3 #formTitle tabindex="-1">{{ action.terminal ? msg('Close ') + subject() : msg('Record step') }} · {{ msg(action.label) }}</h3>
+        <h3 #formTitle tabindex="-1">{{ action.terminal ? msg('Close ') + subjectLabel() : msg('Record step') }} · {{ msg(action.label) }}</h3>
         @if (pendingReport(); as report) {
           <p>{{ msg('Submit the required report before recording this step.') }}</p>
           <button type="button" hlmBtn class="justify-self-start" (click)="reportNeeded.emit(report)">{{ msg('Open required report') }}</button>

@@ -46,7 +46,7 @@
     }
   </div>
   <div class="workspace-surface" [id]="'activity-' + density()">
-    <h4 class="text-subhead">Alert activity</h4>
+    <h4 class="text-subhead">Case activity</h4>
     <fimra-timeline [events]="events" [now]="now" />
     <p lang="hi-IN" class="text-body text-text-secondary">
       <time [attr.datetime]="now.toISOString()">{{ hindi.dateTime(now) }}</time>

@@ -59,6 +59,8 @@ export class Workflow {
   readonly now = input<number>();
   /** What the workflow belongs to, for its wording. */
   readonly subject = input<'alert' | 'incident'>('alert');
+  /** Display word for the subject: alerts are called cases in the app's wording. */
+  readonly subjectLabel = computed(() => this.subject() === 'incident' ? 'incident' : 'case');
   readonly refresh = input(0);
   readonly incidentLink = input<(id: string) => UrlTree>();
   readonly alertLink = input<(id: string) => UrlTree>();
@@ -231,7 +233,7 @@ export class Workflow {
     try {
       if (move.terminal && !await this.confirm.open({
         heading: translate('Confirm ') + translate(move.label),
-        detail: translate('This ends the workflow for this ') + this.subject() + '.',
+        detail: translate('This ends the workflow for this ') + this.subjectLabel() + '.',
         confirmLabel: translate('Confirm ') + translate(move.label),
         destructive: true,
         trigger: submit

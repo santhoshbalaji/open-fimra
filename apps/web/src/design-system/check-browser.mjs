@@ -220,7 +220,7 @@ try {
       await focused(button('Open side panel'));
 
       await button('Retry').press('Enter');
-      await page.getByRole('status').filter({ hasText: 'Alert list loaded' }).waitFor();
+      await page.getByRole('status').filter({ hasText: 'Case list loaded' }).waitFor();
       await page.getByText('Case list loaded. Demo range · 1 case', { exact: true }).waitFor();
       await button('Show toast').press('Enter');
       await page.getByText('Field note saved', { exact: true }).waitFor();
