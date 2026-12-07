@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertRow } from './alert-queue';
 import { AuthService } from './auth';
 import { IncidentRow, Incidents } from './incidents';
+import { stubLayoutApis } from './overlay-testing';
 import { ShellNavigation } from './shell-navigation';
 
 describe('Incidents', () => {
@@ -25,10 +26,13 @@ describe('Incidents', () => {
   const entry = (label: string, step: string, at: string, extra: object = {}) =>
     ({ label, step, at: '2026-01-01T' + at + 'Z', actor: 'Demo Officer', latitude: null, ...extra });
 
-  beforeEach(() => TestBed.configureTestingModule({ providers: [
-    provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
-    { provide: AuthService, useValue: { sessionEnded: vi.fn() } }
-  ] }));
+  beforeEach(() => {
+    stubLayoutApis();
+    TestBed.configureTestingModule({ providers: [
+      provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      { provide: AuthService, useValue: { sessionEnded: vi.fn() } }
+    ] });
+  });
 
   function render(initial: Params = {}) {
     const query = signal(convertToParamMap(initial));
@@ -168,13 +172,15 @@ describe('Incidents', () => {
   });
 
   it('filters confirmed public links and resets the list cursor', () => {
-    const { el, list, query, http, fixture } = render({ publicEvents: 'unlinked', cursor: '2026-01-01T11:00:00Z,7' });
+    const { el, list, query, http, click } = render({ publicEvents: 'unlinked', cursor: '2026-01-01T11:00:00Z,7' });
     expect(list().get('publicEvents')).toBe('unlinked');
-    const filter = el.querySelector('select')!;
-    expect(filter.value).toBe('unlinked');
-    filter.value = 'linked';
-    filter.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
+    const filter = el.querySelector<HTMLButtonElement>('#fire-map-links')!;
+    expect(filter.textContent).toContain('Without a confirmed link');
+    click(filter);
+    const option = [...document.querySelectorAll<HTMLElement>('hlm-select-item')]
+      .find(item => item.textContent.trim() === 'With a confirmed link');
+    expect(option).toBeDefined();
+    click(option!);
     expect(query().get('cursor')).toBeNull();
     expect(list().get('publicEvents')).toBe('linked');
     http.verify();

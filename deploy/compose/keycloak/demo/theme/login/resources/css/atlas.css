@@ -19,7 +19,8 @@
 }
 
 #kc-header-wrapper {
-  color: var(--site-ink);
+  /* The inherited Keycloak header forces a white foreground. */
+  color: var(--site-ink) !important;
   font: var(--type-subhead-weight) var(--type-subhead-size)/var(--type-subhead-line-height) Newsreader, Georgia, serif;
   letter-spacing: normal;
   text-transform: none;
@@ -51,6 +52,7 @@
 .pf-v5-c-login button,
 .pf-v5-c-login a {
   min-block-size: var(--site-touch);
+  min-inline-size: var(--site-touch);
 }
 
 .pf-v5-c-login .pf-v5-c-form-control,

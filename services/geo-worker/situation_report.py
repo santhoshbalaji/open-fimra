@@ -180,7 +180,14 @@ def period_text(period):
 
 
 def label(report, group, key):
-    return report.get("labels", {}).get(group, {}).get(key, key.replace("_", " ").capitalize())
+    text = report.get("labels", {}).get(group, {}).get(key, key.replace("_", " ").capitalize())
+    if group == "forestClasses":
+        return {
+            "Inside forest": "Inside tree cover",
+            "Near the forest edge": "Near the edge of tree cover",
+            "Outside forest": "Outside tree cover",
+        }.get(text, text)
+    return text
 
 
 def table(header, rows, widths, numeric_from=1, empty="None in this period."):
@@ -211,7 +218,7 @@ def figures(report):
     items = [
         ("Detections", sum(counts.get("detections", {}).values())),
         ("Cases", report["alerts"]["total"]),
-        ("Active alerts", report["alerts"]["active"]),
+        ("Active cases", report["alerts"]["active"]),
         ("Overdue cases", counts.get("overdue", 0)),
         ("Incidents", incidents.get("total", 0)),
         ("Forms missing", fields.get("missing", 0)),
@@ -461,7 +468,8 @@ def story(report):
                     empty="No cases in this period.")]
     parts += [CondPageBreak(50 * mm), Paragraph("Response times", HEADING),
               table(["Step", "Median", "90th percentile", "Cases that reached it"],
-                    [[m["label"] + (f" ({MILESTONE_HELP[m['step']]})" if m["step"] in MILESTONE_HELP else ""),
+                    [[(("Case opening" if m["step"] == "alerted" else m["label"]) +
+                      (f" ({MILESTONE_HELP[m['step']]})" if m["step"] in MILESTONE_HELP else "")),
                       duration(m.get("median")), duration(m.get("p90")), m.get("count", 0)]
                      for m in report.get("responseTimes", [])], [0.4, 0.17, 0.2, 0.23])]
 
