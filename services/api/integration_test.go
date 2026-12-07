@@ -148,6 +148,39 @@ func TestIntegration(t *testing.T) {
 		})
 	}
 
+	t.Run("setup summary on a pre-wizard workspace", func(t *testing.T) {
+		// The demo workspace predates the wizard. Reading its setup summary
+		// must record setup as finished, not open the wizard again.
+		if _, err := pool.Exec(ctx, `
+			DELETE FROM workspace_setup WHERE workspace_id = (SELECT id FROM workspaces WHERE slug = 'demo')`); err != nil {
+			t.Fatal(err)
+		}
+		token := demoToken(t, client, provider.Endpoint().TokenURL, "state.admin")
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v1/workspaces/demo/setup", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		res, err := client.Do(r)
+		if err != nil {
+			t.Fatal("could not call the API")
+		}
+		defer res.Body.Close()
+		var state struct {
+			FinishedAt *time.Time `json:"finishedAt"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&state); err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("got HTTP %d (%v)", res.StatusCode, err)
+		}
+		unfinished, err := unfinishedSetups(ctx, pool, "d0000000-0000-4000-8000-0000000000a1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.FinishedAt == nil || len(unfinished) != 0 {
+			t.Fatalf("setup must stay finished after reading it: finished at %v, unfinished %v", state.FinishedAt, unfinished)
+		}
+	})
+
 	t.Run("workspace geography", func(t *testing.T) {
 		testWorkspaceGeography(t, server.URL, client, provider.Endpoint().TokenURL)
 	})
