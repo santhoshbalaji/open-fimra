@@ -7,7 +7,7 @@ import { WorkspaceService } from './workspace';
 
 export const destinations = [
   { path: '/monitor/map', name: 'Map', icon: 'map', group: 'Monitor', filters: true },
-  { path: '/monitor/alerts', name: 'Alerts', icon: 'triangle-alert', group: 'Monitor', filters: true },
+  { path: '/monitor/alerts', name: 'Cases', icon: 'triangle-alert', group: 'Monitor', filters: true },
   { path: '/monitor/incidents', name: 'Incidents', icon: 'flame', group: 'Monitor', filters: true },
   { path: '/reports/field', name: 'Field reports', icon: 'file-pen-line', group: 'Reports', filters: true },
   { path: '/reports/operations', name: 'Referrals and preparedness', icon: 'file-pen-line', group: 'Reports' },

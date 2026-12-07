@@ -190,7 +190,7 @@
       <p class="rounded-control bg-muted px-3 py-2 text-text-secondary">{{ msg('Worked out from other answers') }}@if (unit(node); as unit) { ({{ unit }})}</p>
     }
     @case ('alert-value') {
-      <p class="rounded-control bg-muted px-3 py-2 text-text-secondary">{{ msg('From the alert: {0}', [msg(alertSource(node))]) }}</p>
+      <p class="rounded-control bg-muted px-3 py-2 text-text-secondary">{{ msg('From the case: {0}', [msg(alertSource(node))]) }}</p>
     }
   }
 </ng-template>

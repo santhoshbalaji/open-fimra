@@ -43,7 +43,7 @@ export function referenceGroups(info: WorkspaceMap, theme: Theme): ReferenceGrou
     { id: 'land', label: 'Workspace land', optional: true, minZoom: 0, swatch: { kind: 'land' }, layers: [
       { id: 'land', type: 'fill', ...units, filter: ['==', ['get', 'depth'], 0], paint: { 'fill-color': map.land } }
     ] },
-    { id: 'forest', label: 'Forest areas', optional: true, minZoom: 0, swatch: { kind: 'forest' }, layers: [
+    { id: 'forest', label: 'Tree cover', optional: true, minZoom: 0, swatch: { kind: 'forest' }, layers: [
       { id: 'forest', type: 'fill', ...forest, paint: { 'fill-color': map.forest, 'fill-opacity': forestOpacity } },
       { id: 'forest-edge', type: 'line', ...forest, paint: { 'line-color': color.textSecondary, 'line-width': 1 } }
     ] },
@@ -67,7 +67,7 @@ export function referenceGroups(info: WorkspaceMap, theme: Theme): ReferenceGrou
         paint: { 'line-color': swatch.color, 'line-width': swatch.width, 'line-opacity': swatch.opacity,
           ...(depth > 0 ? { 'line-dasharray': [Math.max(2, 9 - depth * 2), 2] } : {}) } }
     ] });
-    if (!info.levels.some(other => other.hierarchy === hierarchy && other.depth > depth)) {
+    if (!/^(?:civil[_-])?villages?$/i.test(level.slug) && !info.levels.some(other => other.hierarchy === hierarchy && other.depth > depth)) {
       const labelId = 'label-' + hierarchy + '-' + depth;
       const labelZoom = Math.max(11, minZoom);
       groups.push({ id: labelId, label: name + ' names', optional: true, minZoom: labelZoom, swatch: { kind: 'label' }, layers: [

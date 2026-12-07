@@ -21,7 +21,7 @@ export const exportFormats = {
 };
 export type ExportFormat = keyof typeof exportFormats;
 export type ExportKind = 'alerts' | 'detections' | 'submissions';
-export const datasets: Record<ExportKind, string> = { alerts: 'Alerts', detections: 'Detections on the map', submissions: 'Field reports' };
+export const datasets: Record<ExportKind, string> = { alerts: 'Cases', detections: 'Detections on the map', submissions: 'Field reports' };
 export const allClasses = Object.keys(classes) as ForestClass[];
 
 interface ExportFilters {
@@ -69,13 +69,13 @@ export function exportReview(request: ExportRequest, queueLabel?: string, formLa
   const rows: [string, string][] = [
     [translate('Dataset'), translate(datasets[request.kind])],
     [request.kind === 'submissions' ? translate('Received') : translate('Observed'), exportPeriod(request.hours)],
-    [translate('Forest class'), request.forestClasses.length === allClasses.length ? translate('All forest classes') :
+    [translate('Tree cover class'), request.forestClasses.length === allClasses.length ? translate('All tree cover classes') :
       request.forestClasses.map(value => translate(classes[value])).join(', ')],
     [translate('Unit filter'), request.unitPath ? unitLabel || translate('Units under ') + request.unitPath : translate('All units you can see')]
   ];
   if (request.kind === 'alerts' || request.queue) rows.push([translate('Queue'), request.queue ?
     translate(queueLabel || queues[request.queue] || request.queue) : translate('All queues you can see')]);
-  if (request.group) rows.push([translate('Alert filter'), translate(groups[request.group] || request.group)]);
+  if (request.group) rows.push([translate('Case filter'), translate(groups[request.group] || request.group)]);
   if (request.step) rows.push([translate('Workflow step'), stepLabel(request.step)]);
   if (request.kind === 'submissions') {
     rows.push([translate('Form'), request.form ? translate('{0} (one column per answer)', [translate(formLabel || request.form)]) : translate('All forms')]);

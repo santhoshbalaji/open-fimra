@@ -55,7 +55,7 @@ async function checkMapRoundTrip(page, row, size) {
   if (size === 'phone') await checkPhoneCards(page);
   const listURL = page.url();
   await open(page, row);
-  const member = panel.getByRole('button', { name: /Alert #\d+/ }).first();
+  const member = panel.getByRole('button', { name: /Case #\d+/ }).first();
   await expect(member).toBeVisible();
   const memberId = (await member.textContent()).trim().match(/#(\d+)$/)[1];
   await member.press('Enter');
@@ -72,7 +72,7 @@ async function checkMapRoundTrip(page, row, size) {
   assert.equal(selected.status(), 200, 'The selected member alert must load');
   await expect(page).toHaveURL(url => url.pathname === '/monitor/map'
     && url.searchParams.get('alert') === memberId && url.searchParams.get('incident') === incidentID);
-  const alertTitle = 'Alert #' + memberId;
+  const alertTitle = 'Case #' + memberId;
   if (size === 'phone') {
     // The sheet makes the Map heading inaccessible while it is open.
     const dialog = page.getByRole('dialog', { name: alertTitle, exact: true });
@@ -125,7 +125,7 @@ async function checkKeyboardAction(page, context, incident, listResponse) {
   const row = page.locator('[data-incident-id="' + incident.id + '"]');
   await open(page, row);
   const workflow = page.locator('fimra-workflow');
-  const action = workflow.getByRole('button', { name: 'Acknowledge alert', exact: true });
+  const action = workflow.getByRole('button', { name: 'Acknowledge case', exact: true });
   await tabTo(page, action);
   await page.keyboard.press('Enter');
   await expect(workflow.getByRole('heading', { name: /Record step.*Acknowledged/ })).toBeFocused();
@@ -207,7 +207,7 @@ try {
         step = `${prefix} — open and dismiss incident details`;
         await open(page, row);
         await expect(page.getByRole('heading', { name: 'Timeline', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Alert #\d+/ }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: /Case #\d+/ }).first()).toBeVisible();
         if (size === 'phone') {
           const sheet = page.getByRole('dialog', { name: /^Incident #/ }).locator('hlm-sheet-content');
           await expect(sheet).toBeVisible();

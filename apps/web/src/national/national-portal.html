@@ -105,7 +105,7 @@
                   @if (row.coverage) {
                     <p>{{ msg('Report status') }} · {{ msg(statuses[row.coverage]) }}</p>
                   }
-                  <p>{{ msg('New confirmed fires') }} ·
+                  <p>{{ msg('New verified fire incidents') }} ·
                     @if (row.confirmedFires !== null && row.confirmedFires !== undefined) {
                       <strong>{{ number(row.confirmedFires) }}</strong>
                     } @else {
@@ -147,9 +147,9 @@
                           <dl class="grid gap-2 sm:grid-cols-2">
                             <div><dt>{{ msg('Source detections') }}</dt><dd>{{ number(totals.detections['records']) }}</dd></div>
                             <div><dt>{{ msg('Deduplicated detections') }}</dt><dd>{{ number(totals.detections['deduplicated']) }}</dd></div>
-                            <div><dt>{{ msg('Routed alerts') }}</dt><dd>{{ number(totals.alerts['routed']) }}</dd></div>
-                            <div><dt>{{ msg('New confirmed fires') }}</dt><dd>{{ number(totals.incidents['new']) }}</dd></div>
-                            <div><dt>{{ msg('Active confirmed fires') }}</dt><dd>{{ number(totals.incidents['active']) }}</dd></div>
+                            <div><dt>{{ msg('Routed cases') }}</dt><dd>{{ number(totals.alerts['routed']) }}</dd></div>
+                            <div><dt>{{ msg('New verified fire incidents') }}</dt><dd>{{ number(totals.incidents['new']) }}</dd></div>
+                            <div><dt>{{ msg('Active verified fire incidents') }}</dt><dd>{{ number(totals.incidents['active']) }}</dd></div>
                             <div><dt>{{ msg('Aid requested') }}</dt><dd>{{ number(totals.operations['assistance_requested']) }}</dd></div>
                             <div><dt>{{ msg('Assistance received') }}</dt><dd>{{ number(totals.operations['assistance_received']) }}</dd></div>
                             <div><dt>{{ msg('Approved hectares') }}</dt>

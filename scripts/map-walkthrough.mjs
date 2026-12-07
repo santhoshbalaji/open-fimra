@@ -119,9 +119,9 @@ try {
           'Layers should open just above their trigger');
       }
       const legend = options.getByRole('list', { name: 'Visible layers' });
-      await expect(legend).toContainText('Forest areas');
-      await options.getByRole('checkbox', { name: 'Forest areas' }).press('Space');
-      await expect(legend).not.toContainText('Forest areas');
+      await expect(legend).toContainText('Tree cover');
+      await options.getByRole('checkbox', { name: 'Tree cover' }).press('Space');
+      await expect(legend).not.toContainText('Tree cover');
       const [response] = await Promise.all([
         page.waitForResponse(r => r.request().method() === 'GET' && r.url().includes('/incidents?')),
         options.getByRole('checkbox', { name: 'Reported incidents' }).press('Space')
@@ -142,8 +142,8 @@ try {
       await page.keyboard.press('Home');
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(url => url.searchParams.get('detection') === detection);
-      await expect(detail.getByRole('heading', { name: 'Detected observation' })).toBeVisible();
-      const alertHeading = detail.getByRole('heading', { name: /^Alert #\d+$/ });
+      await expect(detail.getByRole('heading', { name: 'Possible fire · Satellite observation' })).toBeVisible();
+      const alertHeading = detail.getByRole('heading', { name: /^Case #\d+$/ });
       await expect(alertHeading).toBeVisible();
       const selectedAlert = (await alertHeading.textContent()).trim().match(/#(\d+)$/)[1];
       await expect(picker).toHaveText('Detection #' + detection);
@@ -165,7 +165,7 @@ try {
       await page.getByRole('option', { name: new RegExp(`· #${detection}$`) }).click();
       await expect(page).toHaveURL(url => url.searchParams.get('detection') === detection);
       await expect(picker).toHaveText('Detection #' + detection);
-      await expect(detail.getByRole('heading', { name: 'Alert #' + selectedAlert, exact: true })).toBeVisible();
+      await expect(detail.getByRole('heading', { name: 'Case #' + selectedAlert, exact: true })).toBeVisible();
       await expect(detail.getByRole('link', { name: /^Open incident #/ })).toBeVisible();
       const currentRow = alertRows.and(page.locator('[aria-current=true]'));
       await expect(currentRow).toHaveAttribute('data-alert-id', selectedAlert);
@@ -177,8 +177,8 @@ try {
       const row = alertRows.first();
       await expect(row).toBeVisible();
       const alert = await row.getAttribute('data-alert-id');
-      const place = (await row.textContent()).split(' · Alert #')[0].trim();
-      const heading = detail.getByRole('heading', { name: 'Alert #' + alert, exact: true });
+      const place = (await row.textContent()).split(' · Case #')[0].trim();
+      const heading = detail.getByRole('heading', { name: 'Case #' + alert, exact: true });
       await row.press('Enter');
       await expect(heading).toBeFocused();
       await expect(detail.getByText(place, { exact: false }).first()).toBeVisible();
@@ -199,7 +199,7 @@ try {
       await expect(page).toHaveURL(url => url.searchParams.get('alert') === alert);
       await page.goBack();
       await expect(heading).toBeFocused();
-      await detail.getByRole('button', { name: 'Close alert details' }).press('Escape');
+      await detail.getByRole('button', { name: 'Close case details' }).press('Escape');
       await expect(row).toBeFocused();
 
       step = `${scenario} — render the empty detection state`;
@@ -221,11 +221,11 @@ try {
       if (size !== 'phone') {
         await expect(alertRows.first()).toBeVisible();
         await alertRows.first().click();
-        await expect(detail.getByRole('heading', { name: /^Alert #/ })).toBeVisible();
+        await expect(detail.getByRole('heading', { name: /^Case #/ })).toBeVisible();
         await detail.getByRole('button', { name: 'Close map details' }).click();
       } else {
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Destinations' }).getByRole('link', { name: 'Alerts', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Destinations' }).getByRole('link', { name: 'Cases', exact: true }).click();
         await expect(alertRows.first()).toBeVisible();
         await page.goBack();
         await expect(status).toContainText('Fire detection tiles');

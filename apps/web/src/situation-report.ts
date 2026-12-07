@@ -284,8 +284,8 @@ export class SituationReportView {
     if (!report) return [];
     return [
       { label: translate('Detections'), value: Object.values(report.counts.detections).reduce((a, b) => a + b, 0) },
-      { label: translate('Alerts'), value: report.alerts.total }, { label: translate('Active alerts'), value: report.alerts.active },
-      { label: translate('Overdue alerts'), value: report.counts.overdue }, { label: translate('Incidents'), value: report.incidents.total },
+      { label: translate('Cases'), value: report.alerts.total }, { label: translate('Active cases'), value: report.alerts.active },
+      { label: translate('Overdue cases'), value: report.counts.overdue }, { label: translate('Incidents'), value: report.incidents.total },
       { label: translate('Forms missing'), value: report.fieldReports.missing }
     ];
   });
@@ -377,7 +377,7 @@ export class SituationReportView {
 
   label(group: 'forestClasses' | 'queues', key: string): string {
     if (group === 'queues' && key === 'triage') return translate('Needs a unit');
-    if (group === 'queues' && key === 'edge_review') return translate('Near a forest boundary');
+    if (group === 'queues' && key === 'edge_review') return translate('Near the tree cover boundary');
     return translate(this.report()?.labels[group][key] ?? key);
   }
 

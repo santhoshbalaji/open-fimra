@@ -2,13 +2,13 @@
   [attr.aria-labelledby]="'density-' + density()">
   <h3 [id]="'density-' + density()" class="text-subhead">{{ density() === 'comfortable' ? 'Comfortable' : 'Compact' }}</h3>
   <div class="workspace-surface">
-    <fimra-breadcrumbs [ancestors]="ancestors" current="Alert queue" />
-    <fimra-page-header title="Alert queue" scope="Demo division · All ranges" [headingLevel]="4">
+    <fimra-breadcrumbs [ancestors]="ancestors" current="Case queue" />
+    <fimra-page-header title="Case queue" scope="Demo division · All ranges" [headingLevel]="4">
       <p pageFreshness class="mt-1 text-label text-text-secondary">
         Updated <time [attr.datetime]="now.toISOString()">{{ format.dateTime(now) }}</time>
       </p>
       <a pageSecondary hlmBtn variant="outline" [href]="'#activity-' + density()">View activity</a>
-      <button pagePrimary hlmBtn type="button" (click)="fetchPage(page().position)">Refresh alerts</button>
+      <button pagePrimary hlmBtn type="button" (click)="fetchPage(page().position)">Refresh cases</button>
     </fimra-page-header>
     <div class="tile-grid">
       <fimra-stat-tile label="Closed alerts" [value]="1" scope="Demo division · Past day"
@@ -17,7 +17,7 @@
     </div>
   </div>
   <div class="workspace-surface" [id]="'alerts-' + density()">
-    <h4 class="text-subhead">Alerts</h4>
+    <h4 class="text-subhead">Cases</h4>
     <fimra-filter-bar [filters]="filters()" (remove)="changeFilter($event, '')" (clearAll)="clearFilters()">
       <ng-template fimraFilterControls>
         <label class="filter-control">Status
@@ -36,7 +36,7 @@
       <button type="button" hlmBtn variant="outline" (click)="inspected.set(row)"
         [attr.aria-label]="'View ' + row.id">View {{ row.id }}</button>
     </ng-template>
-    <fimra-data-table caption="Demo alerts" [page]="page()" [state]="tableState()" [rowKey]="rowKey" [rowLabel]="rowLabel"
+    <fimra-data-table caption="Demo cases" [page]="page()" [state]="tableState()" [rowKey]="rowKey" [rowLabel]="rowLabel"
       [columns]="columns" [rowLanguage]="rowLanguage" [selected]="selected()" (selectionChange)="selected.set($event)"
       [rowActions]="rowAction" [phoneCards]="true" (pageRequest)="fetchPage($event)" />
     <fimra-live-status [message]="inspected() ? 'Viewing ' + inspected()?.id : ''" />

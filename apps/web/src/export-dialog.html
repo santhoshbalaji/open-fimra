@@ -16,7 +16,7 @@
   <form (submit)="$event.preventDefault(); prepare()">
     <fieldset><legend>{{ msg('What to export') }}</legend>
       <hlm-radio-group name="export-kind" [attr.aria-label]=" msg('What to export') " [value]="kind()" (valueChange)="kind.set($event)">
-      <label hlmLabel><hlm-radio value="alerts" [attr.aria-label]=" msg('Alerts') "><hlm-radio-indicator /></hlm-radio> {{ msg('Alerts') }}</label>
+      <label hlmLabel><hlm-radio value="alerts" [attr.aria-label]=" msg('Cases') "><hlm-radio-indicator /></hlm-radio> {{ msg('Cases') }}</label>
       <label hlmLabel><hlm-radio value="detections" [attr.aria-label]=" msg('Detections on the map') "><hlm-radio-indicator /></hlm-radio> {{ msg('Detections on the map') }}</label>
       <label hlmLabel><hlm-radio value="submissions" [attr.aria-label]=" msg('Field reports') "><hlm-radio-indicator /></hlm-radio> {{ msg('Field reports') }}</label>
     </hlm-radio-group></fieldset>

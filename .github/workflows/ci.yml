@@ -93,6 +93,8 @@ jobs:
       - run: make web-install web-lint web-test web-build PNPM=pnpm
         env:
           TZ: UTC
+      - run: pnpm typecheck
+        working-directory: apps/web
       - name: Run web tests in Indian Standard Time
         env:
           TZ: Asia/Kolkata

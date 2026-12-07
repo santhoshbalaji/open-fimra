@@ -146,9 +146,9 @@ describe('Incidents', () => {
     expect(incidentActions.querySelector('a')?.getAttribute('href')).toBe('/monitor/map?incident=7');
     expect(button('Acknowledge', incidentActions)).toBeDefined();
     expect(button('Acknowledge', memberActions)).toBeUndefined();
-    expect(memberActions.textContent).not.toContain('Alert #202');
+    expect(memberActions.textContent).not.toContain('Case #202');
     expect(memberActions.querySelector('a')).toBeNull();
-    click(button('Alert #201', memberActions));
+    click(button('Case #201', memberActions));
     expect(query().get('member')).toBe('201');
     expect(memberActions.querySelector('a')?.getAttribute('href')).toBe('/monitor/map?incident=7&alert=201');
     expect(memberActions.querySelector('a:nth-of-type(2)')?.getAttribute('href')).toBe('/monitor/alerts?alert=201');

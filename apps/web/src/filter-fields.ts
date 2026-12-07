@@ -41,7 +41,7 @@ const unitPageSize = 20;
       }
     </hlm-field>
     <hlm-field class="scope-filter-field">
-      <label hlmFieldLabel for="forest">{{ msg('Forest class') }}</label>
+      <label hlmFieldLabel for="forest">{{ msg('Tree cover class') }}</label>
       <hlm-select [value]="filters.forestClass() || 'all'" (valueChange)="selectForest($event)">
         <hlm-select-trigger buttonId="forest">{{ forestLabel() }}</hlm-select-trigger>
         <hlm-select-content *hlmSelectPortal><hlm-select-item value="all">{{ msg('All classes') }}</hlm-select-item>

@@ -127,7 +127,7 @@ export class Dashboard {
   });
   readonly forestScope = computed(() => {
     const forest = this.filters.forestClass();
-    return forest ? classes[forest] : translate('All forest classes');
+    return forest ? classes[forest] : translate('All tree cover classes');
   });
   readonly scope = computed(() => [this.jurisdiction(), this.forestScope(), this.period()].join(' · '));
 

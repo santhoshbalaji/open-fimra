@@ -1,6 +1,6 @@
 <div class="grid gap-4 px-(--page-gutter) pb-10">
   <p class="max-w-prose text-muted-foreground">
-    {{ msg('Each sign-in to the field app on a phone is listed here. A phone gets new fire alerts as notifications while it is signed in. If a phone is lost, wipe it: it deletes its field data and sign-in the next time it connects.') }}
+    {{ msg('Each sign-in to the field app on a phone is listed here. A phone gets new possible fire cases as notifications while it is signed in. If a phone is lost, wipe it: it deletes its field data and sign-in the next time it connects.') }}
   </p>
   @if (error()) {
     <div hlmAlert variant="destructive" class="grid-cols-[auto_1fr] gap-x-2.5">
@@ -58,7 +58,7 @@
             </table>
           </div>
         } @else {
-          <fimra-empty-state [heading]=" msg('No phones yet') " [detail]="msg('Sign in to the field app on a phone to get alerts there.')" />
+          <fimra-empty-state [heading]=" msg('No phones yet') " [detail]="msg('Sign in to the field app on a phone to get cases there.')" />
         }
       } @else if (!error()) {
         <div class="grid gap-2" aria-hidden="true"><hlm-skeleton class="h-9 w-full" /><hlm-skeleton class="h-9 w-full" /></div>

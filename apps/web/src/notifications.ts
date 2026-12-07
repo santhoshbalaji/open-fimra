@@ -70,7 +70,7 @@ export class Notifications {
   readonly inbox = signal<Inbox | null>(null);
   readonly filter = signal<InboxFilter>('all');
   readonly busy = signal(false);
-  readonly labels = { alert_new: 'New fire alert', alert_overdue: 'Fire alert overdue', feed_open: 'Feed needs attention',
+  readonly labels = { alert_new: 'New possible fire case', alert_overdue: 'Overdue possible fire case', feed_open: 'Feed needs attention',
     incident_overdue: 'Incident response overdue', incident_escalated: 'Incident response escalated',
     daily_return_due: 'Daily return due soon', daily_return_missing: 'Daily return missing' };
   readonly now = signal(new Date());
@@ -117,7 +117,7 @@ export class Notifications {
     if (item.dailyUnitName) return translate(this.labels[item.event]) + ' · ' + item.dailyUnitName;
     if (!item.alertId) return translate(this.labels[item.event]);
     const place = [item.beatName, item.divisionName].filter(Boolean).join(', ');
-    const title = item.forestClass ? translate(classes[item.forestClass]) : translate('Fire alert');
+    const title = item.forestClass ? translate(classes[item.forestClass]) : translate('Possible fire case');
     return title + ' · ' + (place || translate('Unknown unit'));
   }
 

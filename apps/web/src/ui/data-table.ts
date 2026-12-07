@@ -5,6 +5,7 @@ import { ChangeDetectionStrategy, Component, TemplateRef, computed, inject, inpu
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmTableContainer } from '@spartan-ng/helm/table';
 import { map } from 'rxjs';
 import { ShellListScroll } from '../shell-list-scroll';
 import { workspaceFormat } from '../workspace-format';
@@ -46,7 +47,7 @@ const ready: DataState = { kind: 'ready' };
 @Component({
   selector: 'fimra-data-table',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmButton, HlmSkeleton, Icon, LiveStatus, NgTemplateOutlet, ShellListScroll, StateRegion],
+  imports: [HlmButton, HlmSkeleton, HlmTableContainer, Icon, LiveStatus, NgTemplateOutlet, ShellListScroll, StateRegion],
   host: { class: 'block min-w-0' },
   styleUrls: ['./workspace-target.css', './data-table.css'],
   templateUrl: './data-table.html'

@@ -63,7 +63,7 @@ try {
   await page.locator('#username').fill('state.admin');
   await page.locator('#password').fill('demo');
   await page.locator('#kc-login').click();
-  await expect(page.getByRole('heading', { name: 'Alerts', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cases', level: 1 })).toBeVisible();
   await expect(bell).toHaveAccessibleName(/^Notifications, [1-9]\d* unread$/);
 
   for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
@@ -170,10 +170,10 @@ try {
   const nextAlert = new URL(await nextLink.getAttribute('href')).searchParams.get('alert');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp('/monitor/alerts\\?.*alert=' + nextAlert + '(?:&|$)'));
-  await expect(page.getByRole('heading', { name: 'Alert #' + nextAlert, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Case #' + nextAlert, exact: true })).toBeVisible();
   await expect(inbox).toBeHidden();
 
-  await page.getByRole('button', { name: 'Close alert details', exact: true }).click();
+  await page.getByRole('button', { name: 'Close case details', exact: true }).click();
   await openInbox();
   const feedLink = inbox.getByRole('link', { name: 'Feed needs attention', exact: true });
   await tabTo(feedLink);

@@ -163,7 +163,7 @@ describe('Notifications', () => {
   });
 
   it.each([
-    { item: alert, search: '?workspace=demo&alert=42', label: 'Inside forest · Beat 05, Hill Division' },
+    { item: alert, search: '?workspace=demo&alert=42', label: 'Inside tree cover · Beat 05, Hill Division' },
     { item: feed, search: '?workspace=demo&view=feed-health', label: 'Feed needs attention' }
   ])('marks $label read and emits the routed destination when following the link', ({ item, search, label }) => {
     const follow = vi.fn();
@@ -183,7 +183,7 @@ describe('Notifications', () => {
   it('shows relative age, Indian Standard Time and a title for an unmapped alert', () => {
     fixture.componentInstance.now.set(new Date(Date.parse(alert.createdAt) + 7200000));
     open({ ...page, items: [{ ...alert, beatName: null, divisionName: null }] });
-    expect(row(alert.id).querySelector('a')?.textContent).toContain('Inside forest · Unknown unit');
+    expect(row(alert.id).querySelector('a')?.textContent).toContain('Inside tree cover · Unknown unit');
     const time = row(alert.id).querySelector('time');
     expect(time?.textContent).toBe('2 hours ago');
     expect(time?.title).toContain('IST');

@@ -25,7 +25,7 @@ let nextSummary = 0;
       @for (error of errors(); track $index) {
         <li>
           @if (error.fieldId; as id) {
-            <a class="rounded-sm text-danger underline underline-offset-2"
+            <a class="inline-flex min-h-(--target-web) min-w-(--target-web) items-center rounded-sm text-danger underline underline-offset-2"
               [attr.href]="'#' + id" (click)="focusField($event, id)">{{ error.message }}</a>
           } @else {
             {{ error.message }}

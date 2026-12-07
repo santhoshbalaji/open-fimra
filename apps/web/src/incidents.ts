@@ -146,8 +146,8 @@ export class Incidents {
     { id: 'activity', label: translate('Latest activity'), sortable: true,
       value: row => this.format.dateTime(this.activity(row)), cell: this.activityCell() },
     { id: 'id', format: 'telemetry', label: translate('Incident ID'), value: row => '#' + row.id },
-    { id: 'members', format: 'number', label: translate('Member alerts'), value: row => this.format.number(row.alert_count) },
-    { id: 'age', format: 'telemetry', label: translate('Age since first seen'), value: row => this.format.age(this.date(row.first_observed_at), this.nowDate()) }
+    { id: 'members', format: 'number', label: translate('Member cases'), value: row => this.format.number(row.alert_count) },
+    { id: 'age', label: translate('Age since first seen'), value: row => this.format.age(this.date(row.first_observed_at), this.nowDate()) }
   ]);
 
   private readonly result = signal<{ key: string; page: TablePage<IncidentRow>; total: number; observedAt: Date } | null>(null);
@@ -157,7 +157,7 @@ export class Incidents {
   protected readonly total = computed(() => this.result()?.total ?? null);
   protected readonly listState = signal<DataState>({ kind: 'loading', heading: 'Loading incidents' });
   protected readonly detailState = signal<DataState>({ kind: 'loading', heading: 'Loading incident' });
-  protected readonly memberState = signal<DataState>({ kind: 'loading', heading: 'Loading member alerts' });
+  protected readonly memberState = signal<DataState>({ kind: 'loading', heading: 'Loading member cases' });
   private readonly detail = signal<{ url: string; row: IncidentRow } | null>(null);
   protected readonly incident = computed(() => {
     const detail = this.detail();
@@ -235,7 +235,7 @@ export class Incidents {
         return;
       }
       this.memberRetry();
-      if (!untracked(this.members).length) this.memberState.set({ kind: 'loading', heading: 'Loading member alerts' });
+      if (!untracked(this.members).length) this.memberState.set({ kind: 'loading', heading: 'Loading member cases' });
       const page = (cursor: string) => this.http.get<Page<AlertRow>>(endpoint + '/alerts', {
         params: { incident: incident.id, limit: 200, includePossibleFires: true, ...(cursor && { cursor }) }
       });
@@ -245,9 +245,9 @@ export class Incidents {
       ).subscribe({
         next: rows => {
           this.members.set(rows);
-          this.memberState.set(rows.length ? { kind: 'ready' } : { kind: 'empty', heading: translate('No member alerts') });
+          this.memberState.set(rows.length ? { kind: 'ready' } : { kind: 'empty', heading: translate('No member cases') });
         },
-        error: error => { this.members.set([]); this.memberState.set(this.failure(error, translate('Could not load member alerts'))); }
+        error: error => { this.members.set([]); this.memberState.set(this.failure(error, translate('Could not load member cases'))); }
       });
       cleanup(() => request.unsubscribe());
     });

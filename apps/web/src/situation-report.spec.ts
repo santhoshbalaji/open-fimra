@@ -21,7 +21,7 @@ const report: SituationReport = {
   counts: { detections: { inside: 9, outside: 4 }, queues: { unit: 6, edge_review: 1 }, overdue: 2, pendingReports: 3 },
   alerts: { total: 7, active: 5, closed: 2 },
   steps: [{ step: 'new', label: 'New', terminal: false, count: 5 }, { step: 'closed', label: 'Closed', terminal: true, count: 2 }],
-  responseTimes: [{ step: 'alerted', label: 'Alert raised', median: 1500, p90: 3000, count: 7 },
+  responseTimes: [{ step: 'alerted', label: 'Case opened', median: 1500, p90: 3000, count: 7 },
     { step: 'team_sent', label: 'Team sent', median: 2400, p90: null, count: 1 }],
   placeLevels: ['Range', 'Beat'],
   incidents: { total: 1, opened: 1, active: 1, closed: 0, overdue: 1, items: [{ id: '41', stepLabel: 'Reached site',
@@ -36,7 +36,7 @@ const report: SituationReport = {
   map: { bounds: [86.2, 16.4, 86.3, 16.5], outline: square, units: [{ name: 'Range 1', geometry: square }], forest: [square],
     alerts: [[86.25, 16.45, 'inside', true], [86.21, 16.41, 'near_edge', false]], alertsShown: 2,
     incidents: [{ id: '41', active: true, bounds: [86.25, 16.45, 86.25, 16.45] }] },
-  labels: { forestClasses: { inside: 'Inside forest', near_edge: 'Near the forest edge', outside: 'Outside forest',
+  labels: { forestClasses: { inside: 'Inside tree cover', near_edge: 'Near the edge of tree cover', outside: 'Outside tree cover',
     fixed_heat_source: 'Suspected fixed heat source' }, queues: { unit: 'Unit', edge_review: 'Edge review', triage: 'Triage' },
     roles: { division_officer: 'Division officer' } },
   notes: ['Days run from midnight to midnight in India Standard Time.']
@@ -120,19 +120,19 @@ describe('Situation report', () => {
     expect(page.querySelector('h2')?.textContent).toBe('Map');
     const regions = [...page.querySelectorAll('[role=region]')].map(el => el.getAttribute('aria-label'));
     expect(regions).toContain('Response times table');
-    expect(regions).toContain('Overdue alerts table');
+    expect(regions).toContain('Overdue cases table');
     expect(new Set(regions).size).toBe(regions.length);
     expect(document.activeElement).toBe(page.querySelector('#report-title'));
     expect(page.querySelector('caption')?.textContent).toContain('Markers shown on the map');
     expect([...page.querySelectorAll('#report-map-title ~ div tbody tr')].map(row =>
       [...row.children].map(cell => cell.textContent?.trim()))).toEqual([
-      ['Inside forest', '1', '0', '1'], ['Near the forest edge', '0', '1', '1'],
-      ['Outside forest', '0', '0', '0'], ['Suspected fixed heat source', '0', '0', '0'],
+      ['Inside tree cover', '1', '0', '1'], ['Near the edge of tree cover', '0', '1', '1'],
+      ['Outside tree cover', '0', '0', '0'], ['Suspected fixed heat source', '0', '0', '0'],
       ['Incidents', '1', '0', '1']
     ]);
     expect(text).toContain('Shows what is visible to: Division officer, Hill Division (Division).');
     expect([...page.querySelectorAll('.report-figures dd')].map(el => el.textContent?.trim())).toEqual(['13', '7', '5', '2', '1', '2']);
-    expect(text).toContain('7 alerts in the period: 5 active and 2 closed.');
+    expect(text).toContain('7 cases in the period: 5 active and 2 closed.');
     const team = [...page.querySelectorAll('tr')].find(row => row.textContent?.includes('Team sent'));
     expect([...team!.children].map(cell => cell.textContent?.trim())).toEqual(['Team sent', '40 min', 'No data', '1']);
     expect(text).toContain('Made 16 Mar 2026, 08:45.');

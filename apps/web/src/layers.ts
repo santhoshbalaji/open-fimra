@@ -94,7 +94,7 @@ export class Layers implements OnInit {
   readonly dateTime = (value: string) => this.format.dateTime(new Date(value));
   readonly categories = categories;
   readonly roleLabels: Record<Role, string> = {
-    hierarchy: 'Hierarchy boundaries', forest: 'Forest eligibility', exclusion: 'Known heat sources', analysis: 'Analysis'
+    hierarchy: 'Hierarchy boundaries', forest: 'Tree cover eligibility', exclusion: 'Known heat sources', analysis: 'Analysis'
   };
   readonly roles = ['forest', 'hierarchy', 'exclusion', 'analysis'] as const;
   readonly catalog = signal<Catalog | null>(null);
@@ -396,7 +396,7 @@ export class Layers implements OnInit {
 
   changeNote(change: Change): string {
     const labels: Record<string, string> = {
-      inside: translate('Inside forest'), near_edge: translate('Near the edge'), outside: translate('Outside forest'),
+      inside: translate('Inside tree cover'), near_edge: translate('Near the edge'), outside: translate('Outside tree cover'),
       fixed_heat_source: translate('Known heat source'), shared_boundary: translate('Shared boundary'),
       overlapping_units: translate('Overlapping units'), no_unit: translate('No mapped beat')
     };

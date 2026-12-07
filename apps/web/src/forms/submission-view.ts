@@ -45,10 +45,10 @@ import { FormPresentation } from './form-presentation';
           </div>
           <dl class="submission-facts">
             <div><dt>{{ msg('Submitted by') }}</dt><dd>{{ s.submittedBy }}</dd></div>
-            @if (s.alertId) { <div><dt>{{ msg('Related alert') }}</dt><dd>
+            @if (s.alertId) { <div><dt>{{ msg('Related case') }}</dt><dd>
               @if (navigation) {
-                <a class="report-alert-link" [routerLink]="navigation.href('/monitor/alerts', { alert: s.alertId })">{{ msg('Alert #{0}', [s.alertId]) }}</a>
-              } @else { {{ msg('Alert #{0}', [s.alertId]) }} }
+                <a class="report-alert-link" [routerLink]="navigation.href('/monitor/alerts', { alert: s.alertId })">{{ msg('Case #{0}', [s.alertId]) }}</a>
+              } @else { {{ msg('Case #{0}', [s.alertId]) }} }
             </dd></div> }
             @if (stage() && stage() !== title()) {
               <div><dt>{{ msg('Stage') }}</dt><dd>{{ stage() }}</dd></div>
@@ -105,7 +105,7 @@ import { FormPresentation } from './form-presentation';
                   <label hlmFieldLabel for="return-note">{{ msg('Why is the report returned?') }}</label>
                   <textarea #note hlmTextarea id="return-note" maxlength="2000" required [readOnly]="busy()" [forceInvalid]="!!noteError()"
                     (input)="noteError.set('')"></textarea>
-                  @if (s.alertId) { <p hlmFieldDescription id="return-hint">{{ msg('The alert will need a new report at this step.') }}</p> }
+                  @if (s.alertId) { <p hlmFieldDescription id="return-hint">{{ msg('The case will need a new report at this step.') }}</p> }
                   @if (noteError()) { <hlm-field-error id="return-error" forceShow>{{ noteError() }}</hlm-field-error> }
                 </hlm-field>
                 <div class="form-actions">

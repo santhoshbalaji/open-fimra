@@ -27,7 +27,7 @@ export class ExportTray {
       detail: translate('Retry to get the latest status.'), keepContent: true };
     if (this.jobs.loading()) return { kind: 'loading', heading: translate('Loading exports') };
     return this.jobs.items().length ? { kind: 'ready' } :
-      { kind: 'empty', heading: translate('No exports yet'), detail: translate('Prepare a file from the alert queue or field reports.') };
+      { kind: 'empty', heading: translate('No exports yet'), detail: translate('Prepare a file from the case queue or field reports.') };
   });
 
   protected review(job: ExportStatus): [string, string][] {

@@ -128,7 +128,7 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
 }
 .alert-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .alert-scan .row-open {
-  min-height: 36px;
+  min-height: var(--target-web);
   text-align: start;
   color: var(--color-brand);
   font-weight: 600;
@@ -154,7 +154,7 @@ fimra-demo-map { display: flex; flex-direction: column; height: 100%; background
 .queue-pages { display: flex; gap: 8px; margin-top: 8px; }
 .workflow-step h3 { margin: 0; }
 fimra-workflow .workflow-moves button,
-.workflow-step button { max-width: 100%; height: auto; min-height: 36px; white-space: normal; }
+.workflow-step button { max-width: 100%; height: auto; min-height: var(--target-web); white-space: normal; }
 @media (max-width: 840px) {
   .workspace-panes.show-queue > .alert-panel { position: absolute; inset: 0; }
   .alert-scan .row-open { min-height: 44px; }

@@ -20,7 +20,7 @@
   @if (saved()) {
     <div #savedResult class="form-save-result" tabindex="-1">
       <p><fimra-status-badge icon="complete" [label]=" msg('Saved') " /> {{ msg('Report submitted for {0}.', [msg(stepLabel() || stageTitle() || title())]) }}</p>
-      @if (currentStepLabel()) { <p>{{ msg('Current alert step: {0}', [currentStepLabel()]) }}</p> }
+      @if (currentStepLabel()) { <p>{{ msg('Current case step: {0}', [currentStepLabel()]) }}</p> }
       <button hlmBtn type="button" (click)="cancelled.emit()">{{ msg('Done') }}</button>
     </div>
   } @else {

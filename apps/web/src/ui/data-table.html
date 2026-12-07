@@ -92,7 +92,7 @@
                 @if (!column.rowHeading) {
                   <div>
                     <dt>{{ msg(column.label) }}</dt>
-                    <dd [class.telemetry]="column.format"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></dd>
+                    <dd [class.telemetry]="column.format === 'telemetry'"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></dd>
                   </div>
                 }
               }
@@ -102,7 +102,7 @@
         }
       </ul>
     } @else {
-      <div class="table-scroll" [fimraListScroll]="scrollKey()" role="region" [attr.aria-label]="caption() + msg(', scrollable table')" tabindex="0">
+      <div hlmTableContainer class="table-scroll" [fimraListScroll]="scrollKey()" role="region" [attr.aria-label]="caption() + msg(', scrollable table')" tabindex="0">
         <table>
           <caption class="sr-only">{{ caption() }}</caption>
           <thead>
@@ -132,7 +132,7 @@
                   @if (column.rowHeading) {
                     <th scope="row" [attr.lang]="rowLanguage()?.(row) ?? null"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></th>
                   } @else {
-                    <td [class.telemetry]="column.format" [class.cell-number]="column.format === 'number'"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></td>
+                    <td [class.telemetry]="column.format === 'telemetry'" [class.cell-number]="column.format === 'number'"><ng-container [ngTemplateOutlet]="cellValue" [ngTemplateOutletContext]="{ column, row }" /></td>
                   }
                 }
                 @if (rowActions(); as actions) {

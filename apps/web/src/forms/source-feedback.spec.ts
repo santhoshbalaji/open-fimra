@@ -47,7 +47,7 @@ it('prepares feedback for the open alert and shows its receipt and attributable 
   fixture.detectChanges();
   expect(el.textContent).toContain('Accepted by the source');
   expect(el.textContent).toContain('Source receipt demo/7');
-  expect(el.textContent).toContain('2.5 ha attributable to this alert');
+  expect(el.textContent).toContain('2.5 ha attributable to this case');
   expect(el.textContent).not.toContain('8.5 ha');
   http.verify();
 });

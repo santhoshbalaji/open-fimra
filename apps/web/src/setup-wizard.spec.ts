@@ -27,7 +27,7 @@ function setupState(overrides: Partial<SetupState> = {}): SetupState {
     workspace: { slug: 'demo-state', name: 'Demo State' }, mode: 'state', preset: null, hierarchy: 'territorial',
     root: { code: 'DS', path: 'ds', published: false }, boundarySet: false,
     levels: [{ depth: 0, slug: 'state', labels: labels('State', 'राज्य'), units: 0 }],
-    layers: [layer('level:0', 'State', 'hierarchy', false, 0), layer('forest', 'Forest', 'forest', false)],
+    layers: [layer('level:0', 'State', 'hierarchy', false, 0), layer('forest', 'Tree cover', 'forest', false)],
     steps: { mode: { status: 'done', updatedAt: '' }, workspace: { status: 'done', updatedAt: '' } },
     firms: { set: false, source: 'none', encryption: true }, emailEnabled: true, finishedAt: null, presets,
     ...overrides
@@ -155,7 +155,7 @@ describe('SetupWizard', () => {
     expect(publish.request.body).toEqual({ days: 30, grantConfirmation: '' });
     publish.flush({ status: 'published' });
     const published = setupState({ boundarySet: true,
-      layers: [layer('level:0', 'State', 'hierarchy', true, 0), layer('forest', 'Forest', 'forest', true)] });
+      layers: [layer('level:0', 'State', 'hierarchy', true, 0), layer('forest', 'Tree cover', 'forest', true)] });
     http.expectOne(base + '/setup').flush(published);
     fixture.detectChanges();
     expect(text()).toContain('Published');
@@ -256,7 +256,7 @@ describe('SetupWizard', () => {
     expect(items).toEqual([
       'Control-room dispatch Not added Filled in at Team sent and Reached site',
       'First report Not added Filled in at First report',
-      'Manual fire report Not added Records a fire reported by another source and makes an alert',
+      'Manual fire report Not added Records a fire reported by another source and opens a case',
       'Patrol log Not added Kept on its own, not on a workflow step']);
     expect(button('Continue')?.disabled).toBe(true);
     const enableButton = button('Switch on the starter forms');
@@ -336,7 +336,7 @@ describe('SetupWizard', () => {
     expect(text()).toContain('No FIRMS key yet');
     const finished = vi.fn();
     fixture.componentInstance.finished.subscribe(finished);
-    button('Finish and open the alert map')?.click();
+    button('Finish and open the map')?.click();
     http.expectOne(base + '/setup/finish').flush(setupState({ finishedAt: '2026-11-25T05:00:00Z' }));
     expect(finished).toHaveBeenCalledOnce();
   });

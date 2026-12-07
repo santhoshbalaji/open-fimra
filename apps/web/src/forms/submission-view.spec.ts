@@ -64,7 +64,7 @@ describe('Report and approval', () => {
     expect(header.querySelector('h3')!.textContent).toBe('First report');
     expect(header.querySelector('p')!.textContent).toBe('Beat 01 · Demo Range');
     expect(header.querySelector('.submission-meta dd')!.textContent).toBe('Version 1');
-    expect(Array.from(header.querySelectorAll('dt'), term => term.textContent)).toEqual(['Submitted by', 'Related alert', 'Received', 'Form version']);
+    expect(Array.from(header.querySelectorAll('dt'), term => term.textContent)).toEqual(['Submitted by', 'Related case', 'Received', 'Form version']);
     expect(header.querySelector('dd')!.textContent).toBe('Demo Beat Guard');
     expect(header.querySelector('a')!.getAttribute('href')).toBe('/monitor/alerts?alert=7');
     expect(header.querySelector('fimra-status-badge')!.textContent?.trim()).toBe('Awaiting review');

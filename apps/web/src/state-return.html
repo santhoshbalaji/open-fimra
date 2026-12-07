@@ -28,9 +28,9 @@
             <dl class="grid gap-2 sm:grid-cols-2">
               <div><dt>{{ msg('Source detections') }}</dt><dd>{{ number(totals.detections.records) }}</dd></div>
               <div><dt>{{ msg('Deduplicated detections') }}</dt><dd>{{ number(totals.detections.deduplicated) }}</dd></div>
-              <div><dt>{{ msg('Routed alerts') }}</dt><dd>{{ number(totals.alerts.routed) }}</dd></div>
-              <div><dt>{{ msg('New confirmed fires') }}</dt><dd>{{ number(totals.incidents.new) }}</dd></div>
-              <div><dt>{{ msg('Active confirmed fires') }}</dt><dd>{{ number(totals.incidents.active) }}</dd></div>
+              <div><dt>{{ msg('Routed cases') }}</dt><dd>{{ number(totals.alerts.routed) }}</dd></div>
+              <div><dt>{{ msg('New verified fire incidents') }}</dt><dd>{{ number(totals.incidents.new) }}</dd></div>
+              <div><dt>{{ msg('Active verified fire incidents') }}</dt><dd>{{ number(totals.incidents.active) }}</dd></div>
               <div><dt>{{ msg('Approved hectares') }}</dt><dd>{{ totals.area.hectares === null ? msg('Not reported') : number(totals.area.hectares) }}</dd></div>
             </dl>
           }

@@ -15,6 +15,6 @@ export class HlmCard {
 	public readonly size = input<HlmCardConfig['size']>(this._defaultConfig.size);
 
 	constructor() {
-		classes(() => 'border border-divider bg-card text-card-foreground gap-(--card-spacing) overflow-hidden rounded-card py-(--card-spacing) text-body [--card-spacing:--spacing(6)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(4)] *:[img:first-child]:rounded-t-card *:[img:last-child]:rounded-b-card group/card flex flex-col');
+		classes(() => 'min-w-0 border border-divider bg-card text-card-foreground gap-(--card-spacing) rounded-card py-(--card-spacing) text-body [--card-spacing:var(--space-16)] sm:[--card-spacing:var(--space-20)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:var(--space-16)] *:[img:first-child]:rounded-t-card *:[img:last-child]:rounded-b-card group/card flex flex-col');
 	}
 }

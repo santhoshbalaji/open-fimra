@@ -58,6 +58,12 @@ export class App implements OnInit {
   readonly routeAnnouncement = signal('');
   readonly headerSlots = signal<PageHeaderSlots | null>(null);
   readonly sidebar = inject(ShellSidebar);
+  readonly breadcrumbs = computed(() => {
+    const destination = this.navigation.destination();
+    const current = this.workspace.current();
+    return current && destination && current.kind !== 'national' && destination.path !== '/dashboard'
+      ? [{ label: translate('Dashboard'), href: this.navigation.href('/dashboard') }] : [];
+  });
   readonly showBootstrap = computed(() => this.workspace.bootstrapAvailable() && !this.workspace.current());
   readonly showFilters = computed(() => {
     const view = this.navigation.destination();

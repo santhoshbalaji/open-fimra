@@ -80,7 +80,7 @@ describe('Control-room dashboard', () => {
     const { page } = open();
 
     const header = page.querySelector('fimra-page-header');
-    expect(header?.textContent).toContain('Demo State · Demo Circle (Circle) · Inside forest · Last 3 days');
+    expect(header?.textContent).toContain('Demo State · Demo Circle (Circle) · Inside tree cover · Last 3 days');
     expect(header?.textContent).toContain('Last successful update');
     expect(header?.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-26T12:00:00.000Z');
     const [today, active] = page.querySelectorAll('fimra-stat-tile');
@@ -96,10 +96,10 @@ describe('Control-room dashboard', () => {
     filters.unitPath.set('ds.c1');
     const { page } = open();
     for (const [label, matches] of [
-      ['Active alerts', { queue: 'all', group: 'active' }],
-      ['Overdue alerts', { queue: 'all', group: 'overdue', alertSort: 'overdue' }],
+      ['Active cases', { queue: 'all', group: 'active' }],
+      ['Overdue cases', { queue: 'all', group: 'overdue', alertSort: 'overdue' }],
       ['Waiting for a report', { queue: 'all', group: 'pending_reports' }],
-      ['Near a forest boundary', { queue: 'edge_review' }],
+      ['Near the tree cover boundary', { queue: 'edge_review' }],
       ['Controlled', { queue: 'all', status: 'controlled' }],
       ['Acknowledged', { queue: 'all', status: 'acknowledged' }]
     ] as const) {
@@ -107,7 +107,7 @@ describe('Control-room dashboard', () => {
       const url = new URL(link!.href);
       expect(url.pathname).toBe('/monitor/alerts');
       expect(Object.fromEntries(url.searchParams)).toEqual({
-        workspace: 'demo', ...(label === 'Overdue alerts' ? {} : { hours: '72', class: 'inside', unitPath: 'ds.c1' }), ...matches
+        workspace: 'demo', ...(label === 'Overdue cases' ? {} : { hours: '72', class: 'inside', unitPath: 'ds.c1' }), ...matches
       });
     }
     expect(page.querySelector('#count-overdue')?.textContent).toBe('7');
@@ -157,7 +157,7 @@ describe('Control-room dashboard', () => {
     const graphic = page.querySelector('fimra-class-chart')!;
     expect(graphic.querySelector('p span:last-child')?.textContent).toBe('12');
     expect(page.querySelector('tfoot td')?.textContent?.trim()).toBe('12');
-    expect([...graphic.querySelectorAll('li:first-child span')].map(el => el.textContent)).toEqual(['Inside forest', '9']);
+    expect([...graphic.querySelectorAll('li:first-child span')].map(el => el.textContent)).toEqual(['Inside tree cover', '9']);
     const values = () => [...page.querySelectorAll('dd, td, time')].map(el => el.textContent?.trim());
     const before = values();
     TestBed.inject(DashboardFilters).setLowBandwidth(true);
@@ -190,7 +190,7 @@ describe('Control-room dashboard', () => {
   it('separates zero recorded detections from missing or late feed data', () => {
     const response = { ...data, detections: {}, today: {}, steps: {}, feedHealth: [] };
     const { fixture, page } = open(response);
-    expect(page.textContent).toContain('Zero detections recorded in this window');
+    expect(page.textContent).toContain('No detections in this period. Try a different period or unit.');
     expect(page.textContent).toContain('No live feeds have polled yet');
     expect(page.textContent).toContain('Recorded fire outcomes');
     expect(page.querySelector('tfoot td')?.textContent?.trim()).toBe('0');

@@ -2,22 +2,22 @@
 
 Sign in with your department account to open your first assigned workspace. The header shows your workspace and assigned area. If the account has no workspace role, ask your workspace administrator to assign one, or use **Switch account** to sign in with another account.
 
-**Monitor** contains **Map**, **Alerts** and **Incidents**. **Reports** contains **Field reports** and **Situation report**. The shell also links to **Dashboard** and the **Settings** screens your role can use. Use the sidebar to switch destinations. On smaller landscape screens it starts with icons only. Choose **Expand sidebar** or **Collapse sidebar**, or press Alt+Shift+S. Your browser remembers the choice. On a phone or portrait tablet, open **Menu**. Use **Search** or Ctrl+K (Command+K on a Mac) to find a destination by name. Links keep the selected workspace and filters. Refresh keeps the current view, and Back restores the previous view and its list position.
+**Monitor** contains **Map**, **Cases** and **Incidents**. **Reports** contains **Field reports** and **Situation report**. The shell also links to **Dashboard** and the **Settings** screens your role can use. Use the sidebar to switch destinations. On smaller landscape screens it starts with icons only. Choose **Expand sidebar** or **Collapse sidebar**, or press Alt+Shift+S. Your browser remembers the choice. On a phone or portrait tablet, open **Menu**. Use **Search** or Ctrl+K (Command+K on a Mac) to find a destination by name. Links keep the selected workspace and filters. Refresh keeps the current view, and Back restores the previous view and its list position.
 
-The map starts with the past seven days and refreshes every minute. Choose a period such as the last three days, or set a custom window from one to 720 hours. Narrow the view by forest class or search for a unit by name or level. On a phone, open **Filters** first. All classes are selected at first. **Layers and legend** lets you show and hide map layers. The small key stays on the map and the full legend follows the layers and zoom.
+The map starts with the past seven days and refreshes every minute. Choose a period such as the last three days, or set a custom window from one to 720 hours. Narrow the view by tree cover class or search for a unit by name or level. On a phone, open **Filters** first. All classes are selected at first. **Layers and legend** lets you show and hide map layers. The small key stays on the map and the full legend follows the layers and zoom.
 
-Click a point or use the **Detections in view** menu to select it in both views. The detail panel shows the observation, any alert you may see and its linked incident. Times use your local time zone. Press Escape to close the details and return to where you opened them. Use the arrow keys on the map to pan, plus and minus to zoom, and **Fit workspace to map** to return to the workspace boundary.
+Satellite detections show possible fires. Click a point or use the **Detections in view** menu to select it in both views. The detail panel shows the observation, any case you may see and its linked incident. Times use your local time zone. Press Escape to close the details and return to where you opened them. Use the arrow keys on the map to pan, plus and minus to zoom, and **Fit workspace to map** to return to the workspace boundary.
 
 
-If some tiles fail, the map names the missing data and offers **Retry**. The alert queue still works. The alert queue sits beside the map on large screens. On a phone, open **Alerts** from **Menu** to see the queue. Both use the same time window. Queue counts cover all matching pages. Choose a detection in the table to centre the map and open its details. Selecting a map point shows its row if you have access to its alert. Both views refresh every minute.
+If some tiles fail, the map names the missing data and offers **Retry**. The case queue still works. The case queue sits beside the map on large screens. On a phone, open **Cases** from **Menu** to see the queue. Both use the same time window. Queue counts cover all matching pages. Choose a detection in the table to centre the map and open its details. Selecting a map point shows its row if you have access to its case. Both views refresh every minute.
 
-Choose **Dashboard** to see detections by forest class, routed alerts by queue and step, and times to acknowledgment, arrival and control. The map, queue and dashboard keep the same filters when you switch views. Today's detections start at midnight in India. A root grant also shows each feed's health.
+Choose **Dashboard** to see detections by tree cover class, routed cases by queue and step, and times to acknowledgment, arrival and control. The map, queue and dashboard keep the same filters when you switch views. Today's detections start at midnight in India. A root grant also shows each feed's health.
 
 The chart has a matching data table. **Low bandwidth** keeps the numbers, table and detection points. The map keeps the top-level reference outline and hides optional geography. The dashboard skips the chart. The browser remembers your choice when storage is available.
 
 ## Incidents
 
-Choose **Monitor → Incidents** to see alerts grouped into fires close together in place and time. The list uses the same time window, forest class and unit. Each row shows how many alerts you can see, their places, when the fire was last seen and the incident's own step. Open an incident to read its timeline and record a step. Choose **Show incident on map** to see its alerts on the map. A step on the incident also moves each member alert that you could move the same way. Choose a member alert to open its own details. A merged incident links to the incident that now holds its alerts. The incident screen loads only when you open it, so it adds nothing to the first download.
+Choose **Monitor → Incidents** to see related cases grouped by place and time. The list uses the same time window, tree cover class and unit. Each row shows how many cases you can see, their places, when the latest observation was recorded and the incident's own step. Open an incident to read its timeline and record a step. Choose **Show incident on map** to see its cases on the map. A step on the incident also moves each member case that you could move the same way. Choose a member case to open its own details. A merged incident links to the incident that now holds its cases. The incident screen loads only when you open it, so it adds nothing to the first download.
 
 ## Forms
 
@@ -34,23 +34,23 @@ The designer and its validator load only when you open **Form templates**, so th
 
 ## Field reports
 
-When a workflow step has a report form, the alert's details list it under **Reports**. Choose **Fill in** once the alert has reached the step. The form opens in a dialog, a page at a time, in the language you choose when the form has translations. Questions appear and disappear with their conditions, cascading lists offer only the choices that go with the earlier answer, and calculated values and values from the alert fill in by themselves. Add or remove entries of a repeating group, such as teams. Type a position as longitude and latitude or add your own position; tracks and areas take one position per line. Photos and files upload to the alert as you add them, and a signature is drawn in the box and saved. **Send report** checks the answers with the server's rules first and lists what needs fixing beside each question. The server's own problems show the same way. A form filled in over several steps shows the earlier answers read-only.
+When a workflow step has a report form, the case's details list it under **Reports**. Choose **Fill in** once the case has reached the step. The form opens in a dialog, a page at a time, in the language you choose when the form has translations. Questions appear and disappear with their conditions, cascading lists offer only the choices that go with the earlier answer, and calculated values and values from the case fill in by themselves. Add or remove entries of a repeating group, such as teams. Type a position as longitude and latitude or add your own position; tracks and areas take one position per line. Photos and files upload to the case as you add them, and a signature is drawn in the box and saved. **Send report** checks the answers with the server's rules first and lists what needs fixing beside each question. The server's own problems show the same way. A form filled in over several steps shows the earlier answers read-only.
 
-Choose **Reports → Field reports** to list field reports with the shared time window, forest class and unit. Choose **Awaiting review**, **Approved**, **Returned** or **All statuses** under **Report status**. You can also pick one form. Open a report to read it with the form version it was filled in on. A supervising officer on the alert, a division officer at division level or above or a state administrator, can **Approve** it or **Return with a note**. A returned report no longer counts, so the alert waits for a new one. Decisions never change. **Export** beside the list exports the same reports; with one form chosen, the file has a column for each answer.
+Choose **Reports → Field reports** to list field reports with the shared time window, tree cover class and unit. Choose **Awaiting review**, **Approved**, **Returned** or **All statuses** under **Report status**. You can also pick one form. Open a report to read it with the form version it was filled in on. A supervising officer on the case, a division officer at division level or above or a state administrator, can **Approve** it or **Return with a note**. A returned report no longer counts, so the case waits for a new one. Decisions never change. **Export** beside the list exports the same reports; with one form chosen, the file has a column for each answer.
 
 The report screens load only when you open them, so they add nothing to the first download.
 
 ## Exports
 
-Choose **Export** beside the alert queue title to save what you can see as a file. Choose alerts or the detections on the map, then a format. GeoPackage is recommended for QGIS. The export uses the shared time window, forest class and unit, and for alerts the queue you have open or all queues you can see. The dialog shows progress and then a download button. Only you can download the file, until it expires. Press Escape or **Close** to return to the **Export** button.
+Choose **Export** beside the case queue title to save what you can see as a file. Choose cases or the detections on the map, then a format. GeoPackage is recommended for QGIS. The export uses the shared time window, tree cover class and unit, and for cases the queue you have open or all queues you can see. The dialog shows progress and then a download button. Only you can download the file, until it expires. Press Escape or **Close** to return to the **Export** button.
 
 ## Situation reports
 
-Choose **Situation report** to make a printable summary of one unit. Choose the unit, which starts at your highest unit, and one day, a range of days or the past hours, then **Show report**. The report has the key numbers, a map of the unit with the period's alerts and incidents, detections and alerts, response times, incidents, field reports, alerts past their time limit and a table for each unit one level down. The numbers are the dashboard's numbers for the same period and unit, and the report shows only what your role can see. Times are in India Standard Time, so a printed report reads the same everywhere.
+Choose **Situation report** to make a printable summary of one unit. Choose the unit, which starts at your highest unit, and one day, a range of days or the past hours, then **Show report**. The report has the key numbers, a map of the unit with the period's cases and incidents, detections and cases, response times, incidents, field reports, cases past their time limit and a table for each unit one level down. The numbers are the dashboard's numbers for the same period and unit, and the report shows only what your role can see. Times are in India Standard Time, so a printed report reads the same everywhere.
 
 When the report is ready, the controls fold into its scope. Choose **Edit scope** to change the unit or period. **Prepare PDF** draws the report you are viewing, then changes to **Download PDF**. If preparation fails, use **Retry PDF**. Only you can download the file, until it expires. **Print** prints the report in light colours without the menus and buttons.
 
-The map uses the workspace's own boundaries and forest. A slash marks closed alerts and incidents, and the table below the map lists the number of markers by class and status. The report screen loads only when you open it.
+The map uses the workspace's own boundaries and tree cover. A slash marks closed cases and incidents, and the table below the map lists the number of markers by class and status. The report screen loads only when you open it.
 
 ## Layers
 
@@ -106,7 +106,7 @@ The first download should stay under 150 kB compressed, for slow mobile connecti
 
 **Settings → GIS link** shows the workspace's read-only GIS link address and QGIS steps. Each person can make personal access keys for desktop GIS there, see when each was last used and revoke them. A new key is shown once. See the [GIS link](../../services/api/README.md#gis-link).
 
-The alert queue shows the current step and flags overdue alerts. Select a row or a map point to open its timeline. Choose an available next step, add a note if needed, and save. For a field step, allow the browser to share your location. A supervising officer can enter a reason for a location exception. Ending the workflow requires confirmation. A step with an assigned form, such as the starter pack's first report, needs its submission before the alert can move on, and the timeline shows the reason when a move is refused. See [Field reports](#field-reports).
+The case queue shows the current step and flags overdue cases. Select a row or a map point to open its timeline. Choose an available next step, add a note if needed, and save. For a field step, allow the browser to share your location. A supervising officer can enter a reason for a location exception. Ending the workflow requires confirmation. A step with an assigned form, such as the starter pack's first report, needs its submission before the case can move on, and the timeline shows the reason when a move is refused. See [Field reports](#field-reports).
 
 ## First-run setup
 
@@ -116,11 +116,11 @@ The wizard then opens for root administrators until it is finished. Its steps ar
 
 1. **Mode** and 2. **Workspace** show the choices made when setup started.
 3. **Hierarchy**: choose a preset, such as State → Circle → Division → Range → Beat, and edit the English and Hindi labels.
-4. **Layers**: upload one file per level from the state down, then the forest layer and, optionally, known heat sources. Each row shows the import status and any blocking problems. Publish each one when it is ready. The **Layers screen** has the full review and preview.
+4. **Layers**: upload one file per level from the state down, then the tree cover layer and, optionally, known heat sources. Each row shows the import status and any blocking problems. Publish each one when it is ready. The **Layers screen** has the full review and preview.
 5. **NASA FIRMS**: paste the map key. It is saved encrypted and tested. The page shows only when it was set and its last four characters. Skipping asks you to confirm, because the map then gets no new detections.
 6. **Starter forms**: lists the five starter forms and where each is filled in. Switch them on to add and publish them and put them on their workflow steps. Forms the workspace already has with the same names are left as they are. You can also skip this step and switch them on later by reopening the wizard.
 7. **Invite officers**: enter an email, role and unit for each officer. Officers claim the role the first time they sign in with that verified address.
-8. **Finish** shows a summary and opens the alert map.
+8. **Finish** shows a summary and opens the map.
 
 **Leave setup for now** returns to the control room. **Settings → Setup** opens the wizard again. After it is complete, choose **Reopen setup** from that screen.
 
@@ -131,9 +131,9 @@ The wizard then opens for root administrators until it is finished. Its steps ar
 The bell in the top bar shows the unread count. Open it to see the newest
 notifications first and use **All** or **Unread** to filter the list. Use
 **Mark as read** on one notice or **Mark all as read** for the whole inbox.
-Opening an alert or feed notice also marks it as read and takes you to the
-alert or the dashboard's **Feed health** section. Alert links also work after
-sign-in and can open older alerts. Press Escape or choose **Close** to return
+Opening an case or feed notice also marks it as read and takes you to the
+case or the dashboard's **Feed health** section. Case links also work after
+sign-in and can open older cases. Press Escape or choose **Close** to return
 focus to the bell.
 
 Run `make dev db-migrate seed-test demo-detections notifications-walkthrough`
@@ -141,40 +141,46 @@ on a disposable development stack to check the inbox with a keyboard and axe
 in both themes at desktop and phone widths. It adds synthetic notices to the
 demo inbox and saves screenshots to `~/open-fimra-screenshots/u9`.
 
-## How to use the design system
+## Atlas design system
 
-Open `/design-system` on your development server. On a built copy, open
-`/design-system?preview`. The old HTML preview links to this page. It uses
-the same components, map key, colours and theme switch as the app.
+Open `/design-system` locally or `/design-system?preview` on a built copy. The
+guide uses the agency components. The public site's Atlas reference is at
+`/design/`.
 
 | When you need | Use |
 |---|---|
-| An action | A button with `hlmBtn`. Choose primary for the main action, destructive for removal, or outline, secondary or ghost for other actions. Give icon buttons an accessible name. |
-| Form controls | Group a label, control, help text and error in `hlm-field`. Use Helm input, textarea, select, checkbox, radio group or switch. Put a radio indicator inside each radio. |
-| Extra detail or actions | Dialog for a decision, sheet for a side panel, dropdown menu for actions, tooltip for a short hint. Give dialogs and sheets a title. |
-| Grouped data | Card, tabs, table and separator. Use tabular numbers for counts and times. |
-| Progress and feedback | Skeleton while loading, alert for a lasting message, toast for brief feedback, and `fimra-empty-state` for empty results. |
-| A workflow state | `<fimra-status-badge icon="step" label="Team sent" />`. Use `overdue` for a late step and `complete` for a finished step. Supply visible text with every icon. Use plain Helm badges for categories. |
+| A page heading | `fimra-page-header` with `fimra-breadcrumbs`, a human-readable title, scope and the primary or secondary action slots. Put codes and timestamps below the title. Routed pages inherit the shell heading. |
+| A surface or headline number | `hlmCard` for grouped content and `fimra-stat-tile` for a headline number. Give each count a period and source. |
+| Tabular data | `fimra-data-table` for results with sorting, paging or selection. Use `hlmTable` and `hlmTableContainer` for static tables. Supply a caption, mark numeric columns and keep row actions easy to reach. |
+| A status | `fimra-status-badge` with visible text and a named SVG icon. Use plain Helm badges for categories. |
+| Loading, empty, delayed or failed data | `fimra-state-region` with descriptive state text. Offer a next step for empty results and wire Retry to the same request. Keep the last data visible during refreshes. |
+| Actions and fields | `hlmBtn` and `hlm-field` with a labelled input, select, checkbox or switch. Group exclusive options using the segmented view switch or a radio group. Give icon buttons an accessible name. |
+| Details and confirmation | A titled dialog or `fimra-side-panel` with a Close control. Use a dropdown for short action lists. |
 
-Import Helm controls from `@spartan-ng/helm/<component>`. Their source is in
-`src/ui`. Add new controls with `corepack pnpm exec ng g @spartan-ng/cli:ui <component>`
-from this directory. Check and pin any packages the generator adds.
+Use the generated semantic tokens in `src/tokens.css`. After editing the
+shared [token source](../../docs/design-system/tokens.json), regenerate with
+`node scripts/theme.mjs` from this directory. Use Inter for UI and numbers,
+Newsreader for headings and FIMRA Mono for IDs, coordinates, timestamps as
+data and codes. Keep explanatory prose within 62 characters per line. Allow
+Hindi controls to wrap and retain normal tracking.
 
-Use Tailwind utilities such as `bg-card`, `text-body` and `rounded-control`.
-Use petrol for interface actions and reserve copper for the logo. Keep web
-targets at least 32 px. The app bundles Inter only. Hindi and other Indian
-scripts use device fonts.
+Use petrol for actions, fire colours for map or chart data and copper for the
+bow-tie swath logo. The MapLibre and chart palettes are generated alongside
+the theme. Use a flat 1 px divider on cards, a 4 px radius on controls, 6 px
+on cards and tables, and 10 px on dialogs and sheets. Shadows belong to
+floating surfaces. Interactive targets are at least 44 × 44 CSS pixels.
 
-Change colours, spacing and type in the shared design tokens. From this
-directory run `node scripts/theme.mjs` to rebuild the CSS variables.
-MapLibre and the charts read the same tokens. Web lint checks the generated
-file and reports colour literals in templates, styles and TypeScript.
+Use agency terms such as cases, routing, units and beats. Describe satellite
+detections as possible fires and use tree cover for land cover. Keep village
+names out of the interface and use synthetic examples. Keep the independence
+notice and the 112 link visible in the shell.
 
-For a browser check, run `scripts/design-system-visual.mjs` in the Playwright
-container with Playwright 1.63.0 installed beside the script. Set `WEB` to
-your seeded development app and `SHOTS` to a mounted folder outside the
-checkout. The check opens the guide, uses the overlays and signs in as the
-demo division officer to capture the map.
+Run `corepack pnpm lint`, `corepack pnpm test`, `corepack pnpm typecheck` and
+`corepack pnpm build` here. CI runs the same lint, including generated-token,
+custom-property, colour and status icon checks. For the browser guide check,
+run `src/design-system/check-browser.mjs` next to Playwright and axe-core
+with `WEB` set to the app and `SHOTS` to a folder outside the checkout.
+The shared stack walkthroughs cover signed-in roles and workflows.
 
 ## Interface languages
 

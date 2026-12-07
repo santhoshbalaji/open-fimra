@@ -102,7 +102,7 @@ export class DesignGuide {
   readonly notify = toast;
   readonly saving = signal(false);
   readonly saveMessage = signal('');
-  readonly decision = signal('Alert open');
+  readonly decision = signal('Case open');
   readonly code = signal('');
   readonly checked = signal(false);
   readonly fieldErrors = computed(() => this.checked() && !this.code().trim()
@@ -114,7 +114,7 @@ export class DesignGuide {
     { kind: 'forbidden', detail: 'Ask your administrator for a workspace role.' },
     { kind: 'stale', observedAt: { dateTime: '14:05:00Z', label: '14:05 UTC' } }
   ];
-  readonly retryState = signal<DataState>({ kind: 'error', heading: 'Could not load the alert list' });
+  readonly retryState = signal<DataState>({ kind: 'error', heading: 'Could not load the case list' });
 
   saveNote() {
     this.saving.set(true);
@@ -135,14 +135,14 @@ export class DesignGuide {
 
   async closeAlert(trigger: HTMLElement, status: HTMLElement) {
     const approved = await this.confirm.open({
-      heading: 'Close the demo alert?',
-      detail: 'Closing the alert ends its workflow.',
-      confirmLabel: 'Close alert',
+      heading: 'Close the demo case?',
+      detail: 'Closing the case ends its workflow.',
+      confirmLabel: 'Close case',
       destructive: true,
       trigger
     });
     if (!approved) return;
-    this.decision.set('Alert closed');
+    this.decision.set('Case closed');
     afterNextRender(() => restoreOverlayFocus(status, trigger), { injector: this.injector });
   }
 

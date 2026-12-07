@@ -385,7 +385,7 @@ export class SetupWizard implements OnInit {
 
   packUse(form: PackForm): string {
     if (form.steps.length) return 'Filled in at ' + form.steps.map(step => workflowStepLabels[step] ?? step).join(' and ');
-    if (form.form === 'manual-fire-report') return translate('Records a fire reported by another source and makes an alert');
+    if (form.form === 'manual-fire-report') return translate('Records a fire reported by another source and opens a case');
     return translate('Kept on its own, not on a workflow step');
   }
 

@@ -66,7 +66,7 @@ const emptyPage: TablePage<SubmissionRow> = { rows: [], nextCursor: null, positi
       <ng-template #reportCell let-row>
         <button #report hlmBtn variant="link" class="report-open" type="button"
           [attr.data-report-id]="row.id" [attr.aria-expanded]="selectedId() === row.id" (click)="open(row, report)">
-          {{ title(row) }} <span class="sr-only">{{ msg('for alert #{0}, received {1}', [row.alert_id, received(row)]) }}</span>
+          {{ title(row) }} <span class="sr-only">{{ msg('for case #{0}, received {1}', [row.alert_id, received(row)]) }}</span>
         </button>
         <p>{{ place(row) }}</p>
       </ng-template>
@@ -76,7 +76,7 @@ const emptyPage: TablePage<SubmissionRow> = { rows: [], nextCursor: null, positi
       </ng-template>
       <ng-template #phoneActions let-row>
         <button #report hlmBtn variant="outline" type="button"
-          [attr.data-report-id]="row.id" [attr.aria-expanded]="selectedId() === row.id" (click)="open(row, report)">{{ msg('Open {0}', [title(row)]) }} <span class="sr-only">{{ msg('for alert #{0}', [row.alert_id]) }}</span></button>
+          [attr.data-report-id]="row.id" [attr.aria-expanded]="selectedId() === row.id" (click)="open(row, report)">{{ msg('Open {0}', [title(row)]) }} <span class="sr-only">{{ msg('for case #{0}', [row.alert_id]) }}</span></button>
       </ng-template>
       <fimra-data-table [caption]=" msg('Field reports') " [columns]="columns()" [rowKey]="rowKey" [rowLabel]="rowLabel"
         [page]="page()" [state]="state()" [phoneCards]="true" [rowActions]="phoneCards() ? phoneActions : undefined"
@@ -167,7 +167,7 @@ export class Submissions {
     { id: 'status', label: translate('Status'), value: row => this.status(row), cell: this.statusCell() },
     { id: 'sender', label: translate('Sender'), value: row => row.submitted_by },
     { id: 'received', format: 'telemetry', label: translate('Received'), value: row => this.received(row), sortable: true },
-    { id: 'alert', label: 'Alert', value: row => `#${row.alert_id} · ${row.alert_step_label}` }
+    { id: 'alert', label: 'Case', value: row => `#${row.alert_id} · ${row.alert_step_label}` }
   ]);
   protected readonly rowKey = (row: SubmissionRow) => row.id;
   protected readonly rowLabel = (row: SubmissionRow) => `${this.title(row)} · ${this.place(row)}`;

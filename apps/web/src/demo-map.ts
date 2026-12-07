@@ -99,7 +99,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   });
   readonly reasons = triageReasons;
   readonly overlayKindLabels = overlayKindLabels;
-  readonly edgeReason = 'The detection is near the forest edge.';
+  readonly edgeReason = 'The detection is near the edge of tree cover.';
   readonly confidenceLabel = confidenceLabel;
   readonly sourceLabel = sourceLabel;
 
@@ -145,12 +145,12 @@ export class DemoMap implements AfterViewInit, OnDestroy {
     const missing = [
       this.tileError() && this.showDetections() ? translate('Fire detection tiles') : '',
       this.referenceError() && this.reference().some(group => this.layerEnabled(group) && this.zoomLevel() >= group.minZoom)
-        ? (this.filters.lowBandwidth() ? translate('Workspace outline tiles') : translate('Reference tiles (boundaries, forest and known heat source areas)')) : '',
+        ? (this.filters.lowBandwidth() ? translate('Workspace outline tiles') : translate('Reference tiles (boundaries, tree cover and known heat source areas)')) : '',
       this.geographyError() ? translate('Workspace boundary and layer information') : '',
       this.incidentError() && this.showIncidents() ? translate('Reported incidents') : ''
     ].filter(Boolean);
     if (missing.length) {
-      const detail = missing.join('. ') + translate('. You can still use the alert queue.');
+      const detail = missing.join('. ') + translate('. You can still use the case queue.');
       return { kind: 'error', heading: translate('Some map data is missing'), detail };
     }
     if (!this.showDetections() || this.error()) return { kind: 'ready' };
@@ -173,7 +173,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   readonly assignmentOpen = signal(false);
   readonly assignmentMode = signal<'assign' | 'transfer' | 'support'>('assign');
   readonly assignmentLabel = computed(() => ({
-    assign: translate('Assign alert to a unit'), transfer: translate('Hand over'), support: translate('Request support')
+    assign: translate('Assign case to a unit'), transfer: translate('Hand over'), support: translate('Request support')
   }[this.assignmentMode()]));
   readonly dispatchNotice = signal('');
   readonly assignmentChoices = signal<AssignmentUnit[] | null>(null);
@@ -208,7 +208,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   protected readonly detailHeading = computed(() => {
     const alert = this.queue.pinned();
     const id = alert?.id || this.alertId();
-    return id ? translate('Alert #{0}', [id]) : translate('Detection #{0}', [this.selected()?.id ?? this.detectionId()]);
+    return id ? translate('Case #{0}', [id]) : translate('Detection #{0}', [this.selected()?.id ?? this.detectionId()]);
   });
   private readonly detailRequested = computed(() => !this.mapOnly() && !!(this.alertId() || this.detectionId()));
   private readonly detailReady = computed(() => !!this.selected());
@@ -233,7 +233,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
     if (action === 'Workflow complete') return translate('All steps complete');
     if (!action.startsWith(prefix)) return translate(action);
     const step = action.slice(prefix.length);
-    return translate('Next step: {0}', [translate(step === 'Acknowledged' ? 'Acknowledge alert' : step)]);
+    return translate('Next step: {0}', [translate(step === 'Acknowledged' ? 'Acknowledge case' : step)]);
   }
 
   readonly rowKey = (row: AlertRow) => row.id;
@@ -241,12 +241,12 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   private readonly rowHeading = viewChild<TemplateRef<{ $implicit: AlertRow }>>('rowHeading');
   private readonly rowStatus = viewChild<TemplateRef<{ $implicit: AlertRow }>>('rowStatus');
   readonly queueCaption = computed(() =>
-    (this.queue.listScope() || translate('Alerts')) + ' · ' + (this.queue.allQueues() ? translate('All queues') : translate(queueLabels[this.queue.active()])));
+    (this.queue.listScope() || translate('Cases')) + ' · ' + (this.queue.allQueues() ? translate('All queues') : translate(queueLabels[this.queue.active()])));
   readonly queueColumns = computed<TableColumn<AlertRow>[]>(() => [
-    { id: 'alert', label: 'Place and alert', rowHeading: true, value: this.rowLabel, cell: this.rowHeading() },
+    { id: 'alert', label: 'Place and case', rowHeading: true, value: this.rowLabel, cell: this.rowHeading() },
     { id: 'workflow', label: translate('Workflow'), value: row => row.step_label, cell: this.rowStatus() },
     { id: 'observed', label: translate('Observed'), sortable: true, value: row => this.dateTime(row.observed_at * 1000) },
-    { id: 'forest', label: translate('Forest class'), value: row => this.classes[row.forest_class] }
+    { id: 'forest', label: translate('Tree cover class'), value: row => this.classes[row.forest_class] }
   ]);
   readonly dockState = computed<DataState>(() => {
     const state = this.queue.state();
@@ -490,7 +490,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
         error: err => {
           if (err.status === 401) this.auth.sessionEnded();
           if (err.status === 404) this.queue.select(null);
-          this.linkedMessage.set(translate('This alert could not be opened.'));
+          this.linkedMessage.set(translate('This case could not be opened.'));
         }
       });
       onCleanup(() => request.unsubscribe());

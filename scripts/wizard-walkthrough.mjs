@@ -181,7 +181,7 @@ try {
   await continueButton.click();
 
   await step('Finish');
-  const finish = button('Finish and open the alert map');
+  const finish = button('Finish and open the map');
   await captureStep(page, 'finish', 'Step 7 of 7: Finish', finish);
   await finish.click();
   await expect(page).toHaveURL(/\/monitor\/map/);

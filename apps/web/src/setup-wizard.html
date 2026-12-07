@@ -10,7 +10,7 @@
               <button type="button" [attr.aria-current]="current ? 'step' : null" [disabled]="advancingDisabled()" (click)="go(item.key)"
                 class="grid min-h-(--target-web) w-full grid-cols-[28px_minmax(0,1fr)] items-center gap-x-2 rounded-control border border-transparent px-2 py-1.5 text-start hover:bg-muted"
                 [class]="current ? 'border-primary! bg-secondary font-semibold text-secondary-foreground' : ''">
-                <span aria-hidden="true" class="row-span-2 grid size-7 place-items-center rounded-(--radius-tag) border font-mono text-xs font-medium"
+                <span aria-hidden="true" class="row-span-2 grid size-7 place-items-center rounded-(--radius-tag) border tabular-nums text-xs font-medium"
                   [class]="current ? 'border-primary bg-primary text-primary-foreground' :
                     itemStatus === 'done' ? 'border-primary text-primary' : itemStatus === 'skipped' ? 'border-dashed border-border text-muted-foreground' : 'border-border'">
                   @if (itemStatus === 'done' && !current) { <svg fimraIcon="check" class="size-4"></svg> }
@@ -96,7 +96,7 @@
           @case ('layers') {
             <fimra-field-error-summary [heading]="msg('Layer problems to fix')" [errors]="layerBlockers()" />
             <fimra-state-region [class.sr-only]="layerRefresh().kind === 'ready'" [state]="layerRefresh()" (retry)="refreshLayers()" />
-            <p>{{ msg('Upload each level you use, in order from the state down, then the forest layer. When a branch skips a sub-division or section, use the code of its actual parent. Known heat sources, such as brick kilns, are optional. Each upload is checked in the background. Publish it once it has no blocking problems. The published state boundary becomes the workspace boundary.') }}</p>
+            <p>{{ msg('Upload each level you use, in order from the state down, then the tree cover layer. When a branch skips a sub-division or section, use the code of its actual parent. Known heat sources, such as brick kilns, are optional. Each upload is checked in the background. Publish it once it has no blocking problems. The published state boundary becomes the workspace boundary.') }}</p>
             <fieldset hlmFieldSet class="min-w-0 gap-3" [disabled]="updatingLayers()">
               <legend hlmFieldLegend variant="label">{{ msg('Field names in your files') }}</legend>
               <div class="grid gap-4 sm:grid-cols-3">
@@ -216,7 +216,7 @@
             @if (skippingFirms()) {
               <div hlmAlert class="grid-cols-[auto_1fr] gap-x-2.5">
                 <svg fimraIcon="triangle-alert" aria-hidden="true" class="row-span-2 mt-0.5 size-4"></svg>
-                <p hlmAlertTitle class="leading-normal"><strong>{{ msg('Without a key, no new fire detections arrive and the alert map stays empty.') }}</strong></p>
+                <p hlmAlertTitle class="leading-normal"><strong>{{ msg('Without a key, no new fire detections arrive and the map stays empty.') }}</strong></p>
                 <div hlmAlertDescription class="grid gap-3"><p>{{ msg('You can add a key later from this wizard.') }}</p>
                   <div class="flex flex-wrap items-center gap-2">
                     <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="markStep('firms', 'skipped')">{{ msg('Skip anyway') }}</button>
@@ -311,7 +311,7 @@
                       @for (item of invitations(); track item.id) {
                         <tr hlmTr>
                           <td hlmTd class="whitespace-normal">
-                            <span class="font-mono [overflow-wrap:anywhere]">{{ item.email }}</span>
+                            <span class="[overflow-wrap:anywhere]">{{ item.email }}</span>
                             @if (item.emailStatus === 'sent') { <span hlmBadge variant="outline" class="ms-2"><svg fimraIcon="mail-check" aria-hidden="true" class="size-3"></svg>{{ msg('Email sent') }}</span> }
                             @if (item.emailStatus === 'failed') { <span hlmBadge variant="destructive" class="ms-2"><svg fimraIcon="mail-x" aria-hidden="true" class="size-3"></svg>{{ msg('Email failed') }}</span> }
                             <span class="mt-1 block text-muted-foreground sm:hidden">{{ msg(roleLabels[item.role]) }} · {{ item.unitName || item.unitPath }} ·
@@ -347,9 +347,9 @@
               <p class="flex items-center gap-2 rounded-control border border-border border-s-4 border-s-warning px-3 py-2">
                 <svg fimraIcon="triangle-alert" aria-hidden="true" class="size-4 shrink-0"></svg>{{ msg('No FIRMS key yet. Add one to receive new detections.') }}</p>
             }
-            <p>{{ msg('Open the alert map to review detections and check which units they reach. To change these settings later, go to') }} <strong>{{ msg('Settings → Setup') }}</strong>.</p>
+            <p>{{ msg('Open the map to review detections and check which units they reach. To change these settings later, go to') }} <strong>{{ msg('Settings → Setup') }}</strong>.</p>
             <div class="setup-actions">
-              <button hlmBtn type="button" [disabled]="busy()" (click)="finish()">{{ msg('Finish and open the alert map') }}</button>
+              <button hlmBtn type="button" [disabled]="busy()" (click)="finish()">{{ msg('Finish and open the map') }}</button>
             </div>
           }
         }

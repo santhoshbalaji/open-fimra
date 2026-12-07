@@ -8,13 +8,13 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { Observable } from 'rxjs';
 import { AuthService } from '../auth';
 import { WEB_CONFIG } from '../config';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { Icon } from '../ui/icon';
+import { StateRegion } from '../ui/state-region';
 import { StatusBadge } from '../ui/status-badge';
 import { WorkspaceService } from '../workspace';
 import { workspaceFormat } from '../workspace-format';
@@ -63,7 +63,7 @@ const formIdPattern = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  */
 @Component({
   selector: 'fimra-forms-screen',
-  imports: [FormDesigner, HlmAlertImports, HlmBadge, HlmButton, HlmCardImports, HlmInput, HlmSkeleton, HlmTextarea, Icon, StatusBadge],
+  imports: [FormDesigner, HlmAlertImports, HlmBadge, HlmButton, HlmCardImports, HlmInput, StateRegion, HlmTextarea, Icon, StatusBadge],
   templateUrl: './forms-screen.html',
   host: { class: 'block h-full overflow-auto' }
 })

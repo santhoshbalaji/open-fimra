@@ -31,11 +31,9 @@ const messages = {
   template: `
     <fimra-live-status class="sr-only" [message]="announcement()" />
     <div #region tabindex="-1" class="rounded-control focus-visible:outline-(length:--focus-width) focus-visible:outline-ring">
-      @if (placeholder(); as template) {
-        <div aria-hidden="true"><ng-container [ngTemplateOutlet]="template" /></div>
-      } @else if (message(); as message) {
-        <div class="state-notice flex flex-wrap items-start justify-between gap-3 border-s-2 border-control-boundary bg-surface-subtle px-3 py-2"
-          [class.border-danger]="state().kind === 'error'" [class.border-warning-text]="state().kind === 'stale'">
+      @if (message(); as message) {
+        <div class="state-notice flex flex-wrap items-start justify-between gap-3 rounded-card bg-surface-subtle px-3 py-3"
+          [attr.data-state]="state().kind">
           <div class="flex min-w-0 items-start gap-2">
             <svg [fimraIcon]="message.icon" aria-hidden="true" class="mt-0.5 size-4 shrink-0"
               [class.motion-safe:animate-spin]="message.icon === 'loader-circle'"
@@ -53,6 +51,11 @@ const messages = {
             <button type="button" hlmBtn variant="outline" (click)="region.focus(); retry.emit()">{{ msg('Retry') }}</button>
           }
         </div>
+      }
+      @if (placeholder(); as template) {
+        <div class="mt-2" aria-hidden="true"><ng-container [ngTemplateOutlet]="template" /></div>
+      } @else if (state().kind === 'loading') {
+        <div class="mt-2 h-2 w-40 max-w-full rounded-pill bg-divider motion-safe:animate-pulse" aria-hidden="true"></div>
       }
       <div [hidden]="!showContent()"><ng-content /></div>
     </div>

@@ -173,15 +173,15 @@ describe('Detection map', () => {
     html.querySelector<HTMLButtonElement>('.map-legend button')!.click();
     fixture.detectChanges();
     const legend = html.querySelector('.layer-options section')!;
-    expect(legend.textContent).toContain('Forest areas');
+    expect(legend.textContent).toContain('Tree cover');
     expect(legend.textContent).not.toContain('Beat names');
     mocks.zoom = 11;
     mocks.listeners.get('zoom')!();
     fixture.detectChanges();
     expect(legend.textContent).toContain('Beat names');
 
-    toggle('Forest areas');
-    expect(legend.textContent).not.toContain('Forest areas');
+    toggle('Tree cover');
+    expect(legend.textContent).not.toContain('Tree cover');
     expect(mocks.layers.get('forest-edge')?.layout?.visibility).toBe('none');
     toggle('Reported incidents');
     expect(legend.textContent).toContain('Reported incidents');
@@ -265,7 +265,7 @@ describe('Detection map', () => {
   it('leads with place and alert ID, then shows overdue, age and the next action', () => {
     render();
     const button = html.querySelector('.row-open')!;
-    expect(button.textContent?.trim()).toBe('Beat 05 · Alert #14');
+    expect(button.textContent?.trim()).toBe('Beat 05 · Case #14');
     expect(button.getAttribute('aria-label')).toBeNull();
     expect(button.nextElementSibling?.textContent).toMatch(/Overdue.*ago.*Next step: Acknowledge alert/);
     expect(html.querySelector('.compact-alerts li .step-meta')?.textContent).toContain('New');
