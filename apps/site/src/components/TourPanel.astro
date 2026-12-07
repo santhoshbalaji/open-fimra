@@ -18,24 +18,22 @@ interface Props {
   };
 }
 const { tour } = Astro.props;
-const darkMedia = import.meta.env.PUBLIC_AGENCY_TOUR_DARK_MEDIA_URL?.trim();
-const darkStill = darkMedia ? `${darkMedia.replace(/\/$/, "")}/${tour.id}.webp` : undefined;
 ---
-<div class="tour-panel" data-light-only-tour={darkStill ? undefined : ""}>
 <Grid contained={false}>
   <GridCell tablet={3} desktop={4}>
-    <div class="tour-summary"><Prose><p>{tour.summary}</p></Prose></div>
+    <Prose><p>{tour.summary}</p></Prose>
   </GridCell>
   <GridCell tablet={5} desktop={8}>
     <figure class="tour-figure">
       <div class:list={["tour-frame", tour.id === "review" && "phone-frame"]}>
-        <div class="tour-screen">
-          <picture data-tour-still data-light-only={darkStill ? undefined : ""}>
-            {darkStill && <source media="(prefers-color-scheme: dark)" srcset={darkStill} />}
+        <div class="tour-screen" style={`aspect-ratio: ${tour.width} / ${tour.height}`}>
+          <picture data-tour-still>
+            <source media="(prefers-color-scheme: dark)" srcset={asset(`media/tour/${tour.id}-dark.webp`)} />
             <img loading="lazy" decoding="async" width={tour.width} height={tour.height} src={asset(`media/tour/${tour.id}.webp`)} alt={tour.alt} />
           </picture>
           <video hidden muted loop playsinline preload="none" width={tour.width} height={tour.height}
-            data-src={asset(`media/tour/${tour.id}.webm`)} aria-label={tour.clipLabel ?? tour.alt}></video>
+            data-src={asset(`media/tour/${tour.id}.webm`)} data-dark-src={asset(`media/tour/${tour.id}-dark.webm`)}
+            aria-label={tour.clipLabel ?? tour.alt}></video>
         </div>
       </div>
       <figcaption>
@@ -46,7 +44,6 @@ const darkStill = darkMedia ? `${darkMedia.replace(/\/$/, "")}/${tour.id}.webp` 
     </figure>
   </GridCell>
 </Grid>
-</div>
 
 <style>
   .tour-frame {
@@ -56,13 +53,9 @@ const darkStill = darkMedia ? `${darkMedia.replace(/\/$/, "")}/${tour.id}.webp` 
   }
   .tour-screen { display: grid; }
   .tour-screen > * { grid-area: 1 / 1; }
-  /* Until dark captures are hosted, dark mode shows the summary alone rather
-     than a light screenshot or an empty frame with an orphaned caption. */
-  :global(:root[data-theme=dark]) [data-light-only-tour] :global(div:has(> .tour-figure)) { display: none; }
-  :global(:root[data-theme=dark]) [data-light-only-tour] :global(div:has(> .tour-summary)) { grid-column: 1 / -1; }
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme])) [data-light-only-tour] :global(div:has(> .tour-figure)) { display: none; }
-    :global(:root:not([data-theme])) [data-light-only-tour] :global(div:has(> .tour-summary)) { grid-column: 1 / -1; }
+  /* Keep the posters out of the initial transfer until the tour is in view. */
+  @media (scripting: enabled) {
+    [data-tour-still]:not([data-in-view]) { display: none; }
   }
   img, video { display: block; width: 100%; height: auto; }
   .phone-frame .tour-screen { max-width: 16rem; margin-inline: auto; }
