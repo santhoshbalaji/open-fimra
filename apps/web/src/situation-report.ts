@@ -383,15 +383,6 @@ export class SituationReportView {
     return translate(this.report()?.labels[group][key] ?? key);
   }
 
-  note(note: string): string {
-    // Saved reports carry the wording from the time they were generated.
-    const label = note.startsWith('Alert raised is the time')
-      ? 'Case opening measures time from the satellite observation to the creation of a case. For every other step, time runs from case opening to when the step was first recorded. The median is the middle value. The 90th percentile is the time within which 9 in 10 cases reached the step.'
-      : note.replace(/\ban alert\b/gi, text => text[0] === 'A' ? 'A case' : 'a case')
-          .replace(/\b(alert)(s?)\b/gi, (_, word: string, plural: string) => (word[0] === 'A' ? 'Case' : 'case') + plural);
-    return translate(label);
-  }
-
   pickKind(value: string | null | undefined): void {
     if (value !== 'day' && value !== 'range' && value !== 'hours') return;
     this.kind.set(value);

@@ -265,7 +265,7 @@
 
     <section class="report-section grid gap-2" aria-labelledby="report-notes-title">
       <h2 id="report-notes-title" class="report-heading">{{ msg('How the numbers are worked out') }}</h2>
-      <ul class="grid list-disc gap-1 ps-5 text-label text-muted-foreground">@for (text of data.notes; track $index) { <li>{{ note(text) }}</li> }</ul>
+      <ul class="grid list-disc gap-1 ps-5 text-label text-muted-foreground">@for (note of data.notes; track $index) { <li>{{ msg(note) }}</li> }</ul>
       <p class="text-label text-muted-foreground">{{ msg('This report contains no names, phone numbers or other personal details of staff. Open FIMRA is independent open-source software. It is not an official Government of India system and is not affiliated with NASA, the Forest Survey of India or the National Remote Sensing Centre.') }}</p>
     </section>
   </article>
