@@ -13,6 +13,7 @@
 }
 
 .login-pf body {
+  --keycloak-card-top-color: var(--site-accent-solid);
   background: var(--site-canvas);
   color: var(--site-ink);
   font-family: Inter, system-ui, sans-serif;
