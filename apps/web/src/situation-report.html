@@ -189,7 +189,10 @@
         <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Step') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Median') }}</th>
           <th hlmTh scope="col" class="text-end">{{ msg('90th percentile') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Cases that reached it') }}</th></tr></thead>
         <tbody hlmTBody>@for (time of data.responseTimes; track time.step) {
-          <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ msg(time.label) }}@if (time.step === 'alerted') { {{ msg('(satellite observation to case opening)') }} }</th>
+          <tr hlmTr><th hlmTh scope="row" class="font-normal">
+            @if (time.step === 'alerted') { {{ msg('Case opened') }} {{ msg('(satellite observation to case opening)') }} }
+            @else { {{ msg(time.label) }} }
+          </th>
             <td hlmTd class="text-end">{{ duration(time.median) }}</td><td hlmTd class="text-end">{{ duration(time.p90) }}</td>
             <td hlmTd class="text-end tabular-nums">{{ number(time.count) }}</td></tr>
         }</tbody></table></div>
@@ -262,7 +265,7 @@
 
     <section class="report-section grid gap-2" aria-labelledby="report-notes-title">
       <h2 id="report-notes-title" class="report-heading">{{ msg('How the numbers are worked out') }}</h2>
-      <ul class="grid list-disc gap-1 ps-5 text-label text-muted-foreground">@for (note of data.notes; track $index) { <li>{{ msg(note) }}</li> }</ul>
+      <ul class="grid list-disc gap-1 ps-5 text-label text-muted-foreground">@for (text of data.notes; track $index) { <li>{{ note(text) }}</li> }</ul>
       <p class="text-label text-muted-foreground">{{ msg('This report contains no names, phone numbers or other personal details of staff. Open FIMRA is independent open-source software. It is not an official Government of India system and is not affiliated with NASA, the Forest Survey of India or the National Remote Sensing Centre.') }}</p>
     </section>
   </article>

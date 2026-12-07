@@ -298,7 +298,7 @@
             @for (category of categories; track category.key) {
               @if (preview.changes[category.key]; as group) {
                 <details class="group rounded-control border border-border">
-                  <summary class="flex min-h-(--target-web) cursor-pointer items-center gap-2 px-3 font-medium text-primary">
+                  <summary class="flex min-h-(--target-web) cursor-pointer items-center gap-2 px-3 font-medium text-action">
                     <svg fimraIcon="chevron-right" aria-hidden="true" class="size-4 transition-transform group-open:rotate-90"></svg>
                     {{ msg('{0} (showing {1} of {2})', [category.label, format.number(group.items.length), format.number(group.count)]) }}
                   </summary>

@@ -10,7 +10,7 @@ export class HlmEmptyDescription {
 	constructor() {
 		classes(
 			() =>
-				'text-sm/relaxed text-muted-foreground [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4',
+				'text-sm/relaxed text-muted-foreground [&>a:hover]:text-action [&>a]:underline [&>a]:underline-offset-4',
 		);
 	}
 }

@@ -12,7 +12,7 @@
                 [class]="current ? 'border-primary! bg-secondary font-semibold text-secondary-foreground' : ''">
                 <span aria-hidden="true" class="row-span-2 grid size-7 place-items-center rounded-(--radius-tag) border tabular-nums text-xs font-medium"
                   [class]="current ? 'border-primary bg-primary text-primary-foreground' :
-                    itemStatus === 'done' ? 'border-primary text-primary' : itemStatus === 'skipped' ? 'border-dashed border-border text-muted-foreground' : 'border-border'">
+                    itemStatus === 'done' ? 'border-primary text-action' : itemStatus === 'skipped' ? 'border-dashed border-border text-muted-foreground' : 'border-border'">
                   @if (itemStatus === 'done' && !current) { <svg fimraIcon="check" class="size-4"></svg> }
                   @else if (itemStatus === 'skipped' && !current) { <svg fimraIcon="minus" class="size-4"></svg> }
                   @else { {{ index + 1 }} }
@@ -178,7 +178,7 @@
           @case ('firms') {
             <p>{{ msg('NASA FIRMS sends satellite fire detections. Request a free map key at') }}
               <a href="https://firms.modaps.eosdis.nasa.gov/api/map_key/" target="_blank" rel="noopener"
-                class="text-primary underline underline-offset-4">{{ msg('the FIRMS map key page') }}</a>
+                class="text-action underline underline-offset-4">{{ msg('the FIRMS map key page') }}</a>
               {{ msg('with a department mailbox, not a personal address.') }}</p>
             <p role="status" class="flex items-start gap-2 rounded-control bg-background px-3 py-2">
               @switch (state.firms.source) {
