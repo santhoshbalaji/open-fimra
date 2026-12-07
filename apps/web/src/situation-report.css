@@ -1,5 +1,5 @@
 :host { display: block; height: 100%; overflow: auto; }
-.report-heading { font-size: var(--text-subhead); font-weight: 600; color: var(--color-brand); }
+.report-heading { font-size: var(--text-subhead); font-weight: 600; color: var(--color-text); }
 .report-map { width: 100%; height: auto; border: 1px solid var(--color-border); border-radius: var(--radius-control); }
 .map-ground { fill: var(--map-canvas); }
 .map-land { fill: var(--map-land); }

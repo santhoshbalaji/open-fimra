@@ -45,7 +45,7 @@
   <div class="grid gap-2">
     <div class="toolbar">
       <details>
-        <summary>{{ msg('Columns') }}<span class="sr-only"> {{ msg('in {0}', [caption()]) }}</span></summary>
+        <summary><svg fimraIcon="chevron-down" aria-hidden="true" class="size-4 shrink-0"></svg>{{ msg('Columns') }}<span class="sr-only"> {{ msg('in {0}', [caption()]) }}</span></summary>
         <fieldset class="choices">
           <legend class="sr-only">{{ msg('Visible columns') }}</legend>
           @for (column of columns(); track column.id) {

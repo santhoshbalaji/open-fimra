@@ -1,4 +1,7 @@
 export const icons = {
+  play: "M5 3v10l8-5z",
+  pause: "M6 3v10m4-10v10",
+  chevronDown: "m4 6 4 4 4-4",
   check: "m3 8 3 3 7-7",
   clock: "M8 4v4l3 2 M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z",
   error: "M8 4v5m0 2.5v.25 M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z",

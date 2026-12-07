@@ -84,7 +84,7 @@ const unitPageSize = 20;
       }
     </hlm-field>
     @if (!forReports()) {
-      <label hlmFieldLabel class="scope-filter-toggle" for="low-bandwidth">
+      <label hlmFieldLabel class="scope-filter-toggle inline-flex min-h-(--target-web) items-center" for="low-bandwidth">
         <hlm-switch inputId="low-bandwidth" [checked]="filters.lowBandwidth()" (checkedChange)="filters.setLowBandwidth($event)" /> {{ msg('Low bandwidth') }}
       </label>
     }

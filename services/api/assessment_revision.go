@@ -27,7 +27,7 @@ func checkAssessment(ctx context.Context, tx pgx.Tx, in submissionRequest, alert
 	}
 	total, measured := number(answers, "area_ha")
 	if area, ok := number(answers, "alert_area_ha"); ok && (!measured || area > total) {
-		return problem(http.StatusUnprocessableEntity, "The area attributable to this alert cannot exceed the total burnt area.")
+		return problem(http.StatusUnprocessableEntity, "The area attributable to this case cannot exceed the total burnt area.")
 	}
 	if in.ProvisionalSubmissionID == nil {
 		return nil
@@ -41,7 +41,7 @@ func checkAssessment(ctx context.Context, tx pgx.Tx, in submissionRequest, alert
 		return err
 	}
 	if !valid {
-		return problem(http.StatusUnprocessableEntity, "Choose a provisional damage assessment for this alert.")
+		return problem(http.StatusUnprocessableEntity, "Choose a provisional damage assessment for this case.")
 	}
 	return nil
 }

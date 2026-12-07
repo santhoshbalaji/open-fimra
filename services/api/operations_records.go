@@ -66,7 +66,7 @@ LEFT JOIN LATERAL (
 const operationsCard = `jsonb_build_object('id', r.id, 'kind', r.kind, 'incidentId', r.incident_id::text,
     'summary', released.summary, 'summaryOnly', NOT g.full_access)
 || CASE WHEN g.full_access THEN jsonb_build_object(
-    'unitPath', r.unit_path::text, 'owner', owner.display_name, 'completed', EXISTS (
+    'unitPath', r.unit_path::text, 'unitName', unit.name, 'owner', owner.display_name, 'completed', EXISTS (
         SELECT FROM submissions s JOIN approvals ap ON ap.submission_id = s.id AND ap.decision = 'approved'
         WHERE s.operations_record_id = r.id AND s.completes_record
     )) ELSE '{}'::jsonb END`
@@ -115,7 +115,11 @@ func (a api) operationsRecords(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, err := tx.Query(ctx, `SELECT r.id::text, g.full_access AND r.kind IN ('offence', 'relief'), `+operationsCard+`
 FROM operations_records r JOIN users owner ON owner.id = r.owner_id
-CROSS JOIN LATERAL operations_roles($1, $2, r.id) g`+operationsSummary+`
+CROSS JOIN LATERAL operations_roles($1, $2, r.id) g
+LEFT JOIN LATERAL (
+    SELECT name FROM units WHERE hierarchy_id = r.hierarchy_id AND path = r.unit_path
+    ORDER BY valid_from DESC LIMIT 1
+) unit ON g.full_access`+operationsSummary+`
 WHERE r.workspace_id = $3 AND ($4::uuid IS NULL OR r.id > $4)
   AND ($5::bigint IS NULL OR r.incident_id = $5) AND `+operationsVisibility+`
 ORDER BY r.id LIMIT 51`, subject, slug, access.workspaceID, after, incident)
@@ -201,7 +205,11 @@ func (a api) operationsDetail(ctx context.Context, w http.ResponseWriter, r *htt
         ORDER BY s.received_at DESC, s.id DESC LIMIT 51
     ) entry), '[]')) ELSE '{}'::jsonb END
 FROM operations_records r JOIN users owner ON owner.id = r.owner_id
-CROSS JOIN LATERAL operations_roles($1, $2, r.id) g`+operationsSummary+`
+CROSS JOIN LATERAL operations_roles($1, $2, r.id) g
+LEFT JOIN LATERAL (
+    SELECT name FROM units WHERE hierarchy_id = r.hierarchy_id AND path = r.unit_path
+    ORDER BY valid_from DESC LIMIT 1
+) unit ON g.full_access`+operationsSummary+`
 CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM submissions s JOIN approvals ap ON ap.submission_id = s.id
     WHERE r.kind = 'burn' AND s.operations_record_id = r.id AND NOT s.completes_record AND ap.decision = 'approved') AS approved) burn
 WHERE r.id = $3 AND `+operationsVisibility, subject, slug, id, before).Scan(&kind, &full, &item)
@@ -478,7 +486,7 @@ func checkOperationsForm(kind string, tree *formTree) error {
 	}
 	for _, node := range tree.byKey {
 		if node.kind == "alert-value" {
-			return problem(http.StatusUnprocessableEntity, "An operations form cannot fill in values from an alert.")
+			return problem(http.StatusUnprocessableEntity, "An operations form cannot fill in values from a case.")
 		}
 		if isReferral(kind) && node.isField() && (node.kind != "text" || node.repeat != nil || !referralField(kind, node.key)) {
 			return problem(http.StatusUnprocessableEntity, "A referral form can hold only its summary and external reference fields.")

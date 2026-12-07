@@ -23,6 +23,7 @@ import { WorkspaceService } from './workspace';
       <svg fimraIcon="chevron-down" class="chevron" aria-hidden="true"></svg>
     </button>
     <ng-template #account>
+      <div role="region" [attr.aria-label]="msg('Account')">
       <hlm-dropdown-menu>
         @if (sidebar.drawer()) {
           <button hlmDropdownMenuCheckbox [checked]="appearance.theme() === 'dark'" [keepOpen]="false"
@@ -35,7 +36,7 @@ import { WorkspaceService } from './workspace';
             <button hlmDropdownMenuItem (triggered)="switchWorkspace(other.slug)">{{ msg('Open {0}', [other.name]) }}</button>
           }
         }
-        <button hlmDropdownMenuItem (triggered)="preference.choose('')">{{ msg('Use workspace or browser language') }}</button>
+        <button hlmDropdownMenuItem class="justify-start text-start" (triggered)="preference.choose('')">{{ msg('Use workspace or browser language') }}</button>
         @for (code of preference.supported; track code) {
           <button hlmDropdownMenuItem role="menuitemradio" [attr.aria-checked]="code === language()"
                   [attr.lang]="code" (triggered)="preference.choose(code)">{{ languageName(code) }}</button>
@@ -46,6 +47,7 @@ import { WorkspaceService } from './workspace';
         <button hlmDropdownMenuItem (triggered)="auth.signOut(true)">{{ msg('Switch account') }}</button>
         <button hlmDropdownMenuItem (triggered)="auth.signOut()">{{ msg('Sign out') }}</button>
       </hlm-dropdown-menu>
+      </div>
     </ng-template>
   `
 })

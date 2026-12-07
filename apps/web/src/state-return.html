@@ -1,23 +1,25 @@
 <section class="mx-auto grid max-w-6xl min-w-0 gap-5 p-4 sm:p-6 lg:p-8">
-  <h1 class="text-2xl font-semibold">{{ msg('State return') }}</h1>
   @if (failure()) { <p role="alert">{{ msg(failure()) }}</p> }
   @if (notice()) { <p role="status">{{ msg(notice()) }}</p> }
   @if (history(); as data) {
     @if (data.authority; as authority) {
-      <p>{{ msg('Producing authority') }} · {{ authority.stateCode }} ({{ authority.unitCodeSystem }})</p>
+      <div>
+        <h2 class="text-subhead font-semibold">{{ workspaceName() || msg('Producing authority') }}</h2>
+        <p class="text-label text-text-secondary">{{ msg('Producing authority') }} · {{ authority.stateCode }} · {{ authority.unitCodeSystem }}</p>
+      </div>
       <form class="flex flex-wrap items-end gap-3" (ngSubmit)="requestPreview()">
-        <label>{{ msg('From date') }}
-          <input type="date" name="from" required [ngModel]="from" (ngModelChange)="chooseDates($event, to)" [disabled]="busy()" />
+        <label class="grid gap-1">{{ msg('From date') }}
+          <input hlmInput type="date" name="from" required [ngModel]="from" (ngModelChange)="chooseDates($event, to)" [disabled]="busy()" />
         </label>
-        <label>{{ msg('To date') }}
-          <input type="date" name="to" required [ngModel]="to" (ngModelChange)="chooseDates(from, $event)" [disabled]="busy()" />
+        <label class="grid gap-1">{{ msg('To date') }}
+          <input hlmInput type="date" name="to" required [ngModel]="to" (ngModelChange)="chooseDates(from, $event)" [disabled]="busy()" />
         </label>
         <button hlmBtn type="submit" [disabled]="busy() || !from || !to || from > to">{{ msg('Preview state return') }}</button>
       </form>
       @if (preview(); as result) {
         @let incident = result.documents.incident;
         @let preparedness = result.documents.preparedness.preparedness;
-        <section class="grid gap-3 rounded-card border border-border p-4">
+        <section hlmCard class="grid gap-3 p-4">
           <h2 class="text-lg font-semibold">{{ msg('Validation result') }}</h2>
           <p>{{ msg('Revision {0}', [number(incident.revision)]) }} · {{ msg('Reporting cutoff') }} {{ incident.window.cutoff }} ({{ incident.window.timeZone }})</p>
           <p>{{ msg('Incident figures') }} · {{ msg(resultLabel[incident.coverage.status]) }} ·
@@ -35,19 +37,30 @@
             </dl>
           }
           <details>
-            <summary>{{ msg('Reporting unit coverage') }}</summary>
-            <table class="w-full">
-              <thead><tr><th scope="col">{{ msg('Reporting unit') }}</th><th scope="col">{{ msg('Reporting day') }}</th>
-                <th scope="col">{{ msg('Report status') }}</th></tr></thead>
-              <tbody>
-                @for (unit of incident.coverage.units; track unit.day + '/' + unit.code) {
-                  <tr><th scope="row">{{ unit.code }}</th><td>{{ unit.day }}</td><td>{{ msg(resultLabel[unit.status]) }}</td></tr>
-                }
-              </tbody>
-            </table>
+            <summary class="disclosure-trigger">{{ msg('Reporting unit coverage') }}</summary>
+            <div hlmTableContainer>
+              <table hlmTable [attr.aria-label]="msg('Reporting unit coverage')">
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col">{{ msg('Reporting unit') }}</th>
+                    <th hlmTh scope="col">{{ msg('Reporting day') }}</th>
+                    <th hlmTh scope="col">{{ msg('Report status') }}</th>
+                  </tr>
+                </thead>
+                <tbody hlmTBody>
+                  @for (unit of incident.coverage.units; track unit.day + '/' + unit.code) {
+                    <tr hlmTr>
+                      <th class="px-2 py-1 text-start font-medium" scope="row">{{ unit.code }}</th>
+                      <td hlmTd>{{ unit.day }}</td>
+                      <td hlmTd>{{ msg(resultLabel[unit.status]) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           </details>
           <details>
-            <summary>{{ msg('Preview JSON figures') }}</summary>
+            <summary class="disclosure-trigger">{{ msg('Preview JSON figures') }}</summary>
             <pre class="max-h-96 overflow-auto">{{ { coverage: incident.coverage, totals: incident.totals, preparedness: preparedness } | json }}</pre>
           </details>
           <div><button hlmBtn type="button" [disabled]="busy()" (click)="sign()">
@@ -58,14 +71,14 @@
       <section class="grid gap-3">
         <h2 class="text-lg font-semibold">{{ msg('Revision history') }}</h2>
         @for (item of data.items; track item.id) {
-          <article class="grid gap-2 rounded-card border border-border p-4">
+          <article hlmCard class="grid gap-2 p-4">
             <h3 class="font-semibold">{{ item.from }} – {{ item.to }} · {{ msg('Revision {0}', [number(item.revision)]) }} ·
               {{ msg(item.current ? 'Current revision' : 'Superseded') }}</h3>
             @for (receipt of item.receipts; track receipt.kind) {
               <div class="grid gap-2">
                 <p>{{ msg(kindLabel[receipt.kind]) }} · {{ msg(resultLabel[receipt.status]) }} ·
                   <time [attr.datetime]="receipt.validatedAt">{{ dateTime(receipt.validatedAt) }}</time></p>
-                <details><summary>{{ msg('Validation receipt') }}</summary>
+                <details><summary class="disclosure-trigger">{{ msg('Validation receipt') }}</summary>
                   <dl class="break-all">
                     <dt>{{ msg('Signing key ID') }}</dt><dd>{{ receipt.keyId }}</dd>
                     <dt>{{ msg('SHA-256 digest') }}</dt><dd class="break-all">{{ receipt.sha256 }}</dd>
@@ -84,8 +97,8 @@
       <form class="grid gap-3" (ngSubmit)="configure()">
         <h2 class="text-lg font-semibold">{{ msg('Producing authority') }}</h2>
         <p>{{ msg('Use the state code and unit code system agreed for the exchange. These codes are fixed after setup.') }}</p>
-        <label>{{ msg('State code') }} <input name="stateCode" [(ngModel)]="stateCode" required maxlength="32" /></label>
-        <label>{{ msg('Unit code system') }} <input name="unitCodeSystem" [(ngModel)]="unitCodeSystem" required maxlength="32" /></label>
+        <label class="grid gap-1">{{ msg('State code') }} <input hlmInput name="stateCode" [(ngModel)]="stateCode" required maxlength="32" /></label>
+        <label class="grid gap-1">{{ msg('Unit code system') }} <input hlmInput name="unitCodeSystem" [(ngModel)]="unitCodeSystem" required maxlength="32" /></label>
         <div><button hlmBtn type="submit" [disabled]="busy() || !stateCode || !unitCodeSystem">{{ msg('Configure authority and signing key') }}</button></div>
       </form>
     }

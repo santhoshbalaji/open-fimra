@@ -45,6 +45,7 @@ function visibleLabel(value: string) {
   styles: `
     .status-pill {
       border-radius: var(--radius-pill);
+      overflow-wrap: normal;
       padding: var(--space-4) var(--space-8);
       background: var(--color-surface-subtle);
       color: var(--color-text-secondary);
@@ -56,10 +57,10 @@ function visibleLabel(value: string) {
     svg { stroke-width: 2.5; inline-size: .875rem; block-size: .875rem; }
   `,
   template: `
-    <span data-slot="badge" class="status-pill inline-flex min-w-0 items-center gap-1 text-label font-semibold wrap-anywhere"
+    <span data-slot="badge" class="status-pill inline-flex min-w-0 items-center gap-1 text-label font-semibold break-normal whitespace-normal"
       [attr.data-tone]="appearance()[1]">
       <svg [fimraIcon]="appearance()[0]" aria-hidden="true" class="shrink-0"></svg>
-      {{ msg(label()) }}
+      <span class="min-w-min">{{ msg(label()) }}</span>
     </span>
   `
 })

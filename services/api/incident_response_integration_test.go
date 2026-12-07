@@ -220,7 +220,7 @@ WHERE n.workspace_id=$1 AND n.event IN ('incident_overdue','incident_escalated')
 	merge.PreviewKey = impact.PreviewKey
 	call("a2", http.MethodPost, scopedPath+"/membership", merge, 200, nil)
 	call("a2", http.MethodGet, scopedPath+"/history", nil, 200, &history)
-	if !strings.Contains(string(history), "Non-forest") {
+	if !strings.Contains(string(history), "Outside tree cover") {
 		t.Fatalf("the old case lost its disposition history: %s", history)
 	}
 	if err := tx.QueryRow(ctx, `SELECT incident_id::text,first_incident_id::text FROM incident_members WHERE alert_id=$1::text::bigint`,

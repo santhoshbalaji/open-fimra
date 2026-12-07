@@ -51,7 +51,7 @@ func (a api) reviewIncidentPublicEvent(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !allowed {
-			return problem(403, "A supervising officer role on every member alert is required.")
+			return problem(403, "A supervising officer role on every member case is required.")
 		}
 		if !available {
 			return problem(409, "This Fire Map event has changed. Refresh the incident and try again.")

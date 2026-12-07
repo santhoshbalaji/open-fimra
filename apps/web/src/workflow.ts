@@ -133,7 +133,7 @@ export class Workflow {
         entry.alertId && translate('Case #{0}', [entry.alertId]),
         entry.relatedIncidentId && translate('Incident #{0}', [entry.relatedIncidentId]),
         entry.reportPending && translate('Waiting for a report'),
-        entry.alertsMoved ? translate('Moved {0} {1}', [workspaceFormat.number(entry.alertsMoved), translate(entry.alertsMoved === 1 ? 'alert' : 'alerts')]) : '',
+        entry.alertsMoved ? translate('Moved {0} {1}', [workspaceFormat.number(entry.alertsMoved), translate(entry.alertsMoved === 1 ? 'case' : 'cases')]) : '',
         entry.incidentId && translate('Recorded on incident #{0}', [entry.incidentId])
       ].filter(Boolean).join('\n')
     })).reverse();

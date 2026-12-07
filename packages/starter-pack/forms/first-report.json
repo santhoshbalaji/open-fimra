@@ -34,12 +34,12 @@
       "title": { "en": "Summary", "hi": "संक्षिप्त विवरण" },
       "items": [
         { "key": "observed_at", "type": "alert-value", "label": { "en": "Seen by the satellite at", "hi": "उपग्रह ने कब देखा" }, "source": "observed-at" },
-        { "key": "alert_location", "type": "alert-value", "label": { "en": "Alert location", "hi": "अलर्ट का स्थान" }, "source": "location" },
+        { "key": "alert_location", "type": "alert-value", "label": { "en": "Case location", "hi": "मामले का स्थान" }, "source": "location" },
         { "key": "reached_at", "type": "date-time", "label": { "en": "Team reached the site at", "hi": "दल के मौके पर पहुँचने का समय" }, "required": true, "notInFuture": true },
         {
           "key": "hours_to_reach",
           "type": "calculated",
-          "label": { "en": "Hours from the alert to reaching the site", "hi": "अलर्ट से मौके पर पहुँचने तक लगे घंटे" },
+          "label": { "en": "Hours from case opening to reaching the site", "hi": "मामले से मौके पर पहुँचने तक लगे घंटे" },
           "unit": "h",
           "decimals": 1,
           "calculate": { "op": "hours-between", "start": "observed_at", "end": "reached_at" }

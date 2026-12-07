@@ -13,7 +13,7 @@
         {
           "key": "fire_seen",
           "type": "single-choice",
-          "label": {"en": "Was fire seen at this alert?", "hi": "क्या इस अलर्ट के स्थान पर आग दिखी?"},
+          "label": {"en": "Was fire seen at the case location?", "hi": "क्या इस मामले के स्थान पर आग दिखी?"},
           "required": true,
           "choices": [
             {"key": "yes", "label": {"en": "Yes", "hi": "हाँ"}},
@@ -28,7 +28,7 @@
           "required": true,
           "showWhen": {"op": "equals", "field": "fire_seen", "value": "yes"},
           "choices": [
-            {"key": "forest", "label": {"en": "Forest", "hi": "वन भूमि"}},
+            {"key": "forest", "label": {"en": "Tree cover", "hi": "वृक्ष आवरण"}},
             {"key": "agriculture", "label": {"en": "Agriculture", "hi": "कृषि भूमि"}},
             {"key": "revenue", "label": {"en": "Revenue land", "hi": "राजस्व भूमि"}},
             {"key": "industry", "label": {"en": "Industrial land", "hi": "औद्योगिक भूमि"}},
@@ -66,7 +66,7 @@
             {"key": "other", "label": {"en": "Other", "hi": "अन्य"}}
           ]
         },
-        {"key": "remarks", "type": "text", "label": {"en": "Remarks for the alert source", "hi": "अलर्ट भेजने वाले स्रोत के लिए टिप्पणी"}, "maxLength": 1000}
+        {"key": "remarks", "type": "text", "label": {"en": "Remarks for the case source", "hi": "मामले के स्रोत के लिए टिप्पणी"}, "maxLength": 1000}
     ] },
     { "key": "response", "title": {"en": "Current response", "hi": "मौजूदा कार्रवाई"}, "items": [
         {"key": "estimated_extent", "type": "text", "label": {"en": "How far has the fire spread?", "hi": "आग कितनी दूर तक फैली है?"}, "maxLength": 300},

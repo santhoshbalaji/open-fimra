@@ -36,7 +36,7 @@ import { workspaceFormat } from './workspace-format';
 import { MapMark } from './ui/map-mark';
 import { MeteosatAttribution } from './meteosat-attribution';
 
-const detectionGroup: MapLayerGroup = { id: 'detections', label: 'Fire detections', minZoom: 0 };
+const detectionGroup: MapLayerGroup = { id: 'detections', label: 'Satellite detections', minZoom: 0 };
 const meteosatGroup: MapLayerGroup = { id: 'possible-fires', label: 'Possible fire · Meteosat · ~4 km', minZoom: 0 };
 const incidentGroup: MapLayerGroup = {
   id: 'reported-incidents', label: 'Reported incidents', minZoom: 0, swatch: { kind: 'incident' }
@@ -154,7 +154,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
       return { kind: 'error', heading: translate('Some map data is missing'), detail };
     }
     if (!this.showDetections() || this.error()) return { kind: 'ready' };
-    if (!this.detectionsDrawn()) return { kind: 'loading', heading: translate('Loading fire detections') };
+    if (!this.detectionsDrawn()) return { kind: 'loading', heading: translate('Loading satellite detections') };
     return this.visible().length || (this.showWatches() && this.watchInView()) ? { kind: 'ready' } :
       { kind: 'empty', heading: translate('No detections in view'), detail: translate('Pan the map or change the filters.') };
   });
@@ -168,6 +168,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   protected readonly watchStrength = (value: number) => workspaceFormat.number(value);
 
   readonly queueLabels = queueLabels;
+  readonly sortLabels = alertSortLabels;
   readonly sortOptions = Object.entries(alertSortLabels);
   readonly unitName = (unit: { name: string }) => unit.name;
   readonly assignmentOpen = signal(false);

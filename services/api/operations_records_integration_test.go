@@ -160,7 +160,7 @@ WHERE h.workspace_id = $1 AND u.current_path = $2::ltree`, workspace, path).Scan
 		for _, path := range []string{referralPath, records + "?incident=" + caseID} {
 			body := call(user, "GET", path, nil, 200)
 			includes(body, public)
-			excludes(body, ref, entry, `"owner"`, `"entries"`, `"completed"`, `"canWrite"`, `"unitPath"`)
+			excludes(body, ref, entry, `"owner"`, `"entries"`, `"completed"`, `"canWrite"`, `"unitPath"`, `"unitName"`)
 		}
 	}
 	readSummary("a3")

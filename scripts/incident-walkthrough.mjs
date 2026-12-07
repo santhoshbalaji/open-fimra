@@ -84,7 +84,7 @@ async function checkMapRoundTrip(page, row, size) {
   // A map with an open phone sheet still updates its legend and tile state.
   const map = page.locator('.map-pane');
   await expect(map.getByText('Incident member', { exact: true })).toBeAttached();
-  await expect(map.locator('p').filter({ hasText: /^(Loading fire detections|Some map data is missing)$/ })).toHaveCount(0);
+  await expect(map.locator('p').filter({ hasText: /^(Loading satellite detections|Some map data is missing)$/ })).toHaveCount(0);
 
   await page.goBack();
   await expect(page).toHaveURL(detailURL);

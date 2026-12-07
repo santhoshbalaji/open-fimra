@@ -123,7 +123,7 @@ class SituationReportTest(unittest.TestCase):
                          "Response times", "Team sent", "40 min", "2 h 2 min", "No data",
                          "2 incidents with alerts in the period", "Range 2 › Beat 05", "Reached site (overdue)",
                          "Forms submitted for the period's alerts: 3", "Missing: 2, on 2 alerts",
-                         "Alerts past their time limit", "1207", "2 days 4 h", "By range", "Range 1",
+                         "Cases past their time limit", "1207", "2 days 4 h", "By range", "Range 1",
                          "How the numbers are worked out", "not an official Government of India system",
                          f"Page 1 of {pages}"]:
             self.assertIn(expected, flat)

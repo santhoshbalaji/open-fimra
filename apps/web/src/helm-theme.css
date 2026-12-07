@@ -60,6 +60,7 @@ select:not([data-slot]) { min-block-size: var(--target-web); }
 :where([data-slot=button], [data-slot=input], [data-slot=select-trigger]).h-9 { height: auto; }
 [data-slot=button].size-9 { width: var(--target-web); height: var(--target-web); }
 :where([data-slot=table-row]) { height: var(--table-row-height); }
+table fimra-status-badge .status-pill { white-space: nowrap; }
 [data-slot=table-row][data-state=selected] { background-color: var(--table-row-selected); }
 [data-slot=table-header] { background-color: var(--color-surface-subtle); }
 [data-slot=table-container] {
@@ -67,10 +68,8 @@ select:not([data-slot]) { min-block-size: var(--target-web); }
   border: var(--rule) solid var(--color-divider);
   border-radius: var(--radius-card);
 }
-@media (width < 48rem) {
-  [data-slot=table-container][data-overflow-end]:not(:focus-within) {
-    mask-image: linear-gradient(to right, var(--color-text) calc(100% - var(--space-12)), transparent);
-  }
+[data-slot=table-container][data-overflow-end]:not(:focus-within) {
+  mask-image: linear-gradient(to right, var(--color-text) calc(100% - var(--space-12)), transparent);
 }
 [data-slot=table] :is(td, th):has(> a:not([data-slot]):only-child) { padding: 0; }
 [data-slot=table] :is(td, th) > a:not([data-slot]):only-child {

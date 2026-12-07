@@ -3,6 +3,7 @@ import { Component, DestroyRef, computed, effect, inject, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Observable } from 'rxjs';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
@@ -30,7 +31,7 @@ interface Roster {
 
 @Component({
   selector: 'fimra-duty-roster',
-  imports: [HlmButton, HlmCardImports],
+  imports: [HlmInput, HlmButton, HlmCardImports],
   templateUrl: './duty-roster.html'
 })
 export class DutyRoster {

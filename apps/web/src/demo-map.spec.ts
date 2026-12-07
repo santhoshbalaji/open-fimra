@@ -187,7 +187,7 @@ describe('Detection map', () => {
     expect(legend.textContent).toContain('Reported incidents');
     expect(html.querySelector('.map-key')).toBeNull();
     expect(mocks.layers.get('reported-incidents')?.layout?.visibility).toBe('visible');
-    toggle('Fire detections');
+    toggle('Satellite detections');
     expect(legend.querySelector('[aria-label="Detection age"]')).toBeNull();
     expect(mocks.layers.get('detections')?.layout?.visibility).toBe('none');
 
@@ -225,7 +225,7 @@ describe('Detection map', () => {
   it('separates empty results from missing tiles and retries each failed source with the alert list still mounted', () => {
     render();
     const list = html.querySelector('.alert-panel');
-    expect(html.textContent).toContain('Loading fire detections');
+    expect(html.textContent).toContain('Loading satellite detections');
     mocks.listeners.get('idle')!();
     fixture.detectChanges();
     expect(html.textContent).toContain('No detections in view');

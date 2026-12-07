@@ -11,6 +11,11 @@ import { ShellNavigation } from './shell-navigation';
 import { WorkspaceService } from './workspace';
 import { workspaceFormat } from './workspace-format';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmSelectImports } from '@spartan-ng/helm/select';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmTextarea } from '@spartan-ng/helm/textarea';
 
 type Totals = Record<string, number>;
 interface Policy { hierarchy: string; level: string; timeZone: string; cutoff: string; from: string; to: string; approver: string }
@@ -51,7 +56,7 @@ function coverageText(coverage: Coverage): string {
     @if (view()?.coverage; as coverage) {
       @if (coverage.expected) {
         <div class="rounded-card border border-border bg-card p-3">
-          <a class="underline" routerLink="/reports/daily" [queryParams]="{ workspace: workspace.current()?.slug, day: view()?.day }">
+          <a class="text-action-link" routerLink="/reports/daily" [queryParams]="{ workspace: workspace.current()?.slug, day: view()?.day }">
             {{ msg('Daily return coverage') }}
           </a>
           <p>{{ summary(coverage) }}</p>
@@ -90,14 +95,8 @@ export class DailyCoverageLink {
 
 @Component({
   selector: 'fimra-daily-return',
-  imports: [FormsModule, NgTemplateOutlet, HlmButtonImports],
-  templateUrl: './daily-return.html',
-  styles: `
-    label:not(.flex) { display: grid; gap: .25rem; }
-    input:not([type=checkbox]), select, textarea { width: 100%; padding: .4rem .6rem; background: var(--color-card); border: 1px solid var(--color-border); border-radius: .375rem; }
-    th, td { padding: .35rem .65rem; text-align: start; border-block-end: 1px solid var(--color-border); }
-    td:last-child, th:last-child { text-align: end; }
-  `
+  imports: [FormsModule, NgTemplateOutlet, HlmButtonImports, HlmCardImports, HlmInput, HlmSelectImports, HlmTableImports, HlmTextarea],
+  templateUrl: './daily-return.html'
 })
 export class DailyReturnView {
   private readonly http = inject(HttpClient);
@@ -114,6 +113,14 @@ export class DailyReturnView {
   protected readonly coverageText = coverageText;
   protected readonly format = workspaceFormat;
   protected readonly when = returnDateTime;
+  protected readonly scopeLabel = (path: string) =>
+    this.view()?.scopes?.find(item => item.path === path)?.name ?? translate('All reporting units');
+  protected readonly revisionLabel = (id: string) => {
+    const entry = this.unit()?.history.find(item => item.id === id);
+    return entry ? translate('Revision {0}', [this.format.number(entry.revision)]) + ' · ' + translate(reviewLabel[entry.status]) : '';
+  };
+  protected readonly approverLabel = (value: string) =>
+    translate(value === 'division_officer' ? 'Division officer' : 'State administrator');
   protected readonly groups = metrics.map(group => ({ label: group.label, rows: Object.entries(group.rows) }));
   protected readonly view = signal<View | null>(null);
   protected readonly unit = signal<UnitView | null>(null);

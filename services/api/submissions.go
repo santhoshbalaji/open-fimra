@@ -60,7 +60,7 @@ JOIN users u ON u.id = s.user_id`
 func alertRoute(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id < 1 {
-		return 0, problem(http.StatusBadRequest, "Invalid alert ID.")
+		return 0, problem(http.StatusBadRequest, "Invalid case ID.")
 	}
 	return id, nil
 }
@@ -70,7 +70,7 @@ func alertUser(ctx context.Context, tx pgx.Tx, subject, slug string, alert int64
 	var user string
 	err := tx.QueryRow(ctx, `SELECT user_id::text FROM alert_roles($1, $2, $3) LIMIT 1`, subject, slug, alert).Scan(&user)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", problem(http.StatusNotFound, "Alert not found.")
+		return "", problem(http.StatusNotFound, "Case not found.")
 	}
 	return user, err
 }
@@ -101,7 +101,7 @@ SELECT jsonb_build_object('step', i.current_step, 'forms', COALESCE((
 FROM workflow_instances i WHERE i.alert_id = $1`, id, r.URL.Query().Get("attachmentMetadata") == "1").Scan(&result)
 	})
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not load the alert's forms")
+		a.writeProblem(w, err, "Case not found.", "Could not load the case's forms")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -170,7 +170,7 @@ WHERE s.alert_id = $1`, id, subject, slug).Scan(&result)
 		return tx.QueryRow(ctx, `SELECT `+submissionJSON+submissionFrom+` WHERE s.id = $1`, input.ID).Scan(&result)
 	})
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not load or save the submission")
+		a.writeProblem(w, err, "Case not found.", "Could not load or save the submission")
 		return
 	}
 	if status == http.StatusCreated {
@@ -226,13 +226,13 @@ WHERE a.id = $1`, alert, in.Form, in.Version).Scan(&workspaceID, &versionID, &fo
 	step := in.Step
 	switch {
 	case len(steps) == 0:
-		return false, problem(http.StatusUnprocessableEntity, "The form "+in.Form+" is not assigned to this alert's workflow.")
+		return false, problem(http.StatusUnprocessableEntity, "The form "+in.Form+" is not assigned to this case's workflow.")
 	case step == "" && len(steps) == 1:
 		step = steps[0]
 	case step == "":
 		return false, problem(http.StatusUnprocessableEntity, "The form "+in.Form+" is used at more than one step. Name the step: "+strings.Join(steps, ", ")+".")
 	case !slices.Contains(steps, step):
-		return false, problem(http.StatusUnprocessableEntity, "The form "+in.Form+" is not assigned to the step "+step+" for this alert.")
+		return false, problem(http.StatusUnprocessableEntity, "The form "+in.Form+" is not assigned to the step "+step+" for this case.")
 	}
 	tree, err := parseFormTree([]byte(source))
 	if err != nil {
@@ -248,7 +248,7 @@ WHERE a.id = $1`, alert, in.Form, in.Version).Scan(&workspaceID, &versionID, &fo
 		return false, err
 	}
 	if !reached {
-		return false, problem(http.StatusConflict, "This alert has not reached the step "+step+" yet. Record the step first.")
+		return false, problem(http.StatusConflict, "This case has not reached the step "+step+" yet. Record the step first.")
 	}
 	check, err := newAnswerCheck(ctx, tx, tree, stage, alert)
 	if err != nil {
@@ -540,7 +540,7 @@ func (a api) submissionList(w http.ResponseWriter, r *http.Request) {
 	if q.Has("alert") {
 		n, err := strconv.ParseInt(q.Get("alert"), 10, 64)
 		if err != nil || n < 1 {
-			writeError(w, http.StatusBadRequest, "Invalid alert ID.")
+			writeError(w, http.StatusBadRequest, "Invalid case ID.")
 			return
 		}
 		alertID = &n

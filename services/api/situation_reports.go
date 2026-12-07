@@ -49,14 +49,14 @@ var workflowOrder = []string{"new", "acknowledged", "team_sent", "reached_site",
 	"first_report", "final_report", "verified", "closed", "false_alarm", "duplicate", "controlled_burn", "not_reachable"}
 
 var milestoneLabels = map[string]string{
-	"alerted": "Alert raised", "acknowledged": "Acknowledged", "team_sent": "Team sent",
+	"alerted": "Case opening", "acknowledged": "Acknowledged", "team_sent": "Team sent",
 	"reached_site": "Reached site", "controlled": "Controlled", "extinguished": "Extinguished",
 }
 
 // reportLabels are the words for the codes in a report, so the web page and
 // the PDF print the same text.
 var reportLabels = map[string]map[string]string{
-	"forestClasses": {"inside": "Inside forest", "near_edge": "Near the forest edge", "outside": "Outside forest",
+	"forestClasses": {"inside": "Inside tree cover", "near_edge": "Near the edge of tree cover", "outside": "Outside tree cover",
 		"fixed_heat_source": "Suspected fixed heat source"},
 	"queues": {"unit": "Unit", "edge_review": "Edge review", "triage": "Triage"},
 	"roles":  {"state_admin": "State administrator", "division_officer": "Division officer", "field_staff": "Field staff"},
@@ -65,12 +65,12 @@ var reportLabels = map[string]map[string]string{
 // reportNotes explain the numbers. The web page and the PDF print them as they are.
 var reportNotes = []string{
 	"Days run from midnight to midnight in India Standard Time. A period that includes today ends when the report was made.",
-	"Detections and alerts are counted by the time of the satellite observation, with the same rules as the control-room dashboard.",
-	"Steps, active and closed alerts, overdue alerts and field reports show each alert's state when the report was made.",
-	"An alert is overdue when it has stayed at its step longer than the shortest time limit for leaving that step.",
-	"Alert raised is the time from the satellite observation to the alert. Every other response time runs from the alert being raised to the first time the step log records that step. The median is the middle value; the 90th percentile is the value 9 in 10 alerts reached within.",
-	"Incidents are those with at least one alert in the period. An incident counts as opened in the period when its first alert you can see was observed in the period.",
-	"Field reports are the forms submitted for the period's alerts. A form is missing when an alert is at a step that needs it and no submission counts for it.",
+	"Detections and cases are counted by the time of the satellite observation, with the same rules as the control-room dashboard.",
+	"Steps, active and closed cases, overdue cases and field reports show each case's state when the report was made.",
+	"A case is overdue when it has stayed at its step longer than the shortest time limit for leaving that step.",
+	"Case opening measures time from the satellite observation to the creation of a case. For every other step, time runs from case opening to when the step was first recorded. The median is the middle value. The 90th percentile is the time within which 9 in 10 cases reached the step.",
+	"Incidents are those with at least one case in the period. An incident counts as opened in the period when its first case you can see was observed in the period.",
+	"Field reports are the forms submitted for the period's cases. A form is missing when a case is at a step that needs it and no submission counts for it.",
 }
 
 type reportRequest struct {

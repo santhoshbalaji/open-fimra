@@ -210,13 +210,17 @@
       <button type="button" hlmBtn variant="outline" [attr.aria-pressed]="queue.group() === 'overdue'"
         (click)="queue.toggleOverdue()">{{ msg('Overdue') }}</button>
       @if (alertsView()) {
-        <label class="alert-sort">{{ msg('Sort by') }}
-          <select [value]="queue.sortOrder()" (change)="queue.setSort($any($event.target).value)">
-            @for (option of sortOptions; track option[0]) {
-              <option [value]="option[0]" [selected]="option[0] === queue.sortOrder()">{{ msg(option[1]) }}</option>
-            }
-          </select>
-        </label>
+        <div class="alert-sort">
+          <label hlmFieldLabel for="case-sort">{{ msg('Sort by') }}</label>
+          <hlm-select [value]="queue.sortOrder()" (valueChange)="queue.setSort($event ?? queue.sortOrder())">
+            <hlm-select-trigger buttonId="case-sort">{{ msg(sortLabels[queue.sortOrder()]) }}</hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal>
+              @for (option of sortOptions; track option[0]) {
+                <hlm-select-item [value]="option[0]">{{ msg(option[1]) }}</hlm-select-item>
+              }
+            </hlm-select-content>
+          </hlm-select>
+        </div>
       }
       @if (queue.listScope() && (queue.group() !== 'overdue' || queue.status())) {
         <span>{{ queue.listScope() }}</span>
@@ -359,7 +363,7 @@
             @if (alert?.can_assign) {
               <button #assignmentTrigger type="button" hlmBtn (click)="openAssignment('assign')">{{ msg('Assign to unit') }}</button>
             } @else {
-              <button #assignmentTrigger type="button" hlmBtn (click)="openAssignment('transfer')">{{ msg('Hand over') }}</button>
+              <button #assignmentTrigger type="button" hlmBtn variant="outline" (click)="openAssignment('transfer')">{{ msg('Hand over') }}</button>
               <button #supportTrigger type="button" hlmBtn variant="outline" (click)="openAssignment('support')">{{ msg('Request support') }}</button>
             }
           </div>

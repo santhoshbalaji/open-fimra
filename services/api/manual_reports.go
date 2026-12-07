@@ -199,9 +199,9 @@ WHERE f.workspace_id = $1 AND f.form_key = $2 AND v.version = $3 AND v.published
 	case !inWorkspace:
 		return 0, problem(http.StatusUnprocessableEntity, "This place is outside the workspace's area. Check the location.")
 	case alert == nil && forestClass != nil && *forestClass == "fixed_heat_source":
-		return 0, problem(http.StatusUnprocessableEntity, "This place is on the list of known heat sources, so it makes no alert. Check the location.")
+		return 0, problem(http.StatusUnprocessableEntity, "This place is on the list of known heat sources, so it makes no case. Check the location.")
 	case alert == nil:
-		return 0, problem(http.StatusUnprocessableEntity, "This place is outside the forest and the edge around it, so it makes no alert. Check the location.")
+		return 0, problem(http.StatusUnprocessableEntity, "This place is outside tree cover and its edge, so it makes no case. Check the location.")
 	}
 
 	// The reporter must be able to follow the alert they made.

@@ -100,18 +100,18 @@ DETECTION_FIELDS = [
 ]
 ALERT_FIELDS = [
     _field("alert_id", "alert_id", "int64", "Open FIMRA alert ID."),
-    _field("queue", "queue", "string", "The original alert queue: unit, edge_review or triage."),
-    _field("dispatch_hierarchy_id", "dispatch_h", "string", "The hierarchy of the original alert assignment."),
-    _field("dispatch_unit_path", "dispatch", "string", "The unit path first assigned by alert routing."),
+    _field("queue", "queue", "string", "The original case queue: unit, edge_review or triage."),
+    _field("dispatch_hierarchy_id", "dispatch_h", "string", "The hierarchy of the original case assignment."),
+    _field("dispatch_unit_path", "dispatch", "string", "The unit path first assigned by case routing."),
     _field("dispatch_rule", "rule", "string", "The precedence rule selected at observation time."),
     _field("lead_unit", "lead", "string", "Lead unit when this export was requested."),
     _field("supporting_units", "support", "string", "Supporting unit names when this export was requested, as a JSON list."),
-    _field("alert_created_at", "alert_time", "datetime", "When the alert was created, in UTC (ISO 8601)."),
-    _field("step", "step", "string", "The alert's current workflow step, such as new or acknowledged."),
+    _field("alert_created_at", "alert_time", "datetime", "When the case was created, in UTC (ISO 8601)."),
+    _field("step", "step", "string", "The case's current workflow step, such as new or acknowledged."),
     _field("step_label", "step_label", "string", "The current workflow step as the workflow names it."),
-    _field("step_entered_at", "step_time", "datetime", "When the alert reached its current step, in UTC (ISO 8601)."),
+    _field("step_entered_at", "step_time", "datetime", "When the case reached its current step, in UTC (ISO 8601)."),
     _field("incident_id", "incident", "int64",
-           "The incident the alert belongs to. Empty for alerts created before incidents."),
+           "The incident the case belongs to. Empty for cases created before incidents."),
 ]
 SUBMISSION_FIELDS = [
     _field("submission_id", "report_id", "string", "Open FIMRA field report (submission) ID."),
@@ -132,7 +132,7 @@ SUBMISSION_FIELDS = [
 ]
 TAIL_FIELDS = [
     _field("forest_feature_code", "forest_cd", "string",
-           "Code of the forest feature the point is in or nearest to. Empty when the forest has no code."),
+           "Code of the tree cover feature containing or nearest the point. Empty when the feature has no code."),
     _field("frp_mw", "frp_mw", "real", "Fire radiative power in megawatts."),
     _field("confidence", "confidence", "string", "Confidence as the source gives it: l, n or h for VIIRS, 0 to 100 for MODIS."),
     _field("longitude", "longitude", "real", "Longitude in WGS 84 decimal degrees."),
@@ -226,8 +226,8 @@ def note_items(meta, fields, rows, generated_at):
     items = [
         ("title", f"Open FIMRA {meta['kind']} export"),
         ("workspace", f"{meta['workspace_name']} ({meta['workspace_slug']})"),
-        ("source", ("Field reports filed in Open FIMRA for alerts on " if reports else "") +
-                   "Satellite fire detections matched by Open FIMRA to the workspace's forest and unit layers. "
+        ("source", ("Field reports filed in Open FIMRA for cases on " if reports else "") +
+                   "Satellite fire detections matched by Open FIMRA to the workspace's tree cover and unit layers. "
                    f"Sources in this file: {', '.join(sources) if sources else 'none'}."),
         ("time_window", window),
         ("forest_classes", ", ".join(filters["forestClasses"])),
@@ -239,12 +239,12 @@ def note_items(meta, fields, rows, generated_at):
         items += [("queue", filters.get("queue") or "all queues the role may see"),
                   ("workflow_step", filters.get("step") or "any")]
     if filters.get("group"):
-        items += [("alert_filter", {"overdue": "Overdue alerts", "active": "Active alerts",
+        items += [("alert_filter", {"overdue": "Overdue cases", "active": "Active cases",
                                     "pending_reports": "Waiting for a report"}[filters["group"]])]
     if reports:
         items += [("form", filters.get("form") or "all forms"),
                   ("decision", filters.get("decision") or "any"),
-                  ("geometry", "Each point is the detection of the report's alert. report_longitude and "
+                  ("geometry", "Each point is the detection of the report's case. report_longitude and "
                                "report_latitude give where the report was sent from."),
                   ("answers", "One column per answer of the form, from its flat view. Repeating groups are not "
                               "included." if filters.get("form") else

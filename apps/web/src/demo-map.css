@@ -170,8 +170,13 @@ fimra-workflow .workflow-moves button,
 }
 
 .alert-filters, .alert-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.alert-filters { margin-block-start: var(--space-8); }
+@media (width < 48rem) {
+  .queue-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .queue-tabs button { flex: none; white-space: nowrap; }
+}
 .alert-filters button[aria-pressed="true"] { border-color: var(--color-action); color: var(--color-action); }
-.alert-filters select, .assignment-form select, .assignment-form textarea {
+.assignment-form select, .assignment-form textarea {
   min-width: 0;
   max-width: 100%;
   padding: 6px 8px;

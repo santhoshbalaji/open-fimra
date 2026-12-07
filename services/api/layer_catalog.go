@@ -24,7 +24,7 @@ func (a api) layerCatalog(w http.ResponseWriter, r *http.Request) {
 			SELECT v.id, v.layer_id, v.version, v.created_at, v.published_at, v.retired_at, v.import_settings,
 				v.status AS version_status, j.layer_version_id IS NOT NULL AS has_import,
 				GREATEST(v.published_at, v.retired_at, v.overlay_from, j.finished_at, v.created_at) AS changed_at,
-				jsonb_build_object('versionId', v.id, 'layerSlug', l.slug, 'layerName', l.name, 'version', v.version,
+				jsonb_build_object('versionId', v.id, 'layerSlug', l.slug, 'layerName', CASE WHEN l.role = 'forest' AND lower(l.name) = 'forest' THEN 'Tree cover' ELSE l.name END, 'version', v.version,
 					'sourceFile', v.source_file, 'createdAt', v.created_at,
 					'depth', (v.import_settings->>'depth')::smallint, 'overlayKind', v.overlay_kind,
 					'status', CASE WHEN v.status = 'draft' THEN j.status ELSE v.status END,
@@ -40,7 +40,7 @@ func (a api) layerCatalog(w http.ResponseWriter, r *http.Request) {
 		)
 		SELECT jsonb_build_object(
 			'layers', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-				'slug', l.slug, 'name', l.name, 'role', l.role, 'hierarchy', h.slug,
+				'slug', l.slug, 'name', CASE WHEN l.role = 'forest' AND lower(l.name) = 'forest' THEN 'Tree cover' ELSE l.name END, 'role', l.role, 'hierarchy', h.slug,
 				'depth', (live.import_settings->>'depth')::smallint,
 				'published', live.summary, 'draft', draft.summary,
 				'lastChangedAt', GREATEST(l.created_at, live.changed_at, draft.changed_at),

@@ -9,32 +9,32 @@
       </div>
       <form hlmCardContent class="grid gap-3" (submit)="schedule($event)">
         <p>{{ msg('Shifts add access to the selected service units for the scheduled hours. Home assignments stay in place.') }}</p>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label class="grid gap-1">{{ msg('Shift name') }}
-            <input name="name" maxlength="120" required>
+        <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Shift name') }}
+            <input hlmInput name="name" maxlength="120" required>
           </label>
-          <label class="grid gap-1">{{ msg('Duty type') }}
-            <select name="kind">
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Duty type') }}
+            <select hlmInput name="kind">
               <option value="control_room">{{ msg('Control room') }}</option>
               <option value="squad">{{ msg('Fire squad') }}</option>
               <option value="watcher">{{ msg('Fire watcher') }}</option>
             </select>
           </label>
-          <label class="grid gap-1">{{ msg('Starts ({0})', [zone]) }}
-            <input name="startsAt" type="datetime-local" required>
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Starts ({0})', [zone]) }}
+            <input hlmInput name="startsAt" type="datetime-local" required>
           </label>
-          <label class="grid gap-1">{{ msg('Ends ({0})', [zone]) }}
-            <input name="endsAt" type="datetime-local" required>
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Ends ({0})', [zone]) }}
+            <input hlmInput name="endsAt" type="datetime-local" required>
           </label>
-          <label class="grid gap-1">{{ msg('Staff on duty') }}
-            <select name="memberIds" multiple required>
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Staff on duty') }}
+            <select hlmInput name="memberIds" class="h-auto" multiple required>
               @for (member of data.members; track member.id) {
                 <option [value]="member.id">{{ member.name }} ({{ member.username }})</option>
               }
             </select>
           </label>
-          <label class="grid gap-1">{{ msg('Service units') }}
-            <select name="unitIds" multiple required>
+          <label class="grid min-w-0 content-start gap-1">{{ msg('Service units') }}
+            <select hlmInput name="unitIds" class="h-auto" multiple required>
               @for (unit of data.units; track unit.id) {
                 <option [value]="unit.id">{{ unit.name }} ({{ unit.hierarchy }} · {{ unit.path }})</option>
               }

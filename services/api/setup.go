@@ -422,7 +422,7 @@ func (a api) loadSetupState(ctx context.Context, s setupContext) (setupState, er
 		})
 	}
 	state.Layers = append(state.Layers,
-		setupLayer{Key: "forest", Slug: "forest", Name: "Forest", Role: "forest", Required: true},
+		setupLayer{Key: "forest", Slug: "forest", Name: "Tree cover", Role: "forest", Required: true},
 		setupLayer{Key: "exclusion", Slug: "exclusions", Name: "Known heat sources", Role: "exclusion"})
 	for i := range state.Layers {
 		layer := &state.Layers[i]
@@ -639,7 +639,7 @@ func (a api) setupStepUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case step == "layers" && req.Status == "skipped":
-		writeError(w, http.StatusBadRequest, "The alert map needs the boundaries and forest layer. This step cannot be skipped.")
+		writeError(w, http.StatusBadRequest, "The map needs the boundaries and tree cover layer. This step cannot be skipped.")
 		return
 	case step == "layers":
 		for _, layer := range state.Layers {

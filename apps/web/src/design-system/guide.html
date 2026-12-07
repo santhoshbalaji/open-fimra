@@ -25,7 +25,7 @@
     @for (size of sizes; track size[0]) {
       <div [style.font-size.px]="size[1].sizePx" [style.font-weight]="'var(--text-' + size[0] + '--font-weight)'"
         [style.line-height]="'var(--text-' + size[0] + '--line-height)'"
-        [style.letter-spacing]="'var(--text-' + size[0] + '--letter-spacing)'">{{ size[0] }} · {{ size[1].sizePx }}/{{ size[1].lineHeightPx }} px · Demo forest</div>
+        [style.letter-spacing]="'var(--text-' + size[0] + '--letter-spacing)'">{{ size[0] }} · {{ size[1].sizePx }}/{{ size[1].lineHeightPx }} px · Demo tree cover</div>
     }
     <p>Inter is used for interface text. IBM Plex Mono is used for IDs, timestamps and measurements. Both are bundled.</p>
     <p><span class="telemetry">A-601 · 20.316° N, 85.795° E · 14:05 UTC</span> · <span class="tabular-nums">27.4 MW</span></p>
@@ -211,7 +211,7 @@
   </section>
   <section><h2>Tabs and table</h2>
     @for (style of tabStyles; track style) {
-    <hlm-tabs tab="open" [orientation]="style === 'line' ? 'vertical' : 'horizontal'"><hlm-tabs-list [variant]="style" [attr.aria-label]="'Alert status, ' + style">
+    <hlm-tabs tab="open" [orientation]="style === 'line' ? 'vertical' : 'horizontal'"><hlm-tabs-list [variant]="style" [attr.aria-label]="'Case status, ' + style">
       <button hlmTabsTrigger="open">Open</button><button hlmTabsTrigger="closed">Closed</button><button hlmTabsTrigger="archive" disabled>Archive</button>
     </hlm-tabs-list>
     <div hlmTabsContent="open"><table hlmTable><caption hlmCaption>Demo cases</caption>

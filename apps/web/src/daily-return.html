@@ -1,18 +1,21 @@
 <section class="mx-auto grid max-w-6xl min-w-0 gap-5 p-4 sm:p-6 lg:p-8">
   @if (failure()) { <p role="alert">{{ msg(failure()) }}</p> }
   <div class="flex flex-wrap items-end gap-4">
-    <label>
+    <label class="grid gap-1">
       {{ msg('Reporting day') }}
-      <input type="date" [ngModel]="day() || view()?.day" (ngModelChange)="chooseDay($event)" [attr.max]="view()?.today" />
+      <input hlmInput type="date" [ngModel]="day() || view()?.day" (ngModelChange)="chooseDay($event)" [attr.max]="view()?.today" />
     </label>
     @if (view()?.scopes?.length) {
-      <label>
-        {{ msg('Reporting scope') }}
-        <select [ngModel]="scope()" (ngModelChange)="scope.set($event); openUnit('')">
-          <option value="">{{ msg('All reporting units') }}</option>
-          @for (item of view()?.scopes; track item.path) { <option [value]="item.path">{{ item.name }}</option> }
-        </select>
-      </label>
+      <div class="grid gap-1">
+        <label for="reporting-scope">{{ msg('Reporting scope') }}</label>
+        <hlm-select [value]="scope() || 'all'" (valueChange)="scope.set($event === 'all' ? '' : ($event ?? scope())); openUnit('')">
+          <hlm-select-trigger buttonId="reporting-scope">{{ scopeLabel(scope()) }}</hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-item value="all">{{ msg('All reporting units') }}</hlm-select-item>
+            @for (item of view()?.scopes; track item.path) { <hlm-select-item [value]="item.path">{{ item.name }}</hlm-select-item> }
+          </hlm-select-content>
+        </hlm-select>
+      </div>
     }
   </div>
   @if (loading()) { <p role="status">{{ msg('Loading') }}</p> }
@@ -26,21 +29,23 @@
           <h2 class="text-lg font-semibold">{{ msg('Daily return coverage') }}</h2>
           <p>{{ coverageText(coverage) }}</p>
           @if (coverage.units.length) {
-            <table class="w-full">
-              <thead><tr><th scope="col">{{ msg('Reporting unit') }}</th><th scope="col">{{ msg('Report status') }}</th></tr></thead>
-              <tbody>
-                @for (item of coverage.units; track item.path) {
-                  <tr>
-                    <th scope="row">
-                      <button type="button" class="text-start underline" (click)="openUnit(item.path)"
-                              [attr.aria-pressed]="item.path === path()">{{ item.name }}</button>
-                    </th>
-                    <td>{{ msg(label(item)) }} @if (item.decision) { · {{ msg(reviewLabel[item.decision]) }} }</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-            }
+            <div hlmTableContainer>
+              <table hlmTable [attr.aria-label]="msg('Daily return coverage')">
+                <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Reporting unit') }}</th><th hlmTh scope="col">{{ msg('Report status') }}</th></tr></thead>
+                <tbody hlmTBody>
+                  @for (item of coverage.units; track item.path) {
+                    <tr hlmTr>
+                      <th class="px-2 py-1 text-start font-medium" scope="row">
+                        <button type="button" class="text-action-link text-start" (click)="openUnit(item.path)"
+                                [attr.aria-pressed]="item.path === path()">{{ item.name }}</button>
+                      </th>
+                      <td hlmTd>{{ msg(label(item)) }} @if (item.decision) { · {{ msg(reviewLabel[item.decision]) }} }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
         </section>
         @if (!path()) {
           <section class="grid gap-3">
@@ -57,17 +62,20 @@
         }
       }
       @if (unit(); as detail) {
-        <section class="grid gap-3 rounded-card border border-border p-4">
+        <section hlmCard class="grid gap-3 p-4">
           <h2 class="text-lg font-semibold">{{ detail.unit }}</h2>
           @if (detail.history.length) {
-            <label>
-              {{ msg('Revision history') }}
-              <select [ngModel]="revision() || detail.history[0].id" (ngModelChange)="revision.set($event)">
-                @for (entry of detail.history; track entry.id) {
-                  <option [value]="entry.id">{{ msg('Revision {0}', [format.number(entry.revision)]) }} · {{ msg(reviewLabel[entry.status]) }}</option>
-                }
-              </select>
-            </label>
+            <div class="grid gap-1">
+              <label for="daily-revision">{{ msg('Revision history') }}</label>
+              <hlm-select [value]="revision() || detail.history[0].id" (valueChange)="revision.set($event ?? revision())">
+                <hlm-select-trigger buttonId="daily-revision">{{ revisionLabel(revision() || detail.history[0].id) }}</hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal>
+                  @for (entry of detail.history; track entry.id) {
+                    <hlm-select-item [value]="entry.id">{{ revisionLabel(entry.id) }}</hlm-select-item>
+                  }
+                </hlm-select-content>
+              </hlm-select>
+            </div>
           }
           @if (detail.snapshot; as snapshot) {
             <p>{{ msg(reviewLabel[snapshot.review.status]) }} @if (snapshot.dailyReturn.nil) { · {{ msg('Nil return') }} }</p>
@@ -93,18 +101,18 @@
           }
           @if (detail.canSubmit && (!revision() || revision() === detail.history[0]?.id)) {
             <div class="grid gap-3">
-              <label class="flex items-center gap-2"><input type="checkbox" [(ngModel)]="nil" /> {{ msg('Nil return') }}</label>
+              <label class="flex min-h-(--target-web) items-center gap-2"><input type="checkbox" [(ngModel)]="nil" /> {{ msg('Nil return') }}</label>
               @if (!nil) {
-                <label>{{ msg('Assistance received (count)') }} <input type="number" min="0" max="100000" step="1" [(ngModel)]="received" /></label>
+                <label class="grid gap-1">{{ msg('Assistance received (count)') }} <input hlmInput type="number" min="0" max="100000" step="1" [(ngModel)]="received" /></label>
               }
-              <label>{{ msg('Remarks') }} <textarea maxlength="2000" rows="3" [(ngModel)]="remarks"></textarea></label>
+              <label class="grid gap-1">{{ msg('Remarks') }} <textarea hlmTextarea maxlength="2000" rows="3" [(ngModel)]="remarks"></textarea></label>
               <div><button hlmBtn type="button" (click)="change('submit')" [disabled]="saving()">
                 {{ msg(detail.history.length ? 'Submit correction' : 'Submit return') }}
               </button></div>
             </div>
           }
           @if (detail.canReview && (!revision() || revision() === detail.history[0]?.id)) {
-            <label>{{ msg('Review note') }} <textarea maxlength="2000" rows="3" [(ngModel)]="reviewNote"></textarea></label>
+            <label class="grid gap-1">{{ msg('Review note') }} <textarea hlmTextarea maxlength="2000" rows="3" [(ngModel)]="reviewNote"></textarea></label>
             <div class="flex flex-wrap gap-2">
               <button hlmBtn type="button" (click)="change('approved')" [disabled]="saving()">{{ msg('Approve') }}</button>
               <button hlmBtn type="button" variant="outline" (click)="change('returned')" [disabled]="saving() || !reviewNote.trim()">{{ msg('Return for correction') }}</button>
@@ -116,21 +124,25 @@
       <p>{{ msg('No reporting season covers this day.') }}</p>
     }
     @if (data.canConfigure) {
-      <details class="rounded-card border border-border p-4">
-        <summary>{{ msg('Return settings') }}</summary>
+      <details hlmCard class="p-4">
+        <summary class="disclosure-trigger">{{ msg('Return settings') }}</summary>
         <form class="mt-3 grid gap-3 sm:grid-cols-2" (ngSubmit)="configure()">
-          <label>{{ msg('Reporting hierarchy') }} <input name="hierarchy" [(ngModel)]="policy.hierarchy" required /></label>
-          <label>{{ msg('Reporting level') }} <input name="level" [(ngModel)]="policy.level" required /></label>
-          <label>{{ msg('Workspace time zone') }} <input name="zone" [(ngModel)]="policy.timeZone" required /></label>
-          <label>{{ msg('Reporting cutoff') }} <input name="cutoff" type="time" [(ngModel)]="policy.cutoff" required /></label>
-          <label>{{ msg('Season starts') }} <input name="from" type="date" [(ngModel)]="policy.from" required /></label>
-          <label>{{ msg('Season ends') }} <input name="to" type="date" [(ngModel)]="policy.to" required /></label>
-          <label>{{ msg('Designated approver') }}
-            <select name="approver" [(ngModel)]="policy.approver">
-              <option value="state_admin">{{ msg('State administrator') }}</option>
-              <option value="division_officer">{{ msg('Division officer') }}</option>
-            </select>
-          </label>
+          <label class="grid gap-1">{{ msg('Reporting hierarchy') }} <input hlmInput name="hierarchy" [(ngModel)]="policy.hierarchy" required /></label>
+          <label class="grid gap-1">{{ msg('Reporting level') }} <input hlmInput name="level" [(ngModel)]="policy.level" required /></label>
+          <label class="grid gap-1">{{ msg('Workspace time zone') }} <input hlmInput name="zone" [(ngModel)]="policy.timeZone" required /></label>
+          <label class="grid gap-1">{{ msg('Reporting cutoff') }} <input hlmInput name="cutoff" type="time" [(ngModel)]="policy.cutoff" required /></label>
+          <label class="grid gap-1">{{ msg('Season starts') }} <input hlmInput name="from" type="date" [(ngModel)]="policy.from" required /></label>
+          <label class="grid gap-1">{{ msg('Season ends') }} <input hlmInput name="to" type="date" [(ngModel)]="policy.to" required /></label>
+          <div class="grid gap-1">
+            <label for="designated-approver">{{ msg('Designated approver') }}</label>
+            <hlm-select [value]="policy.approver" (valueChange)="policy.approver = $event ?? policy.approver">
+              <hlm-select-trigger buttonId="designated-approver">{{ approverLabel(policy.approver) }}</hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal>
+                <hlm-select-item value="state_admin">{{ msg('State administrator') }}</hlm-select-item>
+                <hlm-select-item value="division_officer">{{ msg('Division officer') }}</hlm-select-item>
+              </hlm-select-content>
+            </hlm-select>
+          </div>
           <div class="self-end"><button hlmBtn type="submit" [disabled]="saving()">{{ msg('Save reporting season') }}</button></div>
         </form>
       </details>
@@ -139,18 +151,20 @@
 </section>
 
 <ng-template #figures let-totals>
-  <div class="grid gap-3 sm:grid-cols-2">
+  <div class="grid items-start gap-3 sm:grid-cols-2">
     @for (group of groups; track group.label) {
-      <details class="rounded-card border border-border p-3" [open]="group.label === 'Sources' || group.label === 'Incidents and overdue work'">
-        <summary>{{ msg(group.label) }}</summary>
-        <table class="mt-2 w-full" [attr.aria-label]="msg(group.label)">
-          <thead><tr><th scope="col">{{ msg('Figure') }}</th><th scope="col">{{ msg('Value') }}</th></tr></thead>
-          <tbody>
-            @for (row of group.rows; track row[0]) {
-              <tr><th scope="row">{{ msg(row[1]) }}</th><td>{{ format.number(totals[row[0]] ?? 0) }}</td></tr>
-            }
-          </tbody>
-        </table>
+      <details hlmCard class="p-3" [open]="group.label === 'Sources' || group.label === 'Incidents and overdue work'">
+        <summary class="disclosure-trigger">{{ msg(group.label) }}</summary>
+        <div hlmTableContainer>
+          <table hlmTable [attr.aria-label]="msg(group.label)">
+            <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Figure') }}</th><th hlmTh scope="col">{{ msg('Value') }}</th></tr></thead>
+            <tbody hlmTBody>
+              @for (row of group.rows; track row[0]) {
+                <tr hlmTr><th class="px-2 py-1 text-start font-medium" scope="row">{{ msg(row[1]) }}</th><td hlmTd>{{ format.number(totals[row[0]] ?? 0) }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </details>
     }
   </div>

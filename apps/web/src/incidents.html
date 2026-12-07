@@ -24,14 +24,17 @@
       }
       {{ scope() }}
     </p>
-    <label class="grid w-fit gap-1 text-label">
-      {{ msg('Fire Map links') }}
-      <select #publicEvents hlmInput [value]="publicEventsFilter()" (change)="filterPublicEvents(publicEvents.value)">
-        <option value="">{{ msg('All incidents') }}</option>
-        <option value="linked">{{ msg('With a confirmed link') }}</option>
-        <option value="unlinked">{{ msg('Without a confirmed link') }}</option>
-      </select>
-    </label>
+    <div class="grid w-fit gap-1 text-label">
+      <label for="fire-map-links">{{ msg('Fire Map links') }}</label>
+      <hlm-select [value]="publicEventsFilter() || 'all'" (valueChange)="filterPublicEvents($event === 'all' ? '' : ($event ?? publicEventsFilter()))">
+        <hlm-select-trigger buttonId="fire-map-links">{{ publicLinkLabel() }}</hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          @for (option of publicLinkOptions; track option.value) {
+            <hlm-select-item [value]="option.value">{{ msg(option.label) }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+    </div>
     <fimra-incident-intake [endpoint]="endpoint()"
       (saved)="intakeSaved($event)" />
     <fimra-data-table [caption]=" msg('Incidents') " [phoneCards]="true" [columns]="columns()" [page]="page()" [state]="listState()"

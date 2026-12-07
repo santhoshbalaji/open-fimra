@@ -42,7 +42,7 @@ func (a api) detectionTile(w http.ResponseWriter, r *http.Request) {
 			switch classes[i] {
 			case "inside", "near_edge", "fixed_heat_source", "outside":
 			default:
-				writeError(w, http.StatusBadRequest, "Unknown forest class.")
+				writeError(w, http.StatusBadRequest, "Unknown tree cover class.")
 				return
 			}
 		}

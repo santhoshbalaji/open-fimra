@@ -47,7 +47,7 @@ import { FormPresentation } from './form-presentation';
             <div><dt>{{ msg('Submitted by') }}</dt><dd>{{ s.submittedBy }}</dd></div>
             @if (s.alertId) { <div><dt>{{ msg('Related case') }}</dt><dd>
               @if (navigation) {
-                <a class="report-alert-link" [routerLink]="navigation.href('/monitor/alerts', { alert: s.alertId })">{{ msg('Case #{0}', [s.alertId]) }}</a>
+                <a class="report-alert-link text-action-link" [routerLink]="navigation.href('/monitor/alerts', { alert: s.alertId })">{{ msg('Case #{0}', [s.alertId]) }}</a>
               } @else { {{ msg('Case #{0}', [s.alertId]) }} }
             </dd></div> }
             @if (stage() && stage() !== title()) {
@@ -84,7 +84,7 @@ import { FormPresentation } from './form-presentation';
                 <div><dt>{{ msg('Review decision') }}</dt><dd>{{ msg(labels[p.decision]) }}</dd></div>
               </dl>
               @if (navigation) {
-                <a class="report-alert-link" [routerLink]="navigation.href('/reports/field', { report: p.id, decision: 'all' })">
+                <a class="report-alert-link text-action-link" [routerLink]="navigation.href('/reports/field', { report: p.id, decision: 'all' })">
                   {{ msg('Open the provisional report') }}
                 </a>
               }

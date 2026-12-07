@@ -147,7 +147,7 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id < 1 {
-		writeError(w, 400, "Invalid alert ID.")
+		writeError(w, 400, "Invalid case ID.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -177,7 +177,7 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request) {
 	var problem *stepError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		writeError(w, 404, "Alert not found.")
+		writeError(w, 404, "Case not found.")
 	case errors.As(err, &problem):
 		writeError(w, problem.status, problem.message)
 	case err != nil:

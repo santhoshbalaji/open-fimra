@@ -6,6 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { EMPTY, expand, finalize, reduce } from 'rxjs';
 import type { AlertRow } from './alert-queue';
 import { AuthService } from './auth';
@@ -66,7 +67,7 @@ export interface IncidentFocus { id: string; points: [number, number][]; bounds:
 
 @Component({
   selector: 'fimra-incidents',
-  imports: [DataTable, HlmButton, HlmInput, RouterLink, ShellListScroll, SidePanel, StateRegion, StatusBadge, Timeline, IncidentIntake, IncidentMembership, Workflow],
+  imports: [HlmSelectImports, DataTable, HlmButton, HlmInput, RouterLink, ShellListScroll, SidePanel, StateRegion, StatusBadge, Timeline, IncidentIntake, IncidentMembership, Workflow],
   templateUrl: './incidents.html',
   styleUrl: './incidents.css',
   host: { class: 'block h-full min-w-0' }
@@ -92,7 +93,14 @@ export class Incidents {
   private readonly hours = computed(() => this.query().get('hours') ?? '168');
   private readonly forest = computed(() => this.query().get('class') as ForestClass | null);
   private readonly unit = computed(() => this.query().get('unitPath'));
+  protected readonly publicLinkOptions = [
+    { value: 'all', label: 'All incidents' },
+    { value: 'linked', label: 'With a confirmed link' },
+    { value: 'unlinked', label: 'Without a confirmed link' },
+  ];
   protected readonly publicEventsFilter = computed(() => this.query().get('publicEvents') ?? '');
+  protected readonly publicLinkLabel = computed(() => translate(
+    this.publicLinkOptions.find(option => option.value === this.publicEventsFilter())?.label ?? 'All incidents'));
   protected readonly publicEventLabels: Record<PublicEventDecision, string> = {
     suggested: 'Suggested link', confirmed: 'Confirmed link', rejected: 'Rejected link'
   };

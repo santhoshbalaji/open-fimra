@@ -15,7 +15,8 @@ th, td {
   text-align: start;
   overflow-wrap: anywhere;
 }
-th:not(.selection), td:not(.selection) { min-inline-size: 6rem; }
+th:not(.selection), td:not(.selection) { min-inline-size: 7rem; }
+td.telemetry { white-space: nowrap; }
 tbody tr:last-child > * { border-block-end: 0; }
 th { font-weight: var(--text-subhead--font-weight); }
 td, dd { font-variant-numeric: var(--type-numeric); }
@@ -37,12 +38,17 @@ summary, .choices label, .pick {
   padding: var(--spacing);
 }
 summary {
-  align-content: center;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  list-style: none;
   padding-inline: calc(var(--spacing) * 2);
   border: 1px solid var(--role-control-boundary);
   border-radius: var(--role-radius-control);
   cursor: pointer;
 }
+summary::-webkit-details-marker { display: none; }
+details[open] > summary svg { rotate: 180deg; }
 .choices { margin-block-start: var(--spacing); }
 .choices label, .pick { display: flex; align-items: center; gap: var(--spacing); cursor: pointer; }
 .pick { justify-content: center; }
@@ -95,6 +101,3 @@ thead .sort { padding-inline: 0; }
 .cell-number .sort { margin-inline-start: auto; }
 .selection { inline-size: 1%; }
 thead .sort:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
-@media (48rem <= width < 56rem) {
-  th:not(.selection), td:not(.selection) { min-inline-size: 0; }
-}
