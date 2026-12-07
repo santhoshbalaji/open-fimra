@@ -662,6 +662,22 @@ async function checkLinks() {
   console.log(`Local links, base path and legacy anchors passed at ${new URL(url).pathname}`);
 }
 
+async function checkTourStill(page, id, colorScheme) {
+  const panel = page.locator(`#tour-${id}`);
+  const selector = `#tour-${id} [data-tour-still] img`;
+  const image = page.locator(selector);
+  const file = `${id}${colorScheme === "dark" ? "-dark" : ""}.webp`;
+  await panel.locator("figure").scrollIntoViewIfNeeded();
+  await image.waitFor({ state: "visible" });
+  assert.ok(await image.isVisible(), `${file} is visible`);
+  assert.ok(await panel.locator("figcaption").isVisible(), `${file} has a visible caption`);
+  await image.scrollIntoViewIfNeeded();
+  await page.waitForFunction(({ selector, file }) => {
+    const image = document.querySelector(selector);
+    return image.complete && image.naturalWidth > 0 && image.currentSrc.endsWith(`/media/tour/${file}`);
+  }, { selector, file });
+}
+
 try {
   await checkLinks();
   for (const [route, path] of Object.entries(routes)) {
@@ -692,12 +708,9 @@ try {
         }
         await axe(page, label);
         if (route === "agency") {
-          const still = page.getByRole("tabpanel", { name: "Control room" }).locator("[data-tour-still]");
-          assert.equal(await still.isVisible(), colorScheme === "light");
-          assert.equal(await still.locator("img").evaluate(img => getComputedStyle(img).filter), "none");
-          const controlRoom = page.getByRole("tabpanel", { name: "Control room" });
-          assert.equal(await controlRoom.locator("figcaption").isVisible(), colorScheme === "light",
-            `${label} hides the tour caption with its light-only still`);
+          assert.ok(await page.evaluate(() => performance.getEntriesByType("resource")
+            .every(entry => !entry.name.includes("/media/tour/"))), `${label} defers tour media`);
+          await checkTourStill(page, "monitor", colorScheme);
         }
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);
@@ -744,24 +757,37 @@ try {
   await checkPagesNotice(browser);
   await checkFireMap({ browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkPortal, checkDossier });
 
-  const tour = await browser.newPage({ viewport: sizes.phone, reducedMotion: "reduce" });
-  const issues = collectProblems(tour);
-  await load(tour, url + routes.agency);
-  const tabs = tour.getByRole("tablist", { name: "Agency product tour" });
-  const clips = ["Control room", "Field app", "Dashboard and exports"];
-  await tabs.getByRole("tab", { name: clips[0] }).focus();
-  for (const title of clips) {
-    const tab = tabs.getByRole("tab", { name: title });
-    assert.equal(await tab.getAttribute("aria-selected"), "true");
-    const panel = tour.getByRole("tabpanel", { name: title });
-    const clip = panel.getByRole("button", { name: `Play clip (${title.toLowerCase()})` });
-    await clip.press("Enter");
-    await panel.getByRole("button", { name: `Pause clip (${title.toLowerCase()})` }).press("Enter");
-    assert.equal(await panel.locator("video").evaluate(element => element.paused), true);
-    await tab.press("ArrowRight");
+  for (const colorScheme of ["light", "dark"]) {
+    const tour = await browser.newPage({ viewport: sizes.phone, colorScheme, reducedMotion: "reduce" });
+    const issues = collectProblems(tour);
+    await load(tour, url + routes.agency);
+    const tabs = tour.getByRole("tablist", { name: "Agency product tour" });
+    const opposite = colorScheme === "light" ? "dark" : "light";
+    for (const [id, title] of [["monitor", "Control room"], ["review", "Field app"], ["analyse", "Dashboard and exports"]]) {
+      const tab = tabs.getByRole("tab", { name: title });
+      assert.equal(await tab.getAttribute("aria-selected"), "true");
+      await checkTourStill(tour, id, colorScheme);
+      const panel = tour.getByRole("tabpanel", { name: title });
+      const video = panel.locator("video");
+      const clip = panel.getByRole("button", { name: `Play clip (${title.toLowerCase()})` });
+      const pause = panel.getByRole("button", { name: `Pause clip (${title.toLowerCase()})` });
+      assert.equal(await video.getAttribute("src"), null);
+      await clip.press("Enter");
+      await pause.waitFor();
+      assert.ok((await video.getAttribute("src")).endsWith(`/media/tour/${id}${colorScheme === "dark" ? "-dark" : ""}.webm`));
+      await pause.press("Enter");
+      assert.equal(await video.evaluate(element => element.paused), true);
+      await tour.evaluate(theme => { document.documentElement.dataset.theme = theme; }, opposite);
+      await checkTourStill(tour, id, opposite);
+      assert.ok(await video.isHidden());
+      await tour.evaluate(() => { delete document.documentElement.dataset.theme; });
+      await checkTourStill(tour, id, colorScheme);
+      await tab.press("ArrowRight");
+    }
+    assert.deepEqual(issues, []);
+    await tour.close();
   }
-  assert.deepEqual(issues, []);
-  await tour.close();
+  console.log("Tour stills, theme overrides and keyboard clip playback passed");
 
   const zoom = await browser.newPage({ viewport: { width: 320, height: 700 }, reducedMotion: "reduce" });
   for (const path of Object.values(routes)) {
@@ -784,6 +810,9 @@ try {
   assert.equal(await stillPass.locator("[data-tab-panel]:visible img").count(), 3);
   assert.deepEqual(await sceneTransfers(staticPage), []);
   assert.equal(await staticPage.getByRole("combobox", { name: "Colour theme" }).count(), 0);
+  await staticPage.emulateMedia({ colorScheme: "dark" });
+  await load(staticPage, url + routes.agency);
+  await checkTourStill(staticPage, "monitor", "dark");
   await staticPage.close();
 
   const noGl = await browser.newPage({ viewport: sizes.desktop });

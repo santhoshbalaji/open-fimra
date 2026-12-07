@@ -5,12 +5,6 @@ publisher](../../services/geo-worker/README.md#publishing). The browser uses
 GET requests for static files. It needs no API session or third-party
 cartography services.
 
-
-Set `PUBLIC_AGENCY_TOUR_DARK_MEDIA_URL` to the URL of the separately hosted
-dark-theme synthetic tour stills (`monitor.webp`, `review.webp`, and `analyse.webp`).
-For the Public site workflow, set the `AGENCY_TOUR_DARK_MEDIA_URL` repository
-variable. The dark theme offers the tour clips if no dark stills are configured.
-
 ## Configuration
 
 Set `PUBLIC_FIRE_MAP_DATA_URL` when building the site. Use `/published/` on
