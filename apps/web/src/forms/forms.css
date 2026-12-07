@@ -73,8 +73,8 @@ fimra-alert-reports h3 { font-weight: 600; margin: 12px 0 8px; }
 .submission-header h3 { font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; }
 .submission-context, .submission-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .submission-context { justify-content: space-between; align-items: center; }
-.submission-facts { color: var(--color-text-secondary); font-size: var(--text-label); }
-.submission-facts > div { display: inline-flex; flex-wrap: wrap; gap: 0 4px; }
+.submission-facts { color: var(--color-text-secondary); font-size: var(--text-label); align-items: center; }
+.submission-facts > div { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .submission-facts dt { font-weight: 600; }
 .submission-facts dd { overflow-wrap: anywhere; }
 .submission-evidence { container-type: inline-size; }

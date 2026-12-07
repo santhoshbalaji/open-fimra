@@ -49,7 +49,21 @@ summary {
 }
 summary::-webkit-details-marker { display: none; }
 details[open] > summary svg { rotate: 180deg; }
-.choices { margin-block-start: var(--spacing); }
+details { position: relative; }
+/* Columns opens as a floating panel so the toolbar keeps its height. */
+.choices {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-4));
+  inset-inline-start: 0;
+  z-index: 20;
+  min-inline-size: max-content;
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--role-surface-raised);
+  border: 1px solid var(--role-divider);
+  border-radius: var(--role-radius-card);
+  box-shadow: var(--role-shadow-menu);
+}
 .choices label, .pick { display: flex; align-items: center; gap: var(--spacing); cursor: pointer; }
 .pick { justify-content: center; }
 input[type=checkbox] { accent-color: var(--role-action); inline-size: 1rem; block-size: 1rem; flex-shrink: 0; }

@@ -9,10 +9,10 @@
       </div>
       <form class="flex flex-wrap items-end gap-3" (ngSubmit)="requestPreview()">
         <label class="grid gap-1">{{ msg('From date') }}
-          <input hlmInput type="date" name="from" required [ngModel]="from" (ngModelChange)="chooseDates($event, to)" [disabled]="busy()" />
+          <input hlmInput type="date" name="from" aria-required="true" [ngModel]="from" (ngModelChange)="chooseDates($event, to)" [disabled]="busy()" />
         </label>
         <label class="grid gap-1">{{ msg('To date') }}
-          <input hlmInput type="date" name="to" required [ngModel]="to" (ngModelChange)="chooseDates(from, $event)" [disabled]="busy()" />
+          <input hlmInput type="date" name="to" aria-required="true" [ngModel]="to" (ngModelChange)="chooseDates(from, $event)" [disabled]="busy()" />
         </label>
         <button hlmBtn type="submit" [disabled]="busy() || !from || !to || from > to">{{ msg('Preview state return') }}</button>
       </form>

@@ -12,7 +12,7 @@ interface Sharing { enabled: boolean; managed_elsewhere: boolean }
   selector: 'fimra-outcome-sharing-settings',
   imports: [HlmButton, LiveStatus],
   template: `
-    <section class="grid gap-2 border-t border-divider pt-4" aria-labelledby="outcome-sharing">
+    <section class="grid gap-2" aria-labelledby="outcome-sharing">
       <h2 id="outcome-sharing" class="text-base font-semibold">{{ msg('Public outcome sharing') }}</h2>
       <p>{{ msg('Allow supervising officers to share a ground outcome, verification date and optional burned-area class for confirmed Fire Map links.') }}</p>
       @if (sharing()?.managed_elsewhere) {
