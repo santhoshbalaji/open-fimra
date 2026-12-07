@@ -1853,5 +1853,13 @@
   "Satellite detections show possible fires.": "उपग्रह संकेत संभावित आग दिखाते हैं।",
   "Cases observed · {0}": "अवलोकन वाले मामले · {0}",
   "From {0}": "स्रोत · {0}",
-  "Within a village boundary": "गाँव की सीमा के भीतर"
+  "Within a village boundary": "गाँव की सीमा के भीतर",
+  "Loading the daily return": "दैनिक विवरणी खुल रही है",
+  "Loading state returns": "राज्य विवरणियाँ खुल रही हैं",
+  "Setup summary": "सेटअप का सार",
+  "Finished": "पूरा हुआ",
+  "{0} of {1} published": "{1} में से {0} प्रकाशित",
+  "Server setting": "सर्वर सेटिंग",
+  "Reopen setup to change these settings.": "इन सेटिंग को बदलने के लिए सेटअप फिर से खोलें।",
+  "Could not load setup.": "सेटअप लोड नहीं हो सका।"
 }

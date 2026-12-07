@@ -9,6 +9,7 @@ import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
 import { WorkspaceService } from './workspace';
 import { translate } from './language';
+import { DataState, StateRegion } from './ui/state-region';
 import { workspaceFormat } from './workspace-format';
 
 const kinds = { control_room: 'Control room', squad: 'Fire squad', watcher: 'Fire watcher' };
@@ -31,7 +32,7 @@ interface Roster {
 
 @Component({
   selector: 'fimra-duty-roster',
-  imports: [HlmInput, HlmButton, HlmCardImports],
+  imports: [HlmInput, HlmButton, HlmCardImports, StateRegion],
   templateUrl: './duty-roster.html'
 })
 export class DutyRoster {
@@ -50,6 +51,7 @@ export class DutyRoster {
   readonly writeError = signal('');
   readonly notice = signal('');
   readonly saving = signal(false);
+  readonly loadingState: DataState = { kind: 'loading', heading: 'Loading the duty roster' };
   protected readonly msg = translate;
   readonly kinds = kinds;
   // Chromium still reports the legacy alias; show the current IANA name used elsewhere.

@@ -9,6 +9,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { firstValueFrom } from 'rxjs';
 import { WEB_CONFIG } from './config';
 import { translate } from './language';
+import { DataState, StateRegion } from './ui/state-region';
 import { WorkspaceService } from './workspace';
 import { workspaceFormat } from './workspace-format';
 
@@ -39,7 +40,7 @@ interface History { authority?: { stateCode: string; unitCodeSystem: string }; i
 
 @Component({
   selector: 'fimra-state-return',
-  imports: [HlmInput, HlmCardImports, HlmTableImports, FormsModule, JsonPipe, HlmButtonImports],
+  imports: [HlmInput, HlmCardImports, HlmTableImports, FormsModule, JsonPipe, HlmButtonImports, StateRegion],
   templateUrl: './state-return.html'
 })
 export class StateReturnView {
@@ -63,6 +64,7 @@ export class StateReturnView {
   readonly preview = signal<Preview | null>(null);
   readonly busy = signal(false);
   readonly failure = signal('');
+  readonly loadingState: DataState = { kind: 'loading', heading: 'Loading state returns' };
   readonly notice = signal('');
   from = '';
   to = '';

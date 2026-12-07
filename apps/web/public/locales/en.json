@@ -1853,5 +1853,13 @@
   "Satellite detections show possible fires.": "Satellite detections show possible fires.",
   "Cases observed · {0}": "Cases observed · {0}",
   "From {0}": "From {0}",
-  "Within a village boundary": "Within a village boundary"
+  "Within a village boundary": "Within a village boundary",
+  "Loading the daily return": "Loading the daily return",
+  "Loading state returns": "Loading state returns",
+  "Setup summary": "Setup summary",
+  "Finished": "Finished",
+  "{0} of {1} published": "{0} of {1} published",
+  "Server setting": "Server setting",
+  "Reopen setup to change these settings.": "Reopen setup to change these settings.",
+  "Could not load setup.": "Could not load setup."
 }
