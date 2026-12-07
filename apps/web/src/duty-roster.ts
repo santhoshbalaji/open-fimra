@@ -52,7 +52,8 @@ export class DutyRoster {
   readonly saving = signal(false);
   protected readonly msg = translate;
   readonly kinds = kinds;
-  readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Chromium still reports the legacy alias; show the current IANA name used elsewhere.
+  readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/^Asia\/Calcutta$/, 'Asia/Kolkata');
   readonly dateTime = (value: string) => workspaceFormat.dateTime(new Date(value));
 
   constructor() {

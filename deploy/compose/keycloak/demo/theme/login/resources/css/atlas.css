@@ -42,6 +42,13 @@
   border-top-color: var(--site-accent-solid);
 }
 
+/* Keep the sign-in card off the screen edges on phones. */
+@media (max-width: 575px) {
+  .pf-v5-c-login__container {
+    padding-inline: var(--space-16);
+  }
+}
+
 .pf-v5-c-login__main-header h1 {
   font-family: Newsreader, Georgia, serif;
 }

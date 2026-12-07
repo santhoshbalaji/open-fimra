@@ -23,7 +23,7 @@ import { WorkspaceService } from './workspace';
       <svg fimraIcon="chevron-down" class="chevron" aria-hidden="true"></svg>
     </button>
     <ng-template #account>
-      <div role="region" [attr.aria-label]="msg('Account')">
+      <div role="region" class="contents" [attr.aria-label]="msg('Account')">
       <hlm-dropdown-menu>
         @if (sidebar.drawer()) {
           <button hlmDropdownMenuCheckbox [checked]="appearance.theme() === 'dark'" [keepOpen]="false"
