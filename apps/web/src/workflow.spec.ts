@@ -59,7 +59,7 @@ describe('Workflow panel', () => {
     el.querySelector('form h3')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     expect(document.activeElement).toBe(field);
-    const closeButton = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('Close alert'))!;
+    const closeButton = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('Close case'))!;
     closeButton.click();
     fixture.detectChanges();
     document.querySelector<HTMLButtonElement>('[role=menuitem]')!.click();
