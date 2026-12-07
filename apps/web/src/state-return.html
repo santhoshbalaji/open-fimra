@@ -102,5 +102,5 @@
         <div><button hlmBtn type="submit" [disabled]="busy() || !stateCode || !unitCodeSystem">{{ msg('Configure authority and signing key') }}</button></div>
       </form>
     }
-  } @else if (!failure()) { <p role="status">{{ msg('Loading') }}</p> }
+  } @else if (!failure()) { <fimra-state-region [state]="loadingState" /> }
 </section>

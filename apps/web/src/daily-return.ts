@@ -8,6 +8,7 @@ import metrics from '../public/locales/daily-return-metrics.json';
 import { WEB_CONFIG } from './config';
 import { formatLocale, language, translate } from './language';
 import { ShellNavigation } from './shell-navigation';
+import { DataState, StateRegion } from './ui/state-region';
 import { WorkspaceService } from './workspace';
 import { workspaceFormat } from './workspace-format';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -95,7 +96,7 @@ export class DailyCoverageLink {
 
 @Component({
   selector: 'fimra-daily-return',
-  imports: [FormsModule, NgTemplateOutlet, HlmButtonImports, HlmCardImports, HlmInput, HlmSelectImports, HlmTableImports, HlmTextarea],
+  imports: [FormsModule, NgTemplateOutlet, StateRegion, HlmButtonImports, HlmCardImports, HlmInput, HlmSelectImports, HlmTableImports, HlmTextarea],
   templateUrl: './daily-return.html'
 })
 export class DailyReturnView {
@@ -126,6 +127,7 @@ export class DailyReturnView {
   protected readonly unit = signal<UnitView | null>(null);
   protected readonly failure = signal('');
   protected readonly loading = signal(false);
+  protected readonly loadingState: DataState = { kind: 'loading', heading: 'Loading the daily return' };
   protected readonly saving = signal(false);
   protected readonly pdfBusy = signal(false);
   protected readonly day = signal('');

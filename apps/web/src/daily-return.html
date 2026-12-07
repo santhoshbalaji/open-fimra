@@ -18,7 +18,7 @@
       </div>
     }
   </div>
-  @if (loading()) { <p role="status">{{ msg('Loading') }}</p> }
+  @if (loading()) { <fimra-state-region [state]="loadingState" /> }
   @if (view(); as data) {
     @if (data.policy; as policy) {
       @if (data.cutoff; as cutoff) {

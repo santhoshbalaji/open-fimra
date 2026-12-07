@@ -73,6 +73,6 @@
       </div>
     </section>
   } @else {
-    <p role="status">{{ msg('Loading the duty roster') }}</p>
+    <fimra-state-region [state]="loadingState" />
   }
 </div>
