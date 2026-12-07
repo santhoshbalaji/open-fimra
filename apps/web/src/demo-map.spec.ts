@@ -262,12 +262,12 @@ describe('Detection map', () => {
     http.verify();
   });
 
-  it('leads with place and alert ID, then shows overdue, age and the next action', () => {
+  it('leads with place and case ID, then shows overdue, age and the next action', () => {
     render();
     const button = html.querySelector('.row-open')!;
     expect(button.textContent?.trim()).toBe('Beat 05 · Case #14');
     expect(button.getAttribute('aria-label')).toBeNull();
-    expect(button.nextElementSibling?.textContent).toMatch(/Overdue.*ago.*Next step: Acknowledge alert/);
+    expect(button.nextElementSibling?.textContent).toMatch(/Overdue.*ago.*Next step: Acknowledge case/);
     expect(html.querySelector('.compact-alerts li .step-meta')?.textContent).toContain('New');
     http.verify();
   });

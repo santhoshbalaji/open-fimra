@@ -138,7 +138,7 @@ describe('Situation report', () => {
     expect(text).toContain('Made 16 Mar 2026, 08:45.');
     expect(text).toContain('Range 2 › Beat 05');
     expect(text).toContain('Reached site (overdue)');
-    expect(text).toContain('Missing: 2, on 2 alerts.');
+    expect(text).toContain('Missing: 2, on 2 cases.');
     expect(text).toContain('2 days 4 h');
     expect(text).toContain('By range');
     expect(page.querySelectorAll('.report-map .map-alert').length).toBe(2);

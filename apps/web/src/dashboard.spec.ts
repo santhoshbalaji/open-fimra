@@ -112,7 +112,7 @@ describe('Control-room dashboard', () => {
     }
     expect(page.querySelector('#count-overdue')?.textContent).toBe('7');
     expect(page.querySelector('#count-pending_reports')?.textContent).toBe('1');
-    expect(page.querySelector('#count-pending_reports + dd')?.textContent).toBe('Alerts observed · Last 3 days');
+    expect(page.querySelector('#count-pending_reports + dd')?.textContent).toBe('Cases observed · Last 3 days');
     const link = [...page.querySelectorAll('a')].find(a => a.textContent?.trim() === 'Awaiting review')!;
     const url = new URL(link.href);
     expect(url.pathname).toBe('/reports/field');
