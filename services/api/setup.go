@@ -348,7 +348,10 @@ type setupContext struct {
 }
 
 // setupAdmin checks for a root administrator and returns the workspace's
-// setup record. A workspace created before the wizard gets one on first use.
+// setup record. A workspace created before the wizard gets one on first use,
+// marked finished from the workspace's creation as the wizard never opens for
+// it: reading the setup summary must not reopen the wizard. Reopening setup
+// clears the finish time.
 func (a api) setupAdmin(w http.ResponseWriter, r *http.Request) (setupContext, bool) {
 	workspaceID, ok := a.layerAdmin(w, r)
 	if !ok {
@@ -359,8 +362,8 @@ func (a api) setupAdmin(w http.ResponseWriter, r *http.Request) (setupContext, b
 		WITH existing AS (
 			SELECT s.hierarchy_id FROM workspace_setup s WHERE s.workspace_id = $1
 		), created AS (
-			INSERT INTO workspace_setup (workspace_id, mode, hierarchy_id)
-			SELECT $1, 'state', h.id FROM hierarchies h
+			INSERT INTO workspace_setup (workspace_id, mode, hierarchy_id, finished_at)
+			SELECT $1, 'state', h.id, w.created_at FROM hierarchies h JOIN workspaces w ON w.id = h.workspace_id
 			WHERE h.workspace_id = $1 AND NOT EXISTS (SELECT 1 FROM existing)
 			ORDER BY h.kind <> 'territorial', h.created_at, h.slug LIMIT 1
 			ON CONFLICT (workspace_id) DO NOTHING
