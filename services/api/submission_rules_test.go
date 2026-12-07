@@ -120,7 +120,7 @@ func TestSubmissionProblems(t *testing.T) {
 		{"entry problem", `{"teams": [{"members": 0}]}`, []string{`In entry 1 of "teams": Field "members" must be at least 1.`}},
 		{"entry missing", `{"teams": [{"members": 2}]}`, []string{`In entry 1 of "teams": Field "team_name" is required.`}},
 		{"bad time", `{"teams": [{"team_name": "A", "members": 2, "team_arrived": "25:00"}]}`, []string{`In entry 1 of "teams": Field "team_arrived" must be a time such as 14:30.`}},
-		{"unknown attachment", `{"site_photos": ["00000000-0000-4000-8000-0000000000ff"]}`, []string{`Field "site_photos" uses the attachment "00000000-0000-4000-8000-0000000000ff", which was not uploaded for this alert.`}},
+		{"unknown attachment", `{"site_photos": ["00000000-0000-4000-8000-0000000000ff"]}`, []string{`Field "site_photos" uses the attachment "00000000-0000-4000-8000-0000000000ff", which was not uploaded for this case.`}},
 		{"pdf as a photo", `{"site_photos": ["00000000-0000-4000-8000-000000000003"]}`, []string{`Field "site_photos" needs an image, but the attachment "00000000-0000-4000-8000-000000000003" is application/pdf.`}},
 		{"not an ID", `{"reporter_signature": "signature.png"}`, []string{`Field "reporter_signature" must give attachment IDs, as returned by the upload.`}},
 	} {

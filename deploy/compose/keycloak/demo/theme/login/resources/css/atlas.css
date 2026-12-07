@@ -13,7 +13,6 @@
 }
 
 .login-pf body {
-  --keycloak-card-top-color: var(--site-accent-solid);
   background: var(--site-canvas);
   color: var(--site-ink);
   font-family: Inter, system-ui, sans-serif;
@@ -37,6 +36,10 @@
   border: var(--site-rule) solid var(--site-divider);
   border-radius: var(--site-radius-panel);
   box-shadow: none;
+}
+
+.pf-v5-c-login__main-header {
+  border-top-color: var(--site-accent-solid);
 }
 
 .pf-v5-c-login__main-header h1 {
