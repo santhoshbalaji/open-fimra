@@ -130,11 +130,11 @@ const map = (!publication && mapHost) || pageHref("map");
   .resource-links :global(.surface-card) { display: flex; flex-direction: column; gap: var(--space-8); }
   .resource-links :global(.surface-card) > :last-child { align-self: start; margin-block-start: auto; }
   .resource-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); }
-  .resource-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-16); margin: 0; font-size: var(--type-control-size); }
+  .resource-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: var(--space-16); margin: 0; font-size: var(--type-control-size); }
   .resource-facts > div { display: contents; }
   .resource-facts dt, .resource-facts dd { padding-block: var(--space-4); border-block-start: var(--site-rule) solid var(--site-divider); }
-  .resource-facts dt { color: var(--site-muted); }
-  .resource-facts dd { margin: 0; color: var(--site-ink); }
+  .resource-facts dt { color: var(--site-muted); overflow-wrap: anywhere; }
+  .resource-facts dd { margin: 0; color: var(--site-ink); overflow-wrap: anywhere; }
   .resource-list { margin: 0; padding-inline-start: var(--space-20); font-size: var(--type-control-size); color: var(--site-secondary); }
   .resource-list li + li { margin-block-start: var(--space-4); }
   .home-pair { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
