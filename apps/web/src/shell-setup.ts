@@ -6,14 +6,13 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { WEB_CONFIG } from './config';
 import { SetupState, SetupWizard, steps } from './setup-wizard';
 import { DataState, StateRegion } from './ui/state-region';
-import { StatusBadge } from './ui/status-badge';
 import { ShellNavigation } from './shell-navigation';
 import { WorkspaceService } from './workspace';
 import { workspaceFormat } from './workspace-format';
 
 @Component({
   selector: 'fimra-shell-setup',
-  imports: [HlmButton, HlmCardImports, SetupWizard, StateRegion, StatusBadge],
+  imports: [HlmButton, HlmCardImports, SetupWizard, StateRegion],
   host: { class: 'block h-full overflow-auto' },
   template: `
     <ng-template #primary>
@@ -59,20 +58,14 @@ import { workspaceFormat } from './workspace-format';
                     @switch (state.firms.source) {
                       @case ('settings') { {{ msg('A key is saved') }}@if (state.firms.hint) {{{ msg(', ending in {0}', [state.firms.hint]) }}} }
                       @case ('environment') { {{ msg('Server setting') }} }
-                      @default { <fimra-status-badge class="mx-0!" icon="step" [label]="msg('No key is saved yet.')" /> }
+                      @default { {{ msg('No key is saved yet.') }} }
                     }
                   </dd>
-                </dl>
-                <ul class="grid" [attr.aria-label]="msg('Setup steps')">
-                  @for (item of setupSteps; track item.key) {
-                    <li class="flex items-center justify-between gap-2 border-b border-border py-2 last:border-0">
-                      <span>{{ msg(item.label) }}</span>
-                      @let status = state.steps[item.key]?.status;
-                      <fimra-status-badge class="mx-0!" [icon]="status === 'done' ? 'complete' : 'step'"
-                        [label]="status === 'done' ? msg('Done') : status === 'skipped' ? msg('Skipped') : msg('To do')" />
-                    </li>
+                  @if (skipped(state); as names) {
+                    <dt class="text-muted-foreground">{{ msg('Skipped steps') }}</dt>
+                    <dd>{{ names }}</dd>
                   }
-                </ul>
+                </dl>
                 <p class="text-muted-foreground">{{ msg('Reopen setup to change these settings.') }}</p>
               </div>
             </section>
@@ -98,6 +91,8 @@ export class SetupScreen {
   protected readonly setupSteps = steps.filter(item => item.key !== 'finish');
   protected readonly dateTime = (value: string) => workspaceFormat.dateTime(new Date(value));
   protected readonly published = (state: SetupState) => state.layers.filter(layer => layer.published).length;
+  protected readonly skipped = (state: SetupState) => this.setupSteps
+    .filter(item => state.steps[item.key]?.status === 'skipped').map(item => translate(item.label)).join(', ');
   private readonly slug = computed(() => this.workspace.setupPending() ? '' : this.workspace.current()?.slug ?? '');
 
   constructor() {

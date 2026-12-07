@@ -1861,5 +1861,6 @@
   "{0} of {1} published": "{0} of {1} published",
   "Server setting": "Server setting",
   "Reopen setup to change these settings.": "Reopen setup to change these settings.",
-  "Could not load setup.": "Could not load setup."
+  "Could not load setup.": "Could not load setup.",
+  "Skipped steps": "Skipped steps"
 }
