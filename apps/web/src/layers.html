@@ -130,7 +130,7 @@
                       }
                       @case ('completed') {
                         <svg fimraIcon="circle-check" aria-hidden="true" class="mt-0.5 size-4 shrink-0"></svg>
-                        <span>{{ msg('{0} {1} checked. {2} new {3}.', [format.number(replay.processed), replay.processed === 1 ? 'detection' : 'detections', format.number(replay.alertsCreated), replay.alertsCreated === 1 ? 'alert' : 'alerts']) }}</span>
+                        <span>{{ msg('{0} {1} checked. {2} new {3}.', [format.number(replay.processed), msg(replay.processed === 1 ? 'detection' : 'detections'), format.number(replay.alertsCreated), msg(replay.alertsCreated === 1 ? 'case' : 'cases')]) }}</span>
                       }
                       @case ('failed') {
                         <svg fimraIcon="circle-alert" aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-danger"></svg>

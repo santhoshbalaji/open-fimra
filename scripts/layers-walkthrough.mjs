@@ -96,7 +96,7 @@ try {
       const publish = review.getByRole('button', { name: 'Publish layer', exact: true });
       await publish.click();
       const dialog = page.getByRole('alertdialog');
-      await expect(dialog).toContainText('Demo State · Forest eligibility');
+      await expect(dialog).toContainText('Demo State · Tree cover eligibility');
       await expect(dialog).toContainText('replace Forest version ' + currentVersion + ' in this scope');
       await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
       await capture(page, label + '-confirm');
@@ -105,14 +105,14 @@ try {
       await publish.click();
       await dialog.getByRole('button', { name: 'Confirm and publish' }).click();
       await expect(review.getByRole('heading', { name: draftLabel, exact: true })).toBeVisible();
-      await expect(review.getByText(/detections? checked\. \d+ new alerts?/)).toBeVisible({ timeout: 60_000 });
+      await expect(review.getByText(/detections? checked\. \d+ new cases?/)).toBeVisible({ timeout: 60_000 });
       await expect(review.getByText('Forest version ' + currentVersion, { exact: true })).toBeVisible();
       await capture(page, label + '-published');
 
       await page.reload();
       await row.click();
       await expect(review.getByText('Forest version ' + currentVersion, { exact: true })).toBeVisible();
-      await expect(review.getByText('Demo State · Forest eligibility', { exact: true })).toBeVisible();
+      await expect(review.getByText('Demo State · Tree cover eligibility', { exact: true })).toBeVisible();
       await context.close();
     }
   }

@@ -32,7 +32,7 @@ async function open(page, row) {
   await row.press('Enter');
   const heading = page.getByRole('heading', { name: 'Incident #' + id, exact: true });
   await expect(heading).toBeFocused();
-  await expect(page.getByRole('heading', { name: /^Member alerts/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Member cases/ })).toBeVisible();
   return heading;
 }
 
@@ -61,7 +61,7 @@ async function checkMapRoundTrip(page, row, size) {
   await member.press('Enter');
   await expect(member).toHaveAttribute('aria-expanded', 'true');
   const detailURL = page.url();
-  const link = panel.getByRole('link', { name: 'Show alert #' + memberId + ' on map', exact: true });
+  const link = panel.getByRole('link', { name: 'Show case #' + memberId + ' on map', exact: true });
   const [selected] = await Promise.all([
     page.waitForResponse(response => {
       const url = new URL(response.url());
@@ -149,10 +149,10 @@ async function checkKeyboardAction(page, context, incident, listResponse) {
   ]);
   await expect(workflow.getByText('Saved: Acknowledged.').locator('..')).toBeFocused();
   assert.equal(alertsMoved, items.filter(item => item.status === 'new' && item.id !== staged?.id).length);
-  await expect(workflow.getByText(alertsMoved + (alertsMoved === 1 ? ' alert moved.' : ' alerts moved.'), { exact: true })).toBeVisible();
+  await expect(workflow.getByText(alertsMoved + (alertsMoved === 1 ? ' case moved.' : ' cases moved.'), { exact: true })).toBeVisible();
   await expect(workflow.getByText('Moved from New with the incident.').first()).toBeVisible();
   if (staged) {
-    const link = workflow.getByRole('link', { name: 'Open alert #' + staged.id, exact: true });
+    const link = workflow.getByRole('link', { name: 'Open case #' + staged.id, exact: true });
     await expect(link).toHaveAttribute('href', new RegExp('[?&]alert=' + staged.id + '(&|$)'));
     await expect(workflow.getByText('Stayed at False alarm. Already closed.')).toBeVisible();
     await tabTo(page, link);
