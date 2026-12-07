@@ -4,6 +4,7 @@ import Link from "../components/ui/Link.astro";
 import KpiTile from "../components/ui/KpiTile.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import RankedBarList from "../components/ui/RankedBarList.astro";
+import StatusPill from "../components/ui/StatusPill.astro";
 import SurfaceCard from "../components/ui/SurfaceCard.astro";
 import SeasonCurve from "../components/data/SeasonCurve.astro";
 import TrackedFires from "../components/fires/TrackedFires.astro";
@@ -84,12 +85,23 @@ const map = (!publication && mapHost) || pageHref("map");
       <div id="product" class="atlas-stack resource-links">
         <SurfaceCard as="section">
           <h2 class="chart-title">Open data</h2>
-          <p class="chart-note">Download snapshots and archive files in CSV, GeoJSON or FlatGeobuf, or connect your GIS to the live OGC feed.</p>
+          <p class="chart-note">Download snapshots and archive files, or connect your GIS to the live feed.</p>
+          <dl class="resource-facts">
+            <div><dt>Spreadsheets</dt><dd>CSV</dd></div>
+            <div><dt>GIS</dt><dd>GeoParquet · FlatGeobuf · OGC API – Features</dd></div>
+            <div><dt>Developers</dt><dd>GeoJSON · JSON</dd></div>
+            <div><dt>Refresh</dt><dd>Snapshots normally every five minutes</dd></div>
+          </dl>
           <a href={pageHref("data")}>Data and licences</a>
         </SurfaceCard>
         <SurfaceCard as="section">
-          <h2 class="chart-title">For forest agencies</h2>
-          <p class="chart-note">Self-host monitoring and field reporting. The agency edition is in early development.</p>
+          <div class="resource-title"><h2 class="chart-title">For forest agencies</h2><StatusPill label="Early development" /></div>
+          <p class="chart-note">A self-hosted edition. Internal records stay on the agency’s own servers.</p>
+          <ul class="resource-list">
+            <li>Route satellite detections to the responsible unit</li>
+            <li>Field app with offline first and final reports</li>
+            <li>Situation reports and GIS exports</li>
+          </ul>
           <div class="section-line" id="roles">
             <a id="handoffs" href={pageHref("agency")}>Agency edition</a>
             <a id="deploy" href={pageHref("deploy")}>Self-hosting</a>
@@ -117,6 +129,14 @@ const map = (!publication && mapHost) || pageHref("map");
   .resource-links { grid-auto-rows: 1fr; }
   .resource-links :global(.surface-card) { display: flex; flex-direction: column; gap: var(--space-8); }
   .resource-links :global(.surface-card) > :last-child { align-self: start; margin-block-start: auto; }
+  .resource-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); }
+  .resource-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: var(--space-16); margin: 0; font-size: var(--type-control-size); }
+  .resource-facts > div { display: contents; }
+  .resource-facts dt, .resource-facts dd { padding-block: var(--space-4); border-block-start: var(--site-rule) solid var(--site-divider); }
+  .resource-facts dt { color: var(--site-muted); overflow-wrap: anywhere; }
+  .resource-facts dd { margin: 0; color: var(--site-ink); overflow-wrap: anywhere; }
+  .resource-list { margin: 0; padding-inline-start: var(--space-20); font-size: var(--type-control-size); color: var(--site-secondary); }
+  .resource-list li + li { margin-block-start: var(--space-4); }
   .home-pair { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .home-pair:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
   .home-pair > :global([data-panel] > [data-panel-content]) { min-block-size: 100%; display: flex; flex-direction: column; }

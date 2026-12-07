@@ -7,10 +7,10 @@ interface Props extends HTMLAttributes<"a"> {
   external?: boolean;
   variant?: "primary" | "secondary";
 }
+// The anchor is the last thing in this file, with no trailing newline, so
+// punctuation after a prose link sits flush ("…data.", not "…data .").
 const { external = false, variant, class: className, ...attributes } = Astro.props;
 ---
-<a {...attributes} class:list={[variant && "atlas-control", variant, className]}><slot />{external && <span aria-hidden="true" class="external-mark">↗</span>}</a>
-
 <style>
   a:active { color: var(--site-hover); }
   .external-mark { flex: none; margin-inline-start: var(--space-4); }
@@ -20,3 +20,4 @@ const { external = false, variant, class: className, ...attributes } = Astro.pro
   .primary:active { color: var(--site-on-accent-solid); }
   .secondary:active { color: var(--site-ink); }
 </style>
+<a {...attributes} class:list={[variant && "atlas-control", variant, className]}><slot />{external && <span aria-hidden="true" class="external-mark">↗</span>}</a>

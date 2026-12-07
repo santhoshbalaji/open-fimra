@@ -50,6 +50,19 @@ for (const [path, source] of files) {
   }
 }
 
+// Inline links must not leave a space before the punctuation that follows them.
+const link = files.find(([path]) => path === join("components", "ui", "Link.astro"))?.[1] ?? "";
+if (/\s$/.test(link)) problems.push("components/ui/Link.astro must end at </a> with no trailing whitespace");
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const built = await readdir(dist, { recursive: true, withFileTypes: true }).catch(() => []);
+for (const file of built.filter(entry => entry.isFile() && entry.name.endsWith(".html"))) {
+  const path = join(file.parentPath, file.name);
+  const html = await readFile(path, "utf8");
+  for (const match of html.matchAll(/<\/a>\s+[.,;:)]/g)) {
+    problems.push(`${path.slice(dist.length)} space before punctuation after a link: ${html.slice(Math.max(0, match.index - 40), match.index + match[0].length)}`);
+  }
+}
+
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exitCode = 1;
