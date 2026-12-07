@@ -515,7 +515,7 @@ export class AnswerSession {
     }
     const known = this.context.attachments ?? {};
     if (!(id in known)) {
-      this.add(sc, `${who} uses the attachment "${id}", which was not uploaded for this alert.`);
+      this.add(sc, `${who} uses the attachment "${id}", which was not uploaded for this case.`);
       return false;
     }
     const a = known[id];

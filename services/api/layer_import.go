@@ -192,7 +192,7 @@ func (a api) uploadLayer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		writeError(w, http.StatusBadRequest, "Select a role of forest, hierarchy, exclusion or analysis.")
+		writeError(w, http.StatusBadRequest, "Select a role of tree cover, hierarchy, exclusion or analysis.")
 		return
 	}
 

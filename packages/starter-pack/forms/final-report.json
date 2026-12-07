@@ -4,20 +4,20 @@
   "id": "final-report",
   "version": 1,
   "title": { "en": "Final report", "hi": "अंतिम रिपोर्ट" },
-  "description": { "en": "The full record of the fire once it is out: the burnt area, the damage and the documents. A supervising officer checks it before verifying the alert.", "hi": "आग बुझने के बाद का पूरा विवरण, जिसमें जला क्षेत्र, नुकसान और दस्तावेज़ शामिल हैं। अलर्ट की पुष्टि करने से पहले प्रभारी अधिकारी इसे जाँचते हैं।" },
+  "description": { "en": "The full record of the fire once it is out: the burnt area, the damage and the documents. A supervising officer checks it before verifying the case.", "hi": "आग बुझने के बाद का पूरा विवरण, जिसमें जला क्षेत्र, नुकसान और दस्तावेज़ शामिल हैं। मामले की पुष्टि करने से पहले प्रभारी अधिकारी इसे जाँचते हैं।" },
   "languages": ["en", "hi"],
   "sections": [
     {
       "key": "incident",
       "title": { "en": "The fire", "hi": "आग का विवरण" },
       "items": [
-        { "key": "alert_id", "type": "alert-value", "label": { "en": "Alert number", "hi": "अलर्ट संख्या" }, "source": "alert-id" },
+        { "key": "alert_id", "type": "alert-value", "label": { "en": "Case number", "hi": "मामले की संख्या" }, "source": "alert-id" },
         { "key": "observed_at", "type": "alert-value", "label": { "en": "Seen by the satellite at", "hi": "उपग्रह ने कब देखा" }, "source": "observed-at" },
         { "key": "extinguished_at", "type": "date-time", "label": { "en": "Fire put out at", "hi": "आग बुझाने का समय" }, "required": true, "notInFuture": true },
         {
           "key": "duration_hours",
           "type": "calculated",
-          "label": { "en": "Hours from the alert to putting the fire out", "hi": "अलर्ट से आग बुझने तक लगे घंटे" },
+          "label": { "en": "Hours from case opening to extinguishing the fire", "hi": "मामले से आग बुझने तक लगे घंटे" },
           "unit": "h",
           "decimals": 1,
           "calculate": { "op": "hours-between", "start": "observed_at", "end": "extinguished_at" }

@@ -13,14 +13,14 @@
   "sections": [
     {
       "key": "alert",
-      "title": { "en": "Alert", "hi": "अलर्ट" },
+      "title": { "en": "Case", "hi": "मामला" },
       "stage": "dispatch",
       "items": [
-        { "key": "alert_id", "type": "alert-value", "label": { "en": "Alert number", "hi": "अलर्ट संख्या" }, "source": "alert-id" },
+        { "key": "alert_id", "type": "alert-value", "label": { "en": "Case number", "hi": "मामले की संख्या" }, "source": "alert-id" },
         { "key": "observed_at", "type": "alert-value", "label": { "en": "Seen by the satellite at", "hi": "उपग्रह ने कब देखा" }, "source": "observed-at" },
-        { "key": "alert_location", "type": "alert-value", "label": { "en": "Alert location", "hi": "अलर्ट का स्थान" }, "source": "location" },
+        { "key": "alert_location", "type": "alert-value", "label": { "en": "Case location", "hi": "मामले का स्थान" }, "source": "location" },
         { "key": "responsible_unit", "type": "alert-value", "label": { "en": "Responsible beat", "hi": "संबंधित बीट" }, "source": "unit" },
-        { "key": "forest_class", "type": "alert-value", "label": { "en": "Inside or near the forest", "hi": "वन के अंदर या पास" }, "source": "forest-class" },
+        { "key": "forest_class", "type": "alert-value", "label": { "en": "Inside or near tree cover", "hi": "वृक्ष आवरण के अंदर या पास" }, "source": "forest-class" },
         { "key": "fire_power", "type": "alert-value", "label": { "en": "Fire strength", "hi": "आग की तीव्रता" }, "source": "fire-power" }
       ]
     },
@@ -83,7 +83,7 @@
           "label": { "en": "Was there a fire?", "hi": "क्या आग लगी थी?" },
           "required": true,
           "choices": [
-            { "key": "yes", "label": { "en": "Yes, at the alert location", "hi": "हाँ, अलर्ट वाले स्थान पर" } },
+            { "key": "yes", "label": { "en": "Yes, at the case location", "hi": "हाँ, मामले के स्थान पर" } },
             { "key": "elsewhere", "label": { "en": "Yes, but somewhere else nearby", "hi": "हाँ, लेकिन पास में किसी दूसरी जगह" } },
             { "key": "no", "label": { "en": "No fire found", "hi": "आग नहीं मिली" } }
           ]

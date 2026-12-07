@@ -1,3 +1,5 @@
+import { svgIcon } from "../components/ui/icons";
+
 const root = document.documentElement;
 const darkPreference = matchMedia("(prefers-color-scheme: dark)");
 
@@ -17,7 +19,7 @@ const updateFigures = Array.from(document.querySelectorAll<HTMLElement>(".tour-f
     playback = undefined;
     video.pause();
     label.textContent = "Play clip";
-    icon.textContent = "▶";
+    icon.replaceChildren(svgIcon("play"));
     button.setAttribute("aria-label", playLabel);
   }
 
@@ -35,7 +37,7 @@ const updateFigures = Array.from(document.querySelectorAll<HTMLElement>(".tour-f
       if (playback !== pending) return;
       video.hidden = false;
       label.textContent = "Pause clip";
-      icon.textContent = "Ⅱ";
+      icon.replaceChildren(svgIcon("pause"));
       button.setAttribute("aria-label", playLabel.replace("Play", "Pause"));
     } catch {
       if (playback !== pending) return;

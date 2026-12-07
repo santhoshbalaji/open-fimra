@@ -22,7 +22,7 @@ INSERT INTO hierarchy_levels (hierarchy_id, depth, slug, labels, optional) VALUE
 
 INSERT INTO layers (id, workspace_id, slug, name, role, hierarchy_id) VALUES
   ('d0000000-0000-4000-8000-000000000020', 'd0000000-0000-4000-8000-000000000001', 'territorial-units', 'Territorial units', 'hierarchy', 'd0000000-0000-4000-8000-000000000010'),
-  ('d0000000-0000-4000-8000-000000000030', 'd0000000-0000-4000-8000-000000000001', 'forest', 'Forest', 'forest', NULL),
+  ('d0000000-0000-4000-8000-000000000030', 'd0000000-0000-4000-8000-000000000001', 'forest', 'Tree cover', 'forest', NULL),
   ('d0000000-0000-4000-8000-000000000040', 'd0000000-0000-4000-8000-000000000001', 'exclusions', 'Known heat sources', 'exclusion', NULL),
   ('d0000000-0000-4000-8000-000000000060', 'd0000000-0000-4000-8000-000000000001', 'protected-areas', 'Protected areas', 'analysis', NULL),
   ('d0000000-0000-4000-8000-000000000070', 'd0000000-0000-4000-8000-000000000001', 'civil-districts', 'Civil districts', 'analysis', NULL),

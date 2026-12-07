@@ -92,7 +92,7 @@ CELL = ParagraphStyle("cell", parent=BODY, fontSize=8.5, leading=10.5)
 CELL_RIGHT = ParagraphStyle("cellRight", parent=CELL, alignment=TA_RIGHT)
 FIGURE = ParagraphStyle("figure", parent=BODY, fontName=BOLD, fontSize=16, leading=19)
 
-MILESTONE_HELP = {"alerted": "satellite observation to alert"}
+MILESTONE_HELP = {"alerted": "satellite observation to case opening"}
 SYMBOL_SCALE = 0.65
 
 
@@ -180,7 +180,14 @@ def period_text(period):
 
 
 def label(report, group, key):
-    return report.get("labels", {}).get(group, {}).get(key, key.replace("_", " ").capitalize())
+    text = report.get("labels", {}).get(group, {}).get(key, key.replace("_", " ").capitalize())
+    if group == "forestClasses":
+        return {
+            "Inside forest": "Inside tree cover",
+            "Near the forest edge": "Near the edge of tree cover",
+            "Outside forest": "Outside tree cover",
+        }.get(text, text)
+    return text
 
 
 def table(header, rows, widths, numeric_from=1, empty="None in this period."):
@@ -210,9 +217,9 @@ def figures(report):
     fields = report.get("fieldReports") or {}
     items = [
         ("Detections", sum(counts.get("detections", {}).values())),
-        ("Alerts", report["alerts"]["total"]),
-        ("Active alerts", report["alerts"]["active"]),
-        ("Overdue alerts", counts.get("overdue", 0)),
+        ("Cases", report["alerts"]["total"]),
+        ("Active cases", report["alerts"]["active"]),
+        ("Overdue cases", counts.get("overdue", 0)),
         ("Incidents", incidents.get("total", 0)),
         ("Forms missing", fields.get("missing", 0)),
     ]
@@ -309,9 +316,9 @@ def symbol(drawing, x, y, forest_class, active, age=None):
 
 def map_legend(report, has_ages):
     classes = [(key, True, 0, label(report, "forestClasses", key)) for key in SYMBOLS["forestClasses"]]
-    entries = classes + [("inside", True, 0, "Active alert or incident (no slash)"),
-                         ("inside", False, 0, "Closed alert or incident (slash)"),
-                         ("incident", True, None, "Incident"), ("forest", True, None, "Forest")]
+    entries = classes + [("inside", True, 0, "Active case or incident (no slash)"),
+                         ("inside", False, 0, "Closed case or incident (slash)"),
+                         ("incident", True, None, "Incident"), ("forest", True, None, "Tree cover")]
     rows = [entries]
     if has_ages:
         rows.append([("inside", True, i, text) for i, text in enumerate(AGE_LABELS)])
@@ -348,7 +355,7 @@ def map_rows(report):
 
 
 def report_map(report, width=WIDTH, height=105 * mm):
-    """The unit, the units below it, forest and the period's alerts and incidents."""
+    """The unit, the units below it, forest and the period's cases and incidents."""
     data = report.get("map") or {}
     drawing = Drawing(width, height)
     drawing.add(Rect(0, 0, width, height, fillColor=MAP_COLOURS["canvas"], strokeColor=C["border"], strokeWidth=0.5))
@@ -428,13 +435,13 @@ def story(report):
     data = report["map"]
     if data.get("bounds"):
         has_ages = any(len(point) > 4 and point[4] for point in data.get("alerts", []))
-        map_note = "The map shows alerts and incidents in the period, unit boundaries and forest."
+        map_note = "The map shows cases and incidents in the period, unit boundaries and tree cover."
         if has_ages:
-            map_note += " Alert age is measured at the end of the period."
+            map_note += " Case age is measured at the end of the period."
         shown = data.get("alertsShown", 0)
         total = report["alerts"]["total"]
         if shown < total:
-            map_note += f" It shows the latest {shown} of {total} alerts."
+            map_note += f" It shows the latest {shown} of {total} cases."
         parts += [KeepTogether([Paragraph("Map", HEADING), report_map(report), Spacer(1, 1.5 * mm),
                                 map_legend(report, has_ages), report_paragraph(map_note, SMALL),
                                 Spacer(1, 1.5 * mm), Paragraph("Markers shown on the map", SMALL),
@@ -443,35 +450,36 @@ def story(report):
         parts += [Paragraph("Map", HEADING), Paragraph("No map shapes for this unit.", SMALL)]
 
     classes = SYMBOLS["forestClasses"]
-    detections = table(["Forest class", "Detections"],
+    detections = table(["Tree cover class", "Detections"],
                        [[label(report, "forestClasses", c), counts["detections"].get(c, 0)] for c in classes],
                        [0.3, 0.17])
-    queues = table(["Queue", "Alerts"],
+    queues = table(["Queue", "Cases"],
                    [[label(report, "queues", q), counts["queues"].get(q, 0)] for q in ("unit", "edge_review", "triage")],
                    [0.3, 0.17])
     side = Table([[detections, queues]], colWidths=[0.5 * WIDTH, 0.5 * WIDTH])
     side.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
-    parts += [Paragraph("Detections and alerts", HEADING), side, Spacer(1, 2 * mm),
-              report_paragraph(f"{plural(report['alerts']['total'], 'alert', 'alerts')} in the period: "
+    parts += [Paragraph("Detections and cases", HEADING), side, Spacer(1, 2 * mm),
+              report_paragraph(f"{plural(report['alerts']['total'], 'case', 'cases')} in the period: "
                             f"{report['alerts']['active']} active and {report['alerts']['closed']} closed. "
                             f"Waiting for a report: {counts.get('pendingReports', 0)}. "
                             f"Past their time limit: {counts.get('overdue', 0)}.", BODY)]
-    parts += [Paragraph("Alerts by current step", HEADING),
-              table(["Step", "Alerts"], [[s["label"], s["count"]] for s in report.get("steps", [])], [0.4, 0.15],
-                    empty="No alerts in this period.")]
+    parts += [Paragraph("Cases by current step", HEADING),
+              table(["Step", "Cases"], [[s["label"], s["count"]] for s in report.get("steps", [])], [0.4, 0.15],
+                    empty="No cases in this period.")]
     parts += [CondPageBreak(50 * mm), Paragraph("Response times", HEADING),
-              table(["Step", "Median", "90th percentile", "Alerts that reached it"],
-                    [[m["label"] + (f" ({MILESTONE_HELP[m['step']]})" if m["step"] in MILESTONE_HELP else ""),
+              table(["Step", "Median", "90th percentile", "Cases that reached it"],
+                    [[(("Case opening" if m["step"] == "alerted" else m["label"]) +
+                      (f" ({MILESTONE_HELP[m['step']]})" if m["step"] in MILESTONE_HELP else "")),
                       duration(m.get("median")), duration(m.get("p90")), m.get("count", 0)]
                      for m in report.get("responseTimes", [])], [0.4, 0.17, 0.2, 0.23])]
 
     incidents = report.get("incidents") or {}
     parts += [CondPageBreak(40 * mm), Paragraph("Incidents", HEADING),
-              report_paragraph(f"{plural(incidents.get('total', 0), 'incident', 'incidents')} with alerts in the period: "
+              report_paragraph(f"{plural(incidents.get('total', 0), 'incident', 'incidents')} with cases in the period: "
                             f"{incidents.get('opened', 0)} opened in the period, {incidents.get('active', 0)} active, "
                             f"{incidents.get('closed', 0)} closed and {incidents.get('overdue', 0)} overdue.", BODY),
               Spacer(1, 1.5 * mm),
-              table(["Incident", "Place", "Step", "First seen", "Last seen", "Alerts"],
+              table(["Incident", "Place", "Step", "First seen", "Last seen", "Cases"],
                     [[i["id"], ", ".join(i.get("places") or []) or "No unit",
                       i["stepLabel"] + (" (overdue)" if i.get("overdue") else ""), when(i["firstObserved"]),
                       when(i["lastObserved"]), i["alertCount"]] for i in incidents.get("items", [])],
@@ -479,28 +487,28 @@ def story(report):
 
     fields = report.get("fieldReports") or {}
     parts += [CondPageBreak(40 * mm), Paragraph("Field reports", HEADING),
-              report_paragraph(f"Forms submitted for the period's alerts: {fields.get('submitted', 0)}. "
+              report_paragraph(f"Forms submitted for the period's cases: {fields.get('submitted', 0)}. "
                             f"Approved: {fields.get('approved', 0)}. Returned: {fields.get('returned', 0)}. "
                             f"Awaiting review: {fields.get('awaitingReview', 0)}. "
                             f"Missing: {fields.get('missing', 0)}, on "
-                            f"{plural(fields.get('alertsMissing', 0), 'alert', 'alerts')}.", BODY),
+                            f"{plural(fields.get('alertsMissing', 0), 'case', 'cases')}.", BODY),
               Spacer(1, 1.5 * mm),
               table(["Form", "Submitted", "Approved", "Returned", "Awaiting review", "Missing"],
                     [[f["title"], f["submitted"], f["approved"], f["returned"], f["awaitingReview"], f["missing"]]
                      for f in fields.get("forms", [])], [0.35, 0.13, 0.13, 0.13, 0.13, 0.13],
-                    empty="No forms are assigned to the period's alerts.")]
+                    empty="No forms are assigned to the period's cases.")]
 
     levels = " › ".join(report.get("placeLevels") or []) or "Place"
-    parts += [CondPageBreak(40 * mm), Paragraph("Alerts past their time limit", HEADING),
-              table(["Alert", levels, "Step", "Entered step", "Overdue by"],
+    parts += [CondPageBreak(40 * mm), Paragraph("Cases past their time limit", HEADING),
+              table(["Case", levels, "Step", "Entered step", "Overdue by"],
                     [[a["id"], a.get("place") or "No unit", a["stepLabel"], when(a["enteredAt"]),
                       duration(a["overdueSeconds"])] for a in report.get("overdueAlerts", [])],
-                    [0.1, 0.36, 0.18, 0.2, 0.16], numeric_from=4, empty="No alerts are past their time limit.")]
+                    [0.1, 0.36, 0.18, 0.2, 0.16], numeric_from=4, empty="No cases are past their time limit.")]
 
     units = report.get("units") or []
     if units:
         parts += [CondPageBreak(40 * mm), report_paragraph(f"By {(report.get('unitLevel') or 'unit').lower()}", HEADING),
-                  table([report.get("unitLevel") or "Unit", "Alerts", "Active", "Overdue", "Waiting for a report",
+                  table([report.get("unitLevel") or "Unit", "Cases", "Active", "Overdue", "Waiting for a report",
                          "Forms missing"],
                         [[u["name"], u["alerts"], u["active"], u["overdue"], u["pendingReports"], u["formsMissing"]]
                          for u in units], [0.3, 0.12, 0.12, 0.12, 0.18, 0.16])]

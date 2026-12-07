@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { firstValueFrom } from 'rxjs';
 import { WEB_CONFIG } from './config';
@@ -22,7 +23,7 @@ interface Settings { extended: boolean; targets: Target[] }
 
 @Component({
   selector: 'fimra-incident-response-settings',
-  imports: [FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion, OutcomeSharingSettings],
+  imports: [HlmCardImports, FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion, OutcomeSharingSettings],
   templateUrl: './incident-response-settings.html'
 })
 export class IncidentResponseSettings {

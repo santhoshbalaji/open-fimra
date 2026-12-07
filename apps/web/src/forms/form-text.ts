@@ -7,11 +7,39 @@ export type Text = Record<string, string>;
 
 export { languageName };
 
+// Starter definitions already published in a workspace are immutable. Use the
+// current wording for their exact bilingual labels without changing any IDs,
+// answers or downloaded template source.
+const starterLabels = new Map<string, readonly [string, string, string]>([
+  ["Alert", ["अलर्ट", "Case", "मामला"]],
+  ["Alert location", ["अलर्ट का स्थान", "Case location", "मामले का स्थान"]],
+  ["Alert number", ["अलर्ट संख्या", "Case number", "मामले की संख्या"]],
+  ["Area attributable to this alert, in hectares", ["इस अलर्ट से जुड़ा क्षेत्रफल, हेक्टेयर में", "Area attributable to this case, in hectares", "इस मामले से जुड़ा क्षेत्रफल, हेक्टेयर में"]],
+  ["Forest", ["वन भूमि", "Tree cover", "वृक्ष आवरण"]],
+  ["Hours from the alert to putting the fire out", ["अलर्ट से आग बुझने तक लगे घंटे", "Hours from case opening to extinguishing the fire", "मामले से आग बुझने तक लगे घंटे"]],
+  ["Hours from the alert to reaching the site", ["अलर्ट से मौके पर पहुँचने तक लगे घंटे", "Hours from case opening to reaching the site", "मामले से मौके पर पहुँचने तक लगे घंटे"]],
+  ["Inside or near the forest", ["वन के अंदर या पास", "Inside or near tree cover", "वृक्ष आवरण के अंदर या पास"]],
+  ["Non-forest", ["गैर-वन भूमि", "Outside tree cover", "वृक्ष आवरण के बाहर"]],
+  ["Record a fire that was reported by phone, by forest staff or by another agency. Saving the report makes an alert that follows the normal workflow.", ["फ़ोन, वन कर्मचारियों या किसी अन्य संस्था से मिली आग की सूचना दर्ज करें। रिपोर्ट सहेजने पर नया अलर्ट बनेगा और उस पर सामान्य प्रक्रिया के अनुसार कार्रवाई होगी।", "Record a fire that was reported by phone, by forest staff or by another agency. Saving the report makes a case that follows the normal workflow.", "फ़ोन, वन कर्मचारियों या किसी अन्य संस्था से मिली आग की सूचना दर्ज करें। रिपोर्ट सहेजने पर नया मामला बनेगा और उस पर सामान्य प्रक्रिया के अनुसार कार्रवाई होगी।"]],
+  ["Remarks for the alert source", ["अलर्ट भेजने वाले स्रोत के लिए टिप्पणी", "Remarks for the case source", "मामले के स्रोत के लिए टिप्पणी"]],
+  ["Satellite alert", ["उपग्रह अलर्ट", "Satellite detection", "उपग्रह संकेत"]],
+  ["The full record of the fire once it is out: the burnt area, the damage and the documents. A supervising officer checks it before verifying the alert.", ["आग बुझने के बाद का पूरा विवरण, जिसमें जला क्षेत्र, नुकसान और दस्तावेज़ शामिल हैं। अलर्ट की पुष्टि करने से पहले प्रभारी अधिकारी इसे जाँचते हैं।", "The full record of the fire once it is out: the burnt area, the damage and the documents. A supervising officer checks it before verifying the case.", "आग बुझने के बाद का पूरा विवरण, जिसमें जला क्षेत्र, नुकसान और दस्तावेज़ शामिल हैं। मामले की पुष्टि करने से पहले प्रभारी अधिकारी इसे जाँचते हैं।"]],
+  ["Use this form for the first assessment and any revision. Enter an area for this alert only if you can link it to this alert.", ["पहले आकलन और उसके संशोधन के लिए यह फ़ॉर्म भरें। इस अलर्ट से जुड़ा क्षेत्रफल तभी भरें जब उसका संबंध स्पष्ट हो।", "Use this form for the first assessment and any revision. Enter an area for this case only if you can link it to this case.", "पहले आकलन और उसके संशोधन के लिए यह फ़ॉर्म भरें। इस मामले से जुड़ा क्षेत्रफल तभी भरें जब उसका संबंध स्पष्ट हो।"]],
+  ["Was fire seen at this alert?", ["क्या इस अलर्ट के स्थान पर आग दिखी?", "Was fire seen at the case location?", "क्या इस मामले के स्थान पर आग दिखी?"]],
+  ["Why does this area belong to this alert?", ["यह क्षेत्र इस अलर्ट से क्यों जुड़ा है?", "Why does this area belong to this case?", "यह क्षेत्र इस मामले से क्यों जुड़ा है?"]],
+  ["Yes, at the alert location", ["हाँ, अलर्ट वाले स्थान पर", "Yes, at the case location", "हाँ, मामले के स्थान पर"]],
+]);
+
 /** A text in the chosen language, or in English when it has no translation. */
 export function textIn(text: unknown, language: string): string {
   if (!text || typeof text !== 'object') return '';
   const t = text as Text;
-  return t[language] ?? t[language.split('-')[0]] ?? t['en'] ?? '';
+  const fallback = language.split('-')[0];
+  const value = t[language] ?? t[fallback] ?? t['en'] ?? '';
+  const revised = starterLabels.get(t['en']);
+  if (!revised || t['hi'] !== revised[0]) return value;
+  if (value === revised[0]) return revised[2];
+  return value === t['en'] ? revised[1] : value;
 }
 
 /** The languages a form offers: its list, or every language its title has. English comes first. */

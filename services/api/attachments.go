@@ -121,7 +121,7 @@ func (a api) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	attachmentID := chi.URLParam(r, "attachment")
 	alert, record, err := attachmentContext(r)
 	if err != nil || !uuidPattern.MatchString(attachmentID) {
-		writeError(w, http.StatusBadRequest, "Use a valid record or alert ID and a new attachment ID in UUID form, in small letters.")
+		writeError(w, http.StatusBadRequest, "Use a valid record or case ID and a new attachment ID in UUID form, in small letters.")
 		return
 	}
 	name, ok := attachmentFileName(r.URL.Query().Get("name"))
@@ -142,7 +142,7 @@ func (a api) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not check the alert")
+		a.writeProblem(w, err, "Case not found.", "Could not check the case")
 		return
 	}
 
@@ -221,7 +221,7 @@ FROM attachments WHERE id = $1`, attachmentID, subject); err != nil {
 		return tx.QueryRow(ctx, `SELECT `+attachmentJSON+` FROM attachments a WHERE a.id = $1`, attachmentID).Scan(&result)
 	})
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not save the attachment")
+		a.writeProblem(w, err, "Case not found.", "Could not save the attachment")
 		return
 	}
 	w.Header().Set("Location", "/api/v1/workspaces/"+slug+"/attachments/"+attachmentID)
@@ -237,7 +237,7 @@ func (a api) attachmentReceipt(w http.ResponseWriter, r *http.Request) {
 	alert, record, err := attachmentContext(r)
 	id := chi.URLParam(r, "attachment")
 	if err != nil || !uuidPattern.MatchString(id) {
-		writeError(w, http.StatusBadRequest, "Provide a valid alert and attachment ID.")
+		writeError(w, http.StatusBadRequest, "Provide a valid case and attachment ID.")
 		return
 	}
 	var result json.RawMessage

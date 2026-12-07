@@ -118,12 +118,12 @@ class SituationReportTest(unittest.TestCase):
         flat = " ".join(text.split())
         for expected in ["Situation report", "Hill Division (Division) · Demo State",
                          "9 March 2026 to 15 March 2026 (7 days), India Standard Time",
-                         "Division officer, Hill Division (Division)", "Inside forest", "Near the forest edge",
-                         "7 alerts in the period: 5 active and 2 closed", "Past their time limit: 2",
+                         "Division officer, Hill Division (Division)", "Inside tree cover", "Near the edge of tree cover",
+                         "7 cases in the period: 5 active and 2 closed", "Past their time limit: 2",
                          "Response times", "Team sent", "40 min", "2 h 2 min", "No data",
-                         "2 incidents with alerts in the period", "Range 2 › Beat 05", "Reached site (overdue)",
-                         "Forms submitted for the period's alerts: 3", "Missing: 2, on 2 alerts",
-                         "Alerts past their time limit", "1207", "2 days 4 h", "By range", "Range 1",
+                         "2 incidents with cases in the period", "Range 2 › Beat 05", "Reached site (overdue)",
+                         "Forms submitted for the period's cases: 3", "Missing: 2, on 2 cases",
+                         "Cases past their time limit", "1207", "2 days 4 h", "By range", "Range 1",
                          "How the numbers are worked out", "not an official Government of India system",
                          f"Page 1 of {pages}"]:
             self.assertIn(expected, flat)
@@ -150,8 +150,8 @@ class SituationReportTest(unittest.TestCase):
             "2026-03-15T17:00:00Z", "2026-03-15T07:00:00Z", "2026-03-14T07:00:00Z", "2026-03-12T07:00:00Z",
         ]], [0, 1, 2, 3])
         self.assertEqual(situation_report.map_rows(report), [
-            ["Inside forest", 1, 1, 2], ["Near the forest edge", 1, 0, 1],
-            ["Outside forest", 1, 0, 1], ["Suspected fixed heat source", 0, 1, 1],
+            ["Inside tree cover", 1, 1, 2], ["Near the edge of tree cover", 1, 0, 1],
+            ["Outside tree cover", 1, 0, 1], ["Suspected fixed heat source", 0, 1, 1],
             ["Incidents", 1, 0, 1],
         ])
 
@@ -194,8 +194,8 @@ class SituationReportTest(unittest.TestCase):
         report["period"] |= {"from": "2026-03-15", "to": "2026-03-15", "days": 1}
         _, text = pdf_text(render(report)[0])
         flat = " ".join(text.split())
-        for expected in ["Sunday 15 March 2026", "No map shapes for this unit.", "No alerts in this period.",
-                         "No alerts are past their time limit.", "No forms are assigned to the period's alerts."]:
+        for expected in ["Sunday 15 March 2026", "No map shapes for this unit.", "No cases in this period.",
+                         "No cases are past their time limit.", "No forms are assigned to the period's cases."]:
             self.assertIn(expected, flat)
 
     def test_large_report_spans_pages(self):
@@ -210,7 +210,7 @@ class SituationReportTest(unittest.TestCase):
         count, text = pdf_text(data)
         self.assertGreater(pages, 3)
         self.assertEqual(count, pages)
-        self.assertIn("It shows the latest 5000 of 6200 alerts.", " ".join(text.split()))
+        self.assertIn("It shows the latest 5000 of 6200 cases.", " ".join(text.split()))
 
     def test_hours_period(self):
         period = {"hours": 24, "from": "2026-03-14", "to": "2026-03-15", "days": 2,

@@ -482,7 +482,7 @@ func (p starterPackRun) manualReport(t *testing.T) {
 		t.Fatalf("the synthetic feed should have a detection outside the forest: %v", err)
 	}
 	refuse("state.admin", report("5ca1ab1e-0000-4000-8000-00000000e004", outLon, outLat, "other-satellite-service"), http.StatusUnprocessableEntity,
-		"outside the forest")
+		"outside tree cover")
 	missing := report("5ca1ab1e-0000-4000-8000-00000000e005", lon, lat, "public-call")
 	delete(missing["values"].(map[string]any), "reporter_phone")
 	refuse("state.admin", missing, http.StatusUnprocessableEntity, `Field \"reporter_phone\" is required.`)

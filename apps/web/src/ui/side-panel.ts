@@ -40,9 +40,9 @@ let nextPanel = 0;
         <section tabindex="-1" [attr.aria-labelledby]="headingId" (keydown.escape)="dismissDock($event)"
           class="grid min-w-0 content-start gap-3 rounded-card border border-divider bg-card px-4 pb-4"
           [class.max-h-full]="scrollDock()" [class.overflow-auto]="scrollDock()" [class.overscroll-contain]="scrollDock()">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-divider py-1">
-            <h2 #dockHeading [id]="headingId" tabindex="-1" class="atlas-heading wrap-anywhere focus-visible:outline-(length:--focus-width) focus-visible:outline-ring">{{ heading() }}</h2>
-            <button type="button" hlmBtn variant="ghost" [attr.aria-label]="closeLabel()" (click)="close()">{{ msg('Close') }}</button>
+          <div class="flex items-center justify-between gap-2 border-b border-divider py-1">
+            <h2 #dockHeading [id]="headingId" tabindex="-1" class="dock-heading wrap-anywhere focus-visible:outline-(length:--focus-width) focus-visible:outline-ring">{{ heading() }}</h2>
+            <button type="button" hlmBtn variant="ghost" class="shrink-0" [attr.aria-label]="closeLabel()" (click)="close()">{{ msg('Close') }}</button>
           </div>
           <ng-container [ngTemplateOutlet]="body" />
         </section>

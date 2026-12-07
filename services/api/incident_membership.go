@@ -58,18 +58,18 @@ func (a api) incidentMembership(w http.ResponseWriter, r *http.Request) {
 	case "merge":
 		target, err = strconv.ParseInt(in.TargetID, 10, 64)
 		if err != nil || target < 1 || target == id || len(in.AlertIDs) > 0 {
-			writeError(w, 400, "Choose another incident to receive these alerts.")
+			writeError(w, 400, "Choose another incident to receive these cases.")
 			return
 		}
 	case "split":
 		if in.TargetID != "" || len(in.AlertIDs) < 1 || len(in.AlertIDs) > 500 {
-			writeError(w, 400, "Choose up to 500 alerts to move to a new incident.")
+			writeError(w, 400, "Choose up to 500 cases to move to a new incident.")
 			return
 		}
 		for _, raw := range in.AlertIDs {
 			n, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || n < 1 || strconv.FormatInt(n, 10) != raw {
-				writeError(w, 400, "Invalid alert ID.")
+				writeError(w, 400, "Invalid case ID.")
 				return
 			}
 		}
@@ -142,7 +142,7 @@ WHERE i.id=$3 AND i.workspace_id=$4 AND EXISTS (SELECT FROM incident_alert_roles
 			return incident, problem(409, "Choose an open destination and a source that has not been merged.")
 		}
 		if !canManage {
-			return incident, problem(403, "A supervising officer role on every member alert is required.")
+			return incident, problem(403, "A supervising officer role on every member case is required.")
 		}
 		return incident, nil
 	}
@@ -160,11 +160,11 @@ WHERE i.id=$3 AND i.workspace_id=$4 AND EXISTS (SELECT FROM incident_alert_roles
 		impact.Target = &destination
 	} else {
 		if len(selected) >= len(source.AlertIDs) {
-			return impact, problem(422, "Keep at least one alert on the original incident.")
+			return impact, problem(422, "Keep at least one case on the original incident.")
 		}
 		for _, alert := range selected {
 			if !slices.Contains(source.AlertIDs, alert) {
-				return impact, problem(422, "Choose alerts belonging to the source incident.")
+				return impact, problem(422, "Choose cases belonging to the source incident.")
 			}
 		}
 		impact.Moving = selected

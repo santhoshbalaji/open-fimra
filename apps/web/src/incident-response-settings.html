@@ -1,7 +1,7 @@
 <section class="grid max-w-4xl gap-3 p-4">
   <fimra-state-region [state]="state()" (retry)="reload()">
     @if (settings(); as response) {
-      <form class="grid gap-4" (submit)="$event.preventDefault(); save()">
+      <form hlmCard class="grid gap-4 p-4" (submit)="$event.preventDefault(); save()">
         <fieldset [disabled]="saving()" class="grid gap-4">
           @if (response.extended) {
             <p>{{ msg('New cases use the extended workflow.') }}</p>
@@ -16,7 +16,7 @@
             <p>{{ msg('Season dates use UTC. Minutes count from the previous milestone. Without a season target, the default time applies.') }}</p>
           </div>
           @for (target of response.targets; track $index; let i = $index) {
-            <fieldset class="grid gap-2 rounded-control border border-border p-3 sm:grid-cols-2">
+            <fieldset class="grid gap-2 rounded-control border border-border bg-card p-3 sm:grid-cols-2">
               <legend>{{ msg('Response target {0}', [i + 1]) }}</legend>
               <label class="grid gap-1">{{ msg('Milestone') }}
                 <select class="rounded-control border border-border bg-surface p-2" [ngModel]="target.step"
@@ -53,5 +53,5 @@
     }
   </fimra-state-region>
   <fimra-live-status [message]="notice()" />
-  <fimra-outcome-sharing-settings [endpoint]="outcomeEndpoint()" />
+  <div hlmCard class="p-4"><fimra-outcome-sharing-settings [endpoint]="outcomeEndpoint()" /></div>
 </section>

@@ -1,6 +1,7 @@
 ---
 import { asset } from "../lib/paths";
 import Button from "./ui/Button.astro";
+import Icon from "./ui/Icon.astro";
 import Grid from "./ui/Grid.astro";
 import GridCell from "./ui/GridCell.astro";
 import Prose from "./ui/Prose.astro";
@@ -38,7 +39,7 @@ const { tour } = Astro.props;
       </div>
       <figcaption>
         <span>{tour.caption}. The agency app uses its own terminology for routed cases.</span>
-        <Button variant="quiet" hidden aria-label={`Play clip (${tour.label.toLowerCase()})`}><span data-clip-label>Play clip</span> <span data-clip-icon aria-hidden="true">▶</span></Button>
+        <Button variant="quiet" hidden aria-label={`Play clip (${tour.label.toLowerCase()})`}><span data-clip-label>Play clip</span> <span data-clip-icon aria-hidden="true"><Icon name="play" /></span></Button>
         <span class="sr-only" role="status"></span>
       </figcaption>
     </figure>

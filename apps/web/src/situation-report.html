@@ -94,7 +94,7 @@
 
     <dl class="report-figures grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       @for (figure of figures(); track figure.label) {
-        <div class="rounded-control bg-brand-soft p-3"><dt class="text-label text-muted-foreground">{{ msg(figure.label) }}</dt>
+        <div class="rounded-card border border-divider bg-card p-3"><dt class="text-label text-muted-foreground">{{ msg(figure.label) }}</dt>
           <dd class="text-title font-semibold tabular-nums">{{ number(figure.value) }}</dd></div>
       }
     </dl>

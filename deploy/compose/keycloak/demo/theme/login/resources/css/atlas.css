@@ -1,0 +1,104 @@
+@font-face {
+  font-family: Inter;
+  src: url("../fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Newsreader;
+  src: url("../fonts/newsreader-latin.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.login-pf body {
+  background: var(--site-canvas);
+  color: var(--site-ink);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+#kc-header-wrapper {
+  /* The inherited Keycloak header forces a white foreground. */
+  color: var(--site-ink) !important;
+  font: var(--type-subhead-weight) var(--type-subhead-size)/var(--type-subhead-line-height) Newsreader, Georgia, serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+#kc-header-wrapper > p {
+  display: none;
+}
+
+.pf-v5-c-login__main {
+  background: var(--site-surface);
+  color: var(--site-ink);
+  border: var(--site-rule) solid var(--site-divider);
+  border-radius: var(--site-radius-panel);
+  box-shadow: none;
+}
+
+.pf-v5-c-login__main-header {
+  border-top-color: var(--site-accent-solid);
+}
+
+.pf-v5-c-login__main-header h1 {
+  font-family: Newsreader, Georgia, serif;
+}
+
+.pf-v5-c-login__main-header,
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer {
+  color: var(--site-ink);
+}
+
+.pf-v5-c-login input:not([type="hidden"]),
+.pf-v5-c-login button,
+.pf-v5-c-login a {
+  min-block-size: var(--site-touch);
+  min-inline-size: var(--site-touch);
+}
+
+.pf-v5-c-login .pf-v5-c-form-control,
+.pf-v5-c-login .pf-v5-c-button.pf-m-control {
+  background: var(--site-surface);
+  color: var(--site-ink);
+  border: var(--site-rule) solid var(--site-boundary);
+  border-radius: var(--site-radius-control);
+}
+
+.pf-v5-c-login .pf-v5-c-form-control::before,
+.pf-v5-c-login .pf-v5-c-form-control::after,
+.pf-v5-c-login .pf-v5-c-button.pf-m-control::after {
+  border: 0;
+}
+
+.pf-v5-c-login .pf-v5-c-button.pf-m-primary {
+  background: var(--site-accent-solid);
+  color: var(--site-on-accent-solid);
+  border-radius: var(--site-radius-control);
+}
+
+.pf-v5-c-login :is(a, button, input):focus-visible {
+  outline: var(--focus-width) solid var(--site-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.fimra-login-notice {
+  padding: var(--space-12) var(--space-24);
+  border-block-start: var(--site-rule) solid var(--site-divider);
+  color: var(--site-secondary);
+  font-size: var(--type-meta-size);
+  line-height: 1.5;
+}
+
+.fimra-login-notice p + p {
+  margin-block-start: var(--space-8);
+}
+
+.fimra-login-notice a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--site-accent);
+  text-decoration: underline;
+}

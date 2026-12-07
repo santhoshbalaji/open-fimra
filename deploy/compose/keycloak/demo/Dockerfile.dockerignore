@@ -1,0 +1,7 @@
+*
+!deploy/compose/keycloak/demo/open-fimra-demo-realm.json
+!deploy/compose/keycloak/demo/theme/
+!deploy/compose/keycloak/demo/theme/**
+!apps/site/src/tokens.css
+!apps/site/src/fonts/inter-latin.woff2
+!apps/site/src/fonts/newsreader-latin.woff2

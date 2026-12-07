@@ -155,9 +155,9 @@ describe('App shell', () => {
     auth.user.set(null);
     fixture.detectChanges();
     expect(page.querySelector('main h1')?.textContent).toBe('Sign in to Open FIMRA');
-    const notice = page.querySelector('.demo-notice')!;
-    expect(notice.textContent).toContain('anyone signed in with the same role can see and change what you enter');
-    expect(notice.textContent).toContain('Demo data resets every night.');
+    const notice = page.querySelector('aside.demo-notice[aria-label="Demo environment notice"]')!;
+    expect(notice.textContent).toContain('People with the same role can edit entries.');
+    expect(notice.textContent).toContain('Data resets nightly.');
     expect([...notice.querySelectorAll('a')].map(link => link.href)).toEqual([
       'https://fimra.cloud/privacy/#demo', 'https://github.com/santhoshbalaji/open-fimra'
     ]);

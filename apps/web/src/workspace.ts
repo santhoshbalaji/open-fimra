@@ -10,7 +10,7 @@ export interface Role { role: string; hierarchy: string; path: string }
 interface SetupInfo { bootstrapAvailable: boolean; unfinished: string[] }
 interface Profile { roleAssignments: Assignment[]; setup?: SetupInfo }
 export const noAccess = 'You have no access to this workspace yet';
-export const unavailable = 'Fire detections could not load. Trying again in a minute.';
+export const unavailable = 'Satellite detections could not load. Trying again in a minute.';
 
 @Injectable({ providedIn: 'root' })
 export class WorkspaceService {

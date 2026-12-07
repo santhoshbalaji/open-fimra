@@ -1,4 +1,5 @@
 ---
+import Icon from "./ui/Icon.astro";
 import Brand from "./Brand.astro";
 import GlobalSearch from "./GlobalSearch.astro";
 import NonOfficialStrip from "./NonOfficialStrip.astro";
@@ -25,7 +26,7 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
       <select data-theme-picker><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
     </label>
     <details class="mobile-menu">
-      <summary>Menu</summary>
+      <summary><Icon name="chevronDown" />Menu</summary>
       <div class="menu-panel">
         <nav aria-label="Main">
           {links.map(({ href, label, active }) => <a href={href} aria-current={active ? "page" : undefined}>{label}</a>)}
@@ -84,7 +85,16 @@ const agencyCurrent = current === "agency" ? "page" : agencyGuide ? "location" :
   a[aria-current] { text-decoration: underline; }
   .agency-link { border-inline-start: var(--site-rule) solid var(--site-divider); }
   .mobile-menu { display: none; position: relative; }
-  summary { cursor: pointer; padding-inline: var(--space-4); }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    list-style: none;
+    cursor: pointer;
+    padding-inline: var(--space-4);
+  }
+  summary::-webkit-details-marker { display: none; }
+  details[open] > summary svg { rotate: 180deg; }
   .menu-panel {
     position: absolute;
     inset-inline-end: 0;

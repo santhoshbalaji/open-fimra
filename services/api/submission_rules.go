@@ -496,7 +496,7 @@ func (c *answerCheck) checkAttachment(sc *scope, n *formNode, id string) bool {
 	}
 	a, found := c.attachments[id]
 	if !found {
-		c.add(sc, `%s uses the attachment "%s", which was not uploaded for this alert.`, who, id)
+		c.add(sc, `%s uses the attachment "%s", which was not uploaded for this case.`, who, id)
 		return false
 	}
 	if kinds, limited := attachmentKinds[n.kind]; limited && !slices.Contains(kinds, a.ContentType) {

@@ -182,12 +182,12 @@ func TestSituationReportIntegration(t *testing.T) {
 			}
 			if checkDir != "" {
 				total := saved.Alerts.Total
-				alerts := fmt.Sprintf("%d alerts in the period", total)
+				cases := fmt.Sprintf("%d cases in the period", total)
 				if total == 1 {
-					alerts = "1 alert in the period"
+					cases = "1 case in the period"
 				}
 				expect := map[string]any{"pages": *status.PageCount, "text": []string{
-					"Situation report", saved.Scope, alerts,
+					"Situation report", saved.Scope, cases,
 					fmt.Sprintf("Past their time limit: %d", saved.Counts.Overdue),
 					fmt.Sprintf("Waiting for a report: %d", saved.Counts.PendingReports),
 					"How the numbers are worked out", "not an official Government of India system",

@@ -16,7 +16,7 @@ import { workspaceFormat } from './workspace-format';
           </div>
           <div class="h-3 overflow-hidden rounded-control bg-muted">
             <div class="h-full rounded-control" [style.width.%]="100 * row.count / maximum()"
-              [style.background-color]="'var(' + colors[row.slot - 1] + ')'"></div>
+              [style.background-color]="'var(' + (row.id === 'inside' ? '--color-tree-cover' : colors[row.slot - 1]) + ')'"></div>
           </div>
         </li>
       }

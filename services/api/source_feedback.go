@@ -152,7 +152,7 @@ func (a api) alertSourceFeedback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	alert, err := alertRoute(r)
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not load source feedback")
+		a.writeProblem(w, err, "Case not found.", "Could not load source feedback")
 		return
 	}
 	subject, slug := ctx.Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug")
@@ -174,7 +174,7 @@ func (a api) alertSourceFeedback(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if officer == nil {
-			return problem(http.StatusNotFound, "Alert not found.")
+			return problem(http.StatusNotFound, "Case not found.")
 		}
 		if r.Method == http.MethodGet {
 			return tx.QueryRow(ctx, `SELECT jsonb_build_object('externalAlertRef', `+feedbackExternalRef+`,
@@ -197,7 +197,7 @@ func (a api) alertSourceFeedback(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		a.writeProblem(w, err, "Alert not found.", "Could not load or save source feedback")
+		a.writeProblem(w, err, "Case not found.", "Could not load or save source feedback")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -210,7 +210,7 @@ func (a api) prepareSourceFeedback(ctx context.Context, tx pgx.Tx, alert int64, 
 		return "", "", err
 	}
 	if ref == nil {
-		return "", "", problem(http.StatusUnprocessableEntity, "This alert has no external feedback reference.")
+		return "", "", problem(http.StatusUnprocessableEntity, "This case has no external feedback reference.")
 	}
 	err = tx.QueryRow(ctx, `SELECT id FROM source_feedback WHERE alert_id = $1 AND verification_id = $2
     AND assessment_id IS NOT DISTINCT FROM $3::uuid`, alert, in.VerificationID, in.AssessmentID).Scan(&id)
@@ -262,7 +262,7 @@ JOIN form_versions v ON v.id = s.form_version_id JOIN forms f ON f.id = v.form_i
 JOIN approvals ap ON ap.submission_id = s.id AND ap.decision = 'approved'
 WHERE s.id = $1 AND s.alert_id = $2 AND f.form_key = $3`, id, alert, form).Scan(&answers)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, problem(http.StatusUnprocessableEntity, "Choose approved reports from this alert.")
+		return nil, problem(http.StatusUnprocessableEntity, "Choose approved reports from this case.")
 	}
 	return answers, err
 }

@@ -5,13 +5,13 @@
   <span>{{ msg('Emergency') }} <a href="tel:112">112</a></span>
 </aside>
 @if (demo) {
-  <div class="demo-notice">
-    <p>Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.</p>
-    <p class="demo-notice-links">
+  <aside class="demo-notice" aria-label="Demo environment notice">
+    <p>Shared demo. Use made-up details. People with the same role can edit entries. Data resets nightly.</p>
+    <div class="demo-notice-links">
       <a href="https://fimra.cloud/privacy/#demo">Demo privacy notice</a>
       <a href="https://github.com/santhoshbalaji/open-fimra">Source code</a>
-    </p>
-  </div>
+    </div>
+  </aside>
 }
 @if (auth.user(); as user) {
   @let name = user.profile.name || user.profile.preferred_username || user.profile.email || msg('User');
@@ -143,7 +143,7 @@
           </fimra-page-header>
         }
         @let phoneLists = destination?.path === '/settings/devices';
-        <div class="page-content" [attr.tabindex]="phoneLists ? 0 : null"
+        <div class="page-content" [class.settings-content]="destination?.group === 'Settings'" [attr.tabindex]="phoneLists ? 0 : null"
              [attr.role]="phoneLists ? 'region' : null" [attr.aria-label]="phoneLists ? msg('Phone lists') : null">
           <router-outlet (activate)="screenOpened($event)" (deactivate)="headerSlots.set(null)" />
         </div>

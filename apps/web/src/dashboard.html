@@ -53,11 +53,11 @@
               <h2 hlmCardTitle id="classes-title">{{ msg('Detections by tree cover class') }}</h2>
             </hlm-card-header>
             <div hlmCardContent class="grid min-w-0 gap-4">
-              @if (!detectionTotal() || coverage()) {
-                <div class="rounded-control border border-divider bg-background p-3 text-body">
-                  @if (!detectionTotal()) { <p class="font-semibold">{{ msg('No detections in this period. Try a different period or unit.') }}</p> }
-                  @if (coverage(); as detail) { <p class="text-text-secondary">{{ detail }}</p> }
-                </div>
+              @if (!detectionTotal()) {
+                <p class="rounded-control border border-divider bg-background p-3 font-semibold">{{ msg('No detections in this period. Try a different period or unit.') }}</p>
+              }
+              @if (coverage(); as detail) {
+                <p class="state-notice rounded-control p-3" data-state="stale">{{ detail }}</p>
               }
               @if (!canManageFeeds()) {
                 <p class="text-label text-text-secondary">{{ msg('Counts reflect the observations recorded so far.') }}</p>

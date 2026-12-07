@@ -156,7 +156,7 @@ func (a api) operationsBurnAlert(w http.ResponseWriter, r *http.Request) {
 	record := chi.URLParam(r, "record")
 	alert, err := strconv.ParseInt(chi.URLParam(r, "alert"), 10, 64)
 	if err != nil || alert < 1 {
-		writeError(w, http.StatusBadRequest, "Invalid alert ID.")
+		writeError(w, http.StatusBadRequest, "Invalid case ID.")
 		return
 	}
 	err = pgx.BeginFunc(ctx, a.reader, func(tx pgx.Tx) error {
@@ -165,7 +165,7 @@ func (a api) operationsBurnAlert(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if access.kind != "burn" || !access.officer {
-			return problem(http.StatusForbidden, "A supervising officer can link a prescribed burn to an alert.")
+			return problem(http.StatusForbidden, "A supervising officer can link a prescribed burn to a case.")
 		}
 		if err := lockOperationsRecord(ctx, tx, record); err != nil {
 			return err
@@ -173,7 +173,7 @@ func (a api) operationsBurnAlert(w http.ResponseWriter, r *http.Request) {
 		return linkBurnAlert(ctx, tx, subject, slug, access.workspace, record, alert)
 	})
 	if err != nil {
-		a.writeProblem(w, err, "Burn or alert not found.", "Could not link the alert")
+		a.writeProblem(w, err, "Burn or case not found.", "Could not link the case")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -196,7 +196,7 @@ FROM operations_records r WHERE r.id = $4 AND r.kind = 'burn'`, subject, slug, a
 		return pgx.ErrNoRows
 	}
 	if !approved {
-		return problem(http.StatusConflict, "Approve the burn authorisation before linking an alert.")
+		return problem(http.StatusConflict, "Approve the burn authorisation before linking a case.")
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO prescribed_burn_alerts (workspace_id, alert_id, record_id) VALUES ($1, $2, $3)
 ON CONFLICT (alert_id) DO NOTHING`, workspace, alert, record)
@@ -209,7 +209,7 @@ ON CONFLICT (alert_id) DO NOTHING`, workspace, alert, record)
 			return err
 		}
 		if !same {
-			return problem(http.StatusConflict, "This alert already belongs to another prescribed burn.")
+			return problem(http.StatusConflict, "This case already belongs to another prescribed burn.")
 		}
 		return nil
 	}

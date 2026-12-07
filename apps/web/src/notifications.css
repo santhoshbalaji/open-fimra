@@ -4,8 +4,8 @@
 
 .unread-count {
   position: absolute;
-  top: -0.2rem;
-  right: -0.4rem;
+  inset-block-start: var(--space-4);
+  inset-inline-end: 0;
   min-width: 1.2rem;
   padding: 0 0.25rem;
   border-radius: var(--radius-tag);

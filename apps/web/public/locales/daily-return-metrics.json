@@ -17,7 +17,7 @@
       "verification.unknown": "Verification inconclusive",
       "outcome.false_alarm": "False alarms",
       "outcome.duplicate": "Duplicates",
-      "outcome.non_forest": "Non-forest",
+      "outcome.non_forest": "Outside tree cover",
       "outcome.controlled_burn": "Controlled burns",
       "outcome.not_reachable": "Unreachable",
       "outcome.unsafe": "Unsafe",
@@ -32,7 +32,7 @@
       "incident.controlled": "Incidents controlled",
       "incident.extinguished": "Incidents extinguished",
       "work.overdue": "Overdue incidents",
-      "work.overdue_alerts": "Overdue alerts"
+      "work.overdue_alerts": "Overdue cases"
     }
   },
   {

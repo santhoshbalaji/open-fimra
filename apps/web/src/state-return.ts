@@ -3,6 +3,9 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmTableImports } from '@spartan-ng/helm/table';
 import { firstValueFrom } from 'rxjs';
 import { WEB_CONFIG } from './config';
 import { translate } from './language';
@@ -36,7 +39,7 @@ interface History { authority?: { stateCode: string; unitCodeSystem: string }; i
 
 @Component({
   selector: 'fimra-state-return',
-  imports: [FormsModule, JsonPipe, HlmButtonImports],
+  imports: [HlmInput, HlmCardImports, HlmTableImports, FormsModule, JsonPipe, HlmButtonImports],
   templateUrl: './state-return.html'
 })
 export class StateReturnView {
@@ -49,6 +52,7 @@ export class StateReturnView {
   });
 
   readonly msg = translate;
+  protected readonly workspaceName = computed(() => this.workspace.current()?.name);
   readonly number = workspaceFormat.number;
   readonly dateTime = (value: string) => workspaceFormat.dateTime(new Date(value));
   readonly resultLabel: Record<Status, string> = {

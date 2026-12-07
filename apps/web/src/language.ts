@@ -7,6 +7,7 @@ let request = 0;
 
 // API messages and saved report notes may carry the original case wording.
 const serverMessages = new Map([
+  ['Non-forest', 'Outside tree cover'],
   ['Alert not found.', 'Case not found.'],
   ['Invalid alert ID.', 'Invalid case ID.'],
   ['An officer in this area must assign the alert.', 'An officer in this area must assign the case.'],

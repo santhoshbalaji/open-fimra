@@ -162,13 +162,13 @@
                           <button hlmBtn size="sm" variant="ghost" (click)="download(version)" [attr.aria-label]="msg('Download the template file of version ') + version.version + msg(' of ') + title(form)">
                             <svg fimraIcon="download" aria-hidden="true"></svg> {{ msg('Template file') }}</button>
                         }
+                        @if (form.canManage && form.level !== 'national' && !hasDraft(form) && version.version === latest(form)?.version) {
+                          <button hlmBtn size="sm" variant="outline" (click)="newVersion(form)">{{ msg('Start version {0}', [version.version + 1]) }}</button>
+                        }
                       </span>
                     </li>
                   }
                 </ul>
-                @if (form.canManage && form.level !== 'national' && !hasDraft(form) && latest(form)) {
-                  <button hlmBtn size="sm" variant="outline" class="justify-self-start" (click)="newVersion(form)">{{ msg('Start version {0}', [latest(form)!.version + 1]) }}</button>
-                }
               </div>
             </article>
           } @empty {

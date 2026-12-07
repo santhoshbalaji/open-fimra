@@ -4,7 +4,7 @@
   "id": "manual-fire-report",
   "version": 1,
   "title": { "en": "Manual fire report", "hi": "आग की सूचना दर्ज करें" },
-  "description": { "en": "Record a fire that was reported by phone, by forest staff or by another agency. Saving the report makes an alert that follows the normal workflow.", "hi": "फ़ोन, वन कर्मचारियों या किसी अन्य संस्था से मिली आग की सूचना दर्ज करें। रिपोर्ट सहेजने पर नया अलर्ट बनेगा और उस पर सामान्य प्रक्रिया के अनुसार कार्रवाई होगी।" },
+  "description": { "en": "Record a fire that was reported by phone, by forest staff or by another agency. Saving the report makes a case that follows the normal workflow.", "hi": "फ़ोन, वन कर्मचारियों या किसी अन्य संस्था से मिली आग की सूचना दर्ज करें। रिपोर्ट सहेजने पर नया मामला बनेगा और उस पर सामान्य प्रक्रिया के अनुसार कार्रवाई होगी।" },
   "languages": ["en", "hi"],
   "sections": [
     {

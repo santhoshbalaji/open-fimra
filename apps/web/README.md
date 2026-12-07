@@ -177,7 +177,8 @@ notice and the 112 link visible in the shell.
 
 Run `corepack pnpm lint`, `corepack pnpm test`, `corepack pnpm typecheck` and
 `corepack pnpm build` here. CI runs the same lint, including generated-token,
-custom-property, colour and status icon checks. For the browser guide check,
+custom-property, colour, status icon and wording checks. The wording check
+reads visible Angular labels, translated strings and bundled starter forms. For the browser guide check,
 run `src/design-system/check-browser.mjs` next to Playwright and axe-core
 with `WEB` set to the app and `SHOTS` to a folder outside the checkout.
 The shared stack walkthroughs cover signed-in roles and workflows.

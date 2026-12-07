@@ -33,6 +33,7 @@ interface Card {
   summary: string | null;
   summaryOnly: boolean;
   unitPath?: string;
+  unitName?: string | null;
   owner?: string;
   completed?: boolean;
 }

@@ -11,7 +11,7 @@
       <button pagePrimary hlmBtn type="button" (click)="fetchPage(page().position)">Refresh cases</button>
     </fimra-page-header>
     <div class="tile-grid">
-      <fimra-stat-tile label="Closed alerts" [value]="1" scope="Demo division · Past day"
+      <fimra-stat-tile label="Closed cases" [value]="1" scope="Demo division · Past day"
         [freshAt]="now" [href]="'?preview&status=closed#alerts-' + density()" />
       <fimra-stat-tile label="Archived detections" [value]="12345678" scope="Demo division · All time" [freshAt]="now" />
     </div>

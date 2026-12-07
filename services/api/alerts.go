@@ -94,14 +94,14 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 	}
 	sort := r.URL.Query().Get("sort")
 	if sort != "" && sort != "newest" && sort != "oldest" && sort != "overdue" {
-		writeError(w, 400, "Unknown alert sort order.")
+		writeError(w, 400, "Unknown case sort order.")
 		return
 	}
 	var id *int64
 	if raw := chi.URLParam(r, "id"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 1 {
-			writeError(w, 400, "Invalid alert ID.")
+			writeError(w, 400, "Invalid case ID.")
 			return
 		}
 		id = &n
@@ -132,7 +132,7 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 		f.queue, f.status, f.class, f.path, f.before, f.beforeID, f.limit+1, detectionID, incidentID, f.group, sort, r.URL.Query().Get("includePossibleFires") == "true").Scan(&allowed, &page.CanReview, &knownStatus, &page.Counts, &page.Items)
 	if err != nil {
 		a.logger.Error("Could not read alerts", "error", err)
-		writeError(w, 500, "Could not load alerts.")
+		writeError(w, 500, "Could not load cases.")
 		return
 	}
 	if !allowed {
@@ -145,7 +145,7 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 	}
 	if id != nil {
 		if len(page.Items) == 0 {
-			writeError(w, 404, "Alert not found.")
+			writeError(w, 404, "Case not found.")
 			return
 		}
 		writeJSON(w, 200, page.Items[0])
@@ -160,7 +160,7 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(page.Items[f.limit-1], &last); err != nil {
 			a.logger.Error("Could not read alert cursor", "error", err)
-			writeError(w, 500, "Could not load alerts.")
+			writeError(w, 500, "Could not load cases.")
 			return
 		}
 		if sort == "overdue" {
