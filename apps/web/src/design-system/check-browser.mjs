@@ -126,8 +126,10 @@ try {
       const pick = alerts.getByRole('checkbox', { name: /Select Cedar ridge/ });
       await pick.press('Space');
       assert.equal(await pick.isChecked(), true);
-      await workspaceButton('Next').press('Enter');
-      await comfortable.getByText(/Showing data from .*IST, refreshing/).waitFor();
+      await Promise.all([
+        comfortable.getByText(/Showing data from .*IST, refreshing/).waitFor(),
+        workspaceButton('Next').press('Enter')
+      ]);
       assert.ok(await row('A-601').isVisible(), 'Prior rows stay visible during refresh.');
       await row('A-603').waitFor();
       await workspaceButton('Next').press('Enter');
