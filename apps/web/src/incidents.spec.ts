@@ -130,7 +130,7 @@ describe('Incidents', () => {
     ]);
     const timeline = el.querySelector('fimra-timeline')! as HTMLElement;
     expect(timeline.textContent).toContain('Reached site');
-    expect(timeline.textContent).toContain('Moved 1 alert');
+    expect(timeline.textContent).toContain('Moved 1 case');
     expect(timeline.textContent).not.toContain('Team sent');
     const titles = () => Array.from(timeline.querySelectorAll('li p:first-child'), e => e.textContent?.trim());
     expect(titles()).toEqual(['Reached site', 'New']);

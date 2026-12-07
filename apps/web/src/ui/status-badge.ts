@@ -60,7 +60,7 @@ function visibleLabel(value: string) {
     <span data-slot="badge" class="status-pill inline-flex min-w-0 items-center gap-1 text-label font-semibold break-normal whitespace-normal"
       [attr.data-tone]="appearance()[1]">
       <svg [fimraIcon]="appearance()[0]" aria-hidden="true" class="shrink-0"></svg>
-      <span class="min-w-min">{{ msg(label()) }}</span>
+      {{ msg(label()) }}
     </span>
   `
 })
