@@ -316,7 +316,7 @@ class AnswerSession {
     if (id is! String || !_uuid.hasMatch(id)) {
       issue = 'must give attachment IDs, as returned by the upload.';
     } else if (!attachments.containsKey(id)) {
-      issue = 'uses the attachment "$id", which was not uploaded for this alert.';
+      issue = 'uses the attachment "$id", which was not uploaded for this case.';
     } else if (attachments[id] case final Json meta) {
       final name = meta['fileName'] as String;
       final type = meta['contentType'];
