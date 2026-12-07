@@ -131,8 +131,8 @@
           <label class="grid gap-1">{{ msg('Reporting level') }} <input hlmInput name="level" [(ngModel)]="policy.level" required /></label>
           <label class="grid gap-1">{{ msg('Workspace time zone') }} <input hlmInput name="zone" [(ngModel)]="policy.timeZone" required /></label>
           <label class="grid gap-1">{{ msg('Reporting cutoff') }} <input hlmInput name="cutoff" type="time" [(ngModel)]="policy.cutoff" required /></label>
-          <label class="grid gap-1">{{ msg('Season starts') }} <input hlmInput name="from" type="date" [(ngModel)]="policy.from" required /></label>
-          <label class="grid gap-1">{{ msg('Season ends') }} <input hlmInput name="to" type="date" [(ngModel)]="policy.to" required /></label>
+          <label class="grid gap-1">{{ msg('Season starts') }} <input hlmInput name="from" type="date" [(ngModel)]="policy.from" aria-required="true" /></label>
+          <label class="grid gap-1">{{ msg('Season ends') }} <input hlmInput name="to" type="date" [(ngModel)]="policy.to" aria-required="true" /></label>
           <div class="grid gap-1">
             <label for="designated-approver">{{ msg('Designated approver') }}</label>
             <hlm-select [value]="policy.approver" (valueChange)="policy.approver = $event ?? policy.approver">
@@ -143,7 +143,7 @@
               </hlm-select-content>
             </hlm-select>
           </div>
-          <div class="self-end"><button hlmBtn type="submit" [disabled]="saving()">{{ msg('Save reporting season') }}</button></div>
+          <div class="self-end"><button hlmBtn type="submit" [disabled]="saving() || !policy.from || !policy.to || policy.from > policy.to">{{ msg('Save reporting season') }}</button></div>
         </form>
       </details>
     }
