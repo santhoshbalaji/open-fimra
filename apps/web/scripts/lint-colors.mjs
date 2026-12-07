@@ -7,7 +7,6 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const adapters = new Set([
   'apps/web/src/tokens.css',
   'apps/web/src/token-values.ts',
-  'apps/web/src/helm-theme.css',
   'apps/mobile/lib/src/theme/tokens.g.dart',
   'apps/mobile/lib/src/theme/app_theme.dart',
 ]);
@@ -42,7 +41,7 @@ const namedLiteral = new RegExp(
 const fixedColour = /fixed-colour:\s*\S/;
 
 export function problem(file, line) {
-  if (adapters.has(file) || fixedColour.test(line)) return undefined;
+  if (adapters.has(file) || (file.endsWith('.dart') && fixedColour.test(line))) return undefined;
   if (primitive.test(line)) return 'Use a semantic or component token instead of a primitive.';
   const raw = file.endsWith('.dart') ? dartLiteral.test(line) || cssLiteral.test(line.replace(/\bColor\s*\(/g, ''))
     : cssLiteral.test(line);

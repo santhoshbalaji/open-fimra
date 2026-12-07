@@ -9,6 +9,8 @@
     </p>
   </fimra-page-header>
 
+  <p class="max-w-[62ch] text-text-secondary">{{ msg('Satellite detections show possible fires.') }}</p>
+
   <fimra-filter-bar [filters]="activeFilters()" (remove)="clearFilters($event)" (clearAll)="clearFilters()">
     <ng-template fimraFilterControls><fimra-filter-fields /></ng-template>
   </fimra-filter-bar>
@@ -18,14 +20,14 @@
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         @for (tile of [1, 2, 3, 4]; track tile) {
           <div class="grid gap-3 border-y border-divider py-3">
-            <div class="h-4 w-3/4 rounded-control bg-muted motion-safe:animate-pulse"></div>
-            <div class="h-6 w-1/3 rounded-control bg-muted motion-safe:animate-pulse"></div>
+            <div class="h-4 w-3/4 rounded-control bg-surface-subtle motion-safe:animate-pulse"></div>
+            <div class="h-6 w-1/3 rounded-control bg-surface-subtle motion-safe:animate-pulse"></div>
           </div>
         }
       </div>
       <div class="grid gap-3 border-y border-divider py-3">
         @for (row of [1, 2, 3]; track row) {
-          <div class="h-8 rounded-control bg-muted motion-safe:animate-pulse"></div>
+          <div class="h-8 rounded-control bg-surface-subtle motion-safe:animate-pulse"></div>
         }
       </div>
     </div>
@@ -35,10 +37,10 @@
       @if (lastUpdate()) {
         <div class="grid min-w-0 gap-4">
           <section class="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))]" [attr.aria-label]=" msg('Dashboard totals') ">
-            <fimra-stat-tile [label]=" msg('Detections today') " [value]="todayTotal()" scope="Since midnight, India Standard Time" />
+            <fimra-stat-tile [label]="msg('Satellite detections today')" [value]="todayTotal()" scope="Since midnight, India Standard Time" />
             @for (tile of alertTiles; track tile.key) {
               <fimra-stat-tile [label]="alertGroupLabels[tile.group]" [value]="tile.group === 'overdue' ? (data.backlogOverdue ?? data.overdue) : data[tile.key]"
-                [scope]="tile.group === 'overdue' ? 'All assigned units · Any observation date' : ('Alerts observed · ' + period())"
+                [scope]="tile.group === 'overdue' ? 'All assigned units · Any observation date' : msg('Cases observed · {0}', [period()])"
                 [route]="alertRoute({ group: tile.group })" [valueId]="'count-' + tile.group" />
             }
             <fimra-stat-tile [label]="awaitingReviewLabel" [value]="awaitingReviewCount() ?? 'Unavailable'"
@@ -48,12 +50,12 @@
 
           <section hlmCard aria-labelledby="classes-title">
             <hlm-card-header>
-              <h2 hlmCardTitle id="classes-title">{{ msg('Detections by forest class') }}</h2>
+              <h2 hlmCardTitle id="classes-title">{{ msg('Detections by tree cover class') }}</h2>
             </hlm-card-header>
             <div hlmCardContent class="grid min-w-0 gap-4">
               @if (!detectionTotal() || coverage()) {
                 <div class="rounded-control border border-divider bg-background p-3 text-body">
-                  @if (!detectionTotal()) { <p class="font-semibold">{{ msg('Zero detections recorded in this window') }}</p> }
+                  @if (!detectionTotal()) { <p class="font-semibold">{{ msg('No detections in this period. Try a different period or unit.') }}</p> }
                   @if (coverage(); as detail) { <p class="text-text-secondary">{{ detail }}</p> }
                 </div>
               }
@@ -70,7 +72,7 @@
                 <table hlmTable class="w-full table-fixed whitespace-normal">
                   <caption class="sr-only">{{ msg('Detection counts. {0}', [scope()]) }}</caption>
                   <thead hlmTHead><tr hlmTr>
-                    <th hlmTh scope="col">{{ msg('Forest class') }}</th>
+                    <th hlmTh scope="col">{{ msg('Tree cover class') }}</th>
                     <th hlmTh scope="col" class="text-end whitespace-normal">{{ msg('Selected period') }}</th>
                     <th hlmTh scope="col" class="text-end whitespace-normal">{{ msg('Today') }}<span class="sr-only">{{ msg(', since midnight in India Standard Time') }}</span></th>
                   </tr></thead>
@@ -78,15 +80,15 @@
                     @for (row of detectionRows(); track row.id) {
                       <tr hlmTr>
                         <th hlmTh scope="row" class="font-normal whitespace-normal wrap-anywhere">{{ msg(row.label) }}</th>
-                        <td hlmTd class="text-end telemetry">{{ format.number(row.count) }}</td>
-                        <td hlmTd class="text-end telemetry">{{ format.number(row.today) }}</td>
+                        <td hlmTd class="text-end tabular-nums">{{ format.number(row.count) }}</td>
+                        <td hlmTd class="text-end tabular-nums">{{ format.number(row.today) }}</td>
                       </tr>
                     }
                   </tbody>
                   <tfoot hlmTFoot><tr hlmTr>
                     <th hlmTh scope="row" class="whitespace-normal">{{ msg('Total detections') }}</th>
-                    <td hlmTd class="text-end font-semibold telemetry">{{ format.number(detectionTotal()) }}</td>
-                    <td hlmTd class="text-end font-semibold telemetry">{{ format.number(todayTotal()) }}</td>
+                    <td hlmTd class="text-end font-semibold tabular-nums">{{ format.number(detectionTotal()) }}</td>
+                    <td hlmTd class="text-end font-semibold tabular-nums">{{ format.number(todayTotal()) }}</td>
                   </tr></tfoot>
                 </table>
               </div>
@@ -160,7 +162,7 @@
           <section hlmCard aria-labelledby="outcomes-title">
             <hlm-card-header>
               <h2 hlmCardTitle id="outcomes-title">{{ msg('Recorded fire outcomes') }}</h2>
-              <p hlmCardDescription>{{ msg('Alerts currently marked controlled or extinguished') }}</p>
+              <p hlmCardDescription>{{ msg('Cases with a recorded outcome of controlled or extinguished') }}</p>
             </hlm-card-header>
             <div hlmCardContent class="grid gap-3 sm:grid-cols-2">
               @for (step of outcomeSteps; track step) {
@@ -173,8 +175,8 @@
 
           <section hlmCard aria-labelledby="routed-title">
             <hlm-card-header>
-              <h2 hlmCardTitle id="routed-title">{{ msg('Routed alerts') }}</h2>
-              <p hlmCardDescription>{{ msg('All alerts by queue and current step') }}</p>
+              <h2 hlmCardTitle id="routed-title">{{ msg('Routed cases') }}</h2>
+              <p hlmCardDescription>{{ msg('All cases by queue and current step') }}</p>
             </hlm-card-header>
             <div hlmCardContent class="grid gap-4">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">

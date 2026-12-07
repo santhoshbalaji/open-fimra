@@ -56,6 +56,14 @@ const fontEntries = [
 ];
 const siteFontEntries = fontEntries.map(entry =>
   entry[0] === 'type-mono' ? ['type-mono', tokens.primitives.font.siteMono] : entry);
+const editorialTypeEntries = [
+  ...Object.entries(tokens.primitives.font.siteSteps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {
+    ...step, trackingEm: `${step.trackingEm}em`,
+  })),
+  ['type-editorial', tokens.primitives.font.editorial],
+  ['type-devanagari', tokens.primitives.font.devanagari],
+  ['type-devanagari-line-height', tokens.primitives.font.devanagariLineHeight],
+];
 const spaceEntries = entries('space', Object.fromEntries(tokens.primitives.spacePx.steps.map(step => [step, step])), px);
 const motionEntries = [
   ...entries('primitive-motion', tokens.primitives.motionMs, ms),
@@ -82,7 +90,17 @@ function css() {
       ['rule', px(tokens.primitives.hairlinePx)],
       ...entries('role-shadow', tokens.semantic.elevation, reference),
       ...entries('target', tokens.density.touchTargetMinPx, px),
-      ...fontEntries,
+      ...siteFontEntries,
+      ...editorialTypeEntries,
+      ...entries('atlas', {
+        action: tokens.components.site.accentSolid,
+        actionText: tokens.components.site.onAccentSolid,
+        successBackground: tokens.components.site.okBackground,
+        warningBackground: tokens.components.site.warnBackground,
+        errorBackground: tokens.components.site.errorBackground,
+        shadowFloat: tokens.components.site.shadowFloat,
+        shadowPanel: tokens.components.site.shadowPanel,
+      }, reference),
       ['page-max', rem(tokens.web.pageMaxPx)],
       ...entries('focus', tokens.semantic.focusPx, reference),
       ...spaceEntries,
@@ -159,12 +177,7 @@ function siteCss() {
       ...siteFontEntries,
       ...spaceEntries,
       ...motionEntries,
-      ...Object.entries(primitives.font.siteSteps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {
-        ...step, trackingEm: `${step.trackingEm}em`,
-      })),
-      ['type-editorial', primitives.font.editorial],
-      ['type-devanagari', primitives.font.devanagari],
-      ['type-devanagari-line-height', primitives.font.devanagariLineHeight],
+      ...editorialTypeEntries,
       ['site-touch', px(density.touchTargetMinPx.web)],
       ['grid-max', px(primitives.grid.maxPx)],
       ...grid(primitives.grid.phone),

@@ -142,7 +142,9 @@ test('layout roles resolve independently of colour theme', () => {
     }
     assert.equal(resolve('web.radiusPx.control', theme), 4);
     assert.equal(resolve('components.overlay.radius', theme), 6);
-    assert.equal(resolve('components.filterChip.radius', theme), 2);
+    assert.equal(resolve('web.radiusPx.card', theme), 6);
+    assert.equal(resolve('web.radiusPx.panel', theme), 10);
+    assert.equal(resolve('components.filterChip.radius', theme), 4);
     assert.equal(resolve('semantic.focusPx.width', theme), 3);
     assert.equal(resolve('semantic.focusPx.offset', theme), 2);
   }

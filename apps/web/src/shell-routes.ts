@@ -40,7 +40,7 @@ export class ShellTitleStrategy extends TitleStrategy {
     const incident = recordId(params.get('incident'));
     const report = submissionId(params.get('report'));
     const member = recordId(params.get('member'));
-    const selection = alert || member ? translate('Alert #{0}', [alert || member]) :
+    const selection = alert || member ? translate('Case #{0}', [alert || member]) :
       detection ? translate('Detection #{0}', [detection]) : incident ? translate('Incident #{0}', [incident]) : report ? translate('Report {0}', [report]) : '';
     const landing = this.workspace.failed() ? translate('Workspace unavailable') :
       this.workspace.bootstrapAvailable() ? translate('First-run setup') : translate('Restricted access');

@@ -28,7 +28,7 @@
         [style.letter-spacing]="'var(--text-' + size[0] + '--letter-spacing)'">{{ size[0] }} · {{ size[1].sizePx }}/{{ size[1].lineHeightPx }} px · Demo forest</div>
     }
     <p>Inter is used for interface text. IBM Plex Mono is used for IDs, timestamps and measurements. Both are bundled.</p>
-    <p class="telemetry">A-601 · 20.316° N, 85.795° E · 14:05 UTC · 27.4 MW</p>
+    <p><span class="telemetry">A-601 · 20.316° N, 85.795° E · 14:05 UTC</span> · <span class="tabular-nums">27.4 MW</span></p>
     <p>Indian scripts use device fonts. वन क्षेत्र</p>
   </section>
   <section><h2>Spacing and corners</h2>
@@ -46,7 +46,7 @@
         <div [attr.data-density]="mode[0]">
           <h3 class="capitalize">{{ mode[0] }}</h3>
           <p>{{ mode[1].controlPx }} px controls and {{ mode[1].rowPx }} px rows</p>
-          <button class="sample-chip">Forest</button>
+          <button class="sample-chip">Tree cover</button>
           <div class="sample-row">Demo range</div>
           <div class="sample-row" data-state="selected">Selected range</div>
         </div>
@@ -106,13 +106,13 @@
         </hlm-select>
       </div>
       <div><label hlmLabel for="groups">Map layers</label>
-        <hlm-select-multiple [value]="['Forest']" [disabled]="disabled()">
+        <hlm-select-multiple [value]="['Tree cover']" [disabled]="disabled()">
           <hlm-select-trigger buttonId="groups" size="sm" [forceInvalid]="invalid()">
             <hlm-select-placeholder>Choose layers</hlm-select-placeholder>
             <span *hlmSelectValues="let values">{{ values.join(', ') }}</span>
           </hlm-select-trigger>
           <hlm-select-content *hlmSelectPortal>
-            @for (layer of ['Forest','Boundaries']; track layer) { <hlm-select-item [value]="layer">{{ layer }}</hlm-select-item> }
+            @for (layer of ['Tree cover','Boundaries']; track layer) { <hlm-select-item [value]="layer">{{ layer }}</hlm-select-item> }
           </hlm-select-content>
         </hlm-select-multiple>
       </div>
@@ -167,13 +167,13 @@
     </div>
     <div class="group-row">
       <hlm-dialog autoFocus="first-heading"><button hlmBtn variant="outline" hlmDialogTrigger>Open dialog</button>
-        <hlm-dialog-content *hlmDialogPortal><h3 hlmDialogTitle tabindex="-1" class="me-12">Close this alert?</h3>
-          <p hlmDialogDescription>The officer can review the timeline before closing the alert.</p>
+        <hlm-dialog-content *hlmDialogPortal><h3 hlmDialogTitle tabindex="-1" class="me-12">Close this case?</h3>
+          <p hlmDialogDescription>The officer can review the timeline before closing the case.</p>
           <button hlmBtn hlmDialogClose>Done</button>
         </hlm-dialog-content>
       </hlm-dialog>
       <hlm-sheet autoFocus="first-heading"><button hlmBtn variant="outline" hlmSheetTrigger [side]="side()">Open sheet</button>
-        <hlm-sheet-content *hlmSheetPortal><hlm-sheet-header><h3 hlmSheetTitle tabindex="-1">Alert details</h3>
+        <hlm-sheet-content *hlmSheetPortal><hlm-sheet-header><h3 hlmSheetTitle tabindex="-1">Case details</h3>
           <p hlmSheetDescription>Last observed in Demo range.</p></hlm-sheet-header>
         </hlm-sheet-content>
       </hlm-sheet>
@@ -214,11 +214,11 @@
     <hlm-tabs tab="open" [orientation]="style === 'line' ? 'vertical' : 'horizontal'"><hlm-tabs-list [variant]="style" [attr.aria-label]="'Alert status, ' + style">
       <button hlmTabsTrigger="open">Open</button><button hlmTabsTrigger="closed">Closed</button><button hlmTabsTrigger="archive" disabled>Archive</button>
     </hlm-tabs-list>
-    <div hlmTabsContent="open"><table hlmTable><caption hlmCaption>Demo alerts</caption>
+    <div hlmTabsContent="open"><table hlmTable><caption hlmCaption>Demo cases</caption>
       <thead hlmTHead><tr hlmTr><th hlmTh>Unit</th><th hlmTh>Last seen</th></tr></thead>
       <tbody hlmTBody><tr hlmTr><td hlmTd>Demo range</td><td hlmTd class="telemetry">14:05 UTC</td></tr>
         <tr hlmTr data-state="selected"><td hlmTd>Demo beat · selected</td><td hlmTd class="telemetry">13:48 UTC</td></tr></tbody></table>
-    </div><div hlmTabsContent="closed"><fimra-empty-state heading="No closed alerts" detail="Closed alerts will appear here." /></div></hlm-tabs>
+    </div><div hlmTabsContent="closed"><fimra-empty-state heading="No closed cases" detail="Closed cases will appear here." /></div></hlm-tabs>
     }
   </section>
   <section><h2>Feed health</h2>
@@ -248,7 +248,7 @@
         </fimra-state-region>
       }
       <fimra-state-region [state]="retryState()" (retry)="retryState.set({ kind: 'ready', announcement: 'Alert list loaded' })">
-        <p class="p-4">Alert list loaded. Demo range · 1 alert</p>
+        <p class="p-4">Case list loaded. Demo range · 1 case</p>
       </fimra-state-region>
     </div>
   </section>

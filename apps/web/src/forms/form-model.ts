@@ -74,15 +74,15 @@ export const fieldTypes: readonly FieldType[] = [
   { type: 'signature', name: 'Signature', description: 'A signature drawn on the screen' },
   { type: 'file', name: 'Files', description: 'One or more files' },
   { type: 'calculated', name: 'Calculated number', description: 'Worked out from other answers' },
-  { type: 'alert-value', name: 'Value from the alert', description: 'Copied from the alert' },
+  { type: 'alert-value', name: 'Value from the case', description: 'Copied from the case' },
   { type: 'group', name: 'Group', description: 'A sub-section', container: true },
   { type: 'repeat', name: 'Repeating group', description: 'Filled in once for each team, vehicle or place', container: true }
 ];
 
 export const alertSources: readonly { value: string; label: string }[] = [
-  { value: 'alert-id', label: 'Alert number' }, { value: 'observed-at', label: 'Seen by the satellite at' },
-  { value: 'raised-at', label: 'Alert raised at' }, { value: 'location', label: 'Detection position' },
-  { value: 'unit', label: 'Responsible unit' }, { value: 'forest-class', label: 'Forest class' },
+  { value: 'alert-id', label: 'Case number' }, { value: 'observed-at', label: 'Seen by the satellite at' },
+  { value: 'raised-at', label: 'Case opened at' }, { value: 'location', label: 'Detection position' },
+  { value: 'unit', label: 'Responsible unit' }, { value: 'forest-class', label: 'Tree cover class' },
   { value: 'source', label: 'Satellite product' }, { value: 'confidence', label: 'Confidence' },
   { value: 'fire-power', label: 'Fire power (MW)' }
 ];

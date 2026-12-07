@@ -122,7 +122,7 @@ describe('Workflow panel', () => {
     await fixture.whenStable();
     http.expectOne(url + '/history').flush({ moves: [], entries: [] });
     fixture.detectChanges();
-    expect(document.activeElement?.textContent).toContain('0 alerts moved.');
+    expect(document.activeElement?.textContent).toContain('0 cases moved.');
     expect(document.activeElement?.textContent).toContain('Stayed at Reached site. Already at this step.');
     expect(document.activeElement?.textContent).toContain('Stayed at False alarm. Already closed.');
     expect(el.querySelector('form')).toBeNull();

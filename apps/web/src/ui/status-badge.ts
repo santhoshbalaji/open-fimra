@@ -10,6 +10,11 @@ const icons = {
 } satisfies Record<string, IconName>;
 
 type Tone = 'urgent' | 'active' | 'success' | 'muted' | 'warning';
+const tones: Partial<Record<keyof typeof icons, Tone>> = {
+  overdue: 'warning', healthy: 'success', delayed: 'warning', failing: 'urgent',
+  published: 'success', 'validation-success': 'success', pending: 'warning', failed: 'urgent',
+  queued: 'active', unread: 'active'
+};
 const workflow = new Map<string, [IconName, Tone]>([
   ['new', ['circle-alert', 'urgent']],
   ['acknowledged', ['check', 'active']],
@@ -38,17 +43,22 @@ function visibleLabel(value: string) {
   imports: [Icon],
   host: { class: 'inline-flex max-w-full align-middle' },
   styles: `
-    [data-tone=urgent] { --badge-accent: var(--color-danger); }
-    [data-tone=active] { --badge-accent: var(--color-action); }
-    [data-tone=success] { --badge-accent: var(--color-success-text); }
-    [data-tone=muted] { --badge-accent: var(--color-text-secondary); }
-    [data-tone=warning] { --badge-accent: var(--color-warning-text); }
-    svg { color: var(--badge-accent, var(--color-text-secondary)); }
+    .status-pill {
+      border-radius: var(--radius-pill);
+      padding: var(--space-4) var(--space-8);
+      background: var(--color-surface-subtle);
+      color: var(--color-text-secondary);
+    }
+    [data-tone=urgent] { color: var(--color-danger); background: var(--atlas-error-background); }
+    [data-tone=active] { color: var(--color-action); background: var(--color-selected); }
+    [data-tone=success] { color: var(--color-success-text); background: var(--atlas-success-background); }
+    [data-tone=warning] { color: var(--color-warning-text); background: var(--atlas-warning-background); }
+    svg { stroke-width: 2.5; inline-size: .875rem; block-size: .875rem; }
   `,
   template: `
-    <span data-slot="badge" class="inline-flex min-w-0 items-center gap-1 text-label wrap-anywhere text-text"
+    <span data-slot="badge" class="status-pill inline-flex min-w-0 items-center gap-1 text-label font-semibold wrap-anywhere"
       [attr.data-tone]="appearance()[1]">
-      <svg [fimraIcon]="appearance()[0]" aria-hidden="true" class="size-4 shrink-0"></svg>
+      <svg [fimraIcon]="appearance()[0]" aria-hidden="true" class="shrink-0"></svg>
       {{ msg(label()) }}
     </span>
   `
@@ -57,11 +67,11 @@ export class StatusBadge {
   protected readonly msg = translate;
   readonly icon = input.required<keyof typeof icons>();
   readonly label = input.required<string, string>({ transform: visibleLabel });
-  protected readonly appearance = computed<[IconName, Tone | null]>(() => {
+  protected readonly appearance = computed<[IconName, Tone]>(() => {
     const icon = this.icon();
     if (icon === 'step' || icon === 'complete') {
-      return workflow.get(this.label().toLowerCase()) ?? [icons[icon], icon === 'complete' ? 'success' : null];
+      return workflow.get(this.label().toLowerCase()) ?? [icons[icon], icon === 'complete' ? 'success' : 'muted'];
     }
-    return [icons[icon], icon === 'overdue' ? 'warning' : null];
+    return [icons[icon], tones[icon] ?? 'muted'];
   });
 }

@@ -10,13 +10,13 @@ export const buttonVariants = cva(
 	{
 		variants: {
 			variant: {
-				primary: 'bg-primary text-primary-foreground hover:bg-action-hover',
-				default: 'bg-primary text-primary-foreground hover:bg-action-hover',
+				primary: 'atlas-primary bg-primary text-primary-foreground',
+				default: 'atlas-primary bg-primary text-primary-foreground',
 				outline: 'border-input bg-card hover:bg-surface-hover aria-expanded:bg-selected aria-expanded:text-action',
 				secondary: 'bg-secondary text-secondary-foreground aria-expanded:bg-secondary aria-expanded:text-secondary-foreground hover:bg-surface-hover',
 				ghost: 'hover:bg-surface-hover aria-expanded:bg-selected aria-expanded:text-action',
 				destructive: 'border-destructive bg-card text-destructive hover:bg-surface-hover',
-				link: 'text-primary underline-offset-4 hover:underline',
+				link: 'text-action underline-offset-4 hover:underline',
 			},
 			size: {
 				default: 'min-h-(--target-web) gap-2 px-3 in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',

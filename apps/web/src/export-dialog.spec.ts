@@ -75,7 +75,7 @@ describe('Export dialog and jobs', () => {
     fixture.detectChanges();
     const summary = el.querySelector('#export-summary')!;
     const prepare = el.querySelector('button[type=submit]')!;
-    for (const detail of ['Alerts', 'Past 3 days', 'Inside forest', 'Units under ds.c1.d1', 'Edge review', 'Demo Division', 'Matching rows', '7']) {
+    for (const detail of ['Cases', 'Past 3 days', 'Inside tree cover', 'Units under ds.c1.d1', 'Edge review', 'Demo Division', 'Matching rows', '7']) {
       expect(summary.textContent).toContain(detail);
     }
     expect(summary.compareDocumentPosition(prepare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -260,14 +260,14 @@ export class OperationsRecords extends WorkspaceList {
   protected linkAlert(input: HTMLInputElement): void {
     const id = recordId(input.value.trim());
     if (!id) {
-      this.error.set(translate('Enter a valid alert ID.'));
+      this.error.set(translate('Enter a valid case ID.'));
       return;
     }
     const detail = this.detail();
     if (!detail?.canLink) return;
     void this.save(() => firstValueFrom(this.http.put(this.url() + '/' + detail.id + '/alerts/' + id, null)), () => {
       input.value = '';
-      this.notice.set(translate('Alert linked.'));
+      this.notice.set(translate('Case linked.'));
     });
   }
 

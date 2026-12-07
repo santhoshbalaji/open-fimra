@@ -102,7 +102,7 @@ describe('Shared form presentation', () => {
       'From 0 to 100 kg.', 'Up to 2 decimal places.', 'Cannot be in the future.', 'accurate to within 10 metres.',
       'At most 2 photos.', 'Up to 4 MB per file.', 'Accepted file endings: .pdf.', 'From 1 to 4 entries.',
       'Team 1', 'Visit 1', 'Pick a position', 'Record a walked track', 'Draw an area', 'Add photos', 'Add files', 'Sign here',
-      'Worked out from other answers (kg)', 'From the alert: Fire power (MW)', 'Filled in at “Final report”'
+      'Worked out from other answers (kg)', 'From the case: Fire power (MW)', 'Filled in at “Final report”'
     ].forEach(text => expect(content).toContain(text));
     expect(el.querySelector('textarea')?.disabled).toBe(true);
     expect(el.querySelector('input[type=datetime-local]')).toBeTruthy();

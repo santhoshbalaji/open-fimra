@@ -57,7 +57,7 @@ export function placesOf(detection: Pick<Detection, 'places' | 'place_hierarchy'
   if (typeof detection.places === 'string') {
     try { places = detection.places ? JSON.parse(detection.places) as Places : {}; } catch { places = {}; }
   } else if (detection.places) places = detection.places;
-  const own = levels.filter(level => level.hierarchy === detection.place_hierarchy && level.depth > 0 && (!level.optional || places[level.slug]));
+  const own = levels.filter(level => level.hierarchy === detection.place_hierarchy && level.depth > 0 && !/^(?:civil[_-])?villages?$/i.test(level.slug) && (!level.optional || places[level.slug]));
   const code = language();
   const base = code.split('-')[0];
   const rows = own.length

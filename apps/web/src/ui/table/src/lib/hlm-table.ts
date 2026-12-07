@@ -1,14 +1,31 @@
-import { Directive } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, afterNextRender, inject } from '@angular/core';
 import { classes } from '@spartan-ng/helm/utils';
 
 @Directive({
 	selector: 'div[hlmTableContainer]',
 	exportAs: 'hlmTableContainer',
-	host: { 'data-slot': 'table-container' },
+  host: { 'data-slot': 'table-container', '(scroll)': 'updateOverflow()' },
 })
 export class HlmTableContainer {
+  private readonly frame = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
 	constructor() {
 		classes(() => 'relative w-full overflow-x-auto');
+    const destroy = inject(DestroyRef);
+    afterNextRender(() => {
+      if (typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => this.updateOverflow());
+      observer.observe(this.frame);
+      const table = this.frame.querySelector('table');
+      if (table) observer.observe(table);
+      destroy.onDestroy(() => observer.disconnect());
+      this.updateOverflow();
+    });
+  }
+
+  protected updateOverflow() {
+    const { clientWidth, scrollLeft, scrollWidth } = this.frame;
+    this.frame.toggleAttribute('data-overflow-end', scrollWidth - clientWidth - scrollLeft > 1);
 	}
 }
 

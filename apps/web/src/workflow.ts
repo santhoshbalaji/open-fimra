@@ -35,8 +35,8 @@ const unchangedReasons = {
   case_only: 'This action applies to the incident only.',
   already_at_step: 'Already at this step.',
   closed: 'Already closed.',
-  different_step: 'This move is unavailable from the alert’s current step.',
-  role: 'Your role cannot make this move on this alert.',
+  different_step: 'This move is unavailable from the case’s current step.',
+  role: 'Your role cannot make this move on this case.',
   report_required: 'A required report is missing.'
 };
 interface MemberOutcome {
@@ -75,8 +75,8 @@ export class Workflow {
   protected readonly preview = signal<IncidentImpact | 'error' | null>(null);
   protected readonly previewNotice = computed(() => {
     const preview = this.preview();
-    if (!preview) return translate('Checking member alerts…');
-    if (preview === 'error') return translate('Could not check member alerts.');
+    if (!preview) return translate('Checking member cases…');
+    if (preview === 'error') return translate('Could not check member cases.');
     const moving = preview.alerts.filter(alert => alert.reason === 'transition_allowed').length;
     return translate('{0} will move. {1} will stay at their current steps.', [moving, preview.alerts.length - moving]);
   });
@@ -88,9 +88,9 @@ export class Workflow {
   protected readonly historyState = computed<DataState>(() => {
     const incident = this.subject() === 'incident';
     if (this.loadError()) return { kind: 'error', keepContent: !!this.history(),
-      heading: incident ? translate('Could not load incident actions and history') : translate('Could not load the alert timeline') };
+      heading: incident ? translate('Could not load incident actions and history') : translate('Could not load the case timeline') };
     if (this.loading() && !this.history()) return { kind: 'loading',
-      heading: incident ? translate('Loading incident actions and history') : translate('Loading alert timeline') };
+      heading: incident ? translate('Loading incident actions and history') : translate('Loading case timeline') };
     return { kind: 'ready' };
   });
   protected readonly exception = signal(false);
@@ -128,7 +128,7 @@ export class Workflow {
         entry.response?.threats && translate('Threats: {0}', [entry.response.threats]),
         entry.response?.helpNeeded && translate('Help needed: {0}', [entry.response.helpNeeded]),
         entry.response?.nextContact && translate('Next contact: {0}', [displayTime(entry.response.nextContact)]),
-        entry.alertId && translate('Alert #{0}', [entry.alertId]),
+        entry.alertId && translate('Case #{0}', [entry.alertId]),
         entry.relatedIncidentId && translate('Incident #{0}', [entry.relatedIncidentId]),
         entry.reportPending && translate('Waiting for a report'),
         entry.alertsMoved ? translate('Moved {0} {1}', [workspaceFormat.number(entry.alertsMoved), translate(entry.alertsMoved === 1 ? 'alert' : 'alerts')]) : '',

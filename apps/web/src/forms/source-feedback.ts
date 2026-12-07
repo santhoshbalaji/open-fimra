@@ -38,7 +38,7 @@ interface FeedbackState {
     @if (data(); as state) {
       @if (state.externalAlertRef) {
         <h3>{{ msg('Source feedback') }}</h3>
-        <p>{{ msg('External alert reference') }} <strong>{{ state.externalAlertRef }}</strong></p>
+        <p>{{ msg('External case reference') }} <strong>{{ state.externalAlertRef }}</strong></p>
         @if (!state.records.length) {
           <p>{{ msg('No source feedback has been prepared.') }}</p>
         } @else {
@@ -49,7 +49,7 @@ interface FeedbackState {
                 @if (record.submittedAt) { <small>{{ msg('Submitted on {0}', [date(record.submittedAt)]) }}</small> }
                 @if (record.decidedAt) { <small>{{ msg('Decision received on {0}', [date(record.decidedAt)]) }}</small> }
                 @if (record.providerReceipt) { <small>{{ msg('Source receipt {0}', [record.providerReceipt]) }}</small> }
-                @if (record.payload.areaHa !== undefined) { <small>{{ msg('{0} ha attributable to this alert', [number(record.payload.areaHa)]) }}</small> }
+                @if (record.payload.areaHa !== undefined) { <small>{{ msg('{0} ha attributable to this case', [number(record.payload.areaHa)]) }}</small> }
                 @if (record.payload.remarks) { <small>{{ record.payload.remarks }}</small> }
                 @if (state.canPrepare && (record.status === 'prepared' || record.status === 'submitted')) {
                   <button hlmBtn size="sm" variant="outline" [disabled]="busy()"

@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
+import { stubLayoutApis } from './overlay-testing';
 import { SituationReport, SituationReportView, duration, indiaToday, periodText, projectMap } from './situation-report';
 import { WorkspaceService } from './workspace';
 
@@ -49,6 +50,7 @@ const units = [
 describe('Situation report', () => {
   const deny = vi.fn();
   beforeEach(() => {
+    stubLayoutApis();
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: WEB_CONFIG, useValue: { apiBaseUrl: 'https://api.test' } },
       { provide: WorkspaceService, useValue: { current: signal({ slug: 'demo', name: 'Demo State' }), deny } },
@@ -120,25 +122,26 @@ describe('Situation report', () => {
     expect(page.querySelector('h2')?.textContent).toBe('Map');
     const regions = [...page.querySelectorAll('[role=region]')].map(el => el.getAttribute('aria-label'));
     expect(regions).toContain('Response times table');
-    expect(regions).toContain('Overdue alerts table');
+    expect(regions).toContain('Overdue cases table');
     expect(new Set(regions).size).toBe(regions.length);
     expect(document.activeElement).toBe(page.querySelector('#report-title'));
     expect(page.querySelector('caption')?.textContent).toContain('Markers shown on the map');
     expect([...page.querySelectorAll('#report-map-title ~ div tbody tr')].map(row =>
       [...row.children].map(cell => cell.textContent?.trim()))).toEqual([
-      ['Inside forest', '1', '0', '1'], ['Near the forest edge', '0', '1', '1'],
-      ['Outside forest', '0', '0', '0'], ['Suspected fixed heat source', '0', '0', '0'],
+      ['Inside tree cover', '1', '0', '1'], ['Near the edge of tree cover', '0', '1', '1'],
+      ['Outside tree cover', '0', '0', '0'], ['Suspected fixed heat source', '0', '0', '0'],
       ['Incidents', '1', '0', '1']
     ]);
     expect(text).toContain('Shows what is visible to: Division officer, Hill Division (Division).');
     expect([...page.querySelectorAll('.report-figures dd')].map(el => el.textContent?.trim())).toEqual(['13', '7', '5', '2', '1', '2']);
-    expect(text).toContain('7 alerts in the period: 5 active and 2 closed.');
+    expect(text).toContain('7 cases in the period: 5 active and 2 closed.');
+    expect(text).toMatch(/Case opened\s*\(satellite observation to case opening\)/);
     const team = [...page.querySelectorAll('tr')].find(row => row.textContent?.includes('Team sent'));
     expect([...team!.children].map(cell => cell.textContent?.trim())).toEqual(['Team sent', '40 min', 'No data', '1']);
     expect(text).toContain('Made 16 Mar 2026, 08:45.');
     expect(text).toContain('Range 2 › Beat 05');
     expect(text).toContain('Reached site (overdue)');
-    expect(text).toContain('Missing: 2, on 2 alerts.');
+    expect(text).toContain('Missing: 2, on 2 cases.');
     expect(text).toContain('2 days 4 h');
     expect(text).toContain('By range');
     expect(page.querySelectorAll('.report-map .map-alert').length).toBe(2);

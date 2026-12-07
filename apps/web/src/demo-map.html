@@ -35,6 +35,7 @@
     @if (!layersPanel.open() && (showDetections() || showIncidents() || incidentFocus() || (showWatches() && watches().features.length))) {
       <section class="map-key" [attr.aria-label]=" msg('Map legend') ">
         @if (showDetections()) {
+          <p>{{ msg('Satellite detections show possible fires.') }}</p>
           @let ages = keyAges();
           @if (ages.length) {
             <ul [attr.aria-label]=" msg('Detection age') ">
@@ -43,7 +44,7 @@
               }
             </ul>
           }
-          <ul [attr.aria-label]=" msg('Forest class') ">
+          <ul [attr.aria-label]=" msg('Tree cover class') ">
             @for (cls of keyClasses(); track cls) {
               <li><svg [fimraMapMark]="cls"></svg><span class="sr-only">{{ msg(classes[cls]) }}</span><span aria-hidden="true">{{ msg(shortClasses[cls]) }}</span></li>
             }
@@ -113,7 +114,7 @@
               }
             </ul>
           }
-          <ul [attr.aria-label]=" msg('Forest class') ">
+          <ul [attr.aria-label]=" msg('Tree cover class') ">
             @for (cls of keyClasses(); track cls) {
               <li><svg [fimraMapMark]="cls"></svg>{{ msg(classes[cls]) }}
                 @if (cls === 'outside' || cls === 'fixed_heat_source') { <small>{{ msg('(neutral)') }}</small> }
@@ -138,7 +139,7 @@
           @if (incidentFocus()) { <li><i class="map-swatch member" aria-hidden="true"></i>{{ msg('Incident members') }}</li> }
           @if (showDetections() && selected()) { <li><i class="map-swatch selection" aria-hidden="true"></i>{{ msg('Selected detection') }}</li> }
         </ul>
-        @if (showIncidents()) { <p>{{ msg('Incident markers are placed near the centre of their linked alerts.') }}</p> }
+        @if (showIncidents()) { <p>{{ msg('Incident markers are placed near the centre of their linked cases.') }}</p> }
         @if (!showDetections() && !visibleLegend().length && !incidentFocus()) {
           <p>{{ msg('No layers are visible at this zoom.') }}</p>
         }
@@ -150,7 +151,7 @@
 @if (workspace.current()) {
   <aside #queuePanel class="alert-panel" aria-labelledby="queue-title" fimraListScroll>
     <div class="queue-heading">
-      <h2 id="queue-title" #queueTitle tabindex="-1">{{ msg('Alert queue') }}</h2>
+      <h2 id="queue-title" #queueTitle tabindex="-1">{{ msg('Case queue') }}</h2>
       @if (queue.lastUpdated(); as updated) {
         <p class="queue-freshness">{{ msg('Updated') }} <time [attr.datetime]="updated.toISOString()">{{ dateTime(updated.getTime()) }}</time></p>
       }
@@ -196,7 +197,7 @@
               }
               @if (watch.properties.alertId; as id) {
                 <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/alerts', { alert: id, queue: 'triage' })">
-                  {{ msg('Open duty alert #{0}', [id]) }}
+                  {{ msg('Open duty case #{0}', [id]) }}
                 </a>
               }
             </li>
@@ -219,12 +220,12 @@
       }
       @if (queue.listScope() && (queue.group() !== 'overdue' || queue.status())) {
         <span>{{ queue.listScope() }}</span>
-        <button type="button" hlmBtn variant="outline" (click)="queue.clearListScope()">{{ msg('Clear alert filter') }}</button>
+        <button type="button" hlmBtn variant="outline" (click)="queue.clearListScope()">{{ msg('Clear case filter') }}</button>
       }
     </div>
     @if (queue.allObservationDates()) { <p class="text-label text-text-secondary">{{ msg('Any observation date') }}</p> }
     @if (queue.tabs().length > 1) {
-      <div class="queue-tabs" role="group" [attr.aria-label]=" msg('Alert queues') ">
+      <div class="queue-tabs" role="group" [attr.aria-label]=" msg('Case queues') ">
         <button hlmBtn variant="ghost" [attr.aria-pressed]="queue.allQueues()" (click)="queue.switchTo('all')">{{ msg('All queues') }}</button>
         @for (tab of queue.tabs(); track tab) {
           <button hlmBtn variant="ghost" [attr.aria-pressed]="!queue.allQueues() && queue.active() === tab" (click)="queue.switchTo(tab)">{{ msg(queueLabels[tab]) }}
@@ -250,7 +251,7 @@
             </li>
           }
         </ul>
-        <div class="queue-pages" role="group" [attr.aria-label]=" msg('Alert pages') ">
+        <div class="queue-pages" role="group" [attr.aria-label]=" msg('Case pages') ">
           <button type="button" hlmBtn variant="outline"
             [disabled]="dockState().kind === 'stale' || !queue.table().position.previousCursors.length" (click)="queue.previous()">{{ msg('Previous') }}</button>
           <button type="button" hlmBtn variant="outline"
@@ -261,7 +262,7 @@
   </aside>
 }
 <fimra-side-panel #detailPanel class="record-detail" [class.detail-open]="detailPanel.open()"
-  [heading]="detailHeading()" [closeLabel]="alertsView() ? msg('Close alert details') : msg('Close map details')"
+  [heading]="detailHeading()" [closeLabel]="alertsView() ? msg('Close case details') : msg('Close map details')"
   [fullHeight]="true" [scrollDock]="true" (closed)="closeDetails()">
   @if (detailPanel.open() && selected(); as point) {
     @let alert = queue.pinned();
@@ -274,13 +275,17 @@
           @if (alert.overdue) { <fimra-status-badge icon="overdue" [label]=" msg('Overdue') " /> }
           <time [attr.datetime]="alert.step_time">{{ msg('Updated {0}', [dateTime(alert.step_time)]) }}</time>
         </div>
-      } @else { <p>{{ msg('No alert available for this detection.') }}</p> }
+      } @else { <p>{{ msg('No case available for this detection.') }}</p> }
       @if (alert?.overlay_matches?.length) {
         <ul class="grid gap-1">
           @for (match of alert?.overlay_matches; track match.versionId + '/' + match.featureId) {
             <li class="wrap-anywhere">
-              {{ msg(match.kind === 'protected_area' ? 'Inside' : overlayKindLabels[match.kind]) }}:
-              {{ match.name }}@if (match.zone) { ({{ msg(match.zone === 'core' ? 'Core zone' : 'Buffer zone') }}) }
+              @if (match.kind === 'civil_village') {
+                {{ msg('Within a village boundary') }}
+              } @else {
+                {{ msg(match.kind === 'protected_area' ? 'Inside' : overlayKindLabels[match.kind]) }}:
+                {{ match.name }}
+              }@if (match.zone) { ({{ msg(match.zone === 'core' ? 'Core zone' : 'Buffer zone') }}) }
             </li>
           }
         </ul>
@@ -378,19 +383,19 @@
       </section>
     }
     <section class="map-detail-block" aria-labelledby="observation-heading">
-      <h3 id="observation-heading">{{ point.source === 'lsasaf' ? msg('Possible fire · Meteosat · ~4 km') : point.source === 'manual' ? msg('Reported observation') : msg('Detected observation') }}</h3>
+      <h3 id="observation-heading">{{ point.source === 'lsasaf' ? msg('Possible fire · Meteosat · ~4 km') : point.source === 'manual' ? msg('Reported observation') : msg('Possible fire · Satellite observation') }}</h3>
       <p class="telemetry text-label text-text-secondary">{{ msg('Detection #{0} · {1} · {2}', [point.id, dateTime(point.observed_at * 1000), detectionAge(point.observed_at, now())]) }}</p>
       <dl>
         @if (point.latitude !== null && point.latitude !== undefined && point.longitude !== null && point.longitude !== undefined) {
           <dt>{{ msg('Location') }}</dt><dd class="telemetry">{{ point.latitude }}, {{ point.longitude }}</dd>
         }
-        <dt>{{ msg('Forest class') }}</dt><dd>{{ msg(classes[point.forest_class]) }}</dd>
+        <dt>{{ msg('Tree cover class') }}</dt><dd>{{ msg(classes[point.forest_class]) }}</dd>
         @for (place of places(point).all; track place.label) {
           <dt>{{ place.label }}</dt><dd [attr.title]="place.code || null">{{ place.name || msg('Unknown') }}</dd>
         }
         <dt>{{ msg('Source') }}</dt><dd>{{ sourceLabel(point.source) }}</dd>
         <dt>{{ msg('Product') }}</dt><dd>{{ point.product || msg('Unknown') }}</dd>
-        <dt>{{ msg('Fire strength') }}</dt><dd [class.telemetry]="point.frp_mw !== undefined && point.frp_mw !== null">{{ point.frp_mw !== undefined && point.frp_mw !== null ? point.frp_mw + msg(' megawatts') : msg('Unknown') }}</dd>
+        <dt>{{ msg('Radiative heat output') }}</dt><dd class="tabular-nums">{{ point.frp_mw !== undefined && point.frp_mw !== null ? point.frp_mw + msg(' megawatts') : msg('Unknown') }}</dd>
         <dt>{{ msg('Confidence') }}</dt><dd>{{ confidenceLabel(point.confidence) }}</dd>
       </dl>
       @if (point.source === 'cdse') {

@@ -15,7 +15,6 @@
   outline-offset: var(--focus-offset);
 }
 .filter-count {
-  font-family: var(--type-mono);
   font-variant-numeric: var(--type-numeric);
   color: var(--color-text-secondary);
 }
@@ -63,7 +62,7 @@
 .scope-period-control svg, .scope-unit-trigger svg { width: 1rem; height: 1rem; color: var(--color-text-secondary); }
 .filter-bar-controls .scope-filter-toggle {
   width: auto;
-  min-height: 2.25rem;
+  min-height: var(--target-web);
   margin-block-start: calc(var(--text-label--line-height) + var(--spacing));
   align-items: center;
 }
@@ -84,7 +83,7 @@
 }
 .unit-filter-results button {
   height: auto;
-  min-height: 2.25rem;
+  min-height: var(--target-web);
   justify-content: flex-start;
   text-align: start;
   white-space: normal;

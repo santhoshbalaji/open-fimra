@@ -25,7 +25,7 @@ const alerts: readonly AlertExample[] = [
   { id: 'A-601', place: 'Cedar ridge', state: 'Open', at: new Date('2025-11-08T08:30:00Z') },
   { id: 'A-602', place: longPlace, lang: 'bn', state: 'Open', at: new Date('2025-11-08T08:15:00Z') },
   { id: 'A-603', place: 'East ridge', state: 'Open', at: new Date('2025-11-08T07:30:00Z') },
-  { id: 'A-604', place: 'Forest gate', state: 'Open', at: new Date('2025-11-08T07:00:00Z') },
+  { id: 'A-604', place: 'Woodland gate', state: 'Open', at: new Date('2025-11-08T07:00:00Z') },
   { id: 'A-605', place: 'Pine track', state: 'Open', at: new Date('2025-11-08T06:15:00Z') },
   { id: 'A-606', place: 'West ridge', state: 'Open', at: new Date('2025-11-08T05:30:00Z') },
   { id: 'A-607', place: 'Lower trail', state: 'Closed', at: new Date('2025-11-08T05:00:00Z') }
@@ -62,7 +62,7 @@ export class WorkspaceExample {
     { id: 'seen', format: 'telemetry', label: 'Last seen', sortable: true, value: row => this.format.dateTime(row.at) }
   ];
   protected readonly events: readonly TimelineEvent[] = [
-    { id: 'opened', title: 'Alert opened', milestone: true, at: alerts[0].at },
+    { id: 'opened', title: 'Case opened', milestone: true, at: alerts[0].at },
     { id: 'note', title: 'Field note added', at: new Date('2025-11-08T08:32:00Z'), detail: 'The team reached the trail entrance.' },
     { id: 'assigned', title: 'Team assigned', milestone: true, at: new Date('2025-11-08T08:34:00Z') }
   ];

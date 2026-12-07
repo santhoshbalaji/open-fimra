@@ -6,6 +6,8 @@ import { language, languageName } from './language';
 import { LanguagePreference } from './language-preference';
 import { AuthService } from './auth';
 import { ShellNavigation } from './shell-navigation';
+import { ShellSidebar } from './shell-sidebar';
+import { ThemeService } from './theme';
 import { Icon } from './ui/icon';
 import { WallDisplay } from './wall-display';
 import { WorkspaceService } from './workspace';
@@ -22,6 +24,12 @@ import { WorkspaceService } from './workspace';
     </button>
     <ng-template #account>
       <hlm-dropdown-menu>
+        @if (sidebar.drawer()) {
+          <button hlmDropdownMenuCheckbox [checked]="appearance.theme() === 'dark'" [keepOpen]="false"
+                  (triggered)="appearance.toggle()">
+            {{ msg('Dark theme') }}<hlm-dropdown-menu-checkbox-indicator />
+          </button>
+        }
         @for (other of workspace.workspaces(); track other.slug) {
           @if (other.slug !== workspace.current()?.slug) {
             <button hlmDropdownMenuItem (triggered)="switchWorkspace(other.slug)">{{ msg('Open {0}', [other.name]) }}</button>
@@ -43,6 +51,8 @@ import { WorkspaceService } from './workspace';
 })
 export class ShellAccount {
   protected readonly msg = translate;
+  protected readonly sidebar = inject(ShellSidebar);
+  protected readonly appearance = inject(ThemeService);
   protected readonly wallDisplay = inject(WallDisplay);
   protected readonly preference = inject(LanguagePreference);
   protected readonly language = language;

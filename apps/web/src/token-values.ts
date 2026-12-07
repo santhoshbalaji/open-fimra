@@ -113,8 +113,8 @@ export const typeScale = {
 export const radii = {
   "tag": 2,
   "control": 4,
-  "card": 4,
-  "panel": 6
+  "card": 6,
+  "panel": 10
 };
 export const density = {
   "comfortable": {

@@ -130,7 +130,7 @@
                       }
                       @case ('completed') {
                         <svg fimraIcon="circle-check" aria-hidden="true" class="mt-0.5 size-4 shrink-0"></svg>
-                        <span>{{ msg('{0} {1} checked. {2} new {3}.', [format.number(replay.processed), replay.processed === 1 ? 'detection' : 'detections', format.number(replay.alertsCreated), replay.alertsCreated === 1 ? 'alert' : 'alerts']) }}</span>
+                        <span>{{ msg('{0} {1} checked. {2} new {3}.', [format.number(replay.processed), msg(replay.processed === 1 ? 'detection' : 'detections'), format.number(replay.alertsCreated), msg(replay.alertsCreated === 1 ? 'case' : 'cases')]) }}</span>
                       }
                       @case ('failed') {
                         <svg fimraIcon="circle-alert" aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-danger"></svg>
@@ -291,14 +291,14 @@
               @for (category of categories; track category.key) {
                 <div class="grid gap-1 rounded-control border border-border p-2 sm:p-3">
                   <dt class="text-muted-foreground">{{ category.label }}</dt>
-                  <dd class="text-title telemetry">{{ format.number(preview.changes[category.key]?.count ?? 0) }}</dd>
+                  <dd class="atlas-kpi">{{ format.number(preview.changes[category.key]?.count ?? 0) }}</dd>
                 </div>
               }
             </dl>
             @for (category of categories; track category.key) {
               @if (preview.changes[category.key]; as group) {
                 <details class="group rounded-control border border-border">
-                  <summary class="flex min-h-(--target-web) cursor-pointer items-center gap-2 px-3 font-medium text-primary">
+                  <summary class="flex min-h-(--target-web) cursor-pointer items-center gap-2 px-3 font-medium text-action">
                     <svg fimraIcon="chevron-right" aria-hidden="true" class="size-4 transition-transform group-open:rotate-90"></svg>
                     {{ msg('{0} (showing {1} of {2})', [category.label, format.number(group.items.length), format.number(group.count)]) }}
                   </summary>

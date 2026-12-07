@@ -13,8 +13,8 @@ import type { TablePage, TablePosition } from './ui/data-table';
 import type { DataState } from './ui/state-region';
 import { workspaceFormat } from './workspace-format';
 
-export const queueLabels = { unit: 'My area', edge_review: 'Near a forest boundary', triage: 'Needs a unit' };
-export const alertGroupLabels = { active: 'Active alerts', overdue: 'Overdue alerts', pending_reports: 'Waiting for a report' };
+export const queueLabels = { unit: 'My area', edge_review: 'Near the tree cover boundary', triage: 'Needs a unit' };
+export const alertGroupLabels = { active: 'Active cases', overdue: 'Overdue cases', pending_reports: 'Waiting for a report' };
 export const stepLabel = (key: string) => translate(key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' '));
 export const alertSortLabels = { newest: 'Newest observation', oldest: 'Oldest observation', overdue: 'Most overdue first' };
 type AlertSort = keyof typeof alertSortLabels;
@@ -48,7 +48,7 @@ interface Page { items: AlertRow[]; counts: Partial<Record<Queue, number>>; canR
 
 /** Name the place first and distinguish alerts from different observations there. */
 export function alertRowLabel(row: AlertRow, place: string): string {
-  return translate('{0} · Alert #{1}', [row.source === 'lsasaf' ? translate('Possible fire · Meteosat · ~4 km') : place, row.id]);
+  return translate('{0} · Case #{1}', [row.source === 'lsasaf' ? translate('Possible fire · Meteosat · ~4 km') : place, row.id]);
 }
 
 const firstPage: TablePosition = {
@@ -123,14 +123,14 @@ export class AlertQueue {
   });
   readonly state = computed<DataState>(() => {
     const saved = this.saved();
-    if (this.failed()) return { kind: 'error', heading: translate('Could not load alerts'), keepContent: !!saved,
+    if (this.failed()) return { kind: 'error', heading: translate('Could not load cases'), keepContent: !!saved,
       detail: saved ? translate('Showing the last loaded page.') : undefined };
     if (this.loading()) return saved ? {
-      kind: 'stale', heading: translate('Refreshing alerts'),
+      kind: 'stale', heading: translate('Refreshing cases'),
       observedAt: { dateTime: saved.at.toISOString(), label: workspaceFormat.dateTime(saved.at) }
-    } : { kind: 'loading', heading: translate('Loading alerts') };
+    } : { kind: 'loading', heading: translate('Loading cases') };
     return this.table().rows.length || this.table().position.cursor ? { kind: 'ready' } : {
-      kind: 'empty', heading: translate('No alerts in this queue'), detail: translate('Check another queue or change the filters.')
+      kind: 'empty', heading: translate('No cases in this queue'), detail: translate('Check another queue or change the filters.')
     };
   });
   readonly endpoint = computed(() => {

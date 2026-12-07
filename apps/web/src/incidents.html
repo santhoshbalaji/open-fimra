@@ -58,7 +58,7 @@
             <section aria-labelledby="incident-actions" class="grid min-w-0 gap-2">
               <h3 id="incident-actions" class="text-base font-semibold">{{ msg('Incident actions') }}</h3>
               @if (row.merged_into; as target) {
-                <p>{{ msg('This incident joined incident #{0}, which now holds its alerts.', [target]) }}</p>
+                <p>{{ msg('This incident joined incident #{0}, which now holds its cases.', [target]) }}</p>
                 <button hlmBtn variant="link" class="justify-self-start px-0" (click)="open(target)">{{ msg('Open incident #{0}', [target]) }}</button>
               }
               <fimra-workflow #workflow class="m-0!" subject="incident" [url]="incidentsUrl() + '/' + row.id"
@@ -150,14 +150,14 @@
             </section>
 
             <section aria-labelledby="member-alerts" class="grid min-w-0 gap-2 border-t border-divider pt-4">
-              <h3 id="member-alerts" class="text-base font-semibold">{{ msg('Member alerts ({0})', [format.number(row.alert_count)]) }}</h3>
+              <h3 id="member-alerts" class="text-base font-semibold">{{ msg('Member cases ({0})', [format.number(row.alert_count)]) }}</h3>
               <fimra-state-region [state]="memberState()" (retry)="retryMembers()">
                 <ul role="list" class="grid gap-2">
                   @for (alert of members(); track alert.id) {
                     <li class="grid gap-2 rounded-control border border-border p-3 wrap-anywhere" [class.border-action]="member()?.id === alert.id">
                       <button type="button" hlmBtn variant="link" class="h-auto min-h-9 max-w-full justify-self-start px-0 text-start whitespace-normal"
                         [attr.aria-expanded]="member()?.id === alert.id" (click)="selectMember(alert.id)">
-                        {{ msg('{0} · Alert #{1}', [alert.beat_name || 'Unknown beat', alert.id]) }}
+                        {{ msg('{0} · Case #{1}', [alert.beat_name || 'Unknown beat', alert.id]) }}
                       </button>
                       <p class="text-label text-text-secondary">{{ msg(classes[alert.forest_class]) }} · {{ format.dateTime(date(alert.observed_at)) }}</p>
                       <div class="flex flex-wrap gap-1">
@@ -166,8 +166,8 @@
                       </div>
                       @if (member()?.id === alert.id) {
                         <div class="flex flex-wrap gap-2">
-                          <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/map', { incident: row.id, alert: alert.id })">{{ msg('Show alert #{0} on map', [alert.id]) }}</a>
-                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/monitor/alerts', { alert: alert.id })">{{ msg('Open alert #{0}', [alert.id]) }}</a>
+                          <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/map', { incident: row.id, alert: alert.id })">{{ msg('Show case #{0} on map', [alert.id]) }}</a>
+                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/monitor/alerts', { alert: alert.id })">{{ msg('Open case #{0}', [alert.id]) }}</a>
                         </div>
                       }
                     </li>

@@ -122,8 +122,8 @@
       </section>
     }
 
-    @if (forms() === null) {
-      <div class="grid gap-2" [attr.aria-label]=" msg('Loading forms') "><div hlmSkeleton class="h-20"></div><div hlmSkeleton class="h-20"></div></div>
+    @if (forms() === null && !error()) {
+      <fimra-state-region [state]="{ kind: 'loading', heading: 'Loading forms' }" />
     } @else {
       @for (group of byLevel(); track group.level) {
         <section class="grid gap-2" [attr.aria-labelledby]="'level-' + group.level">

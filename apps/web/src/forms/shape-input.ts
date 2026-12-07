@@ -59,7 +59,7 @@ const round = (n: number) => Math.round(n * 1e6) / 1e6;
         <button hlmBtn type="button" variant="outline" size="sm" [disabled]="locating()" (click)="addMine()">
           {{ kind() === 'point' ? msg('Use my position') : msg('Add my position') }}</button>
         @if (kind() === 'point' && alertPoint(); as point) {
-          <button hlmBtn type="button" variant="outline" size="sm" (click)="emit([point])">{{ msg('Use the alert position') }}</button>
+          <button hlmBtn type="button" variant="outline" size="sm" (click)="emit([point])">{{ msg('Use the case position') }}</button>
         }
         @if (positions().length) { <button hlmBtn type="button" variant="ghost" size="sm" (click)="emit([])">{{ msg('Clear') }}</button> }
       </div>

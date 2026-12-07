@@ -54,7 +54,7 @@ try {
 
   const screens = [
     ['map', '/monitor/map', 'नक्शा'],
-    ['alerts', '/monitor/alerts', 'अलर्ट'],
+    ['alerts', '/monitor/alerts', 'मामले'],
     ['incidents', '/monitor/incidents', 'घटनाएँ'],
     ['field-reports', '/reports/field', 'फ़ील्ड रिपोर्टें'],
     ['situation', '/reports/situation', 'स्थिति रिपोर्ट'],
@@ -95,7 +95,7 @@ try {
   await page.getByRole('button', { name: 'सहायता माँगें', exact: true }).click();
   const sendSupport = page.getByRole('button', { name: 'अनुरोध भेजें', exact: true });
   await expect(sendSupport).toBeVisible();
-  await page.getByLabel('अलर्ट पाने वाली इकाई', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('मामला पाने वाली इकाई', { exact: true }).selectOption({ index: 1 });
   await page.getByLabel('कारण', { exact: true }).fill('वन अग्निशमन दल की सहायता चाहिए।');
   const supportUrl = `${API}/api/v1/workspaces/${workspace}/alerts/${items[0].id}/support`;
   await page.route(supportUrl, route => route.request().method() === 'POST'
@@ -104,7 +104,7 @@ try {
       json: { error: 'This unit already leads the alert.' }
     }) : route.continue());
   await sendSupport.click();
-  await expect(page.getByRole('alert').filter({ hasText: 'इस अलर्ट की मुख्य ज़िम्मेदारी पहले से इसी इकाई के पास है।' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'इस मामले की मुख्य ज़िम्मेदारी पहले से इसी इकाई के पास है।' })).toBeVisible();
   await page.unroute(supportUrl);
   await sendSupport.click();
   await expect(page.getByRole('status').filter({ hasText: /से सहायता माँगी गई/ })).toBeVisible();

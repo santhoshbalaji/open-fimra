@@ -13,6 +13,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
 import { incidentOffset } from './detections';
+import { classes, type ForestClass } from './detection-classes';
 import { ShellNavigation } from './shell-navigation';
 import { WorkspaceService } from './workspace';
 import { StatusBadge } from './ui/status-badge';
@@ -284,8 +285,8 @@ export class SituationReportView {
     if (!report) return [];
     return [
       { label: translate('Detections'), value: Object.values(report.counts.detections).reduce((a, b) => a + b, 0) },
-      { label: translate('Alerts'), value: report.alerts.total }, { label: translate('Active alerts'), value: report.alerts.active },
-      { label: translate('Overdue alerts'), value: report.counts.overdue }, { label: translate('Incidents'), value: report.incidents.total },
+      { label: translate('Cases'), value: report.alerts.total }, { label: translate('Active cases'), value: report.alerts.active },
+      { label: translate('Overdue cases'), value: report.counts.overdue }, { label: translate('Incidents'), value: report.incidents.total },
       { label: translate('Forms missing'), value: report.fieldReports.missing }
     ];
   });
@@ -376,8 +377,9 @@ export class SituationReportView {
   }
 
   label(group: 'forestClasses' | 'queues', key: string): string {
+    if (group === 'forestClasses' && Object.hasOwn(classes, key)) return translate(classes[key as ForestClass]);
     if (group === 'queues' && key === 'triage') return translate('Needs a unit');
-    if (group === 'queues' && key === 'edge_review') return translate('Near a forest boundary');
+    if (group === 'queues' && key === 'edge_review') return translate('Near the tree cover boundary');
     return translate(this.report()?.labels[group][key] ?? key);
   }
 

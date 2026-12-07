@@ -81,7 +81,7 @@ export class IncidentMembership {
     } catch {
       if (this.url() === url) {
         this.impact.set(null);
-        this.message.set(translate('Could not complete the request. Check the incident and member alerts, then preview again.'));
+        this.message.set(translate('Could not complete the request. Check the incident and member cases, then preview again.'));
       }
     } finally {
       this.busy.set(false);

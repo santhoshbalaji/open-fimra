@@ -95,7 +95,7 @@
     <dl class="report-figures grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       @for (figure of figures(); track figure.label) {
         <div class="rounded-control bg-brand-soft p-3"><dt class="text-label text-muted-foreground">{{ msg(figure.label) }}</dt>
-          <dd class="text-title font-semibold telemetry">{{ number(figure.value) }}</dd></div>
+          <dd class="text-title font-semibold tabular-nums">{{ number(figure.value) }}</dd></div>
       }
     </dl>
 
@@ -126,10 +126,10 @@
           @for (key of classKeys; track key) {
             <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol(key, 0)" /></svg>{{ label('forestClasses', key) }}</li>
           }
-          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', 0)" /></svg>{{ msg('Active alert or incident (no slash)') }}</li>
-          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', 0)" [closed]="true" /></svg>{{ msg('Closed alert or incident (slash)') }}</li>
+          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', 0)" /></svg>{{ msg('Active case or incident (no slash)') }}</li>
+          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', 0)" [closed]="true" /></svg>{{ msg('Closed case or incident (slash)') }}</li>
           <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="incidentSymbol" /></svg>{{ msg('Incident') }}</li>
-          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><rect class="map-forest" x="-7" y="-4" width="14" height="8" /></svg>{{ msg('Forest') }}</li>
+          <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><rect class="map-forest" x="-7" y="-4" width="14" height="8" /></svg>{{ msg('Tree cover') }}</li>
         </ul>
         @if (mapAges().length) {
           <ul class="report-legend flex flex-wrap gap-x-4 gap-y-1 text-label" [attr.aria-label]=" msg('Observation age at the end of the period') ">
@@ -138,17 +138,17 @@
             }
           </ul>
         }
-        <p id="report-map-note" class="text-label text-muted-foreground">{{ msg('The map shows alerts and incidents in the period, unit boundaries and forest.') }}
-          @if (mapAges().length) { {{ msg('Alert age is measured at the end of the period.') }} }
-          @if (data.map.alertsShown < data.alerts.total) { {{ msg('It shows the latest {0} of {1} alerts.', [data.map.alertsShown, data.alerts.total]) }} }</p>
+        <p id="report-map-note" class="text-label text-muted-foreground">{{ msg('The map shows cases and incidents in the period, unit boundaries and tree cover.') }}
+          @if (mapAges().length) { {{ msg('Case age is measured at the end of the period.') }} }
+          @if (data.map.alertsShown < data.alerts.total) { {{ msg('It shows the latest {0} of {1} cases.', [data.map.alertsShown, data.alerts.total]) }} }</p>
         <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Markers shown on the map') "><table hlmTable>
           <caption class="caption-top text-start font-medium">{{ msg('Markers shown on the map') }}</caption>
           <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Marker') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Active') }}</th>
             <th hlmTh scope="col" class="text-end">{{ msg('Closed') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Total') }}</th></tr></thead>
           <tbody hlmTBody>@for (row of mapCounts(); track row.label) {
             <tr hlmTr><th hlmTh scope="row" class="whitespace-normal font-normal">{{ msg(row.label) }}</th>
-              <td hlmTd class="text-end telemetry">{{ number(row.active) }}</td><td hlmTd class="text-end telemetry">{{ number(row.closed) }}</td>
-              <td hlmTd class="text-end telemetry">{{ number(row.total) }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ number(row.active) }}</td><td hlmTd class="text-end tabular-nums">{{ number(row.closed) }}</td>
+              <td hlmTd class="text-end tabular-nums">{{ number(row.total) }}</td></tr>
           }</tbody>
         </table></div>
       } @else {
@@ -157,65 +157,68 @@
     </section>
 
     <section class="report-section grid gap-3" aria-labelledby="report-alerts-title">
-      <h2 id="report-alerts-title" class="report-heading">{{ msg('Detections and alerts') }}</h2>
+      <h2 id="report-alerts-title" class="report-heading">{{ msg('Detections and cases') }}</h2>
       <div class="grid gap-4 sm:grid-cols-2">
-        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Detections by forest class') "><table hlmTable><caption class="sr-only">{{ msg('Detections by forest class') }}</caption>
-          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Forest class') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Detections') }}</th></tr></thead>
+        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Detections by tree cover class') "><table hlmTable><caption class="sr-only">{{ msg('Detections by tree cover class') }}</caption>
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Tree cover class') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Detections') }}</th></tr></thead>
           <tbody hlmTBody>@for (key of classKeys; track key) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ label('forestClasses', key) }}</th>
-              <td hlmTd class="text-end telemetry">{{ number(data.counts.detections[key] || 0) }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ number(data.counts.detections[key] || 0) }}</td></tr>
           }</tbody></table></div>
-        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Alerts by queue') "><table hlmTable><caption class="sr-only">{{ msg('Alerts by queue') }}</caption>
-          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Queue') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Alerts') }}</th></tr></thead>
+        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Cases by queue') "><table hlmTable><caption class="sr-only">{{ msg('Cases by queue') }}</caption>
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Queue') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Cases') }}</th></tr></thead>
           <tbody hlmTBody>@for (key of queueKeys; track key) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ label('queues', key) }}</th>
-              <td hlmTd class="text-end telemetry">{{ number(data.counts.queues[key] || 0) }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ number(data.counts.queues[key] || 0) }}</td></tr>
           }</tbody></table></div>
       </div>
-      <p>{{ msg('{0} {1} in the period: {2} active and {3} closed. Waiting for a report: {4}. Past their time limit: {5}.', [number(data.alerts.total), data.alerts.total === 1 ? msg('alert') : msg('alerts'), number(data.alerts.active), number(data.alerts.closed), number(data.counts.pendingReports), data.counts.overdue]) }}</p>
-      <h3 class="font-semibold" id="report-steps-title">{{ msg('Alerts by current step') }}</h3>
+      <p>{{ msg('{0} {1} in the period: {2} active and {3} closed. Waiting for a report: {4}. Past their time limit: {5}.', [number(data.alerts.total), data.alerts.total === 1 ? msg('case') : msg('cases'), number(data.alerts.active), number(data.alerts.closed), number(data.counts.pendingReports), data.counts.overdue]) }}</p>
+      <h3 class="font-semibold" id="report-steps-title">{{ msg('Cases by current step') }}</h3>
       @if (data.steps.length) {
         <ul class="grid max-w-md gap-1" aria-labelledby="report-steps-title">@for (step of data.steps; track step.step) {
           <li class="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
             <fimra-status-badge class="mx-0!" [icon]="step.terminal ? 'complete' : 'step'" [label]="step.label" />
-            <span class="font-semibold telemetry">{{ number(step.count) }}</span></li>
+            <span class="font-semibold tabular-nums">{{ number(step.count) }}</span></li>
         }</ul>
-      } @else { <p class="text-muted-foreground">{{ msg('No alerts in this period.') }}</p> }
+      } @else { <p class="text-muted-foreground">{{ msg('No cases in this period.') }}</p> }
     </section>
 
     <section class="report-section grid gap-2" aria-labelledby="report-times-title">
       <h2 id="report-times-title" class="report-heading">{{ msg('Response times') }}</h2>
       <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Response times table') "><table hlmTable><caption class="sr-only">{{ msg('Median and 90th percentile time to first reach each step') }}</caption>
         <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Step') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Median') }}</th>
-          <th hlmTh scope="col" class="text-end">{{ msg('90th percentile') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Alerts that reached it') }}</th></tr></thead>
+          <th hlmTh scope="col" class="text-end">{{ msg('90th percentile') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Cases that reached it') }}</th></tr></thead>
         <tbody hlmTBody>@for (time of data.responseTimes; track time.step) {
-          <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ msg(time.label) }}@if (time.step === 'alerted') { {{ msg('(satellite observation to alert)') }} }</th>
+          <tr hlmTr><th hlmTh scope="row" class="font-normal">
+            @if (time.step === 'alerted') { {{ msg('Case opened') }} {{ msg('(satellite observation to case opening)') }} }
+            @else { {{ msg(time.label) }} }
+          </th>
             <td hlmTd class="text-end">{{ duration(time.median) }}</td><td hlmTd class="text-end">{{ duration(time.p90) }}</td>
-            <td hlmTd class="text-end telemetry">{{ number(time.count) }}</td></tr>
+            <td hlmTd class="text-end tabular-nums">{{ number(time.count) }}</td></tr>
         }</tbody></table></div>
     </section>
 
     <section class="report-section grid gap-2" aria-labelledby="report-incidents-title">
       <h2 id="report-incidents-title" class="report-heading">{{ msg('Incidents') }}</h2>
-      <p>{{ msg('{0} {1} with alerts in the period: {2} opened in the period, {3} active, {4} closed and {5} overdue.', [number(data.incidents.total), data.incidents.total === 1 ? msg('incident') : msg('incidents'), number(data.incidents.opened), number(data.incidents.active), number(data.incidents.closed), data.incidents.overdue]) }}</p>
+      <p>{{ msg('{0} {1} with cases in the period: {2} opened in the period, {3} active, {4} closed and {5} overdue.', [number(data.incidents.total), data.incidents.total === 1 ? msg('incident') : msg('incidents'), number(data.incidents.opened), number(data.incidents.active), number(data.incidents.closed), data.incidents.overdue]) }}</p>
       @if (data.incidents.items.length) {
-        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Incidents with alerts in the period') "><table hlmTable><caption class="sr-only">{{ msg('Incidents with alerts in the period') }}</caption>
+        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Incidents with cases in the period') "><table hlmTable><caption class="sr-only">{{ msg('Incidents with cases in the period') }}</caption>
           <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Incident') }}</th><th hlmTh scope="col">{{ msg('Place') }}</th><th hlmTh scope="col">{{ msg('Step') }}</th>
-            <th hlmTh scope="col">{{ msg('First seen') }}</th><th hlmTh scope="col">{{ msg('Last seen') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Alerts') }}</th></tr></thead>
+            <th hlmTh scope="col">{{ msg('First seen') }}</th><th hlmTh scope="col">{{ msg('Last seen') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Cases') }}</th></tr></thead>
           <tbody hlmTBody>@for (item of data.incidents.items; track item.id) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ item.id }}</th>
               <td hlmTd class="whitespace-normal">{{ item.places.join(', ') || msg('No unit') }}</td>
               <td hlmTd><fimra-status-badge class="mx-0!" [icon]="item.overdue ? 'overdue' : item.terminal ? 'complete' : 'step'"
                 [label]="msg(item.stepLabel) + (item.overdue ? msg(' (overdue)') : '')" /></td>
               <td hlmTd>{{ formatTime(item.firstObserved) }}</td><td hlmTd>{{ formatTime(item.lastObserved) }}</td>
-              <td hlmTd class="text-end telemetry">{{ number(item.alertCount) }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ number(item.alertCount) }}</td></tr>
           }</tbody></table></div>
       }
     </section>
 
     <section class="report-section grid gap-2" aria-labelledby="report-forms-title">
       <h2 id="report-forms-title" class="report-heading">{{ msg('Field reports') }}</h2>
-      <p>{{ msg('Forms submitted for the period\'s alerts: {0}. Approved: {1}. Returned: {2}. Awaiting review: {3}. Missing: {4}, on {5} {6}.', [number(data.fieldReports.submitted), number(data.fieldReports.approved), number(data.fieldReports.returned), number(data.fieldReports.awaitingReview), number(data.fieldReports.missing), number(data.fieldReports.alertsMissing), data.fieldReports.alertsMissing === 1 ? msg('alert') : msg('alerts')]) }}</p>
+      <p>{{ msg('Forms submitted for the period\'s cases: {0}. Approved: {1}. Returned: {2}. Awaiting review: {3}. Missing: {4}, on {5} {6}.', [number(data.fieldReports.submitted), number(data.fieldReports.approved), number(data.fieldReports.returned), number(data.fieldReports.awaitingReview), number(data.fieldReports.missing), number(data.fieldReports.alertsMissing), data.fieldReports.alertsMissing === 1 ? msg('case') : msg('cases')]) }}</p>
       @if (data.fieldReports.forms.length) {
         <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Field reports by form') "><table hlmTable><caption class="sr-only">{{ msg('Field reports by form') }}</caption>
           <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Form') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Submitted') }}</th>
@@ -223,39 +226,39 @@
             <th hlmTh scope="col" class="text-end">{{ msg('Awaiting review') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Missing') }}</th></tr></thead>
           <tbody hlmTBody>@for (form of data.fieldReports.forms; track form.form) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ msg(form.title) }}</th>
-              <td hlmTd class="text-end telemetry">{{ form.submitted }}</td><td hlmTd class="text-end telemetry">{{ form.approved }}</td>
-              <td hlmTd class="text-end telemetry">{{ form.returned }}</td><td hlmTd class="text-end telemetry">{{ form.awaitingReview }}</td>
-              <td hlmTd class="text-end telemetry">{{ form.missing }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ form.submitted }}</td><td hlmTd class="text-end tabular-nums">{{ form.approved }}</td>
+              <td hlmTd class="text-end tabular-nums">{{ form.returned }}</td><td hlmTd class="text-end tabular-nums">{{ form.awaitingReview }}</td>
+              <td hlmTd class="text-end tabular-nums">{{ form.missing }}</td></tr>
           }</tbody></table></div>
-      } @else { <p class="text-muted-foreground">{{ msg('No forms are assigned to the period\'s alerts.') }}</p> }
+      } @else { <p class="text-muted-foreground">{{ msg('No forms are assigned to the period\'s cases.') }}</p> }
     </section>
 
     <section class="report-section grid gap-2" aria-labelledby="report-overdue-title">
-      <h2 id="report-overdue-title" class="report-heading">{{ msg('Alerts past their time limit') }}</h2>
+      <h2 id="report-overdue-title" class="report-heading">{{ msg('Cases past their time limit') }}</h2>
       @if (data.overdueAlerts.length) {
-        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Overdue alerts table') "><table hlmTable><caption class="sr-only">{{ msg('Alerts past their time limit') }}</caption>
-          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Alert') }}</th><th hlmTh scope="col">{{ data.placeLevels.join(' › ') || msg('Place') }}</th>
+        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Overdue cases table') "><table hlmTable><caption class="sr-only">{{ msg('Cases past their time limit') }}</caption>
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ msg('Case') }}</th><th hlmTh scope="col">{{ data.placeLevels.join(' › ') || msg('Place') }}</th>
             <th hlmTh scope="col">{{ msg('Step') }}</th><th hlmTh scope="col">{{ msg('Entered step') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Overdue by') }}</th></tr></thead>
           <tbody hlmTBody>@for (alert of data.overdueAlerts; track alert.id) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ alert.id }}</th><td hlmTd class="whitespace-normal">{{ alert.place || msg('No unit') }}</td>
               <td hlmTd>{{ alert.stepLabel }}</td><td hlmTd>{{ formatTime(alert.enteredAt) }}</td>
               <td hlmTd class="text-end">{{ duration(alert.overdueSeconds) }}</td></tr>
           }</tbody></table></div>
-      } @else { <p class="text-muted-foreground">{{ msg('No alerts are past their time limit.') }}</p> }
+      } @else { <p class="text-muted-foreground">{{ msg('No cases are past their time limit.') }}</p> }
     </section>
 
     @if (data.units.length) {
       <section class="report-section grid gap-2" aria-labelledby="report-units-title">
         <h2 id="report-units-title" class="report-heading">{{ msg('By {0}', [(data.unitLevel || 'unit').toLowerCase()]) }}</h2>
-        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Alerts by unit') "><table hlmTable><caption class="sr-only">{{ msg('Alerts by {0}', [(data.unitLevel || 'unit').toLowerCase()]) }}</caption>
-          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ data.unitLevel || msg('Unit') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Alerts') }}</th>
+        <div hlmTableContainer tabindex="0" role="region" [attr.aria-label]=" msg('Cases by unit') "><table hlmTable><caption class="sr-only">{{ msg('Cases by {0}', [(data.unitLevel || 'unit').toLowerCase()]) }}</caption>
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">{{ data.unitLevel || msg('Unit') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Cases') }}</th>
             <th hlmTh scope="col" class="text-end">{{ msg('Active') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Overdue') }}</th>
             <th hlmTh scope="col" class="text-end">{{ msg('Waiting for a report') }}</th><th hlmTh scope="col" class="text-end">{{ msg('Forms missing') }}</th></tr></thead>
           <tbody hlmTBody>@for (unit of data.units; track unit.path) {
             <tr hlmTr><th hlmTh scope="row" class="font-normal">{{ unit.name }}</th>
-              <td hlmTd class="text-end telemetry">{{ number(unit.alerts) }}</td><td hlmTd class="text-end telemetry">{{ unit.active }}</td>
-              <td hlmTd class="text-end telemetry">{{ number(unit.overdue) }}</td><td hlmTd class="text-end telemetry">{{ unit.pendingReports }}</td>
-              <td hlmTd class="text-end telemetry">{{ unit.formsMissing }}</td></tr>
+              <td hlmTd class="text-end tabular-nums">{{ number(unit.alerts) }}</td><td hlmTd class="text-end tabular-nums">{{ unit.active }}</td>
+              <td hlmTd class="text-end tabular-nums">{{ number(unit.overdue) }}</td><td hlmTd class="text-end tabular-nums">{{ unit.pendingReports }}</td>
+              <td hlmTd class="text-end tabular-nums">{{ unit.formsMissing }}</td></tr>
           }</tbody></table></div>
       </section>
     }

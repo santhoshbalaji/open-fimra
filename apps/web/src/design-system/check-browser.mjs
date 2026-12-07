@@ -26,13 +26,13 @@ try {
       await page.getByRole('heading', { name: 'Design system', exact: true }).waitFor();
       await page.waitForFunction(mode => document.documentElement.dataset.theme === mode, theme);
       await page.evaluate(() => document.fonts.ready);
-      const specimen = page.locator('.telemetry').filter({ hasText: '27.4 MW' });
+      const specimen = page.locator('.telemetry').filter({ hasText: '20.316° N' });
       const telemetry = await specimen.evaluate(async node => {
         const { fontFamily, fontVariantNumeric } = getComputedStyle(node);
-        const [font] = await document.fonts.load('14px "IBM Plex Mono"');
+        const [font] = await document.fonts.load('14px "FIMRA Mono"');
         return { fontFamily, fontVariantNumeric, loaded: font?.status === 'loaded' };
       });
-      assert.match(telemetry.fontFamily, /IBM Plex Mono/);
+      assert.match(telemetry.fontFamily, /FIMRA Mono/);
       assert.match(telemetry.fontVariantNumeric, /tabular-nums/);
       assert.ok(telemetry.loaded, 'The guide loads its bundled telemetry font.');
       await page.addScriptTag({ content: axe.source });
@@ -93,7 +93,7 @@ try {
       if (phone) {
         const touch = await page.context().newCDPSession(page);
         await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-        for (const name of ['Refresh alerts', 'Filters', 'Show all activity']) {
+        for (const name of ['Refresh cases', 'Filters', 'Show all activity']) {
           const button = workspaceButton(name);
           const height = await button.evaluate(node => node.getBoundingClientRect().height);
           assert.ok(height >= 44, `${name} has a 44 px touch target (measured ${height} px).`);
@@ -126,8 +126,10 @@ try {
       const pick = alerts.getByRole('checkbox', { name: /Select Cedar ridge/ });
       await pick.press('Space');
       assert.equal(await pick.isChecked(), true);
-      await workspaceButton('Next').press('Enter');
-      await comfortable.getByText(/Showing data from .*IST, refreshing/).waitFor();
+      await Promise.all([
+        comfortable.getByText(/Showing data from .*IST, refreshing/).waitFor(),
+        workspaceButton('Next').press('Enter')
+      ]);
       assert.ok(await row('A-601').isVisible(), 'Prior rows stay visible during refresh.');
       await row('A-603').waitFor();
       await workspaceButton('Next').press('Enter');
@@ -170,17 +172,17 @@ try {
       await comfortable.getByText('Field note added', { exact: true }).waitFor({ state: 'hidden' });
 
       await button('Open dialog').press('Enter');
-      await focused(heading('Close this alert?'));
+      await focused(heading('Close this case?'));
       await scan('dialog');
       await save('dialog');
       await page.keyboard.press('Escape');
       await focused(button('Open dialog'));
 
-      const confirm = page.getByRole('alertdialog', { name: 'Close the demo alert?' });
+      const confirm = page.getByRole('alertdialog', { name: 'Close the demo case?' });
       await button('Open confirmation').press('Enter');
       await focused(confirm.getByRole('button', { name: 'Cancel' }));
       await page.keyboard.press('Shift+Tab');
-      await focused(confirm.getByRole('button', { name: 'Close alert' }));
+      await focused(confirm.getByRole('button', { name: 'Close case' }));
       await page.keyboard.press('Tab');
       await focused(confirm.getByRole('button', { name: 'Cancel' }));
       await scan('confirmation');
@@ -188,14 +190,14 @@ try {
       await page.keyboard.press('Escape');
       await focused(button('Open confirmation'));
       await button('Open confirmation').press('Enter');
-      await confirm.getByRole('button', { name: 'Close alert' }).press('Enter');
-      await focused(page.getByText('Alert closed', { exact: true }));
+      await confirm.getByRole('button', { name: 'Close case' }).press('Enter');
+      await focused(page.getByText('Case closed', { exact: true }));
 
       await button('Open sheet').press('Enter');
-      await focused(heading('Alert details'));
+      await focused(heading('Case details'));
       await scan('sheet');
       await save('sheet');
-      await page.getByRole('dialog', { name: 'Alert details' }).getByRole('button', { name: 'Close' }).press('Enter');
+      await page.getByRole('dialog', { name: 'Case details' }).getByRole('button', { name: 'Close' }).press('Enter');
       await focused(button('Open sheet'));
 
       const panelType = viewport.width < 768 ? 'dialog' : 'region';
@@ -219,7 +221,7 @@ try {
 
       await button('Retry').press('Enter');
       await page.getByRole('status').filter({ hasText: 'Alert list loaded' }).waitFor();
-      await page.getByText('Alert list loaded. Demo range · 1 alert', { exact: true }).waitFor();
+      await page.getByText('Case list loaded. Demo range · 1 case', { exact: true }).waitFor();
       await button('Show toast').press('Enter');
       await page.getByText('Field note saved', { exact: true }).waitFor();
       assert.deepEqual(errors, []);

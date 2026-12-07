@@ -10,7 +10,7 @@
           @if (record.id === selected()) {
             <h2 class="text-lg font-semibold">{{ kindName(record.kind) }}</h2>
             @if (record.incidentId) {
-              <a [routerLink]="navigation.href('/monitor/incidents', { incident: record.incidentId })">{{ msg('Incident #{0}', [record.incidentId]) }}</a>
+              <a class="text-action-link" [routerLink]="navigation.href('/monitor/incidents', { incident: record.incidentId })">{{ msg('Incident #{0}', [record.incidentId]) }}</a>
             }
             @if (record.summary) {
               <h3 class="mt-4 font-medium">{{ msg('Approved summary') }}</h3>
@@ -23,17 +23,17 @@
                 <div><dt>{{ msg('Status') }}</dt><dd>{{ msg(record.completed ? 'Completed' : record.completionPending ? 'Completion awaiting review' : 'Open') }}</dd></div>
               </dl>
               @if (record.alerts?.length) {
-                <h3 class="font-medium">{{ msg('Linked alerts') }}</h3>
+                <h3 class="font-medium">{{ msg('Linked cases') }}</h3>
                 <ul class="mb-3">
                   @for (id of record.alerts; track id) {
-                    <li><a [routerLink]="navigation.href('/monitor/alerts', { alert: id })">{{ msg('Alert #{0}', [id]) }}</a></li>
+                    <li><a class="text-action-link" [routerLink]="navigation.href('/monitor/alerts', { alert: id })">{{ msg('Case #{0}', [id]) }}</a></li>
                   }
                 </ul>
               }
               @if (record.canLink) {
                 <form class="mb-4 flex flex-wrap items-end gap-2" (submit)="$event.preventDefault(); linkAlert(alert)">
-                  <label class="grid gap-1">{{ msg('Alert ID') }}<input #alert hlmInput required inputmode="numeric" pattern="[1-9][0-9]*" /></label>
-                  <button hlmBtn type="submit" variant="outline" [disabled]="busy()">{{ msg('Link alert') }}</button>
+                  <label class="grid gap-1">{{ msg('Case ID') }}<input #alert hlmInput required inputmode="numeric" pattern="[1-9][0-9]*" /></label>
+                  <button hlmBtn type="submit" variant="outline" [disabled]="busy()">{{ msg('Link case') }}</button>
                 </form>
               }
               @if (!record.completed && !record.completionPending && !editing()) {
@@ -141,7 +141,7 @@
           <ul class="record-list">
             @for (record of list.items; track record.id) {
               <li class="rounded-md border border-divider p-3">
-                <a class="font-semibold" [routerLink]="listURL(record.id)">{{ kindName(record.kind) }}</a>
+                <a class="text-action-link font-semibold" [routerLink]="listURL(record.id)">{{ kindName(record.kind) }}</a>
                 @if (record.summary) { <p class="wrap-anywhere">{{ record.summary }}</p> }
                 @if (!record.summaryOnly) { <p>{{ record.unitPath }} · {{ record.owner }} · {{ msg(record.completed ? 'Completed' : 'Open') }}</p> }
                 @if (record.incidentId) { <p>{{ msg('Incident #{0}', [record.incidentId]) }}</p> }

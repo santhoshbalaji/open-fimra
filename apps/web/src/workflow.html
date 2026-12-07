@@ -6,14 +6,14 @@
         @for (action of steps(); track action.step; let first = $first) {
           <button #stepButton hlmBtn type="button" [variant]="first ? 'primary' : 'outline'"
             [attr.aria-expanded]="move()?.step === action.step" [disabled]="busy() || loading() || loadError()"
-            (click)="choose(action, stepButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge alert') : msg(action.label) }}</button>
+            (click)="choose(action, stepButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge case') : msg(action.label) }}</button>
         }
         @if (outcomes().length) {
           <button #closeButton hlmBtn type="button" variant="outline" [hlmDropdownMenuTrigger]="menu"
             [disabled]="busy() || loading() || loadError()">{{ msg('Close {0}…', [subject()]) }}</button>
           <ng-template #menu><hlm-dropdown-menu>
             @for (action of outcomes(); track action.step) {
-              <button hlmDropdownMenuItem (triggered)="choose(action, closeButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge alert') : msg(action.label) }}</button>
+              <button hlmDropdownMenuItem (triggered)="choose(action, closeButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge case') : msg(action.label) }}</button>
             }
           </hlm-dropdown-menu></ng-template>
         }
@@ -32,7 +32,7 @@
         <div [hidden]="!!pendingReport()">
           @if (subject() === 'incident') {
             <div class="mb-3 grid gap-2">
-              <h4 class="font-semibold">{{ msg('Effect on member alerts') }}</h4>
+              <h4 class="font-semibold">{{ msg('Effect on member cases') }}</h4>
               <fimra-live-status [message]="previewNotice()" />
               @if (preview(); as impact) {
                 @if (impact === 'error') {
@@ -42,7 +42,7 @@
                   <ul role="list" class="grid gap-2">
                     @for (alert of impact.alerts; track alert.alertId) {
                       <li class="border-s-2 border-divider ps-2 wrap-anywhere">
-                        <strong>{{ msg('Alert #{0}', [alert.alertId]) }}</strong>
+                        <strong>{{ msg('Case #{0}', [alert.alertId]) }}</strong>
                         @if (alert.reason === 'transition_allowed') {
                           <p>{{ msg('Will move from {0} to {1}.', [msg(alert.fromLabel), msg(action.label)]) }}</p>
                         } @else {
@@ -101,19 +101,19 @@
   <div #resultTarget tabindex="-1" class="rounded-control focus-visible:outline-2 focus-visible:outline-ring">
     <fimra-live-status [message]="result()" />
     @if (receipt(); as impact) {
-      <h4 class="mt-2 font-semibold">{{ msg('Member alert results') }}</h4>
-      <p>{{ impact.alertsMoved }} {{ impact.alertsMoved === 1 ? msg('alert moved') : msg('alerts moved') }}.</p>
+      <h4 class="mt-2 font-semibold">{{ msg('Member case results') }}</h4>
+      <p>{{ impact.alertsMoved }} {{ impact.alertsMoved === 1 ? msg('case moved') : msg('cases moved') }}.</p>
       <ul role="list" class="mt-2 grid gap-2">
         @for (alert of impact.alerts; track alert.alertId) {
           <li class="border-s-2 border-divider ps-2 wrap-anywhere">
             @if (alert.reason === 'transition_allowed') {
-              <strong>{{ msg('Alert #{0}', [alert.alertId]) }}</strong>
+              <strong>{{ msg('Case #{0}', [alert.alertId]) }}</strong>
               <p>{{ msg('Moved from {0} with the incident.', [msg(alert.fromLabel)]) }}</p>
             } @else {
               @if (alertLink(); as link) {
-                <a class="font-semibold text-action underline" [routerLink]="link(alert.alertId)">{{ msg('Open alert #{0}', [alert.alertId]) }}</a>
+                <a class="text-action-link font-semibold" [routerLink]="link(alert.alertId)">{{ msg('Open case #{0}', [alert.alertId]) }}</a>
               } @else {
-                <strong>{{ msg('Alert #{0}', [alert.alertId]) }}</strong>
+                <strong>{{ msg('Case #{0}', [alert.alertId]) }}</strong>
               }
               <p>{{ msg('Stayed at {0}. {1}', [msg(alert.fromLabel), msg(unchangedReasons[alert.reason])]) }}</p>
             }

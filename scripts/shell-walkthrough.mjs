@@ -9,7 +9,7 @@ const desktop = { width: 1536, height: 864 };
 const laptop = { width: 1366, height: 768 };
 const phone = { width: 390, height: 844 };
 const common = [
-  'Map', 'Alerts', 'Incidents', 'Field reports', 'Referrals and preparedness', 'Daily situation return',
+  'Map', 'Cases', 'Incidents', 'Field reports', 'Referrals and preparedness', 'Daily situation return',
   'Situation report', 'Dashboard', 'GIS link', 'Field phones'
 ];
 const expect = playwrightExpect.configure({ timeout: 25_000 });
@@ -133,7 +133,7 @@ async function checkToggle(page, nav) {
   await expect(map).toHaveAttribute('aria-current', 'page');
   await page.evaluate(() => localStorage.removeItem('fimra.sidebar'));
   await page.reload();
-  await nav.getByRole('link', { name: 'Alerts', exact: true }).press('Enter');
+  await nav.getByRole('link', { name: 'Cases', exact: true }).press('Enter');
   const firstAlert = page.locator('.alert-panel .row-open').first();
   await expect(firstAlert).toBeVisible();
   assert.ok((await firstAlert.boundingBox()).y < 400, 'The first alert row starts above y=400 at 1366 × 768');
@@ -293,11 +293,11 @@ try {
   const nav = page.getByRole('navigation', { name: 'Destinations' });
   await expect(page.locator('.desktop-destinations')).toHaveCount(0);
   await checkToggle(page, nav);
-  const alerts = nav.getByRole('link', { name: 'Alerts', exact: true });
+  const alerts = nav.getByRole('link', { name: 'Cases', exact: true });
   await alerts.press('Enter');
-  await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeFocused();
-  await expect(page).toHaveTitle('Alerts · Open FIMRA');
-  await expect(page.getByText('Alerts page opened.', { exact: true })).toHaveAttribute('role', 'status');
+  await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
+  await expect(page).toHaveTitle('Cases · Open FIMRA');
+  await expect(page.getByText('Cases page opened.', { exact: true })).toHaveAttribute('role', 'status');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Map', level: 1 })).toBeFocused();
   for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
@@ -326,7 +326,7 @@ try {
   }
 
   console.log('Checking map detection history');
-  const detailHeading = page.getByRole('heading', { level: 2, name: /^(Alert|Detection) #\d+$/ });
+  const detailHeading = page.getByRole('heading', { level: 2, name: /^(Case|Detection) #\d+$/ });
   await page.setViewportSize(desktop);
   await expect(page.locator('#detection-picker')).toBeEnabled();
   await page.locator('#detection-picker').press('Space');
@@ -348,8 +348,8 @@ try {
   console.log('Checking alert list history');
   await page.setViewportSize({ width: 390, height: 300 });
   const drawer = await openDrawer(page);
-  await drawer.getByRole('link', { name: 'Alerts', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeFocused();
+  await drawer.getByRole('link', { name: 'Cases', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   const filters = page.getByRole('dialog', { name: 'Filters' });
   await filters.getByRole('combobox', { name: 'Period' }).selectOption('custom');
@@ -385,7 +385,7 @@ try {
   const offset = await list.evaluate(element => element.scrollTop);
   assert.ok(offset > 0, 'The list must scroll to exercise position restoration.');
   const selection = (await row.innerText()).trim();
-  assert.match(selection, /^.+ · Alert #\d+$/);
+  assert.match(selection, /^.+ · Case #\d+$/);
   await row.click();
   await expect(page).toHaveURL(/alert=/);
   await expect(detailHeading).toBeFocused();

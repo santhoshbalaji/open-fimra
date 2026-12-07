@@ -22,6 +22,14 @@ td, dd { font-variant-numeric: var(--type-numeric); }
 .cell-number { text-align: end; }
 .sort { overflow-wrap: break-word; white-space: normal; text-align: start; justify-content: start; height: auto; }
 .selected { background: var(--table-row-selected); }
+tbody tr:is(:hover, :focus-within):has(a, button) { background: var(--table-row-selected); }
+:is(th, td):has(> a:only-child) { padding: 0; }
+:is(th, td) > a:only-child {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target-web);
+  padding-inline: var(--space-8);
+}
 summary, .choices label, .pick {
   box-sizing: border-box;
   min-block-size: var(--target-web);
@@ -47,9 +55,12 @@ summary:focus-visible, .table-scroll:focus-visible, input:focus-visible {
   display: grid;
   gap: calc(var(--spacing) * 2);
   padding: calc(var(--spacing) * 3);
-  border-block-start: var(--rule) solid var(--table-row-divider);
+  background: var(--role-surface);
+  border: var(--rule) solid var(--table-row-divider);
+  border-radius: var(--role-radius-card);
   overflow-wrap: anywhere;
 }
+.result-card.selected { background: var(--table-row-selected); }
 .result-card dl > div {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

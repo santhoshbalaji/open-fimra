@@ -48,7 +48,7 @@ interface Draft { form: AssignedForm; initial: Record<string, unknown>; provisio
           </ul>
         }
         @if (submissions().length) {
-          <ul class="report-list" [attr.aria-label]=" msg('Reports sent for this alert') ">
+          <ul class="report-list" [attr.aria-label]=" msg('Reports sent for this case') ">
             @for (s of submissions(); track s.id) {
               <li>
                 <button #report hlmBtn variant="link" size="sm" (click)="selected.set(s.id); review.show(report)">{{ msg('{0}, version {1}', [titleOf(s), s.version]) }}</button>

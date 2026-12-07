@@ -35,12 +35,12 @@ try {
 
     const dashboard = page.locator('fimra-dashboard');
     const heading = page.getByRole('heading', { level: 1, name: 'Dashboard', exact: true });
-    const active = dashboard.getByRole('link', { name: 'Active alerts', exact: true });
+    const active = dashboard.getByRole('link', { name: 'Active cases', exact: true });
     const chart = dashboard.locator('fimra-class-chart');
     const tables = dashboard.locator('table');
     const total = tables.locator('tfoot td').first();
     await expect(active).toBeVisible();
-    await expect(dashboard.locator('fimra-page-header')).toContainText(/\(Circle\) · Inside forest · Last 6 days/);
+    await expect(dashboard.locator('fimra-page-header')).toContainText(/\(Circle\) · Inside tree cover · Last 6 days/);
     await expect(dashboard.locator('fimra-page-header time')).toContainText('IST');
     await expect(dashboard.locator('fimra-stat-tile time')).toHaveCount(0);
     for (const theme of ['light', 'dark']) {
@@ -65,7 +65,7 @@ try {
       }
 
       await page.goto(WEB + emptyPath);
-      await expect(dashboard.getByText('Zero detections recorded in this window')).toBeVisible();
+      await expect(dashboard.getByText('No detections in this period. Try a different period or unit.')).toBeVisible();
       await expect(total).toHaveText('0');
       await expect(chart).toHaveCount(0);
       await check(page, 'empty-' + size + '-' + theme);
@@ -109,7 +109,7 @@ try {
       const expected = Number((await dashboard.locator('#' + countID).innerText()).replaceAll(',', ''));
       const target = new URL(await link.getAttribute('href'), WEB);
       const fieldReports = label.trim() === 'Awaiting review';
-      const overdue = label.trim() === 'Overdue alerts';
+      const overdue = label.trim() === 'Overdue cases';
       assert.equal(target.pathname, fieldReports ? '/reports/field' : '/monitor/alerts');
       for (const [key, value] of Object.entries({ workspace: 'demo', hours: '144', class: 'inside', unitPath: 'ds.c1' })) {
         assert.equal(target.searchParams.get(key), overdue && key !== 'workspace' ? null : value, label);
@@ -146,7 +146,7 @@ try {
         ? Object.values(records.counts).reduce((sum, count) => sum + count, 0) : (records.counts[queue] ?? 0);
       assert.equal(total, expected, label);
       if (records.items.length) {
-        const list = fieldReports ? page.locator('fimra-submissions') : page.getByRole('complementary', { name: 'Alert queue' });
+        const list = fieldReports ? page.locator('fimra-submissions') : page.getByRole('complementary', { name: 'Case queue' });
         await expect(list.locator('fimra-data-table tbody tr, fimra-data-table .result-card')).toHaveCount(records.items.length);
       }
       if (overdue) {
@@ -154,7 +154,7 @@ try {
         assert.deepEqual(deadlines, [...deadlines].sort((a, b) => a - b));
         await page.getByRole('button', { name: 'Export', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
-        await expect(dialog.getByText('Overdue alerts', { exact: true })).toBeVisible();
+        await expect(dialog.getByText('Overdue cases', { exact: true })).toBeVisible();
         await expect(dialog.getByText('Any observation date', { exact: true })).toBeVisible();
         await expect(dialog.getByRole('status')).toHaveText(expected.toLocaleString('en-IN'));
         await expect(dialog.getByRole('button', { name: 'Prepare export as Excel workbook' })).toBeEnabled();
@@ -165,7 +165,7 @@ try {
           await expect(page.getByRole('list', { name: 'Active filters' })
             .getByRole('button', { name: 'Remove filter Awaiting review' })).toBeVisible();
         } else {
-          await expect(page.getByRole('complementary', { name: 'Alert queue' })
+          await expect(page.getByRole('complementary', { name: 'Case queue' })
             .getByText('Waiting for a report', { exact: true })).toBeVisible();
         }
         for (const theme of ['light', 'dark']) {

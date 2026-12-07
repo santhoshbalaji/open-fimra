@@ -6,7 +6,8 @@
     "dev": "ng serve",
     "build": "ng build --stats-json && node scripts/check-initial-size.mjs",
     "test": "ng test --watch=false",
-    "lint": "node scripts/theme.mjs --check && node --test scripts/theme.test.mjs && node scripts/lint-colors.mjs && eslint src"
+    "typecheck": "tsc --noEmit --rootDir ../.. -p tsconfig.app.json && tsc --noEmit --rootDir ../.. -p tsconfig.spec.json",
+    "lint": "node scripts/theme.mjs --check && node --test scripts/theme.test.mjs && node scripts/lint-colors.mjs && node scripts/check-design-system.mjs && eslint src"
   },
   "dependencies": {
     "@angular/cdk": "22.3.0",

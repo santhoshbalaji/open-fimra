@@ -1,5 +1,9 @@
 <a class="shell-button skip-link" href="#task" (click)="skipToContent($event)">{{ msg('Skip to content') }}</a>
 <fimra-live-status class="sr-only" [message]="routeAnnouncement()" />
+<aside class="independence-strip" [attr.aria-label]="msg('Public safety notice')">
+  <p>{{ msg('Independent satellite monitor. Not an official government service.') }}</p>
+  <span>{{ msg('Emergency') }} <a href="tel:112">112</a></span>
+</aside>
 @if (demo) {
   <div class="demo-notice">
     <p>Shared demo with made-up data. Use only made-up details: anyone signed in with the same role can see and change what you enter. Demo data resets every night.</p>
@@ -22,7 +26,12 @@
           }
         }
       }
-      <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA">
+      @if (sidebar.drawer()) {
+        <img class="compact-logo" [src]="appearance.theme() === 'dark' ? 'logo/mark-small-dark.svg' : 'logo/mark-small.svg'"
+             width="24" height="24" alt="Open FIMRA">
+      } @else {
+        <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
+      }
       <div class="workspace">
         <p class="workspace-name" [title]="current.name">{{ current.name }}</p>
         <p class="workspace-scope" [title]="scope()">{{ scope() || msg('Assigned units') }}</p>
@@ -115,7 +124,8 @@
       @if (workspace.current()) {
         @if (destination) {
           <fimra-page-header class="shell-page-header" [class.monitor-header]="showFilters()"
-                             [title]="msg(destination.name)" [scope]="showFilters() ? '' : scope() || 'Assigned units'">
+                             [title]="msg(destination.name)" [breadcrumbs]="breadcrumbs()"
+                             [scope]="showFilters() ? '' : scope() || msg('Assigned units')">
             @if (headerSlots()?.pageFreshness?.(); as freshness) {
               <ng-container pageFreshness [ngTemplateOutlet]="freshness" />
             }
@@ -144,39 +154,41 @@
     <fimra-shell-palette [open]="paletteOpen()" (closed)="closePalette()" (reselected)="focusPage()" />
   }
 } @else {
-  <main id="task" tabindex="-1" class="welcome">
-    <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA">
-    @if (auth.error()) {
-      <h1>{{ msg('Sign-in unavailable') }}</h1>
-      <p>{{ msg(auth.error() || '') }}</p>
-      <button class="shell-button" (click)="auth.signIn()">{{ msg('Retry sign-in') }}</button>
-    } @else if (auth.opening()) {
-      <h1>{{ msg('Opening sign-in') }}</h1>
-      <fimra-live-status class="sr-only" [message]=" msg('Opening sign-in') " />
-      <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
-    } @else if (auth.signedOut()) {
-      <h1>{{ msg('You signed out') }}</h1>
-      <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
-    } @else {
-      <h1>{{ msg('Sign in to Open FIMRA') }}</h1>
-      @if (!demo) {
-        <p>{{ msg('Use your department account to open your workspace.') }}</p>
+  <main id="task" tabindex="-1" class="welcome sign-in">
+    <section class="sign-in-panel" aria-labelledby="sign-in-title">
+      <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
+      @if (auth.error()) {
+        <h1 id="sign-in-title">{{ msg('Sign-in unavailable') }}</h1>
+        <p>{{ msg(auth.error() || '') }}</p>
+        <button class="shell-button" (click)="auth.signIn()">{{ msg('Retry sign-in') }}</button>
+      } @else if (auth.opening()) {
+        <h1 id="sign-in-title">{{ msg('Opening sign-in') }}</h1>
+        <fimra-live-status class="sr-only" [message]=" msg('Opening sign-in') " />
+        <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
+      } @else if (auth.signedOut()) {
+        <h1 id="sign-in-title">{{ msg('You signed out') }}</h1>
+        <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
+      } @else {
+        <h1 id="sign-in-title">{{ msg('Sign in to Open FIMRA') }}</h1>
+        @if (!demo) {
+          <p>{{ msg('Use your department account to open your workspace.') }}</p>
+        }
+        <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
       }
-      <button class="shell-button" (click)="auth.signIn()">{{ msg('Sign in') }}</button>
-    }
-    @if (demo && !auth.opening()) {
-      <section class="demo-accounts" aria-labelledby="demo-accounts-heading">
-        <h2 id="demo-accounts-heading">Public demo accounts</h2>
-        <p>Use the password <code>demo</code> for any account. Enter made-up details only.</p>
-        <dl>
-          <dt>State administrator</dt><dd><code>state.admin</code></dd>
-          <dt>Division officer</dt><dd><code>division.officer</code></dd>
-          <dt>Field staff</dt><dd><code>beat.guard</code></dd>
-          <dt>Community caller</dt><dd><code>community.caller</code></dd>
-          <dt>District liaison</dt><dd><code>district.liaison</code></dd>
-        </dl>
-      </section>
-    }
+      @if (demo && !auth.opening()) {
+        <section class="demo-accounts" aria-labelledby="demo-accounts-heading">
+          <h2 id="demo-accounts-heading">Public demo accounts</h2>
+          <p>Use the password <code>demo</code> for any account. Enter made-up details only.</p>
+          <dl>
+            <dt>State administrator</dt><dd><code>state.admin</code></dd>
+            <dt>Division officer</dt><dd><code>division.officer</code></dd>
+            <dt>Field staff</dt><dd><code>beat.guard</code></dd>
+            <dt>Community caller</dt><dd><code>community.caller</code></dd>
+            <dt>District liaison</dt><dd><code>district.liaison</code></dd>
+          </dl>
+        </section>
+      }
+    </section>
   </main>
 }
 

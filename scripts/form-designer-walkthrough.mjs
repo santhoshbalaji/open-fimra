@@ -263,7 +263,7 @@ try {
   const timeline = page.locator('fimra-submission-view fimra-timeline');
   const reportUrl = page.url();
   await page.locator('fimra-submission-view .report-alert-link').click();
-  await page.getByRole('heading', { level: 2, name: /^Alert #/ }).waitFor();
+  await page.getByRole('heading', { level: 2, name: /^Case #/ }).waitFor();
   await page.goBack();
   check(page.url() === reportUrl, 'Back must restore the selected report');
   await checkFocus(reportHeading, 'Back must focus the report heading');
