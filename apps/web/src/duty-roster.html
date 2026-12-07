@@ -1,4 +1,4 @@
-<div class="grid gap-4">
+<div class="grid gap-4 px-(--page-gutter) pb-12">
   @if (readError()) {
     <p role="alert">{{ msg(readError()) }}</p>
     <button class="justify-self-start" type="button" hlmBtn variant="outline" (click)="retry()">{{ msg('Try again') }}</button>

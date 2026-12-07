@@ -1861,5 +1861,6 @@
   "{0} of {1} published": "{1} में से {0} प्रकाशित",
   "Server setting": "सर्वर सेटिंग",
   "Reopen setup to change these settings.": "इन सेटिंग को बदलने के लिए सेटअप फिर से खोलें।",
-  "Could not load setup.": "सेटअप लोड नहीं हो सका।"
+  "Could not load setup.": "सेटअप लोड नहीं हो सका।",
+  "Skipped steps": "छोड़े गए चरण"
 }
