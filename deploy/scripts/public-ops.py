@@ -216,7 +216,10 @@ def health(args):
             raise CheckError("publication pointer unavailable")
         version = pointer["version"]
         filename = pointer["freshness"]
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", version) or filename != f"v/{version}/freshness.json":
+        # Snapshots older than content addressing used v/<version>/freshness.json;
+        # current ones point at o/<first two hex>/<sha256>-freshness.json.
+        addressed = re.fullmatch(r"o/([0-9a-f]{2})/\1[0-9a-f]{62}-freshness\.json", filename or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", version) or not (addressed or filename == f"v/{version}/freshness.json"):
             raise CheckError("invalid freshness path")
         snapshot = read_json(filename)
         polls = [feed for feed in snapshot["feeds"] if feed["kind"] == "poll"]
