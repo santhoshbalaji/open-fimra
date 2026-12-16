@@ -927,9 +927,26 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         len(public) - carried, len(public) + len(deferred) - carried)
 
 
+# Catalogue folders are named by their content, so a catalogue's references
+# never change. Parsing every retained catalogue's references on each cycle
+# held hundreds of megabytes at once; a cycle now reads only new catalogues.
+_catalogue_ids = {}
+
+
+def catalogue_ids(versions, catalogue):
+    key = versions / catalogue
+    ids = _catalogue_ids.get(key)
+    if ids is None:
+        ids = _catalogue_ids[key] = frozenset(read_json(key / "events/.refs.json")["ids"])
+    return ids
+
+
 def expired_event_objects(versions, catalogues):
     retained = set(catalogues)
     for catalogue in catalogues:
-        retained.update(read_json(versions / catalogue / "events/.refs.json")["ids"])
+        retained.update(catalogue_ids(versions, catalogue))
+    current = {versions / catalogue for catalogue in catalogues}
+    for key in [key for key in _catalogue_ids if key.parent == versions and key not in current]:
+        del _catalogue_ids[key]
     return [path for path in versions.iterdir() if HASH.fullmatch(path.name)
             and path.name not in retained and (path / "events").is_dir()]
