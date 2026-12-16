@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -15,16 +17,92 @@ import (
 // feedCheckInterval is how often feed health is checked.
 const feedCheckInterval = 5 * time.Minute
 
+// stuckJobRescueAfter is how long a job can stay running before River's
+// rescuer may retry or discard it. A database stall can lose a job's
+// completion and leave it running with no worker. The source polls stay
+// unique while one is running, so each stall paused them until the rescue:
+// an hour with River's default. The rescuer still waits for a job's own
+// timeout, so a long backfill is never rescued while it can still run.
+const stuckJobRescueAfter = 5 * time.Minute
+
+// abandonedPollRunAfter is the age at which a poll's ingest run that is
+// still marked running is closed as failed. It is longer than every poll
+// worker's timeout, so only a run whose worker has stopped is closed.
+const abandonedPollRunAfter = 30 * time.Minute
+
 type heartbeatArgs struct{}
 
 func (heartbeatArgs) Kind() string { return "heartbeat" }
 
+// heartbeatWorker also closes poll runs left open when a stall or a restart
+// stopped their worker before it could record the result. It runs on start,
+// so the runs a restart interrupted are closed right away.
 type heartbeatWorker struct {
 	river.WorkerDefaults[heartbeatArgs]
+	db     execDB
+	logger *slog.Logger
 }
 
-func (*heartbeatWorker) Work(context.Context, *river.Job[heartbeatArgs]) error {
+type execDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func (w *heartbeatWorker) Work(ctx context.Context, _ *river.Job[heartbeatArgs]) error {
+	closed, err := closeAbandonedPollRuns(ctx, w.db, abandonedPollRunAfter)
+	if err != nil {
+		return err
+	}
+	if closed > 0 && w.logger != nil {
+		w.logger.Warn("Closed abandoned poll runs", "runs", closed)
+	}
 	return nil
+}
+
+func closeAbandonedPollRuns(ctx context.Context, db execDB, after time.Duration) (int64, error) {
+	tag, err := db.Exec(ctx, `
+		UPDATE ingest_runs SET status = 'failed', finished_at = clock_timestamp(),
+		    error_message = 'poll stopped before it recorded a result'
+		WHERE kind = 'poll' AND status = 'running' AND started_at < clock_timestamp() - make_interval(secs => $1)`,
+		after.Seconds())
+	if err != nil {
+		return 0, fmt.Errorf("close abandoned poll runs: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// jobErrorLogger logs failed jobs as warnings. River logs them at info,
+// which is below the level of the River logger.
+type jobErrorLogger struct{ logger *slog.Logger }
+
+func (h jobErrorLogger) HandleError(_ context.Context, job *rivertype.JobRow, err error) *river.ErrorHandlerResult {
+	h.logger.Warn("Job failed", "job_id", job.ID, "job_kind", job.Kind, "queue", job.Queue,
+		"attempt", job.Attempt, "max_attempts", job.MaxAttempts, "error", err.Error())
+	return nil
+}
+
+func (h jobErrorLogger) HandlePanic(_ context.Context, job *rivertype.JobRow, panicVal any, trace string) *river.ErrorHandlerResult {
+	h.logger.Error("Job panicked", "job_id", job.ID, "job_kind", job.Kind, "queue", job.Queue,
+		"panic", fmt.Sprint(panicVal), "trace", trace)
+	return nil
+}
+
+// minLevelHandler drops records below min. River logs queue counts and
+// maintenance runs at info every few seconds.
+type minLevelHandler struct {
+	slog.Handler
+	min slog.Level
+}
+
+func (h minLevelHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= h.min && h.Handler.Enabled(ctx, level)
+}
+
+func (h minLevelHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return minLevelHandler{Handler: h.Handler.WithAttrs(attrs), min: h.min}
+}
+
+func (h minLevelHandler) WithGroup(name string) slog.Handler {
+	return minLevelHandler{Handler: h.Handler.WithGroup(name), min: h.min}
 }
 
 // newJobClient starts the FIRMS poller and backfill workers when keys is not
@@ -47,7 +125,7 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		}
 	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &heartbeatWorker{})
+	river.AddWorker(workers, &heartbeatWorker{db: pool, logger: logger})
 
 	const heartbeat = "heartbeat"
 	queues := map[string]river.QueueConfig{heartbeat: {MaxWorkers: 1}}
@@ -168,10 +246,12 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		return nil, err
 	}
 	cfg := &river.Config{
-		Logger:       logger,
-		Queues:       queues,
-		Workers:      workers,
-		PeriodicJobs: periodic,
+		Logger:               slog.New(minLevelHandler{Handler: logger.Handler(), min: slog.LevelWarn}),
+		ErrorHandler:         jobErrorLogger{logger: logger},
+		Queues:               queues,
+		Workers:              workers,
+		PeriodicJobs:         periodic,
+		RescueStuckJobsAfter: stuckJobRescueAfter,
 	}
 	if profile == publicProfile {
 		cfg.Middleware = []rivertype.Middleware{river.WorkerMiddlewareFunc(
