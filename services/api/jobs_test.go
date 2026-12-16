@@ -25,6 +25,9 @@ func TestAbandonedPollRunAgeExceedsPollTimeouts(t *testing.T) {
 			t.Errorf("%s poll timeout %v is not below the abandoned run age %v", name, timeout, abandonedPollRunAfter)
 		}
 	}
+	if timeout := (&feedHealthWorker{}).Timeout(nil); timeout >= feedCheckInterval {
+		t.Errorf("feed health timeout %v lets checks overlap at interval %v", timeout, feedCheckInterval)
+	}
 	if stuckJobRescueAfter < river.JobTimeoutDefault {
 		t.Errorf("River refuses a rescue window %v below the default job timeout %v", stuckJobRescueAfter, river.JobTimeoutDefault)
 	}
