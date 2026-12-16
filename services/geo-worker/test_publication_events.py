@@ -430,6 +430,33 @@ class EventRebuildTests(unittest.TestCase):
 
 
 class EventPublicationUnitTests(unittest.TestCase):
+    def test_expired_objects_read_each_catalogue_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            versions = Path(folder)
+            names = {key: hashlib.sha256(key.encode()).hexdigest() for key in ("one", "two", "kept", "old")}
+            for key in ("one", "two"):
+                (versions / names[key] / "events").mkdir(parents=True)
+                (versions / names[key] / "events/.refs.json").write_text(json.dumps({"ids": [names["kept"]]}))
+            for key in ("kept", "old"):
+                (versions / names[key] / "events").mkdir(parents=True)
+            reads = []
+            original = events.read_json
+
+            def counted(path):
+                reads.append(path.parent.parent.name)
+                return original(path)
+
+            with patch.object(events, "read_json", counted):
+                for _ in range(3):
+                    expired = events.expired_event_objects(versions, [names["one"], names["two"]])
+                    self.assertEqual([path.name for path in expired], [names["old"]])
+                self.assertEqual(sorted(reads), sorted([names["one"], names["two"]]))
+                # A catalogue that is no longer retained is forgotten.
+                events.expired_event_objects(versions, [names["two"]])
+                self.assertNotIn(versions / names["one"], events._catalogue_ids)
+                self.assertIn(versions / names["two"], events._catalogue_ids)
+            events.expired_event_objects(versions, [])
+
     def test_imagery_url_uses_padded_snapshot_extent_and_utc_days(self):
         bounds = (77.11234, 22.14567, 77.51234, 22.17567)
         imagery = imagery_snapshots(bounds, "2025-01-01T00:10:00+05:30", "2025-01-01T23:55:00Z")
