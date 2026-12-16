@@ -1,13 +1,17 @@
 -- Each workspace applies its thresholds to its legacy and installation poll
 -- history. A new installation run has no owning workspace.
-WITH feeds AS (
-    SELECT w.id AS workspace_id, r.source, r.product, min(r.started_at) AS first_run_at
+-- Read each workspace's boundary once, not once per run.
+WITH matching AS MATERIALIZED (
+    SELECT w.id, w.kind, w.boundary IS NOT NULL AND NOT ST_IsEmpty(w.boundary) AS has_boundary
     FROM workspaces w
+    WHERE ($1::uuid IS NULL OR w.id = $1::uuid) AND workspace_matching_enabled(w.settings)
+),
+feeds AS (
+    SELECT w.id AS workspace_id, r.source, r.product, min(r.started_at) AS first_run_at
+    FROM matching w
     JOIN ingest_runs r ON r.workspace_id = w.id OR r.installation_poll
-    WHERE r.kind = 'poll' AND ($1::uuid IS NULL OR w.id = $1::uuid)
-      AND workspace_matching_enabled(w.settings)
-      AND (NOT r.installation_poll OR (w.boundary IS NOT NULL AND NOT ST_IsEmpty(w.boundary)
-           AND (r.source <> 'lsasaf' OR w.kind <> 'national')))
+    WHERE r.kind = 'poll'
+      AND (NOT r.installation_poll OR (w.has_boundary AND (r.source <> 'lsasaf' OR w.kind <> 'national')))
       AND r.started_at <= $2
       AND (r.source <> 'firms' OR r.product = ANY($3::text[]))
       AND NOT (r.source IN ('firms','noaa_nodd') AND EXISTS (

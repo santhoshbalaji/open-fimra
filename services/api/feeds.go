@@ -369,6 +369,10 @@ type feedHealthWorker struct {
 	liveProducts []string
 }
 
+// Timeout leaves the check time to read a large detection history. It stays
+// below the check interval, so checks never overlap.
+func (*feedHealthWorker) Timeout(*river.Job[feedHealthArgs]) time.Duration { return 4 * time.Minute }
+
 func (w *feedHealthWorker) Work(ctx context.Context, _ *river.Job[feedHealthArgs]) error {
 	_, err := checkFeedHealth(ctx, w.db, w.logger, time.Now(), w.liveProducts)
 	return err
