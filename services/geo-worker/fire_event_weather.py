@@ -164,41 +164,42 @@ def event_weather(nodd, passes):
 
 def refresh_window(db, nodd, start, end, *, max_batches=None, season_start=None):
     """Visit revisions with a pass in the window, including superseded revisions."""
-    cursor = ("", 0)
     written = 0
-    batches = 0
     scope_filter = f"AND {current_page_event('m.event_id')}" if season_start is not None else ""
     scope_params = (season_start,) if season_start is not None else ()
-    while max_batches is None or batches < max_batches:
-        keys = db.execute(f"""
+    limit = None if max_batches is None else max_batches * BATCH_SIZE
+    # Find the window's revisions through the observed_at index once per call.
+    # Walking the primary key in order and filtering on observed_at read
+    # millions of rows for every batch of 32.
+    keys = db.execute(f"""
+        WITH window_revisions AS MATERIALIZED (
             SELECT DISTINCT m.event_id, m.revision
             FROM fire_event_pass_metrics m
             WHERE m.observed_at >= %s AND m.observed_at < %s
-              AND (m.event_id, m.revision) > (%s, %s)
               {scope_filter}
-              AND NOT EXISTS (
-                SELECT 1 FROM fire_event_weather w WHERE (w.event_id, w.revision) = (m.event_id, m.revision)
-              )
-            ORDER BY m.event_id, m.revision LIMIT %s
-        """, (start, end, *cursor, *scope_params, BATCH_SIZE)).fetchall()
-        if not keys:
-            break
-        batches += 1
-        for key in keys:
-            cursor = key["event_id"], key["revision"]
-            passes = db.execute("""
-                SELECT pass_key, observed_at,
-                       (ST_XMin(footprint) + ST_XMax(footprint)) / 2 AS lon,
-                       (ST_YMin(footprint) + ST_YMax(footprint)) / 2 AS lat
-                FROM fire_event_pass_metrics
-                WHERE (event_id, revision) = (%s, %s)
-                ORDER BY observed_at, pass_key
-            """, cursor).fetchall()
-            summary, provenance = event_weather(nodd, passes)
-            written += db.execute("""
-                INSERT INTO fire_event_weather (event_id, revision, summary, provenance)
-                VALUES (%s, %s, %s, %s) ON CONFLICT (event_id, revision) DO NOTHING
-            """, (*cursor, Jsonb(summary), Jsonb(provenance))).rowcount
+        )
+        SELECT k.event_id, k.revision
+        FROM window_revisions k
+        WHERE NOT EXISTS (
+            SELECT 1 FROM fire_event_weather w WHERE (w.event_id, w.revision) = (k.event_id, k.revision)
+        )
+        ORDER BY k.event_id, k.revision LIMIT %s
+    """, (start, end, *scope_params, limit)).fetchall()
+    for key in keys:
+        revision = key["event_id"], key["revision"]
+        passes = db.execute("""
+            SELECT pass_key, observed_at,
+                   (ST_XMin(footprint) + ST_XMax(footprint)) / 2 AS lon,
+                   (ST_YMin(footprint) + ST_YMax(footprint)) / 2 AS lat
+            FROM fire_event_pass_metrics
+            WHERE (event_id, revision) = (%s, %s)
+            ORDER BY observed_at, pass_key
+        """, revision).fetchall()
+        summary, provenance = event_weather(nodd, passes)
+        written += db.execute("""
+            INSERT INTO fire_event_weather (event_id, revision, summary, provenance)
+            VALUES (%s, %s, %s, %s) ON CONFLICT (event_id, revision) DO NOTHING
+        """, (*revision, Jsonb(summary), Jsonb(provenance))).rowcount
     return written
 
 
