@@ -296,7 +296,10 @@ class WeatherDatabaseTest(GribFixture):
                         VALUES (%s, %s, %s, %s, 'fixture', 1, ARRAY['fixture'],
                                 ST_Multi(ST_MakeEnvelope(78.1, 21.1, 78.15, 21.15, 4326)))
                     """, (event_id, rev, "fixture-pass", CYCLE + (rev - 1) * HOUR))
-                self.assertEqual(refresh_window(db, self.nodd, CYCLE, CYCLE + 2 * HOUR), 2)
+                # max_batches caps the revisions one call visits, in key order.
+                with patch("fire_event_weather.BATCH_SIZE", 1):
+                    self.assertEqual(refresh_window(db, self.nodd, CYCLE, CYCLE + 2 * HOUR, max_batches=1), 1)
+                self.assertEqual(refresh_window(db, self.nodd, CYCLE, CYCLE + 2 * HOUR), 1)
                 self.assertEqual(refresh_window(db, self.nodd, CYCLE, CYCLE + 2 * HOUR), 0)
                 rows = db.execute("""
                     SELECT revision, summary, provenance FROM fire_event_weather
