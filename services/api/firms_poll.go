@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 const defaultFIRMSPollInterval = 5 * time.Minute
 
 type firmsPollSettings struct {
+	enabled  bool
 	interval time.Duration
 	products []string
 }
@@ -43,12 +45,16 @@ func firmsPollProducts(raw string) ([]string, error) {
 }
 
 func readFIRMSPollSettings() (firmsPollSettings, error) {
+	enabled, err := strconv.ParseBool(envOr("FIMRA_FIRMS_POLL_ENABLED", "true"))
+	if err != nil {
+		return firmsPollSettings{}, errors.New("FIMRA_FIRMS_POLL_ENABLED must be a boolean")
+	}
 	interval, err := time.ParseDuration(envOr("FIMRA_FIRMS_POLL_INTERVAL", defaultFIRMSPollInterval.String()))
 	if err != nil || interval < time.Minute {
 		return firmsPollSettings{}, errors.New("FIMRA_FIRMS_POLL_INTERVAL must be a duration of at least one minute, such as 5m")
 	}
 	products, err := firmsPollProducts(envOr("FIMRA_FIRMS_POLL_PRODUCTS", ""))
-	return firmsPollSettings{interval: interval, products: products}, err
+	return firmsPollSettings{enabled: enabled, interval: interval, products: products}, err
 }
 
 type firmsPollArgs struct{}

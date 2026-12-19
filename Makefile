@@ -86,6 +86,7 @@ api-run: export FIMRA_NOAA_NODD_ENABLED := $(FIMRA_NOAA_NODD_ENABLED)
 api-run: export FIMRA_NOAA_NODD_POLL_INTERVAL := $(FIMRA_NOAA_NODD_POLL_INTERVAL)
 api-run: export FIMRA_NOAA_NODD_SATELLITES := $(FIMRA_NOAA_NODD_SATELLITES)
 api-run feed-health: export FIMRA_FIRMS_POLL_PRODUCTS := $(FIMRA_FIRMS_POLL_PRODUCTS)
+api-run: export FIMRA_FIRMS_POLL_ENABLED := $(FIMRA_FIRMS_POLL_ENABLED)
 api-run: export FIMRA_FIRMS_POLL_INTERVAL := $(FIMRA_FIRMS_POLL_INTERVAL)
 backfill-firms backfill-queue: export FIMRA_FIRMS_BACKFILL_PRODUCTS := $(FIMRA_FIRMS_BACKFILL_PRODUCTS)
 api-run: export FIMRA_CDSE_ENABLED := $(FIMRA_CDSE_ENABLED)
@@ -280,7 +281,7 @@ public-profile-test-integration: export FIMRA_DATABASE_URL := $(call database-ur
 public-profile-test-integration: ## Boot the public profile against a fresh database and test ingestion isolation
 	@$(call recreate-db,$(PUBLIC_PROFILE_DB))
 	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$$FIMRA_DATABASE_URL" up
-	cd services/api && FIMRA_PUBLIC_INTEGRATION=1 go test -run '^TestPublicProfileIntegration$$' -count=1 -v .
+	cd services/api && FIMRA_PUBLIC_INTEGRATION=1 go test -run '^(TestPublicProfileIntegration|TestPeriodicJobsIntegration)$$' -count=1 -v .
 
 noaa-nodd-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 noaa-nodd-test-integration: ## Test NOAA VIIRS ingestion and FIRMS links against a fake public bucket

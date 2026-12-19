@@ -43,7 +43,7 @@ func newFIRMSKeys(db rowQuerier, c *settingsCipher, fallback string, transport h
 	return &firmsKeys{
 		db: db, cipher: c, fallback: fallback, transport: transport,
 		limiters:     map[[32]byte]*firms.Limiter{},
-		pollSettings: firmsPollSettings{interval: defaultFIRMSPollInterval, products: defaultFIRMSProducts()},
+		pollSettings: firmsPollSettings{enabled: true, interval: defaultFIRMSPollInterval, products: defaultFIRMSProducts()},
 	}
 }
 

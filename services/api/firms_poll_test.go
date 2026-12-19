@@ -2,11 +2,13 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestFIRMSPollSettings(t *testing.T) {
+	t.Setenv("FIMRA_FIRMS_POLL_ENABLED", "")
 	t.Setenv("FIMRA_FIRMS_POLL_INTERVAL", "")
 	t.Setenv("FIMRA_FIRMS_POLL_PRODUCTS", "")
 	defaults, err := readFIRMSPollSettings()
@@ -31,5 +33,29 @@ func TestFIRMSPollSettings(t *testing.T) {
 		if _, err := firmsPollProducts(products); err == nil {
 			t.Fatalf("accepted invalid live products %q", products)
 		}
+	}
+}
+
+func TestFIRMSPollEnabled(t *testing.T) {
+	t.Setenv("FIMRA_FIRMS_POLL_INTERVAL", "")
+	t.Setenv("FIMRA_FIRMS_POLL_PRODUCTS", "")
+	for _, tc := range []struct {
+		value   string
+		enabled bool
+	}{
+		{"", true},
+		{"true", true},
+		{"false", false},
+		{"0", false},
+	} {
+		t.Setenv("FIMRA_FIRMS_POLL_ENABLED", tc.value)
+		settings, err := readFIRMSPollSettings()
+		if err != nil || settings.enabled != tc.enabled {
+			t.Fatalf("FIMRA_FIRMS_POLL_ENABLED=%q: enabled=%v, err=%v", tc.value, settings.enabled, err)
+		}
+	}
+	t.Setenv("FIMRA_FIRMS_POLL_ENABLED", "sometimes")
+	if _, err := readFIRMSPollSettings(); err == nil || !strings.Contains(err.Error(), "FIMRA_FIRMS_POLL_ENABLED must be a boolean") {
+		t.Fatalf("invalid enable flag: %v", err)
 	}
 }

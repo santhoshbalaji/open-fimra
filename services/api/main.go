@@ -153,6 +153,9 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if !pollSettings.enabled {
+		logger.Info("FIRMS polling is off because FIMRA_FIRMS_POLL_ENABLED is false.")
+	}
 	startup, cancelStartup := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelStartup()
 
@@ -190,7 +193,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		if err != nil {
 			return fmt.Errorf("could not configure the job queue: %w", err)
 		}
-		if cfg.firmsMapKey == "" {
+		if pollSettings.enabled && cfg.firmsMapKey == "" {
 			logger.Info("FIRMS polling is off. Set FIMRA_FIRMS_MAP_KEY to enable it.")
 		}
 	} else {
@@ -296,7 +299,7 @@ func agencyRuntime(ctx context.Context, pool *pgxpool.Pool, cfg config, logger *
 		return nil, nil, err
 	}
 
-	if cfg.firmsMapKey == "" {
+	if pollSettings.enabled && cfg.firmsMapKey == "" {
 		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
 	}
 

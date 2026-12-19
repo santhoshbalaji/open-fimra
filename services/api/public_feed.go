@@ -19,7 +19,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 )
 
@@ -83,18 +82,13 @@ func (w *publicFeedWorker) Work(ctx context.Context, _ *river.Job[publicFeedArgs
 	return w.feed.poll(ctx, w.pool, time.Now().UTC())
 }
 
-func (f *publicFeed) addJob(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig) *river.PeriodicJob {
+func (f *publicFeed) addJob(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig) periodicJob {
 	const queue = "agency_public_feed"
 	queues[queue] = river.QueueConfig{MaxWorkers: 1}
 	river.AddWorker(workers, &publicFeedWorker{pool: pool, feed: f})
-	return river.NewPeriodicJob(river.PeriodicInterval(f.interval), func() (river.JobArgs, *river.InsertOpts) {
-		return publicFeedArgs{}, &river.InsertOpts{Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{
-			ByQueue: true, ByState: []rivertype.JobState{
-				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
-				rivertype.JobStateRetryable, rivertype.JobStateScheduled,
-			},
-		}}
-	}, &river.PeriodicJobOpts{RunOnStart: true})
+	return newPeriodicJob(f.interval, publicFeedArgs{}, river.InsertOpts{
+		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
+	})
 }
 
 func (f *publicFeed) preferred(ctx context.Context, db ingestDB) bool {
