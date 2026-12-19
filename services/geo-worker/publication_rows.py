@@ -168,7 +168,8 @@ WITH runs AS MATERIALIZED (
 ), recent AS (
     SELECT DISTINCT ON (kind, source, product)
            kind, source, product, status, started_at
-    FROM runs WHERE status <> 'running'
+    -- A skipped poll made no request, so it does not replace the last real attempt.
+    FROM runs WHERE status NOT IN ('running', 'skipped')
     ORDER BY kind, source, product, started_at DESC, id DESC
 ), satellites AS (
     SELECT kind, source, product, name AS satellite,
