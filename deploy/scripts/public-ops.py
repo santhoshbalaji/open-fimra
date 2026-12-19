@@ -19,6 +19,7 @@ from uuid import uuid4
 DEPLOY = Path(__file__).resolve().parents[1]
 DUMP_PREFIX = "fire-map-"
 DUMP_STAMP = "%Y%m%dT%H%M%S.%fZ"
+DUMP_NAME = re.compile(rf"{DUMP_PREFIX}([0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z)\.dump(?:\.enc)?")
 SOURCES = ("firms", "noaa_nodd", "cdse", "lsasaf")
 
 
@@ -38,6 +39,45 @@ def run(command, step, *, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, time
         raise CheckError(f"could not run {step}") from None
 
 
+def run_pipeline(producer_command, producer_step, consumer_command, consumer_step, *,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, drain=False):
+    try:
+        producer = subprocess.Popen(producer_command, stdin=stdin, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL)
+    except OSError:
+        raise CheckError(f"could not run {producer_step}") from None
+    with producer:
+        try:
+            with producer.stdout as stream:
+                result = run(consumer_command, consumer_step, stdin=stream, stdout=stdout)
+                if drain:
+                    # pg_restore --list can stop after the table of contents.
+                    # Read to EOF so OpenSSL can finish and report its status.
+                    while stream.read(1024 * 1024):
+                        pass
+            status = producer.wait()
+            if status != 0:
+                raise CheckError(f"{producer_step} failed (exit {status})")
+            return result
+        finally:
+            if producer.poll() is None:
+                producer.kill()
+
+
+def openssl_command(args, *, decrypt=False):
+    if args.encrypt_key_file is None:
+        raise CheckError("encrypted backup requires --encrypt-key-file")
+    mode = ["-d"] if decrypt else []
+    return [args.openssl, "enc", *mode, "-aes-256-cbc", "-pbkdf2", "-iter", "200000",
+            "-salt", "-pass", f"file:{args.encrypt_key_file}"]
+
+
+def run_dump_reader(command, step, dump, *, decrypt=None, stdout=subprocess.PIPE):
+    if decrypt is None:
+        return run(command, step, stdin=dump, stdout=stdout)
+    return run_pipeline(decrypt, "decrypt backup", command, step, stdin=dump, stdout=stdout, drain=True)
+
+
 def compose(args):
     # Let Compose read the password from its env file at service startup. The
     # backup uses it inside the database container, with no host shell expansion.
@@ -47,23 +87,26 @@ def compose(args):
 
 def backups(directory):
     dated = []
-    for path in directory.glob(f"{DUMP_PREFIX}*.dump"):
-        if path.is_file() and not path.is_symlink():
-            try:
-                stamp = datetime.strptime(path.stem.removeprefix(DUMP_PREFIX), DUMP_STAMP)
-            except ValueError:
-                continue
-            dated.append((stamp.replace(tzinfo=timezone.utc), path))
+    for path in directory.glob(f"{DUMP_PREFIX}*.dump*"):
+        match = DUMP_NAME.fullmatch(path.name)
+        if not match or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            stamp = datetime.strptime(match[1], DUMP_STAMP)
+        except ValueError:
+            continue
+        dated.append((stamp.replace(tzinfo=timezone.utc), path))
+    # For identical timestamps, the encrypted name sorts first.
     return sorted(dated, reverse=True)
 
 
-def prune(dated):
+def prune(dated, keep_daily, keep_weekly):
     daily = {}
     weekly = {}
     for stamp, path in dated:
         daily.setdefault(stamp.date(), path)
         weekly.setdefault(stamp.isocalendar()[:2], path)
-    keep = set(list(daily.values())[:14] + list(weekly.values())[:8])
+    keep = set(list(daily.values())[:keep_daily] + list(weekly.values())[:keep_weekly])
     for _, path in dated:
         if path not in keep:
             path.unlink()
@@ -73,23 +116,31 @@ def backup(args):
     directory = args.backup_dir
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     db = compose(args) + ["exec", "-T", "public-db"]
+    dump_command = db + ["sh", "-ec", 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump '
+                         '-h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom']
+    encrypted = args.encrypt_key_file is not None
+    suffix = ".dump.enc" if encrypted else ".dump"
     with (directory / ".backup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         stamp = datetime.now(timezone.utc).strftime(DUMP_STAMP)
-        destination = directory / f"{DUMP_PREFIX}{stamp}.dump"
-        with tempfile.NamedTemporaryFile(dir=directory, prefix=".backup-", delete=False) as dump:
+        destination = directory / f"{DUMP_PREFIX}{stamp}{suffix}"
+        with tempfile.NamedTemporaryFile(dir=directory, prefix=".backup-", suffix=".partial", delete=False) as dump:
             temporary = Path(dump.name)
             try:
-                run(db + ["sh", "-ec", 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump '
-                          '-h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom'],
-                    "pg_dump", stdout=dump)
+                decrypt = None
+                if encrypted:
+                    run_pipeline(dump_command, "pg_dump", openssl_command(args), "encrypt backup", stdout=dump)
+                    decrypt = openssl_command(args, decrypt=True)
+                else:
+                    run(dump_command, "pg_dump", stdout=dump)
                 os.fsync(dump.fileno())
                 with temporary.open("rb") as stream:
-                    run(db + ["pg_restore", "--list"], "pg_restore --list", stdin=stream, stdout=subprocess.DEVNULL)
+                    run_dump_reader(db + ["pg_restore", "--list"], "pg_restore --list", stream,
+                                    decrypt=decrypt, stdout=subprocess.DEVNULL)
                 temporary.replace(destination)
             finally:
                 temporary.unlink(missing_ok=True)
-        prune(backups(directory))
+        prune(backups(directory), args.keep_daily, args.keep_weekly)
     print(f"backup OK: {destination.name}")
 
 
@@ -109,6 +160,7 @@ def restore_test(args):
 
 
 def restore_dump(args, filename, dump):
+    decrypt = openssl_command(args, decrypt=True) if filename.endswith(".enc") else None
     service = run(compose(args) + ["ps", "-q", "public-db"], "find public-db", timeout=15).decode().strip()
     if not re.fullmatch(r"[0-9a-f]{12,64}", service):
         raise CheckError("running public-db container unavailable")
@@ -141,8 +193,8 @@ def restore_dump(args, filename, dump):
         run(db + ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
                   "-c", "CREATE DATABASE fimra_restore TEMPLATE template0"],
             "create restore database", timeout=60)
-        run(db + ["pg_restore", "--exit-on-error", "--no-owner", "--no-privileges", "-U", "postgres",
-                  "--dbname=fimra_restore"], "restore newest backup", stdin=dump)
+        run_dump_reader(db + ["pg_restore", "--exit-on-error", "--no-owner", "--no-privileges", "-U", "postgres",
+                              "--dbname=fimra_restore"], "restore newest backup", dump, decrypt=decrypt)
         rows = run(db + ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "fimra_restore",
                          "-c", "SELECT (SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id > 0),"
                          " (SELECT count(*) FROM workspaces), (SELECT count(*) FROM detections),"
@@ -281,6 +333,13 @@ def positive(value):
     return number
 
 
+def nonnegative(value):
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be zero or greater")
+    return number
+
+
 def interrupted(signum, _):
     raise SystemExit(128 + signum)
 
@@ -290,6 +349,10 @@ def main():
     parser.add_argument("--project", default="open-fimra-public", help="Compose project name")
     parser.add_argument("--env-file", type=Path, default=DEPLOY.parent / ".env.public", help="public Compose env file")
     parser.add_argument("--backup-dir", type=Path, required=True, help="private directory for completed backups")
+    parser.add_argument("--keep-daily", type=nonnegative, default=14, help="daily backups to retain (default: 14)")
+    parser.add_argument("--keep-weekly", type=nonnegative, default=8, help="weekly backups to retain (default: 8)")
+    parser.add_argument("--encrypt-key-file", type=Path, help="passphrase file for encrypted backups and restore tests")
+    parser.add_argument("--openssl", default="openssl", help="OpenSSL executable (default: openssl from PATH)")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("backup", help="take and verify a custom-format PostgreSQL dump")
     commands.add_parser("restore-test", help="restore the newest dump in isolated PostGIS")
@@ -301,6 +364,8 @@ def main():
     probe.add_argument("--min-free-gib", type=positive, default=10)
     probe.add_argument("--backup-max-age-hours", type=positive, default=30)
     args = parser.parse_args()
+    if args.action == "backup" and not (args.keep_daily or args.keep_weekly):
+        parser.error("at least one retention count must be greater than zero")
     os.umask(0o077)
     signal.signal(signal.SIGTERM, interrupted)
     if args.action != "health" and not args.env_file.is_file():
