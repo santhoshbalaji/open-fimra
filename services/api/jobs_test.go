@@ -65,15 +65,20 @@ func configurePollingTest(t *testing.T) {
 	t.Setenv("FIMRA_FIRMS_BACKFILL_BUDGET", "")
 	t.Setenv("FIMRA_NOAA_NODD_ENABLED", "true")
 	t.Setenv("FIMRA_NOAA_NODD_POLL_INTERVAL", "7m")
+	t.Setenv("FIMRA_NOAA_NODD_POLL_WINDOWS", "")
+	t.Setenv("FIMRA_NOAA_NODD_POLL_IDLE_INTERVAL", "")
 	t.Setenv("FIMRA_NOAA_NODD_SATELLITES", "")
 	t.Setenv("FIMRA_CDSE_ENABLED", "true")
 	t.Setenv("FIMRA_CDSE_POLL_INTERVAL", "11m")
+	t.Setenv("FIMRA_CDSE_POLL_WINDOWS", "")
+	t.Setenv("FIMRA_CDSE_POLL_IDLE_INTERVAL", "")
 	t.Setenv("FIMRA_CDSE_S3_ACCESS_KEY", "test")
 	t.Setenv("FIMRA_CDSE_S3_SECRET_KEY", "test")
 	t.Setenv("FIMRA_CDSE_S3_ACCESS_KEY_FILE", "")
 	t.Setenv("FIMRA_CDSE_S3_SECRET_KEY_FILE", "")
 	t.Setenv("FIMRA_LSASAF_ENABLED", "true")
 	t.Setenv("FIMRA_LSASAF_POLL_INTERVAL", "13m")
+	t.Setenv("FIMRA_LSASAF_POLL_MINUTES", "")
 	t.Setenv("FIMRA_LSASAF_USERNAME", "test")
 	t.Setenv("FIMRA_LSASAF_PASSWORD", "test")
 	t.Setenv("FIMRA_LSASAF_PASSWORD_FILE", "")
@@ -124,6 +129,9 @@ func TestPeriodicJobOptions(t *testing.T) {
 			t.Fatalf("unexpected periodic job %s", kind)
 		}
 		delete(want, kind)
+		if !job.runOnStart {
+			t.Errorf("%s flat schedule does not run on start", kind)
+		}
 		interval := job.schedule.Next(time.Time{}).Sub(time.Time{})
 		if interval != expected.interval || opts.UniqueOpts.ByPeriod != interval {
 			t.Errorf("%s schedule=%s, ByPeriod=%s, want both %s", kind, interval, opts.UniqueOpts.ByPeriod, expected.interval)
