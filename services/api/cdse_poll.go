@@ -44,12 +44,12 @@ func addCDSEJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	if err != nil {
 		return nil, errors.New("FIMRA_CDSE_ENABLED must be a boolean")
 	}
+	settings, err := readWindowPollSettings("FIMRA_CDSE_POLL", "10m", enabled)
+	if err != nil {
+		return nil, err
+	}
 	if !enabled {
 		return periodic, nil
-	}
-	interval, err := time.ParseDuration(envOr("FIMRA_CDSE_POLL_INTERVAL", "10m"))
-	if err != nil || interval < time.Minute || interval > 30*time.Minute {
-		return nil, errors.New("FIMRA_CDSE_POLL_INTERVAL must be a duration from 1m to 30m")
 	}
 	accessKey, err := cdseCredential("FIMRA_CDSE_S3_ACCESS_KEY")
 	if err != nil {
@@ -65,7 +65,7 @@ func addCDSEJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	const queue = "cdse"
 	queues[queue] = river.QueueConfig{MaxWorkers: 1}
 	river.AddWorker(workers, &cdsePollWorker{pool: pool, client: client})
-	return append(periodic, newPeriodicJob(interval, cdsePollArgs{}, river.InsertOpts{
+	return append(periodic, settings.job(cdsePollArgs{}, river.InsertOpts{
 		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
 	})), nil
 }

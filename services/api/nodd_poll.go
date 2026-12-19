@@ -45,12 +45,12 @@ func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	if err != nil {
 		return nil, errors.New("FIMRA_NOAA_NODD_ENABLED must be a boolean")
 	}
+	settings, err := readWindowPollSettings("FIMRA_NOAA_NODD_POLL", "5m", enabled)
+	if err != nil {
+		return nil, err
+	}
 	if !enabled {
 		return periodic, nil
-	}
-	interval, err := time.ParseDuration(envOr("FIMRA_NOAA_NODD_POLL_INTERVAL", "5m"))
-	if err != nil || interval < time.Minute || interval > 30*time.Minute {
-		return nil, errors.New("FIMRA_NOAA_NODD_POLL_INTERVAL must be a duration from 1m to 30m")
 	}
 	var satellites []nodd.Satellite
 	for _, code := range strings.Split(envOr("FIMRA_NOAA_NODD_SATELLITES", "n20,n21"), ",") {
@@ -67,7 +67,7 @@ func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	river.AddWorker(workers, &noddPollWorker{
 		pool: pool, client: nodd.NewClient(&http.Client{Timeout: 25 * time.Second}), satellites: satellites, publicFeed: publicFeed,
 	})
-	return append(periodic, newPeriodicJob(interval, noddPollArgs{}, river.InsertOpts{
+	return append(periodic, settings.job(noddPollArgs{}, river.InsertOpts{
 		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
 	})), nil
 }

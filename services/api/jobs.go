@@ -108,19 +108,50 @@ func (h minLevelHandler) WithGroup(name string) slog.Handler {
 type periodicJob struct {
 	schedule    river.PeriodicSchedule
 	constructor river.PeriodicJobConstructor
+	runOnStart  bool
 }
 
 func newPeriodicJob(interval time.Duration, args river.JobArgs, opts river.InsertOpts) periodicJob {
-	opts.UniqueOpts.ByPeriod = interval
+	job := newScheduledPeriodicJob(river.PeriodicInterval(interval), interval, args, opts)
+	job.runOnStart = true
+	return job
+}
+
+func newScheduledPeriodicJob(schedule river.PeriodicSchedule, period time.Duration, args river.JobArgs, opts river.InsertOpts) periodicJob {
+	opts.UniqueOpts.ByPeriod = period
 	// Keep the bucket claimed even if the job finishes before a new leader starts.
 	opts.UniqueOpts.ByState = append(rivertype.UniqueOptsByStateDefault(), rivertype.JobStateCancelled, rivertype.JobStateDiscarded)
 	return periodicJob{
-		schedule: river.PeriodicInterval(interval),
+		schedule: schedule,
 		constructor: func() (river.JobArgs, *river.InsertOpts) {
 			insertOpts := opts
 			return args, &insertOpts
 		},
 	}
+}
+
+type periodicScheduleFunc func(time.Time) time.Time
+
+func (f periodicScheduleFunc) Next(after time.Time) time.Time { return f(after) }
+
+func (job periodicJob) riverJob() *river.PeriodicJob {
+	if job.runOnStart {
+		return river.NewPeriodicJob(job.schedule, job.constructor, &river.PeriodicJobOpts{RunOnStart: true})
+	}
+	// River v0.51.2 calculates ByPeriod before supplying ScheduledAt for a
+	// periodic insert. Its enqueuer calls Next and the constructor in sequence.
+	// Carry the selected slot into the constructor so early or late enqueues
+	// claim the slot's bucket.
+	var slot time.Time
+	schedule := periodicScheduleFunc(func(after time.Time) time.Time {
+		slot = job.schedule.Next(after)
+		return slot
+	})
+	return river.NewPeriodicJob(schedule, func() (river.JobArgs, *river.InsertOpts) {
+		args, opts := job.constructor()
+		opts.ScheduledAt = slot
+		return args, opts
+	}, nil)
 }
 
 // newJobClient starts eligible agency workers. The FIRMS poller reads the
@@ -136,8 +167,7 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		return nil, err
 	}
 	for _, job := range periodic {
-		cfg.PeriodicJobs = append(cfg.PeriodicJobs, river.NewPeriodicJob(job.schedule, job.constructor,
-			&river.PeriodicJobOpts{RunOnStart: true}))
+		cfg.PeriodicJobs = append(cfg.PeriodicJobs, job.riverJob())
 	}
 	return river.NewClient(riverpgxv5.New(pool), cfg)
 }

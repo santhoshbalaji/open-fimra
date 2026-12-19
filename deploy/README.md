@@ -58,13 +58,16 @@ Set the public API's poll options in `.env.public`.
 | `FIMRA_FIRMS_POLL_INTERVAL` | `5m` |
 | `FIMRA_FIRMS_POLL_PRODUCTS` | Empty. The API uses `VIIRS_NOAA20_NRT,VIIRS_NOAA21_NRT,MODIS_NRT`. |
 | `FIMRA_NOAA_NODD_POLL_INTERVAL` | `5m` |
+| `FIMRA_NOAA_NODD_POLL_WINDOWS` and `FIMRA_NOAA_NODD_POLL_IDLE_INTERVAL` | Empty. Set both for daily UTC windows. |
 | `FIMRA_NOAA_NODD_SATELLITES` | `n20,n21` |
 | `FIMRA_CDSE_POLL_INTERVAL` | `10m` |
+| `FIMRA_CDSE_POLL_WINDOWS` and `FIMRA_CDSE_POLL_IDLE_INTERVAL` | Empty. Set both for daily UTC windows. |
 | `FIMRA_LSASAF_POLL_INTERVAL` | `5m` |
+| `FIMRA_LSASAF_POLL_MINUTES` | Empty. Set distinct UTC minutes for an hourly probe and fallbacks. |
 
-Recreate `public-api` after changing these settings. An API restart or
-River leader change can enqueue a job when its current UTC interval has
-no job yet.
+Set NOAA and CDSE windows to the hours your area's satellite passes arrive. Use comma-separated UTC ranges such as `08:00-10:00,20:00-22:00`. Windows can wrap midnight, with `24:00` allowed as an end. The idle interval must be at least as long as the feed's regular interval and at most `30m`. For LSA SAF, enter a comma-separated list of UTC minutes, such as `34,44,54`. The first minute of the hour probes the feed, and later minutes can skip network requests once the hourly batch is complete. The [API guide](../services/api/README.md#noaa-viirs-enterprise-fire-ingestion) describes the window and fallback rules.
+
+Recreate `public-api` after changing these settings. With a UTC schedule, the next poll follows the configured grid. With the default flat cadence, an API restart or River leader change can enqueue a job when its current interval has no job yet.
 
 The default project name is `open-fimra-public`. Caddy is the only service
 with a published host port. It listens at `127.0.0.1:18205` by default.
