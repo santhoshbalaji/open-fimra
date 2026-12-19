@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const (
@@ -118,16 +119,21 @@ type resultPage struct {
 }
 
 func (c *Client) page(ctx context.Context, target string) (resultPage, error) {
-	var page resultPage
-	res, err := c.get(ctx, target, "catalogue", false)
+	req, err := c.request(ctx, target, "catalogue", false)
 	if err != nil {
-		return page, err
+		return resultPage{}, err
 	}
-	defer res.Body.Close()
-	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&page); err != nil || page.Value == nil {
-		return page, errors.New("invalid CDSE catalogue response")
-	}
-	return page, nil
+	const op = "CDSE catalogue"
+	return pollfetch.Get(c.http, req, op, func(res *http.Response) (resultPage, error) {
+		var page resultPage
+		if res.StatusCode != http.StatusOK {
+			return page, pollfetch.Status(op, res)
+		}
+		if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&page); err != nil || page.Value == nil {
+			return page, errors.New("invalid CDSE catalogue response")
+		}
+		return page, nil
+	})
 }
 
 func (c *Client) Download(ctx context.Context, g Granule) ([]firms.Observation, error) {
@@ -140,20 +146,25 @@ func (c *Client) Download(ctx context.Context, g Granule) ([]firms.Observation, 
 		return nil, errors.New("invalid CDSE object endpoint")
 	}
 	target.Path = strings.TrimRight(target.Path, "/") + g.S3Path + "/" + File
-	res, err := c.get(ctx, target.String(), "object store", true)
+	req, err := c.request(ctx, target.String(), "object store", true)
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	reader := &io.LimitedReader{R: res.Body, N: maxCSVBytes + 1}
-	observations, err := Parse(reader, g, res.Header.Get("ETag"))
-	if reader.N == 0 {
-		return nil, errors.New("CDSE fire CSV exceeds size limit")
-	}
-	return observations, err
+	const op = "CDSE object store"
+	return pollfetch.Get(c.http, req, op, func(res *http.Response) ([]firms.Observation, error) {
+		if res.StatusCode != http.StatusOK {
+			return nil, pollfetch.Status(op, res)
+		}
+		reader := &io.LimitedReader{R: res.Body, N: maxCSVBytes + 1}
+		observations, err := Parse(reader, g, res.Header.Get("ETag"))
+		if reader.N == 0 {
+			return nil, errors.New("CDSE fire CSV exceeds size limit")
+		}
+		return observations, err
+	})
 }
 
-func (c *Client) get(ctx context.Context, target, service string, signed bool) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, target, service string, signed bool) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, fmt.Errorf("invalid CDSE %s request", service)
@@ -161,15 +172,5 @@ func (c *Client) get(ctx context.Context, target, service string, signed bool) (
 	if signed {
 		c.sign(req)
 	}
-	res, err := c.http.Do(req)
-	if err != nil {
-		// Transport errors can include request URLs. Service errors can echo
-		// authorization headers in the body. Keep only the operation/status.
-		return nil, fmt.Errorf("CDSE %s request failed", service)
-	}
-	if res.StatusCode != http.StatusOK {
-		res.Body.Close()
-		return nil, fmt.Errorf("CDSE %s returned HTTP %d", service, res.StatusCode)
-	}
-	return res, nil
+	return req, nil
 }

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"regexp"
 	"time"
+
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const Source = "noaa_nodd"
@@ -43,24 +45,9 @@ func list(ctx context.Context, client *http.Client, sat Satellite, start, end ti
 	for day := start.UTC().Truncate(24 * time.Hour); !day.After(end); day = day.AddDate(0, 0, 1) {
 		query := url.Values{"list-type": {"2"}, "prefix": {prefix + day.Format("2006/01/02/")}}
 		for {
-			var page struct {
-				Truncated bool   `xml:"IsTruncated"`
-				Next      string `xml:"NextContinuationToken"`
-				Objects   []struct {
-					Key, ETag    string
-					LastModified time.Time
-					Size         int64
-				} `xml:"Contents"`
-				XMLName xml.Name `xml:"ListBucketResult"`
-			}
-			resp, err := get(ctx, client, sat.Endpoint+"/?"+query.Encode(), "", "")
+			page, err := bucketPage(ctx, client, sat.Endpoint+"/?"+query.Encode())
 			if err != nil {
 				return nil, err
-			}
-			err = xml.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&page)
-			resp.Body.Close()
-			if err != nil {
-				return nil, fmt.Errorf("decode %s bucket listing: %w", sat.Code, err)
 			}
 			for _, item := range page.Objects {
 				m := granuleName.FindStringSubmatch(item.Key)
@@ -96,26 +83,31 @@ func list(ctx context.Context, client *http.Client, sat Satellite, start, end ti
 	return out, nil
 }
 
-func get(ctx context.Context, client *http.Client, endpoint, byteRange, etag string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+type listing struct {
+	Truncated bool   `xml:"IsTruncated"`
+	Next      string `xml:"NextContinuationToken"`
+	Objects   []struct {
+		Key, ETag    string
+		LastModified time.Time
+		Size         int64
+	} `xml:"Contents"`
+	XMLName xml.Name `xml:"ListBucketResult"`
+}
+
+func bucketPage(ctx context.Context, client *http.Client, target string) (listing, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, err
+		return listing{}, pollfetch.Wrap(pollfetch.Decode, "build NODD listing request", err)
 	}
-	if byteRange != "" {
-		req.Header.Set("Range", byteRange)
-		if etag != "" {
-			req.Header.Set("If-Match", etag)
+	const op = "NODD bucket listing"
+	return pollfetch.Get(client, req, op, func(resp *http.Response) (listing, error) {
+		if resp.StatusCode != http.StatusOK {
+			return listing{}, pollfetch.Status(op, resp)
 		}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusOK || (byteRange != "" && resp.StatusCode == http.StatusPartialContent) {
-		return resp, nil
-	}
-	resp.Body.Close()
-	return nil, fmt.Errorf("GET %s: %s", req.URL.Path, resp.Status)
+		var page listing
+		err := xml.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&page)
+		return page, pollfetch.Wrap(pollfetch.Decode, "decode NODD bucket listing", err)
+	})
 }
 
 // objectReader lets the NetCDF reader seek to metadata and sparse pixel columns
@@ -128,6 +120,7 @@ type objectReader struct {
 	size   int64
 	pages  map[int64][]byte
 	full   []byte
+	err    error
 }
 
 func (r *objectReader) ReadAt(p []byte, offset int64) (int, error) {
@@ -144,28 +137,16 @@ func (r *objectReader) ReadAt(p []byte, offset int64) (int, error) {
 		page := r.pages[start]
 		if page == nil {
 			end := min(start+pageSize, r.size)
-			resp, err := get(r.ctx, r.client, r.url, fmt.Sprintf("bytes=%d-%d", start, end-1), r.etag)
+			var full bool
+			var err error
+			page, full, err = r.readPage(start, end)
 			if err != nil {
+				r.err = err
 				return n, err
 			}
-			expected := end - start
-			if resp.StatusCode == http.StatusOK {
-				expected = r.size
-			}
-			page, err = io.ReadAll(io.LimitReader(resp.Body, expected+1))
-			resp.Body.Close()
-			if err != nil {
-				return n, err
-			}
-			if int64(len(page)) != expected {
-				return n, io.ErrUnexpectedEOF
-			}
-			if resp.StatusCode == http.StatusOK {
+			if full {
 				r.full = page
 				continue
-			}
-			if resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, end-1, r.size) {
-				return n, errors.New("unexpected granule Content-Range")
 			}
 			r.pages[start] = page
 		}
@@ -178,6 +159,47 @@ func (r *objectReader) ReadAt(p []byte, offset int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+func (r *objectReader) readPage(start, end int64) ([]byte, bool, error) {
+	req, err := http.NewRequestWithContext(r.ctx, http.MethodGet, r.url, nil)
+	if err != nil {
+		return nil, false, pollfetch.Wrap(pollfetch.Decode, "build NODD granule request", err)
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
+	if r.etag != "" {
+		req.Header.Set("If-Match", r.etag)
+	}
+	type responsePage struct {
+		data []byte
+		full bool
+	}
+	const op = "NODD granule"
+	result, err := pollfetch.Get(r.client, req, op, func(resp *http.Response) (responsePage, error) {
+		switch resp.StatusCode {
+		case http.StatusOK, http.StatusPartialContent:
+		default:
+			return responsePage{}, pollfetch.Status(op, resp)
+		}
+		full := resp.StatusCode == http.StatusOK
+		expected := end - start
+		if full {
+			expected = r.size
+		} else if resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, end-1, r.size) {
+			return responsePage{}, errors.New("unexpected granule Content-Range")
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, expected+1))
+		if err != nil {
+			return responsePage{}, pollfetch.RequestError(op, err)
+		}
+		if int64(len(data)) != expected {
+			// A complete response whose size disagrees with the listing
+			// may be a replaced object. Refresh the listing on the next poll.
+			return responsePage{}, errors.New("unexpected granule response size")
+		}
+		return responsePage{data, full}, nil
+	})
+	return result.data, result.full, err
 }
 
 type granuleReader struct{ *io.SectionReader }

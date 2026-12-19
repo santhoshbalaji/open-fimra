@@ -18,6 +18,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/lsasaf"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 //go:embed lsasaf_ingest.sql
@@ -108,13 +109,14 @@ func pollLSASAF(ctx context.Context, db lsasafDB, client *lsasaf.Client, rule ls
 	if err != nil || coverage.shape == nil {
 		return err
 	}
+	ctx = pollfetch.Enable(ctx)
 	start := now.Add(-lsasafWindow)
 	rows, err := db.Query(ctx, `
 		SELECT slot, $2::bytea = ANY(coverage_keys)
 		FROM lsasaf_feed_scans WHERE slot >= $1
 	`, start, coverageKey(coverage.shape))
 	if err != nil {
-		return fmt.Errorf("read the installation LSA SAF manifest: %w", err)
+		return pollDBError("read the installation LSA SAF manifest", err)
 	}
 	known := make(map[time.Time]bool)
 	for rows.Next() {
@@ -173,7 +175,7 @@ func pollLSASAF(ctx context.Context, db lsasafDB, client *lsasaf.Client, rule ls
 			case !errors.Is(err, lsasaf.ErrMissing):
 				readErr = errors.Join(readErr, fmt.Errorf("LSA SAF slot %s: %w", slot.Format(time.RFC3339), err))
 			}
-			if fetchCtx.Err() != nil {
+			if fetchCtx.Err() != nil || errors.Is(err, pollfetch.ErrBackoff) {
 				break
 			}
 		}

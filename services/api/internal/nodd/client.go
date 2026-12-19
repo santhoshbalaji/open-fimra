@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -44,6 +46,7 @@ func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time,
 	}
 	results := make([]cached, len(objects))
 	var group errgroup.Group
+	var skipped atomic.Bool
 	group.SetLimit(8)
 	for i, g := range objects {
 		if hit, ok := c.cache[g.Key]; ok && hit.etag == g.ETag && (hit.data.pixelsRead || !hit.data.covers(boxes)) {
@@ -56,14 +59,24 @@ func (c *Client) Fetch(ctx context.Context, sat Satellite, start, end time.Time,
 		group.Go(func() error {
 			reader := &objectReader{ctx: ctx, client: c.http, url: sat.Endpoint + "/" + g.Key, size: g.Size, etag: g.ETag, pages: make(map[int64][]byte)}
 			data, err := readPixels(granuleReader{io.NewSectionReader(reader, 0, g.Size)}, g, sat, boxes)
+			if errors.Is(reader.err, pollfetch.ErrBackoff) {
+				skipped.Store(true)
+				return nil
+			}
+			if reader.err != nil {
+				return reader.err
+			}
 			if err != nil {
-				return fmt.Errorf("read %s: %w", g.Key, err)
+				return pollfetch.Wrap(pollfetch.Decode, "decode NODD granule", err)
 			}
 			results[i] = cached{g.ETag, data}
 			return nil
 		})
 	}
 	fetchErr := errors.Join(group.Wait(), ctx.Err())
+	if fetchErr == nil && skipped.Load() {
+		fetchErr = pollfetch.ErrBackoff
+	}
 	// Retain only the most recent listing for this satellite.
 	for key := range c.cache {
 		if m := granuleName.FindStringSubmatch(key); m != nil && m[1] == sat.Code {

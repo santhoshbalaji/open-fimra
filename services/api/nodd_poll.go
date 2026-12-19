@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/nodd"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const noddWindow = 6 * time.Hour
@@ -76,6 +77,7 @@ func pollNODD(ctx context.Context, db ingestDB, client *nodd.Client, satellites 
 	if err != nil || coverage.shape == nil {
 		return err
 	}
+	ctx = pollfetch.Enable(ctx)
 	start := now.Add(-noddWindow)
 	var failures []error
 	for _, sat := range satellites {

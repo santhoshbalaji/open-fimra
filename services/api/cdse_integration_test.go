@@ -15,6 +15,7 @@ import (
 
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/cdse"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 func TestCDSECredentials(t *testing.T) {
@@ -58,6 +59,13 @@ func TestCDSEIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var legacyFetch time.Time
+	if err := tx.QueryRow(ctx, `SELECT fetched_at FROM ingest_runs
+		WHERE workspace_id = $1 AND (source, product) = ('cdse', $2) ORDER BY id DESC LIMIT 1`,
+		workspace, cdse.Product("S3A")).Scan(&legacyFetch); err != nil {
+		t.Fatal(err)
+	}
+
 	granule := cdse.Granule{
 		ID: "catalogue-fixture",
 		Name: fmt.Sprintf("S3A_SL_2_FRP____%s_%s_%s_0179_146_333______MAR_O_NR_003.SEN3",
@@ -95,7 +103,7 @@ func TestCDSEIntegration(t *testing.T) {
 			if !strings.Contains(r.Header.Get("Authorization"), "Credential=fixture-access/") {
 				t.Error("object request was not signed with the fixture key")
 			}
-			if attempts.Add(1) == 1 {
+			if attempts.Add(1) <= 2 {
 				http.Error(w, "fixture-secret", http.StatusServiceUnavailable)
 				return
 			}
@@ -120,11 +128,65 @@ func TestCDSEIntegration(t *testing.T) {
 	if err != nil || counts.Inserted != 1 {
 		t.Fatalf("seed first alert: %+v, %v", counts, err)
 	}
+	gateNow := now
+	ctx = pollfetch.NewGate(func() time.Time { return gateNow }).Context(ctx)
 	if err := pollCDSE(ctx, tx, client, now); err == nil || !strings.Contains(err.Error(), "HTTP 503") || strings.Contains(err.Error(), "fixture-secret") {
 		t.Fatalf("expected redacted failed poll, got %v", err)
 	}
 	if err := pollCDSE(ctx, tx, client, now.Add(time.Minute)); err != nil {
+		t.Fatalf("backoff skip returned a job failure: %v", err)
+	}
+	if attempts.Load() != 2 {
+		t.Fatalf("expected two attempts in the failed poll and no requests during backoff, got %d", attempts.Load())
+	}
+	type pollOutcome struct {
+		status, class string
+		start         time.Time
+		fetched       bool
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT status, error_class, window_start, fetched_at IS NOT NULL
+		FROM ingest_runs WHERE installation_poll AND (source, product) = ('cdse', $1)
+		ORDER BY id`, cdse.Product("S3A"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	var outcomes []pollOutcome
+	for rows.Next() {
+		var outcome pollOutcome
+		if err := rows.Scan(&outcome.status, &outcome.class, &outcome.start, &outcome.fetched); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	wantStart := cursor.Add(-cdseOverlap)
+	if len(outcomes) != 2 || outcomes[0].status != "failed" || outcomes[0].class != "http_transient" ||
+		outcomes[1].status != "skipped" || outcomes[1].class != "backoff" ||
+		!outcomes[0].start.Equal(wantStart) || !outcomes[1].start.Equal(wantStart) || outcomes[1].fetched {
+		t.Fatalf("unexpected CDSE outcomes during backoff: %+v", outcomes)
+	}
+	factsDuringBackoff, err := loadFeedFacts(ctx, tx, &workspace, now.Add(2*time.Minute), defaultFIRMSProducts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(factsDuringBackoff) != 2 || factsDuringBackoff[0].LastRunStatus != "skipped" ||
+		factsDuringBackoff[0].FailuresLast24h != 1 || factsDuringBackoff[0].LastSuccessAt == nil ||
+		!factsDuringBackoff[0].LastSuccessAt.Equal(legacyFetch) {
+		t.Fatalf("unexpected CDSE feed health during backoff: %+v", factsDuringBackoff)
+	}
+	gateNow = gateNow.Add(time.Minute)
+	if err := pollCDSE(ctx, tx, client, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var recoveredStart time.Time
+	if err := tx.QueryRow(ctx, `
+		SELECT window_start FROM ingest_runs WHERE installation_poll AND (source, product, status) = ('cdse', $1, 'succeeded')
+		ORDER BY id DESC LIMIT 1`, cdse.Product("S3A")).Scan(&recoveredStart); err != nil || !recoveredStart.Equal(wantStart) {
+		t.Fatalf("CDSE checkpoint after recovery = %v, want %v: %v", recoveredStart, wantStart, err)
 	}
 	// Replay the successful window with the fixed clock.
 	if err := pollCDSE(ctx, tx, client, now); err != nil {

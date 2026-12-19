@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/cdse"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const (
@@ -102,6 +103,7 @@ func pollCDSE(ctx context.Context, db ingestDB, client *cdse.Client, now time.Ti
 }
 
 func pollCDSEProduct(ctx context.Context, db ingestDB, client *cdse.Client, satellite string, now time.Time, coverage ingestCoverage) error {
+	ctx = pollfetch.Enable(ctx)
 	product := cdse.Product(satellite)
 	var start time.Time
 	err := db.QueryRow(ctx, `
@@ -127,7 +129,7 @@ func pollCDSEProduct(ctx context.Context, db ingestDB, client *cdse.Client, sate
 		     AND NOT EXISTS (SELECT FROM runs WHERE installation_poll AND status = 'succeeded') ORDER BY started_at, id LIMIT 1), $5))
 	`, product, now, now.Add(-cdseArchive), cdseOverlap.Seconds(), now.Add(-cdseInitialWindow), coverageKey(coverage.shape)).Scan(&start)
 	if err != nil {
-		return fmt.Errorf("read the CDSE checkpoint: %w", err)
+		return pollDBError("read the CDSE checkpoint", err)
 	}
 	var granules []fireGranule
 	_, err = runIngest(ctx, db, ingestRun{
@@ -151,7 +153,7 @@ func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellit
 		if footprintErr := db.QueryRow(ctx, `
 			SELECT ST_Intersects(ST_GeomFromEWKB($1), ST_SetSRID(ST_GeomFromGeoJSON($2::jsonb), 4326))
 		`, coverage.shape, g.GeoFootprint).Scan(&intersects); footprintErr != nil {
-			err = errors.Join(err, fmt.Errorf("check the CDSE granule footprint: %w", footprintErr))
+			err = errors.Join(err, pollDBError("check the CDSE granule footprint", footprintErr))
 			continue
 		}
 		if !intersects {
@@ -160,6 +162,9 @@ func fetchCDSE(ctx context.Context, db rowQuerier, client *cdse.Client, satellit
 		records, downloadErr := client.Download(ctx, g)
 		if downloadErr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", g.Name, downloadErr))
+			if errors.Is(downloadErr, pollfetch.ErrBackoff) {
+				break
+			}
 		} else if g.ContentDate.End.After(g.ContentDate.Start) {
 			*receipts = append(*receipts, fireGranule{Key: g.S3Path, Start: g.ContentDate.Start,
 				End: g.ContentDate.End, GeoJSON: g.GeoFootprint, HasFire: len(records) > 0})
