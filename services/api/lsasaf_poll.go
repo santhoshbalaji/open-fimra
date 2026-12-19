@@ -42,12 +42,50 @@ type lsasafPollWorker struct {
 	client   *lsasaf.Client
 	rule     lsasafRule
 	interval time.Duration
+	minutes  hourlyPollSchedule
 }
 
 func (*lsasafPollWorker) Timeout(*river.Job[lsasafPollArgs]) time.Duration { return 8 * time.Minute }
 
-func (w *lsasafPollWorker) Work(ctx context.Context, _ *river.Job[lsasafPollArgs]) error {
+func (w *lsasafPollWorker) Work(ctx context.Context, job *river.Job[lsasafPollArgs]) error {
+	if len(w.minutes) > 1 {
+		skip, err := skipLSASAFFallback(ctx, w.pool, job.Queue, w.minutes, job.ScheduledAt)
+		if err != nil || skip {
+			return err
+		}
+	}
 	return pollLSASAF(ctx, w.pool, w.client, w.rule, w.interval, time.Now().UTC())
+}
+
+func skipLSASAFFallback(ctx context.Context, db rowQuerier, queue string, minutes hourlyPollSchedule, slot time.Time) (bool, error) {
+	previous := minutes.previousProbes(slot)
+	if len(previous) == 0 {
+		return false, nil
+	}
+	coverage, err := loadIngestCoverage(ctx, db)
+	if err != nil || coverage.shape == nil {
+		return false, err
+	}
+
+	// The hourly batch ends at :00 and includes the preceding three
+	// quarter-hour scans. A successful empty scan also marks coverage.
+	hour := slot.UTC().Truncate(time.Hour)
+	batch := []time.Time{hour, hour.Add(-lsasaf.Cadence), hour.Add(-2 * lsasaf.Cadence), hour.Add(-3 * lsasaf.Cadence)}
+	var skip bool
+	err = db.QueryRow(ctx, `
+		SELECT COALESCE((
+			SELECT state = 'completed' FROM river_job
+			WHERE kind = $1 AND queue = $2 AND scheduled_at = ANY($3::timestamptz[])
+			ORDER BY scheduled_at DESC, id DESC LIMIT 1
+		), false) AND (
+			SELECT count(*) = 4 FROM lsasaf_feed_scans
+			WHERE slot = ANY($4::timestamptz[]) AND $5::bytea = ANY(coverage_keys)
+		)
+	`, (lsasafPollArgs{}).Kind(), queue, previous, batch, coverageKey(coverage.shape)).Scan(&skip)
+	if err != nil {
+		return false, fmt.Errorf("check LSA SAF fallback: %w", err)
+	}
+	return skip, nil
 }
 
 func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig, periodic []periodicJob) ([]periodicJob, error) {
@@ -55,12 +93,16 @@ func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string
 	if err != nil {
 		return nil, errors.New("FIMRA_LSASAF_ENABLED must be a boolean")
 	}
+	minutes, err := readLSASAFPollMinutes()
+	if err != nil {
+		return nil, err
+	}
 	if !enabled {
 		return periodic, nil
 	}
-	interval, err := time.ParseDuration(envOr("FIMRA_LSASAF_POLL_INTERVAL", "5m"))
-	if err != nil || interval < time.Minute || interval > 15*time.Minute {
-		return nil, errors.New("FIMRA_LSASAF_POLL_INTERVAL must be a duration from 1m to 15m")
+	interval, err := readPollInterval("FIMRA_LSASAF_POLL_INTERVAL", "5m", 15*time.Minute)
+	if err != nil {
+		return nil, err
 	}
 	hits, hitsErr := strconv.Atoi(envOr("FIMRA_LSASAF_PERSISTENCE_HITS", "2"))
 	scans, scansErr := strconv.Atoi(envOr("FIMRA_LSASAF_PERSISTENCE_SCANS", "3"))
@@ -86,11 +128,15 @@ func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string
 	queues[queue] = river.QueueConfig{MaxWorkers: 1}
 	river.AddWorker(workers, &lsasafPollWorker{
 		pool: pool, client: lsasaf.NewClient(lsasaf.Endpoint, username, password, &http.Client{Timeout: 15 * time.Second}),
-		rule: lsasafRule{hits, scans}, interval: interval,
+		rule: lsasafRule{hits, scans}, interval: interval, minutes: minutes,
 	})
-	return append(periodic, newPeriodicJob(interval, lsasafPollArgs{}, river.InsertOpts{
+	opts := river.InsertOpts{
 		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
-	})), nil
+	}
+	if len(minutes) > 0 {
+		return append(periodic, newScheduledPeriodicJob(minutes, time.Minute, lsasafPollArgs{}, opts)), nil
+	}
+	return append(periodic, newPeriodicJob(interval, lsasafPollArgs{}, opts)), nil
 }
 
 type lsasafScan struct {
