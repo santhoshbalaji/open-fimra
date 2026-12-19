@@ -668,6 +668,14 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual([(item["op"], item["point"]["hotspot_id"], item["point"]["product"])
                               for item in changes(v2)], [("updated", str(primary), "VIIRS_NOAA20_SP")])
             poll(db, second_time, None, False)
+            # A backoff skip after the failure keeps the feed reported as failed.
+            db.execute("""
+                INSERT INTO ingest_runs (kind, source, product, window_start, window_end, started_at, finished_at,
+                                         status, error_message, error_class, installation_poll)
+                VALUES ('poll', 'firms', 'VIIRS_NOAA20_NRT', %s, %s, %s, %s, 'skipped',
+                        'source request skipped due to backoff', 'backoff', true)
+            """, (second_time - timedelta(days=1), second_time, second_time + timedelta(minutes=1),
+                  second_time + timedelta(minutes=1)))
             v3 = run(second_time + timedelta(minutes=5))
             self.assertTrue(v1.exists())
             self.assertTrue(v2.exists())

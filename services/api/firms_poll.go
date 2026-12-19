@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const defaultFIRMSPollInterval = 5 * time.Minute
@@ -129,6 +130,7 @@ type pollFeed struct {
 }
 
 func (w *firmsPollWorker) poll(ctx context.Context, db ingestDB, now time.Time) error {
+	ctx = pollfetch.Enable(ctx)
 	previous := w.previous
 	w.previous = make(map[pollFeed]time.Time)
 	coverage, err := loadIngestCoverage(ctx, db)
@@ -160,7 +162,7 @@ func (w *firmsPollWorker) poll(ctx context.Context, db ingestDB, now time.Time) 
 				return nil, fetchTiming{}, err
 			}
 			if err := db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&fetchedAt); err != nil {
-				return nil, fetchTiming{}, err
+				return nil, fetchTiming{}, pollDBError("read the FIRMS fetch time", err)
 			}
 			timing := fetchTiming{fetchedAt: fetchedAt}
 			prior := previous[feed]
@@ -175,7 +177,9 @@ func (w *firmsPollWorker) poll(ctx context.Context, db ingestDB, now time.Time) 
 			failures = append(failures, fmt.Errorf("poll %s: %w", product, err))
 			continue
 		}
-		w.previous[feed] = fetchedAt
+		if !fetchedAt.IsZero() {
+			w.previous[feed] = fetchedAt
+		}
 	}
 	return errors.Join(failures...)
 }

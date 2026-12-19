@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const (
@@ -23,6 +25,8 @@ const (
 	MaxDayRange = 5
 	dateLayout  = "2006-01-02"
 )
+
+var areaEndpoint, _ = url.Parse(areaURL)
 
 type Bounds struct {
 	West, South, East, North float64
@@ -54,7 +58,9 @@ func (a Area) WithLimiter(limiter *Limiter) Area {
 
 // Fetch returns the most recent Days of observations in box.
 func (a Area) Fetch(ctx context.Context, product string, box Bounds) ([]Observation, error) {
-	return a.fetch(ctx, product, box, Days, "")
+	return pollfetch.Retry(ctx, areaEndpoint.Hostname(), func() ([]Observation, error) {
+		return a.fetch(ctx, product, box, Days, "")
+	})
 }
 
 // FetchRange returns the observations in box for days UTC calendar days
@@ -84,13 +90,21 @@ func (a Area) fetch(ctx context.Context, product string, box Bounds, days int, d
 	}
 	defer body.Close()
 	const maxBytes = 32 << 20
-	limited := &io.LimitedReader{R: body, N: maxBytes + 1}
+	tracked := &pollfetch.Body{ReadCloser: body}
+	limited := &io.LimitedReader{R: tracked, N: maxBytes + 1}
 	observations, err := Parse(limited, product)
+	if tracked.Err != nil && pollfetch.Enabled(ctx) {
+		return observations, pollfetch.RequestError("read FIRMS area response", tracked.Err)
+	}
 	if limited.N == 0 {
 		return observations, errors.New("FIRMS area response exceeded 32 MiB")
 	}
 	if err != nil {
-		return observations, a.redact(err)
+		err = a.redact(err)
+		if pollfetch.Enabled(ctx) {
+			err = pollfetch.Wrap(pollfetch.Decode, "decode FIRMS area response", err)
+		}
+		return observations, err
 	}
 	return observations, nil
 }
@@ -126,14 +140,17 @@ func (a Area) get(ctx context.Context, endpoint string, cost int, what string) (
 	}
 	res, err := a.client.Do(req)
 	if err != nil {
+		if pollfetch.Enabled(ctx) {
+			return nil, pollfetch.RequestError("send FIRMS "+what+" request", err)
+		}
 		return nil, fmt.Errorf("send FIRMS %s request: %w", what, a.redact(err))
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
 		if res.StatusCode == http.StatusTooManyRequests {
-			return nil, &RateLimitError{What: what, RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+			return nil, &RateLimitError{What: what, RetryAfter: pollfetch.Status("FIRMS "+what+" request", res).RetryAfter}
 		}
-		return nil, fmt.Errorf("FIRMS %s request returned HTTP %d", what, res.StatusCode)
+		return nil, pollfetch.Status("FIRMS "+what+" request", res)
 	}
 	return res.Body, nil
 }
@@ -148,14 +165,8 @@ func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("FIRMS %s request returned HTTP 429", e.What)
 }
 
-func retryAfter(value string, now time.Time) time.Duration {
-	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds > 0 {
-		return time.Duration(seconds) * time.Second
-	}
-	if at, err := http.ParseTime(value); err == nil && at.After(now) {
-		return at.Sub(now)
-	}
-	return 0
+func (e *RateLimitError) Unwrap() error {
+	return &pollfetch.StatusError{Operation: "FIRMS " + e.What + " request", Code: http.StatusTooManyRequests, RetryAfter: e.RetryAfter}
 }
 
 var ErrUnavailable = errors.New("FIRMS availability has no row")

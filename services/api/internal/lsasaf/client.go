@@ -4,13 +4,14 @@ package lsasaf
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"regexp"
 	"slices"
 	"time"
+
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 const (
@@ -36,18 +37,13 @@ func NewClient(base, username, password string, httpClient *http.Client) *Client
 	return &Client{http: &client, base: base, username: username, password: password}
 }
 
-func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, path string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/"+path, nil)
 	if err != nil {
 		return nil, errors.New("invalid LSA SAF request")
 	}
 	req.SetBasicAuth(c.username, c.password)
-	res, err := c.http.Do(req)
-	if err != nil {
-		// Transport errors may include a URL or other request details.
-		return nil, errors.New("LSA SAF request failed")
-	}
-	return res, nil
+	return req, nil
 }
 
 // List looks back across UTC day boundaries and returns the available slots in
@@ -60,27 +56,36 @@ func (c *Client) List(ctx context.Context, start, end time.Time) ([]time.Time, e
 		found, err := c.listDay(ctx, day, start, end)
 		slots = append(slots, found...)
 		failures = append(failures, err)
+		if errors.Is(err, pollfetch.ErrBackoff) {
+			break
+		}
 	}
 	slices.SortFunc(slots, time.Time.Compare)
 	return slices.Compact(slots), errors.Join(failures...)
 }
 
 func (c *Client) listDay(ctx context.Context, day, start, end time.Time) ([]time.Time, error) {
-	res, err := c.get(ctx, day.Format("2006/01/02")+"/")
+	req, err := c.request(ctx, day.Format("2006/01/02")+"/")
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("LSA SAF listing: HTTP %d", res.StatusCode)
-	}
-	const maxListing = 4 << 20
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxListing+1))
-	if err != nil || len(data) > maxListing {
-		return nil, errors.New("could not read LSA SAF listing")
+	const op = "LSA SAF listing"
+	data, err := pollfetch.Get(c.http, req, op, func(res *http.Response) ([]byte, error) {
+		if res.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		if res.StatusCode != http.StatusOK {
+			return nil, pollfetch.Status(op, res)
+		}
+		const maxListing = 4 << 20
+		data, err := io.ReadAll(io.LimitReader(res.Body, maxListing+1))
+		if err != nil || len(data) > maxListing {
+			return nil, errors.New("could not read LSA SAF listing")
+		}
+		return data, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	var slots []time.Time
 	for _, match := range filenames.FindAllSubmatch(data, -1) {
@@ -97,17 +102,23 @@ var ErrMissing = errors.New("LSA SAF slot is missing")
 
 func (c *Client) Fetch(ctx context.Context, slot time.Time, keep func(Pixel) bool) ([]Pixel, error) {
 	slot = slot.UTC()
-	res, err := c.get(ctx, slot.Format("2006/01/02")+"/"+filePrefix+slot.Format(stamp))
+	req, err := c.request(ctx, slot.Format("2006/01/02")+"/"+filePrefix+slot.Format(stamp))
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
-		return nil, ErrMissing
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("LSA SAF ListProduct: HTTP %d", res.StatusCode)
-	}
+	const op = "LSA SAF ListProduct"
+	return pollfetch.Get(c.http, req, op, func(res *http.Response) ([]Pixel, error) {
+		if res.StatusCode == http.StatusNotFound {
+			return nil, ErrMissing
+		}
+		if res.StatusCode != http.StatusOK {
+			return nil, pollfetch.Status(op, res)
+		}
+		return readProduct(res.Body, slot, keep)
+	})
+}
+
+func readProduct(body io.Reader, slot time.Time, keep func(Pixel) bool) ([]Pixel, error) {
 	// The reader needs random access to a file. Keep the spool private and
 	// bounded, and remove it on every exit.
 	f, err := os.CreateTemp("", "fimra-lsasaf-*.h5")
@@ -116,7 +127,7 @@ func (c *Client) Fetch(ctx context.Context, slot time.Time, keep func(Pixel) boo
 	}
 	defer os.Remove(f.Name())
 	const maxProduct = 16 << 20
-	n, copyErr := io.Copy(f, io.LimitReader(res.Body, maxProduct+1))
+	n, copyErr := io.Copy(f, io.LimitReader(body, maxProduct+1))
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil || n > maxProduct {
 		return nil, errors.New("could not spool LSA SAF ListProduct")

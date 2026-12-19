@@ -454,6 +454,30 @@ Migration 46 merges historical workspace copies and retains a mapping from their
 
 Credit **EUMETSAT LSA SAF**, MSG-IODC FRP-PIXEL (**Demonstration**), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Footprints are derived from the product grid. See the [product catalogue](https://lsa-saf.eumetsat.int/en/data/products/fire-products/) and [Wooster et al. (2015), doi:10.5194/acp-15-13217-2015](https://doi.org/10.5194/acp-15-13217-2015).
 
+## Source poll retries and backoff
+
+FIRMS, NOAA NODD, CDSE and LSA SAF retry a request once after a DNS,
+timeout, connection or interrupted-response error, or HTTP 429 or 5xx.
+The retry waits 250–500 ms, or longer if the upstream sends `Retry-After`.
+It uses the remaining poll budget. Other HTTP statuses, decoding failures
+and database errors surface on the first attempt.
+
+After two consecutive transient attempts, workers in the same API process
+share a cooldown. DNS failures share a gate across all four feeds. Other
+transient failures are tracked per upstream hostname. The delay grows from
+roughly one minute to two and four minutes, capped at five, with jitter.
+An upstream `Retry-After` can start the cooldown sooner and extend it up to
+the same cap. When the delay expires, one request probes the dependency.
+Recovery resumes the normal rolling windows, and the CDSE checkpoint
+advances on successful polls.
+
+Migration 81 adds `ingest_runs.error_class` and the `skipped` status. A
+backoff skip records `error_class = 'backoff'` and has no fetch timestamp.
+Feed health shows it as `lastRunStatus = "skipped"` when it is the latest run.
+It leaves the failure count and last successful fetch time unchanged.
+An empty successful fetch still records `succeeded`. Failed multipart polls
+can still store the objects they retrieved successfully.
+
 ## Feed health
 
 `GET /api/v1/workspaces/{slug}/feeds` takes a bearer token. Only a role at the root of one of the workspace's hierarchies, such as the state administrator, may see it. Anyone else, and any unknown workspace, gets 403.

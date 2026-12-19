@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 //go:embed ingest.sql
@@ -90,15 +91,26 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 			run.Kind = runImport
 		}
 	}
+	sourcePoll := run.Kind == runPoll && pollfetch.Enabled(ctx)
 	err := db.QueryRow(ctx, `
 		INSERT INTO ingest_runs (workspace_id, kind, source, product, window_start, window_end, installation_poll, coverage_key)
 		VALUES ($1, $2, $3, $4, $5, $6, $2 = 'poll' AND $1::uuid IS NULL, $7) RETURNING id`,
 		run.WorkspaceID, run.Kind, run.Source, run.Product, run.WindowStart, run.WindowEnd, coverageKey(run.Coverage)).Scan(&id)
 	if err != nil {
+		if sourcePoll {
+			return counts, pollDBError("start ingest run", err)
+		}
 		return counts, fmt.Errorf("start ingest run: %w", err)
 	}
 
 	observations, timing, readErr := read(ctx)
+	var failureClass *pollfetch.Class
+	skipped := false
+	if sourcePoll && readErr != nil {
+		class := pollfetch.Classify(readErr)
+		skipped = class == pollfetch.Backoff
+		failureClass = &class
+	}
 	err = readErr
 	counts.Fetched = len(observations)
 	var latest *time.Time
@@ -120,13 +132,14 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 	}
 	var bySatellite []byte
 	hasGranules := !workspaceMatching(ctx) && run.granules != nil && len(*run.granules) > 0
-	if err == nil || (run.AllowPartial && (run.apply != nil || len(observations) > 0 || hasGranules) && ctx.Err() == nil) {
+	if err == nil || (!skipped && run.AllowPartial && (run.apply != nil || len(observations) > 0 || hasGranules) && ctx.Err() == nil) {
 		status := "succeeded"
 		var message *string
 		if readErr != nil {
 			status = "failed"
 			detail := readErr.Error()
 			message = &detail
+			timing.previousFetchedAt = nil
 		}
 		err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 			// The response has been read: processing time starts here.
@@ -156,14 +169,20 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 			_, err := tx.Exec(ctx, `
 				UPDATE ingest_runs SET status = $10, error_message = $11, finished_at = clock_timestamp(),
 				    fetched = $2, inserted = $3, duplicates = $4, window_start = $5, window_end = $6,
-				    fetched_at = $7, latest_observed_at = $8, linked = $9, previous_fetched_at = $12, latest_by_satellite = $13
+				    fetched_at = $7, latest_observed_at = $8, linked = $9, previous_fetched_at = $12,
+				    latest_by_satellite = $13, error_class = $14
 				WHERE id = $1`, id, counts.Fetched, counts.Inserted, counts.Duplicates, run.WindowStart, run.WindowEnd,
-				timing.fetchedAt, latest, counts.Linked, status, message, timing.previousFetchedAt, bySatellite)
+				timing.fetchedAt, latest, counts.Linked, status, message, timing.previousFetchedAt, bySatellite, failureClass)
 			if err != nil {
 				return fmt.Errorf("finish ingest run: %w", err)
 			}
 			return nil
 		})
+		if err != nil && sourcePoll {
+			err = pollDBError("commit poll data", err)
+			class := pollfetch.Classify(err)
+			failureClass = &class
+		}
 	}
 	if err == nil {
 		if run.apply == nil && workspaceMatching(ctx) && counts.Inserted > counts.Linked {
@@ -183,13 +202,37 @@ func runIngestTimed(ctx context.Context, db ingestDB, run ingestRun, read func(c
 	// The caller may have cancelled the fetch or database work.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	status, message := "failed", err.Error()
+	if skipped {
+		status, message = "skipped", pollfetch.ErrBackoff.Error()
+		counts.Fetched = 0
+	}
 	if _, recordErr := db.Exec(finish, `
-		UPDATE ingest_runs SET status = 'failed', finished_at = clock_timestamp(),
-		    fetched = $2, error_message = $3, window_start = $4, window_end = $5
-		WHERE id = $1 AND status = 'running'`, id, counts.Fetched, err.Error(), run.WindowStart, run.WindowEnd); recordErr != nil {
-		err = errors.Join(err, fmt.Errorf("record ingest failure: %w", recordErr))
+		UPDATE ingest_runs SET status = $6, finished_at = clock_timestamp(),
+		    fetched = $2, error_message = $3, window_start = $4, window_end = $5, error_class = $7
+		WHERE id = $1 AND status = 'running'`,
+		id, counts.Fetched, message, run.WindowStart, run.WindowEnd, status, failureClass); recordErr != nil {
+		err = errors.Join(err, fmt.Errorf("record ingest outcome: %w", recordErr))
+	} else if skipped {
+		return ingestCounts{}, nil
 	}
 	return ingestCounts{Fetched: counts.Fetched}, fmt.Errorf("ingest run %d: %w", id, err)
+}
+
+func pollDBError(operation string, err error) error {
+	class := pollfetch.Database
+	switch {
+	case errors.Is(err, context.Canceled):
+		class = pollfetch.Cancelled
+	case errors.Is(err, context.DeadlineExceeded):
+		class = pollfetch.Timeout
+	default:
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			operation += " (SQLSTATE " + pgErr.Code + ")"
+		}
+	}
+	return pollfetch.Wrap(class, operation, err)
 }
 
 func (run ingestRun) installationBackfill() bool {

@@ -21,6 +21,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
+	"github.com/santhoshbalaji/open-fimra/services/api/internal/pollfetch"
 )
 
 func TestFeedHealthIntegration(t *testing.T) {
@@ -154,25 +155,36 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 	}
 	fake := newFakeFIRMS(t, testMapKey)
 	offline := false
+	outageAttempts := 0
 	transport := roundTripper(func(r *http.Request) (*http.Response, error) {
 		if offline {
+			outageAttempts++
 			return nil, errors.New("synthetic outage")
 		}
 		return fake.transport().RoundTrip(r)
 	})
 	poller := firmsPollWorker{keys: newFIRMSKeys(tx, cipher, "", transport)}
-	for i := range 4 {
-		offline = i == 2
-		if err := poller.poll(ctx, tx, time.Now()); (err != nil) != offline {
+	gateNow := time.Now()
+	ctx = pollfetch.NewGate(func() time.Time { return gateNow }).Context(ctx)
+	for i := range 5 {
+		offline = i == 2 || i == 3
+		if i == 4 {
+			gateNow = gateNow.Add(time.Minute)
+		}
+		if err := poller.poll(ctx, tx, time.Now()); (err != nil) != (i == 2) {
 			t.Fatalf("poll %d, offline=%t: %v", i+1, offline, err)
 		}
+	}
+	if outageAttempts != 2 {
+		t.Fatalf("expected one request and one retry across the outage, got %d attempts", outageAttempts)
 	}
 	if got := len(fake.seen()); got != 9 {
 		t.Fatalf("three successful polls of three products used %d requests, want 9", got)
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT product, count(DISTINCT fetched_at), array_agg(previous_fetched_at IS NOT NULL ORDER BY id)
+		SELECT product, count(DISTINCT fetched_at), array_agg(previous_fetched_at IS NOT NULL ORDER BY id),
+		       array_agg(status ORDER BY id), array_agg(COALESCE(error_class, '') ORDER BY id)
 		FROM ingest_runs WHERE installation_poll AND workspace_id IS NULL AND source = 'firms'
 		GROUP BY product ORDER BY product`)
 	if err != nil {
@@ -182,19 +194,27 @@ func checkSharedFIRMSFetch(t *testing.T, ctx context.Context, tx pgx.Tx, workspa
 		product         string
 		distinctFetches int
 		comparable      []bool
+		statuses        []string
+		classes         []string
 	}
 	got, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (counts, error) {
 		var c counts
-		err := row.Scan(&c.product, &c.distinctFetches, &c.comparable)
+		err := row.Scan(&c.product, &c.distinctFetches, &c.comparable, &c.statuses, &c.classes)
 		return c, err
 	})
 	products := []string{"MODIS_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"}
 	if err != nil || len(got) != len(products) {
 		t.Fatalf("polls = %+v: %v", got, err)
 	}
-	wantComparable := []bool{false, true, false, false}
+	wantComparable := []bool{false, true, false, false, false}
 	for i, c := range got {
-		if c.product != products[i] || c.distinctFetches != 3 || !slices.Equal(c.comparable, wantComparable) {
+		statuses := []string{"succeeded", "succeeded", "skipped", "skipped", "succeeded"}
+		classes := []string{"", "", "backoff", "backoff", ""}
+		if c.product == poller.keys.pollSettings.products[0] {
+			statuses[2], classes[2] = "failed", "transport"
+		}
+		if c.product != products[i] || c.distinctFetches != 3 || !slices.Equal(c.comparable, wantComparable) ||
+			!slices.Equal(c.statuses, statuses) || !slices.Equal(c.classes, classes) {
 			t.Fatalf("unexpected product runs: %+v", c)
 		}
 	}
