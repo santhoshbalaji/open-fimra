@@ -26,6 +26,7 @@ The integration tests check sign-in with all four demo users. They also exercise
 | `FIMRA_HTTP_ADDR` | `127.0.0.1:18090` |
 | `FIMRA_FIRMS_MAP_KEY` | Empty. The installation can poll with its encrypted key saved in settings. |
 | `FIMRA_INGEST_BOUNDS` | Empty. Uses the union of enabled workspace boundaries and their configured margins. Set a WGS 84 box as `west,south,east,north` for an installation-wide area. |
+| `FIMRA_FIRMS_POLL_ENABLED` | `true`. Set to `false` to stop the API's FIRMS polling and backfill workers even when a key is available. |
 | `FIMRA_FIRMS_POLL_INTERVAL` | `5m`. A Go duration of at least `1m`. |
 | `FIMRA_FIRMS_POLL_PRODUCTS` | `VIIRS_NOAA20_NRT,VIIRS_NOAA21_NRT,MODIS_NRT` |
 | `FIMRA_FIRMS_BACKFILL_PRODUCTS` | `VIIRS_NOAA20_SP,VIIRS_NOAA21_SP,MODIS_SP` |
@@ -244,7 +245,7 @@ The matcher runs after the ingest transaction commits. It applies each workspace
 
 ## FIRMS ingestion
 
-A River job polls on startup and every five minutes by default. Each request covers today and yesterday in UTC. Change the cadence with `FIMRA_FIRMS_POLL_INTERVAL` or set `FIMRA_FIRMS_POLL_PRODUCTS` to a comma-separated list of distinct products from the live defaults. River deduplicates each interval, and a database lock allows only one FIRMS poll across API replicas. A tick that is already an interval late, or runs while a previous poll is still working, is skipped. A poll has up to 14 minutes to finish.
+Set `FIMRA_FIRMS_POLL_ENABLED=false` to disable the API's FIRMS poll and backfill workers. When enabled, a River job polls on startup and every five minutes by default. Each request covers today and yesterday in UTC. Change the cadence with `FIMRA_FIRMS_POLL_INTERVAL` or set `FIMRA_FIRMS_POLL_PRODUCTS` to a comma-separated list of distinct products from the live defaults. River deduplicates starts within the same UTC interval, and a database lock allows only one FIRMS poll across API replicas. A tick that is already an interval late, or runs while a previous poll is still working, is skipped. A poll has up to 14 minutes to finish.
 
 Each poll uses the installation's encrypted saved key, with `FIMRA_FIRMS_MAP_KEY` as a deployment fallback. An unreadable saved key fails the installation's FIRMS runs. Each request records a single fetch time and outcome. Existing installations adopt the most recently saved workspace key when applying migration 45.
 

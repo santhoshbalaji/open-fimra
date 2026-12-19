@@ -105,23 +105,53 @@ func (h minLevelHandler) WithGroup(name string) slog.Handler {
 	return minLevelHandler{Handler: h.Handler.WithGroup(name), min: h.min}
 }
 
-// newJobClient starts the FIRMS poller and backfill workers when keys is not
-// nil. Each poll reads the installation key from settings, so a key
-// saved in the wizard takes effect at the next poll without a restart.
+type periodicJob struct {
+	schedule    river.PeriodicSchedule
+	constructor river.PeriodicJobConstructor
+}
+
+func newPeriodicJob(interval time.Duration, args river.JobArgs, opts river.InsertOpts) periodicJob {
+	opts.UniqueOpts.ByPeriod = interval
+	// Keep the bucket claimed even if the job finishes before a new leader starts.
+	opts.UniqueOpts.ByState = append(rivertype.UniqueOptsByStateDefault(), rivertype.JobStateCancelled, rivertype.JobStateDiscarded)
+	return periodicJob{
+		schedule: river.PeriodicInterval(interval),
+		constructor: func() (river.JobArgs, *river.InsertOpts) {
+			insertOpts := opts
+			return args, &insertOpts
+		},
+	}
+}
+
+// newJobClient starts eligible agency workers. The FIRMS poller reads the
+// installation key on every poll so changes in the wizard take effect without
+// a restart.
 func newJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKeys, email notificationChannel, push pushSettings) (*river.Client[pgx.Tx], error) {
 	return newProfileJobClient(pool, logger, keys, email, push, agencyProfile)
 }
 
 func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKeys, email notificationChannel, push pushSettings, profile string) (*river.Client[pgx.Tx], error) {
-	if _, err := configuredIngestBounds(); err != nil {
+	cfg, periodic, err := profileJobConfig(pool, logger, keys, email, push, profile)
+	if err != nil {
 		return nil, err
+	}
+	for _, job := range periodic {
+		cfg.PeriodicJobs = append(cfg.PeriodicJobs, river.NewPeriodicJob(job.schedule, job.constructor,
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
+	return river.NewClient(riverpgxv5.New(pool), cfg)
+}
+
+func profileJobConfig(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKeys, email notificationChannel, push pushSettings, profile string) (*river.Config, []periodicJob, error) {
+	if _, err := configuredIngestBounds(); err != nil {
+		return nil, nil, err
 	}
 	var fireMap *publicFeed
 	if profile == agencyProfile {
 		var err error
 		fireMap, err = readPublicFeed()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	workers := river.NewWorkers()
@@ -129,14 +159,8 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 
 	const heartbeat = "heartbeat"
 	queues := map[string]river.QueueConfig{heartbeat: {MaxWorkers: 1}}
-	periodic := []*river.PeriodicJob{
-		river.NewPeriodicJob(
-			river.PeriodicInterval(5*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return heartbeatArgs{}, &river.InsertOpts{Queue: heartbeat}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		),
+	periodic := []periodicJob{
+		newPeriodicJob(5*time.Minute, heartbeatArgs{}, river.InsertOpts{Queue: heartbeat}),
 	}
 
 	if profile == agencyProfile {
@@ -145,41 +169,24 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		const ingestMatch = "ingest_match"
 		queues[ingestMatch] = river.QueueConfig{MaxWorkers: 1}
 		river.AddWorker(workers, &ingestMatchWorker{db: pool})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return ingestMatchArgs{}, &river.InsertOpts{Queue: ingestMatch, MaxAttempts: 1,
-					UniqueOpts: river.UniqueOpts{ByPeriod: time.Minute}}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, newPeriodicJob(time.Minute, ingestMatchArgs{}, river.InsertOpts{
+			Queue: ingestMatch, MaxAttempts: 1,
+		}))
 
 		// Feed health is checked even without a map key: a feed that stopped
 		// because its key was removed is a silent failure too.
 		const feedHealth = "feed_health"
 		queues[feedHealth] = river.QueueConfig{MaxWorkers: 1}
 		river.AddWorker(workers, &feedHealthWorker{db: pool, logger: logger, liveProducts: keys.liveProducts()})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(feedCheckInterval),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return feedHealthArgs{}, &river.InsertOpts{
-					Queue: feedHealth, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByPeriod: feedCheckInterval},
-				}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, newPeriodicJob(feedCheckInterval, feedHealthArgs{}, river.InsertOpts{
+			Queue: feedHealth, MaxAttempts: 1,
+		}))
 
 		queues[notificationQueue] = river.QueueConfig{MaxWorkers: 1}
 		river.AddWorker(workers, &notificationWorker{db: pool, email: email, push: push})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(notificationInterval),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return notificationArgs{}, &river.InsertOpts{
-					Queue: notificationQueue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByPeriod: notificationInterval},
-				}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, newPeriodicJob(notificationInterval, notificationArgs{}, river.InsertOpts{
+			Queue: notificationQueue, MaxAttempts: 1,
+		}))
 
 		if sender, ok := email.(invitationSender); ok {
 			queues[invitationEmailQueue] = river.QueueConfig{MaxWorkers: 1}
@@ -187,24 +194,17 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		}
 		queues[invitationCleanup] = river.QueueConfig{MaxWorkers: 1}
 		river.AddWorker(workers, &invitationCleanupWorker{db: pool})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return invitationCleanupArgs{}, &river.InsertOpts{
-					Queue: invitationCleanup, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByPeriod: time.Hour},
-				}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, newPeriodicJob(time.Hour, invitationCleanupArgs{}, river.InsertOpts{
+			Queue: invitationCleanup, MaxAttempts: 1,
+		}))
 	}
 
 	if fireMap != nil {
 		periodic = append(periodic, fireMap.addJob(pool, workers, queues))
 	}
-	if keys != nil {
+	if keys != nil && keys.pollSettings.enabled {
 		const queue = "firms"
 		interval := keys.pollSettings.interval
-		states := append(rivertype.UniqueOptsByStateDefault(), rivertype.JobStateDiscarded, rivertype.JobStateCancelled)
 		// The poller and backfill share one client, and so one rate limiter, per key.
 		// The second worker can discard a tick while a slow poll is running.
 		queues[queue] = river.QueueConfig{MaxWorkers: 2}
@@ -216,41 +216,34 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 		} else if profile == publicProfile {
 			budget, err := installationBackfillBudget()
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			queues[installationBackfillQueue] = river.QueueConfig{MaxWorkers: 1}
 			river.AddWorker(workers, &installationBackfillWorker{
 				db: pool, keys: keys, budget: budget, logger: logger, wait: waitForArchive,
 			})
 		}
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(interval),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return firmsPollArgs{}, &river.InsertOpts{
-					Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByPeriod: interval, ByState: states},
-				}
-			},
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, newPeriodicJob(interval, firmsPollArgs{}, river.InsertOpts{
+			Queue: queue, MaxAttempts: 1,
+		}))
 	}
 	periodic, err := addNODDJobs(pool, workers, queues, periodic, fireMap)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	periodic, err = addCDSEJobs(pool, workers, queues, periodic)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	periodic, err = addLSASAFJobs(pool, workers, queues, periodic)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := &river.Config{
 		Logger:               slog.New(minLevelHandler{Handler: logger.Handler(), min: slog.LevelWarn}),
 		ErrorHandler:         jobErrorLogger{logger: logger},
 		Queues:               queues,
 		Workers:              workers,
-		PeriodicJobs:         periodic,
 		RescueStuckJobsAfter: stuckJobRescueAfter,
 	}
 	if profile == publicProfile {
@@ -260,5 +253,5 @@ func newProfileJobClient(pool *pgxpool.Pool, logger *slog.Logger, keys *firmsKey
 			},
 		)}
 	}
-	return river.NewClient(riverpgxv5.New(pool), cfg)
+	return cfg, periodic, nil
 }

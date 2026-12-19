@@ -50,6 +50,22 @@ Compose recreates the database container using its existing data volume.
 
 The temporary file limit stops a query whose sorts or hashes spill to disk before it fills the host. That query fails with an error and the database keeps running. The log records each temporary file over the logged size, with the statement that wrote it. Raise the limit only if you have the disk space.
 
+Set the public API's poll options in `.env.public`.
+
+| Variable | Default |
+|---|---|
+| `FIMRA_FIRMS_POLL_ENABLED` | `true`. Use `false` to disable the FIRMS poll and installation backfill workers even when a map key is configured. |
+| `FIMRA_FIRMS_POLL_INTERVAL` | `5m` |
+| `FIMRA_FIRMS_POLL_PRODUCTS` | Empty. The API uses `VIIRS_NOAA20_NRT,VIIRS_NOAA21_NRT,MODIS_NRT`. |
+| `FIMRA_NOAA_NODD_POLL_INTERVAL` | `5m` |
+| `FIMRA_NOAA_NODD_SATELLITES` | `n20,n21` |
+| `FIMRA_CDSE_POLL_INTERVAL` | `10m` |
+| `FIMRA_LSASAF_POLL_INTERVAL` | `5m` |
+
+Recreate `public-api` after changing these settings. An API restart or
+River leader change can enqueue a job when its current UTC interval has
+no job yet.
+
 The default project name is `open-fimra-public`. Caddy is the only service
 with a published host port. It listens at `127.0.0.1:18205` by default.
 `FIMRA_PUBLIC_WEB_PORT` overrides that port. On the Compose network, Caddy

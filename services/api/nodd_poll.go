@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/nodd"
 )
@@ -40,7 +39,7 @@ func (w *noddPollWorker) Work(ctx context.Context, _ *river.Job[noddPollArgs]) e
 	return pollNODD(ctx, w.pool, w.client, w.satellites, time.Now().UTC())
 }
 
-func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig, periodic []*river.PeriodicJob, publicFeed *publicFeed) ([]*river.PeriodicJob, error) {
+func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig, periodic []periodicJob, publicFeed *publicFeed) ([]periodicJob, error) {
 	enabled, err := strconv.ParseBool(envOr("FIMRA_NOAA_NODD_ENABLED", "false"))
 	if err != nil {
 		return nil, errors.New("FIMRA_NOAA_NODD_ENABLED must be a boolean")
@@ -67,18 +66,9 @@ func addNODDJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	river.AddWorker(workers, &noddPollWorker{
 		pool: pool, client: nodd.NewClient(&http.Client{Timeout: 25 * time.Second}), satellites: satellites, publicFeed: publicFeed,
 	})
-	return append(periodic, river.NewPeriodicJob(
-		river.PeriodicInterval(interval),
-		func() (river.JobArgs, *river.InsertOpts) {
-			return noddPollArgs{}, &river.InsertOpts{
-				Queue: queue, MaxAttempts: 1,
-				UniqueOpts: river.UniqueOpts{ByQueue: true, ByState: []rivertype.JobState{
-					rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
-					rivertype.JobStateRetryable, rivertype.JobStateScheduled,
-				}},
-			}
-		}, &river.PeriodicJobOpts{RunOnStart: true},
-	)), nil
+	return append(periodic, newPeriodicJob(interval, noddPollArgs{}, river.InsertOpts{
+		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
+	})), nil
 }
 
 func pollNODD(ctx context.Context, db ingestDB, client *nodd.Client, satellites []nodd.Satellite, now time.Time) error {

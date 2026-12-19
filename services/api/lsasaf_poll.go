@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/lsasaf"
 )
@@ -51,7 +50,7 @@ func (w *lsasafPollWorker) Work(ctx context.Context, _ *river.Job[lsasafPollArgs
 	return pollLSASAF(ctx, w.pool, w.client, w.rule, w.interval, time.Now().UTC())
 }
 
-func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig, periodic []*river.PeriodicJob) ([]*river.PeriodicJob, error) {
+func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]river.QueueConfig, periodic []periodicJob) ([]periodicJob, error) {
 	enabled, err := strconv.ParseBool(envOr("FIMRA_LSASAF_ENABLED", "false"))
 	if err != nil {
 		return nil, errors.New("FIMRA_LSASAF_ENABLED must be a boolean")
@@ -89,15 +88,9 @@ func addLSASAFJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string
 		pool: pool, client: lsasaf.NewClient(lsasaf.Endpoint, username, password, &http.Client{Timeout: 15 * time.Second}),
 		rule: lsasafRule{hits, scans}, interval: interval,
 	})
-	return append(periodic, river.NewPeriodicJob(river.PeriodicInterval(interval), func() (river.JobArgs, *river.InsertOpts) {
-		return lsasafPollArgs{}, &river.InsertOpts{
-			Queue: queue, MaxAttempts: 1,
-			UniqueOpts: river.UniqueOpts{ByQueue: true, ByState: []rivertype.JobState{
-				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
-				rivertype.JobStateRetryable, rivertype.JobStateScheduled,
-			}},
-		}
-	}, &river.PeriodicJobOpts{RunOnStart: true})), nil
+	return append(periodic, newPeriodicJob(interval, lsasafPollArgs{}, river.InsertOpts{
+		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
+	})), nil
 }
 
 type lsasafScan struct {
