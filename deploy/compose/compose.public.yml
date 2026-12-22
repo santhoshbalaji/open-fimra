@@ -47,6 +47,9 @@ services:
       POSTGRES_DB: fimra_public
       POSTGRES_USER: fimra_public
       POSTGRES_PASSWORD: ${FIMRA_PUBLIC_DB_PASSWORD:?set a dedicated public database password}
+    # Docker stops a container after 10 seconds by default. A database killed
+    # during shutdown runs crash recovery and loses its upkeep counters.
+    stop_grace_period: 2m
     volumes:
       - public-postgis:/var/lib/postgresql/data
     healthcheck:
