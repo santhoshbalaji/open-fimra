@@ -188,6 +188,14 @@ FIRE_MAP_FIXTURE_EXPORT=/tmp/fire-map-fixture node --input-type=module -e \
 ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspots-7d.fgb /tmp/fire-map-fixture/hotspots-7d.geojson
 ```
 
+Satellite pictures on the Fire Map are off by default. After wording review, set
+the GitHub repository variable `SATELLITE_PICTURES=1` and run the Public site
+workflow on `main`. For a local build use `PUBLIC_SATELLITE_PICTURES=1`. The
+control appears from zoom 9. When a visitor selects Satellite, the browser asks
+NASA CMR for recent dates, checks one coarse tile per date for cloud and gaps,
+and loads 30 m Harmonized Landsat and Sentinel-2 tiles from NASA GIBS. No picture
+is stored or served by the publisher.
+
 The fire weather outlook is off by default. After wording review and validation
 of the publisher output, set the GitHub repository variable
 `FIRE_WEATHER_OUTLOOK=1` and run the Public site workflow on `main`. For a local

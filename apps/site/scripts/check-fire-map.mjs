@@ -19,11 +19,12 @@ export async function checkPublicNotice(page) {
   assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b/i);
 }
 
-async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0", groundReports = "0") {
+async function buildRootSite(dist, dataUrl, hostUrl = "", dossier = "0", recurrence = "", optical = "0", outlook = "0", groundReports = "0", satellite = "0") {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: "/", PUBLIC_FIRE_MAP_DATA_URL: dataUrl, PUBLIC_FIRE_MAP_HOST_URL: hostUrl,
       PUBLIC_FIRE_DOSSIER: dossier, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_IMAGERY_CROPS: optical,
-      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook, PUBLIC_FIRE_GROUND_REPORTS: groundReports },
+      PUBLIC_FIRE_WEATHER_OUTLOOK: outlook, PUBLIC_FIRE_GROUND_REPORTS: groundReports,
+      PUBLIC_SATELLITE_PICTURES: satellite },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
@@ -43,6 +44,65 @@ async function countHotspotPixels(canvas) {
     }
     return pixels;
   }, image);
+}
+
+async function checkSatellite(page, mapUrl, ready, capture, size) {
+  const colours = { "2026-06-20": "rgb(240 240 240)", "2026-06-18": "rgb(70 100 60)", "2026-06-15": null, "2026-06-10": "rgb(110 90 60)" };
+  await page.goto("about:blank");
+  const tiles = Object.fromEntries(await page.evaluate(colours => Object.entries(colours).map(([date, colour]) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+    const context = canvas.getContext("2d");
+    if (colour) {
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 256, 256);
+    }
+    return [date, canvas.toDataURL().split(",")[1]];
+  }), colours));
+  const requests = [];
+  let available = true;
+  const headers = { "access-control-allow-origin": "*" };
+  await page.route("https://cmr.earthdata.nasa.gov/**", route => {
+    requests.push(route.request().url());
+    return available ? route.fulfill({ headers, json: { feed: { entry: Object.keys(tiles).map(date =>
+      ({ title: "HLS.S30.T44QQK.demo.v2.0", time_start: `${date}T05:12:11.000Z` })) } } }) : route.fulfill({ status: 503, headers });
+  });
+  await page.route("https://gibs.earthdata.nasa.gov/**", route => {
+    requests.push(route.request().url());
+    const date = /\/(\d{4}-\d{2}-\d{2})\//.exec(route.request().url())[1];
+    return route.fulfill({ headers, contentType: "image/png", body: Buffer.from(tiles[date], "base64") });
+  });
+  const control = page.locator("[data-satellite]");
+  await page.goto(mapUrl);
+  await ready(page);
+  assert.ok(!await control.isVisible(), "Satellite waits for a close view");
+  await page.goto(mapUrl + "?view=78.38,22.46,11");
+  await ready(page);
+  await control.waitFor();
+  assert.deepEqual(requests, [], "NASA is not contacted before Satellite is chosen");
+  await control.getByText("Satellite", { exact: true }).click();
+  const date = control.locator("time");
+  await date.filter({ hasText: "18 Jun 2026" }).waitFor();
+  assert.match(page.url(), /background=satellite/);
+  assert.ok(await control.getByText(/Not live\. This picture cannot prove what burned\./).isVisible());
+  await page.waitForLoadState("networkidle");
+  await capture(page, `satellite-${size}`);
+  const newer = control.getByRole("button", { name: "Newer picture" });
+  await control.getByRole("button", { name: "Older picture" }).click();
+  await date.filter({ hasText: "10 Jun 2026" }).waitFor();
+  assert.equal(await control.getByRole("button", { name: "Older picture" }).getAttribute("aria-disabled"), "true");
+  await newer.click();
+  await date.filter({ hasText: "18 Jun 2026" }).waitFor();
+  await newer.click();
+  await control.getByText("No newer clear picture found.").waitFor();
+  await control.getByText("Map", { exact: true }).click();
+  assert.ok(!await date.isVisible());
+  assert.doesNotMatch(page.url(), /background=/);
+  await page.goBack();
+  await date.filter({ hasText: "18 Jun 2026" }).waitFor();
+  available = false;
+  await page.goto(mapUrl + "?view=78.38,22.46,11&background=satellite");
+  await control.getByText("Satellite picture not available now.").waitFor();
+  assert.ok(await page.locator("[data-map-results] li").count(), "Hotspots remain when NASA is unavailable");
 }
 
 export async function checkPagesNotice(browser) {
@@ -68,7 +128,7 @@ export async function checkPagesNotice(browser) {
     assert.equal((await page.request.get(site.url + "fires/")).status(), 404, "Dossier defaults off");
     for (const path of ["map/", "methods/", "data/", "places/", "season/"]) {
       const response = await page.request.get(site.url + path);
-      assert.doesNotMatch(await response.text(), /data-recurrence-toggle|id="detection-recurrence"|data-outlook-toggle|id="fire-weather-outlook"/);
+      assert.doesNotMatch(await response.text(), /data-recurrence-toggle|id="detection-recurrence"|data-outlook-toggle|id="fire-weather-outlook"|data-satellite-details|Global Imagery Browse Services/);
     }
     console.log("Pages root build with an empty data URL keeps the Fire Map host notice");
 
@@ -104,7 +164,7 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     const { url } = site;
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
-    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1", "1");
+    await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1", "1", "1");
     await checkDelivery(browser, url, dataUrl);
     await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
     await checkPortal?.({ url, dataUrl });
@@ -192,6 +252,15 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     } finally {
       await objectPage.context.close();
       mode = "live";
+    }
+
+    for (const viewport of [sizes.desktop, sizes.phone]) {
+      const { page, context } = await newPage(viewport);
+      try {
+        await checkSatellite(page, mapUrl, ready, capture, viewport === sizes.phone ? "phone" : "desktop");
+      } finally {
+        await context.close();
+      }
     }
 
     for (const color of ["light", "dark"]) {

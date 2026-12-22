@@ -98,6 +98,7 @@
 .fire-map :is(.map-layer-panel, .map-layer-trigger, .inspector, .zoom-controls, .map-timebar, .map-freshness, .map-render-status) { position: absolute; }
 .fire-map .map-layer-trigger, .fire-map .map-layer-panel { inset: var(--map-inset) auto auto var(--map-inset); z-index: 3; }
 .fire-map .map-layer-trigger[aria-expanded=true] { visibility: hidden; }
+.fire-map .map-satellite { position: absolute; inset: var(--map-inset) auto auto calc(var(--map-inset) + 5.5rem); z-index: 2; }
 .fire-map :is(.map-layer-panel, .inspector, .map-filter-panel) {
   inline-size: min(19rem, calc(100% - 2 * var(--map-inset)));
   padding: var(--space-12) var(--space-16);
@@ -228,6 +229,7 @@
   .fire-map .map-timebar > fieldset { flex: 0 1 auto; min-inline-size: 0; }
   .fire-map .map-timebar > :is(fieldset, button) { box-shadow: var(--site-shadow-float); }
   .fire-map .map-filter-trigger, .fire-map .map-layer-trigger { padding-inline: var(--space-8); }
+  .fire-map .map-satellite { inset: calc(var(--map-inset) + var(--site-touch) + var(--space-8)) auto auto var(--map-inset); }
   .fire-map .zoom-controls { inset: var(--map-inset) var(--map-inset) auto auto; }
   .fire-map .zoom-controls button:last-child { display: none; }
   .fire-map :is(.map-layer-panel, .inspector, .map-filter-panel) {
@@ -238,6 +240,7 @@
   .fire-map .map-legend, .fire-map .map-foot { display: none; }
   .fire-map .map-stage[data-phone-panel] .inspector { display: none; }
   .fire-map .map-freshness { inset-block: var(--space-64) auto; }
+  .fire-map .map-stage:has(.map-satellite:not([hidden])) .map-freshness { inset-block: calc(var(--space-64) + var(--site-touch) + var(--space-24)) auto; }
   .fire-map .map-notices { justify-content: space-between; padding-block: 0; padding-inline: var(--space-12); gap: var(--space-8); }
   .fire-map .map-notices details { flex: 0 1 auto; }
   .fire-map :is([data-map-notice], .map-rights-label) { display: none; }

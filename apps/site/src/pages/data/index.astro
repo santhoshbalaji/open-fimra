@@ -12,8 +12,8 @@ import Cutoff from "../../components/portal/Cutoff.astro";
 import Prose from "../../components/ui/Prose.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
-import { ccBy } from "../../lib/credits";
-import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
+import { ccBy, gibs, gibsAcknowledgement } from "../../lib/credits";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
@@ -122,6 +122,7 @@ const fields: [string[], string][] = [
     <p class="reference-meta" data-rights-state role="status">{publication && "Loading published source credits…"}</p>
     <div data-rights-table hidden></div>
     <Prose><p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link data-prose-link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p></Prose>
+    {satelliteEnabled && <Prose><p>Satellite pictures on the Fire Map: {gibsAcknowledgement} <Link data-prose-link href={gibs}>About GIBS</Link></p></Prose>}
     <p class="reference-links"><Link href={pageHref("methods")}>Read the processing methods and limits</Link></p>
   </AtlasSection>
   <AtlasSection id="freshness" title="Snapshot and feed freshness">

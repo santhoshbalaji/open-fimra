@@ -1,0 +1,26 @@
+---
+import Button from "../ui/Button.astro";
+import SegmentedControl from "../ui/SegmentedControl.astro";
+---
+<div class="map-satellite map-float" data-satellite hidden>
+  <SegmentedControl name="background" label="Map background" value="map" compact solid
+    options={[{ value: "map", label: "Map" }, { value: "satellite", label: "Satellite" }]} />
+  <div class="satellite-details" data-satellite-details hidden>
+    <div class="satellite-steps" role="group" aria-label="Picture date" data-satellite-steps hidden>
+      <Button variant="quiet" data-satellite-step="older" aria-label="Older picture"><span aria-hidden="true">←</span></Button>
+      <time aria-live="polite"></time>
+      <Button variant="quiet" data-satellite-step="newer" aria-label="Newer picture"><span aria-hidden="true">→</span></Button>
+    </div>
+    <p class="map-meta" role="status" data-satellite-status hidden></p>
+    <p class="map-meta" data-satellite-limit hidden>Not live. This picture cannot prove what burned. Picture: NASA GIBS (HLS, 30 m)</p>
+  </div>
+</div>
+<style>
+  .map-satellite { padding: var(--space-4); }
+  .satellite-details { inline-size: 13rem; padding: var(--space-4); }
+  .satellite-details p { margin: 0; }
+  .satellite-steps { display: grid; grid-template-columns: auto 1fr auto; align-items: center; }
+  .satellite-steps time { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .satellite-steps :global(button[aria-disabled="true"]) { opacity: .45; cursor: default; }
+  .satellite-details[aria-busy="true"] .satellite-steps time { opacity: .55; }
+</style>

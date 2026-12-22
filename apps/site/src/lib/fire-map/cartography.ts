@@ -380,7 +380,11 @@ export function makeCartography(container: HTMLElement, camera: Camera | null, t
   map.on("zoom", () => {
     if (ready) requestTerrain();
   });
-  map.on("error", () => callbacks.status("Some map layers could not be drawn. The hotspot list is still available."));
+  map.on("error", event => {
+    // The satellite control reports its own missing tiles.
+    if ((event as { sourceId?: string }).sourceId === "satellite") return;
+    callbacks.status("Some map layers could not be drawn. The hotspot list is still available.");
+  });
   map.getCanvas().setAttribute("aria-label", "Satellite hotspot map");
   map.getCanvas().setAttribute("role", "img");
   const loaded = new Promise<void>(resolve => map.once("style.load", () => {
