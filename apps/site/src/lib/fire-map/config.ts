@@ -6,6 +6,7 @@ export const dossierEnabled = import.meta.env.PUBLIC_FIRE_DOSSIER === "1";
 export const dossierPublication = configured?.trim() || legacy?.trim() || "https://data.fimra.cloud/published/";
 export const mapHost = import.meta.env.PUBLIC_FIRE_MAP_HOST_URL;
 export const outlookEnabled = import.meta.env.PUBLIC_FIRE_WEATHER_OUTLOOK === "1";
+export const satelliteEnabled = import.meta.env.PUBLIC_SATELLITE_PICTURES === "1";
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
 export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";

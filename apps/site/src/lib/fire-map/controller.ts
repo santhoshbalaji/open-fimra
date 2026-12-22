@@ -3,7 +3,7 @@ import { sourceLabels, symbolPaths, type Confidence, type MapTheme } from "../ma
 import { snapshotLabel, timeLabel } from "../timestamps";
 import { pageHref } from "../pages";
 import { placeHref, preparePlaceLinks, words, type Place } from "../portal/areas";
-import { sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
+import { gibs, gibsAcknowledgement, sentinel, sentinelObservationCredit, terrainCredit, terrainLicence, terrainNotice } from "../credits";
 import type { Cartography } from "./cartography";
 import { ageIndex, cameraBounds, layers, maxZoom, nationalBounds, nationalPadding, placePadding, pointCell, pointZoom,
   type Camera, type Cell, type Layer } from "./map-view";
@@ -11,9 +11,10 @@ import { resolveMapBounds } from "./map-links";
 import { ageBuckets, confidenceClass, hour, initialLayers, openPublication, publicSources,
   type Freshness, type HotspotFeature, type PublishedVersion, type Source } from "./publication";
 import { feedIcon, feedLabels, feedState, newestObservation } from "./feed-status";
-import { outlookEnabled, recurrenceEnabled } from "./config";
+import { outlookEnabled, recurrenceEnabled, satelliteEnabled } from "./config";
 import type { bindOutlook } from "./outlook-map";
 import type { bindRecurrence } from "./recurrence-map";
+import type { bindSatellite } from "./satellite-map";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 const countFormat = new Intl.NumberFormat("en-IN");
@@ -163,6 +164,9 @@ export function startFireMap(root: HTMLElement) {
   const theme = (): MapTheme => (document.documentElement.dataset.theme ?? (dark.matches ? "dark" : "light")) === "dark" ? "dark" : "light";
   const recurrenceToggle = recurrenceEnabled ? root.querySelector<HTMLInputElement>("[data-recurrence-toggle]") : null;
   const outlookToggle = outlookEnabled ? root.querySelector<HTMLInputElement>("[data-outlook-toggle]") : null;
+  const satelliteControl = satelliteEnabled ? root.querySelector<HTMLElement>("[data-satellite]") : null;
+  let satelliteOn = false;
+  let satellite: ReturnType<typeof bindSatellite> | undefined;
   let outlook: Promise<ReturnType<typeof bindOutlook>> | undefined;
   let recurrence: Promise<ReturnType<typeof bindRecurrence>> | undefined;
   let state = readState(new URLSearchParams(location.search));
@@ -250,6 +254,19 @@ export function startFireMap(root: HTMLElement) {
     }
   }
 
+  const readSatellite = () => { satelliteOn = new URLSearchParams(location.search).get("background") === "satellite"; };
+  async function startSatellite() {
+    if (!satelliteControl) return;
+    readSatellite();
+    try {
+      const { bindSatellite } = await import("./satellite-map");
+      satellite = bindSatellite(cartography!.map, satelliteControl);
+      satellite.set(satelliteOn);
+    } catch {
+      renderStatus("Satellite pictures are unavailable.");
+    }
+  }
+
   function status(name: string, visible: boolean, text?: string) {
     const notice = states.find(node => node.dataset.mapState === name)!;
     notice.hidden = !visible;
@@ -292,6 +309,7 @@ export function startFireMap(root: HTMLElement) {
       layers: layers.every(layer => state.layers.has(layer)) ? null : Array.from(state.layers).join(","),
       ...(outlookToggle ? { outlook: outlookToggle.checked ? "1" : "" } : {}),
       ...(recurrenceToggle ? { recurrence: recurrenceToggle.checked ? "1" : "" } : {}),
+      ...(satelliteControl ? { background: satelliteOn ? "satellite" : "" } : {}),
       hotspot: state.id,
       view: state.camera ? `${state.camera.lng.toFixed(4)},${state.camera.lat.toFixed(4)},${state.camera.zoom.toFixed(2)}` : "",
     })) {
@@ -723,6 +741,7 @@ export function startFireMap(root: HTMLElement) {
       root.querySelectorAll<HTMLElement>("[data-map-tools]").forEach(tool => { tool.hidden = false; });
       void syncRecurrence();
       void syncOutlook();
+      void startSatellite();
       void refresh();
     } catch {
       renderStatus("The interactive map needs WebGL. Use the hotspot list to browse observations.");
@@ -772,7 +791,8 @@ export function startFireMap(root: HTMLElement) {
         ...upstream.filter(item => item.id !== "cdse").map(item => external(item.url, `${item.credit} · ${item.terms}`)),
         external(sentinel, sentinelObservationCredit(upstream.find(item => item.id === "cdse")?.credit)),
         external("https://doi.org/10.25921/fd45-gt74", "NOAA NCEI ETOPO 2022 · CC0 1.0"),
-        external(terrainLicence, terrainCredit)];
+        external(terrainLicence, terrainCredit),
+        ...(satelliteControl ? [external(gibs, gibsAcknowledgement)] : [])];
       find("[data-map-rights] ul").replaceChildren(...credits.map(link => {
         const item = element("li");
         item.append(link);
@@ -944,6 +964,7 @@ export function startFireMap(root: HTMLElement) {
     void syncOutlook();
     if (recurrenceToggle) recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";
     void syncRecurrence();
+    if (satelliteControl) readSatellite();
     if (cartography) {
       const next = state;
       const bounds = next.camera ? undefined : await resolveMapBounds(location.hash, version);
@@ -956,8 +977,14 @@ export function startFireMap(root: HTMLElement) {
       else cartography.map.fitBounds(bounds ?? nationalBounds, { padding: fitPadding(), duration: 0 });
       settingView = false;
     }
+    satellite?.set(satelliteOn);
     syncControls();
     void refresh();
+  });
+  satelliteControl?.addEventListener("change", event => {
+    satelliteOn = (event.target as HTMLInputElement).value === "satellite";
+    writeState(true);
+    satellite?.set(satelliteOn);
   });
   if (recurrenceToggle) {
     recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";

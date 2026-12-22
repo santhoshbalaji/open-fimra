@@ -11,11 +11,12 @@ import Legend from "./Legend.astro";
 import MapState from "./MapState.astro";
 import OutlookLayer from "./OutlookLayer.astro";
 import RecurrenceLayer from "./RecurrenceLayer.astro";
+import SatelliteControl from "./SatelliteControl.astro";
 import { blankMapNotice, fireMapNotice, sentinelCreditFallback } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 import { sourceLabels, treeLayerLabel } from "../../lib/map-symbols";
 import { publicSources } from "../../lib/fire-map/publication";
-import { outlookEnabled, recurrenceEnabled } from "../../lib/fire-map/config";
+import { outlookEnabled, recurrenceEnabled, satelliteEnabled } from "../../lib/fire-map/config";
 import "./fire-map.css";
 
 interface Props { endpoint: string }
@@ -102,6 +103,7 @@ const layers = [
           </details>
           <Button class="map-phone-reset" variant="quiet" data-zoom="india">Reset to India</Button>
         </section>
+        {satelliteEnabled && <SatelliteControl />}
         <div class="zoom-controls map-float" aria-label="Map navigation" role="group">
           <Button data-zoom="in" aria-label="Zoom in">+</Button>
           <Button data-zoom="out" aria-label="Zoom out">−</Button>
