@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { confidenceClass, initialLayers, openPublication, pointerUrl } from "../src/lib/fire-map/publication.ts";
 import { forecastDays, outlookExpiry } from "../src/lib/fire-map/outlook.ts";
+import { withRetries } from "../src/lib/portal/retry.ts";
 
 const page = "https://site.test/open-fimra/map/";
 const cutoff = "2026-04-14T00:15:00Z";
@@ -142,4 +143,15 @@ test("outlook drops elapsed IST dates and expires with the model run", () => {
   assert.equal(outlookExpiry(index, now), 30 * 60_000);
   assert.deepEqual(forecastDays(index, now + 30 * 60_000), days.slice(2));
   assert.deepEqual(forecastDays(index, Date.parse(index.expires_at)), []);
+});
+
+test("retries the place registry, then reports the last failure", async () => {
+  let calls = 0;
+  assert.equal(await withRetries(async () => {
+    if (++calls < 3) throw new Error("offline");
+    return "places";
+  }, [0, 0]), "places");
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(withRetries(async () => { throw new Error(`attempt ${++calls}`); }, [0, 0]), /attempt 3/);
 });

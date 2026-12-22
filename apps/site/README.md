@@ -46,6 +46,11 @@ has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the
 Public site workflow. The opt-in weekly build refreshes named week routes.
 With a local build, set `PUBLIC_FIRE_BRIEFS=1` and use a build-reachable
 `PUBLIC_FIRE_MAP_DATA_URL` so Astro can enumerate the weekly and place routes.
+
+When `PUBLIC_FIRE_MAP_DATA_URL` is an absolute URL, a production build retries the
+place registry and then fails if it cannot load it. This keeps a data host outage
+from publishing a site without its state and district pages.
+
 `/briefs/current/` and `/briefs/season/` read the latest published periods.
 Each place has one static route with a period selector and a
 `?period=<key>` link. Briefs load the pinned JSON in the browser and the print
