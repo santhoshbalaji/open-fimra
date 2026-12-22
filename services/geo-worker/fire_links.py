@@ -193,6 +193,11 @@ def save_groups(db, version, keys, parameters):
 def process_links(db, version, day, parameters, state, meteosat):
     revision = state["revision"]
     if state["needs_link"] is False and state["viirs_revision"] == revision:
+        if state["refreshed"] != state["rechecked"]:
+            # The clusters are unchanged. Updating this mark queues their events.
+            db.execute("""
+                UPDATE fire_link_days SET rechecked = %s::xid8 WHERE (parameter_version, day) = (%s, %s)
+            """, (state["refreshed"], version, day))
         return False
     start = as_datetime(day)
     window = timedelta(hours=parameters["maximum_gap_hours"])
@@ -235,10 +240,11 @@ def process_links(db, version, day, parameters, state, meteosat):
             """, (version, sorted(changed_tiers), version, halo, halo))
 
     db.execute("""
-        INSERT INTO fire_link_days (parameter_version, day, viirs_revision, needs_link)
-        VALUES (%s, %s, %s::xid8, false)
-        ON CONFLICT (parameter_version, day) DO UPDATE SET viirs_revision = excluded.viirs_revision, needs_link = false
-    """, (version, day, revision))
+        INSERT INTO fire_link_days (parameter_version, day, viirs_revision, needs_link, rechecked)
+        VALUES (%s, %s, %s::xid8, false, %s::xid8)
+        ON CONFLICT (parameter_version, day) DO UPDATE
+          SET viirs_revision = excluded.viirs_revision, needs_link = false, rechecked = excluded.rechecked
+    """, (version, day, revision, state["refreshed"]))
     if displaced:
         # A provider can replace a representative on the other side of UTC
         # midnight. Retract its old assignment and revisit that day as well.
@@ -305,7 +311,8 @@ def process_day(db, version, day, parameters, *, coarse=False, meteosat=False):
         if not db.execute("SELECT pg_try_advisory_xact_lock(%s) AS ok", (LOCK,)).fetchone()["ok"]:
             return None
         state = db.execute("""
-            SELECT i.revision::text, l.viirs_revision::text, l.needs_link, l.coarse_token
+            SELECT i.revision::text, i.refreshed::text, l.viirs_revision::text, l.needs_link, l.coarse_token,
+                   l.rechecked::text
             FROM (VALUES (%s::text, %s::date)) d(parameter_version, day)
             LEFT JOIN fire_link_input_days i USING (parameter_version, day)
             LEFT JOIN fire_link_days l USING (parameter_version, day)
@@ -324,7 +331,8 @@ def connect():
 
 
 def archive_pending(db, version, before, *, coarse):
-    condition = "l.coarse_token IS NULL" if coarse else "l.needs_link OR l.viirs_revision IS DISTINCT FROM i.revision"
+    condition = "l.coarse_token IS NULL" if coarse else ("l.needs_link OR l.viirs_revision IS DISTINCT FROM i.revision "
+                                                             "OR l.rechecked IS DISTINCT FROM i.refreshed")
     row = db.execute(f"""
         SELECT l.day FROM fire_link_days l LEFT JOIN fire_link_input_days i USING (parameter_version, day)
         WHERE l.parameter_version = %s AND l.day < %s AND ({condition}) ORDER BY l.day LIMIT 1

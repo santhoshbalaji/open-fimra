@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import fire_links
 from validate_pass_clusters import validate_day, validate_fixture
 from fire_clusters import VERSION, backfill, process_day, save_clusters
 
@@ -197,3 +198,75 @@ class PassClusterDatabaseTest(unittest.TestCase):
         self.assertFalse(self.clusters()[PASS]["sealed"])
         self.run_day(as_of=LATE)
         self.assertTrue(self.clusters()[PASS]["sealed"])
+
+    def refresh(self, day=MIDNIGHT.date()):
+        """Replay a day as a new input token does."""
+        self.db.execute("UPDATE fire_cluster_days SET input_token = repeat('0', 64) WHERE day = %s", (day,))
+        return self.run_day(day, LATE)
+
+    def test_refresh_rewrites_only_changed_passes(self):
+        self.enrich(self.root, 78, 75)
+        self.assertEqual(self.run_day(MIDNIGHT.date(), LATE), 2)
+        before = self.clusters()
+        self.assertEqual(self.refresh(), 2)
+        self.assertEqual(self.clusters(), before)
+
+        # The share changes a stored aggregate while the members stay the same.
+        self.enrich(self.neighbor, 78.0004, 60)
+        self.assertEqual(self.refresh(), 2)
+        after = self.clusters()
+        self.assertNotEqual(after[PASS]["generation"], before[PASS]["generation"])
+        inferred = next(key for key, row in before.items() if row["pass_method"] == "time")
+        self.assertEqual(after[inferred], before[inferred])
+        self.assertEqual(validate_day(self.db, MIDNIGHT.date(), VERSION, ADMIN, SOURCES, as_of=LATE), 2)
+
+        # A corrected member without a new aggregate also replaces the pass.
+        self.db.execute("DELETE FROM fire_cluster_members WHERE (root_id, root_observed_at) = (%s, %s)", self.neighbor)
+        self.refresh()
+        self.assertIsNotNone(self.member(self.neighbor))
+
+    def test_unchanged_refresh_queues_event_checks_without_new_links(self):
+        parameters = fire_links.parameters_for(self.db, VERSION)
+
+        def clean():
+            for table in ("fire_provisional_cluster_links", "fire_provisional_groups", "fire_link_days",
+                          "fire_link_input_days", "fire_event_dirty_groups"):
+                self.db.execute(f"DELETE FROM {table} WHERE parameter_version = %s", (VERSION,))
+
+        def link():
+            return [fire_links.process_day(self.db, VERSION, day, parameters) for day in (START, MIDNIGHT.date())]
+
+        def links():
+            return {(row["cluster_key"], row["generation"]) for row in self.db.execute("""
+                SELECT cluster_key, xmin::text AS generation FROM fire_provisional_cluster_links
+                WHERE parameter_version = %s
+            """, (VERSION,))}
+
+        def queued():
+            return {row["group_key"] for row in self.db.execute(
+                "DELETE FROM fire_event_dirty_groups WHERE parameter_version = %s RETURNING group_key", (VERSION,))}
+
+        clean()
+        self.addCleanup(clean)
+        self.enrich(self.root, 78, 75)
+        self.run_day(MIDNIGHT.date(), LATE)
+        link()
+        link()
+        first, groups = links(), queued()
+        self.assertEqual(len(first), 2)
+        self.assertTrue(groups)
+        self.assertEqual(link(), [False, False])
+        self.assertEqual(queued(), set())
+
+        self.refresh()
+        self.assertEqual(link(), [False, False])
+        self.assertEqual(links(), first)
+        self.assertEqual(queued(), groups)
+        link()
+        self.assertEqual(queued(), set())
+
+        self.enrich(self.neighbor, 78.0004, 60)
+        self.refresh()
+        link()
+        self.assertNotEqual(links(), first)
+        self.assertEqual(queued(), groups)
