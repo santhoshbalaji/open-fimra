@@ -52,6 +52,8 @@ CLUSTER_COLUMNS = """
     state_lgd_code, state_name, district_lgd_code, district_name, sealed, link_observed_at, link_footprint
 """
 MEMBER_COLUMNS = "parameter_version, cluster_key, root_id, root_observed_at, detection_id, observed_at"
+COLUMN_NAMES = [name.strip() for name in CLUSTER_COLUMNS.split(",")]
+SEALED, SEALED_AT = COLUMN_NAMES.index("sealed"), COLUMN_NAMES.index("link_observed_at")
 
 
 @dataclass(frozen=True)
@@ -279,24 +281,68 @@ def results(ctx, groups, group_pass=components):
             yield record, [(ctx.version, record[1], *root_key(row), *representative_key(row)) for row in members], deadline
 
 
+def stored_pass(db, version, pass_key):
+    """Read one pass in the same form that results() produces."""
+    rows = db.execute(f"""
+        SELECT {CLUSTER_COLUMNS}, upper(encode(ST_AsEWKB(footprint, 'NDR'), 'hex')) AS footprint_hex,
+               upper(encode(ST_AsEWKB(centroid, 'NDR'), 'hex')) AS centroid_hex
+        FROM fire_pass_clusters WHERE parameter_version = %s AND pass_key = ANY(%s)
+    """, (version, [pass_key])).fetchall()
+    records = {}
+    for row in rows:
+        row["footprint"], row["centroid"] = row.pop("footprint_hex"), row.pop("centroid_hex")
+        records[row["cluster_key"]] = tuple(row.values())
+    members = {tuple(row.values()) for row in db.execute(f"""
+        SELECT {MEMBER_COLUMNS} FROM fire_cluster_members WHERE parameter_version = %s AND cluster_key = ANY(%s)
+    """, (version, list(records)))}
+    return records, members
+
+
+def comparable(record):
+    return tuple(value.obj if isinstance(value, Jsonb) else value for value in record)
+
+
 def save_clusters(db, ctx, work):
-    db.execute("DELETE FROM fire_pass_clusters WHERE parameter_version = %s AND pass_key = ANY(%s)",
-               (ctx.version, sorted(work.selected)))
-    # Spool narrow member keys in memory so both writes can use COPY within
-    # the same transaction. The daily input budget also bounds this list.
-    membership = []
+    """Replace only the passes whose clusters or members changed."""
+    records, membership, changed = [], [], []
+    refreshed = set()
     next_seal = None
     count = 0
-    with db.cursor().copy(f"COPY fire_pass_clusters ({CLUSTER_COLUMNS}) FROM STDIN") as stream:
-        for record, members, deadline in results(ctx, work.groups):
-            stream.write_row(record)
-            membership.extend(members)
-            count += 1
-            if deadline > ctx.as_of and (next_seal is None or deadline < next_seal):
-                next_seal = deadline
-    with db.cursor().copy(f"COPY fire_cluster_members ({MEMBER_COLUMNS}) FROM STDIN") as stream:
-        for member in membership:
-            stream.write_row(member)
+    for pass_key in sorted(work.selected):
+        rows, members = [], []
+        if pass_key in work.groups:
+            for record, keys, deadline in results(ctx, {pass_key: work.groups[pass_key]}):
+                rows.append(record)
+                members.extend(keys)
+                if deadline > ctx.as_of and (next_seal is None or deadline < next_seal):
+                    next_seal = deadline
+        count += len(rows)
+        if stored_pass(db, ctx.version, pass_key) == ({row[1]: comparable(row) for row in rows}, set(members)):
+            refreshed.update(row[SEALED_AT].astimezone(UTC).date() for row in rows if row[SEALED])
+            continue
+        changed.append(pass_key)
+        records.extend(rows)
+        membership.extend(members)
+    # Delete every changed pass first, because a member can move between them.
+    # Archive days hold at most MAX_DAY_ROWS observations, which bounds memory.
+    if changed:
+        db.execute("DELETE FROM fire_pass_clusters WHERE parameter_version = %s AND pass_key = ANY(%s)",
+                   (ctx.version, changed))
+    if records:
+        with db.cursor().copy(f"COPY fire_pass_clusters ({CLUSTER_COLUMNS}) FROM STDIN") as stream:
+            for record in records:
+                stream.write_row(record)
+        with db.cursor().copy(f"COPY fire_cluster_members ({MEMBER_COLUMNS}) FROM STDIN") as stream:
+            for member in membership:
+                stream.write_row(member)
+    if refreshed:
+        # Unchanged clusters need no new links, but their events still get the
+        # status check that follows a refresh.
+        db.execute("""
+            UPDATE fire_link_input_days SET refreshed = pg_current_xact_id()
+            WHERE parameter_version = %s AND day = ANY(%s)
+        """, (ctx.version, sorted(refreshed)))
+    LOGGER.info("Rewrote %s of %s clusters in %s of %s passes", len(records), count, len(changed), len(work.selected))
     return count, next_seal
 
 
