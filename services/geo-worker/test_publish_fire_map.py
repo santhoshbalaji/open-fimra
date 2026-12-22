@@ -587,6 +587,13 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(run(NOW), v1)
             pointer = read_json(root / "latest.json")
             self.assertEqual(root / pointer["manifest"], v1 / "manifest.json")
+            # A run already in progress makes the next one skip, and an
+            # earlier cutoff never replaces a newer map.
+            with publisher.publisher_lock(root), self.assertRaises(BlockingIOError):
+                run(NOW + timedelta(minutes=5))
+            with self.assertRaisesRegex(ValueError, "newer map"):
+                run(NOW - timedelta(minutes=15))
+            self.assertEqual(read_json(root / "latest.json"), pointer)
             manifest = read_json(v1 / "manifest.json")
             for name, record in manifest["files"].items():
                 self.assertEqual(sha256(root / record["path"]), record["sha256"])
