@@ -78,6 +78,10 @@ def publisher_lock(root):
         yield
 
 
+def version_time(version):
+    return datetime.strptime(version.split("-")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+
+
 def month_before(day, count):
     ordinal = day.year * 12 + day.month - 1 - count
     year, month = divmod(ordinal, 12)
@@ -364,6 +368,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         threshold, sites = settings(db)
         current_file = root / "latest.json"
         previous = read_json(current_file)["version"] if current_file.is_file() else None
+        if previous and cutoff < version_time(previous):
+            # A corrected clock or a manual run must not replace a newer map.
+            raise ValueError("A newer map is already published")
         previous_path = root / "v" / previous if previous else None
         state = read_json(previous_path / ".state.json") if previous_path else {}
         old_days = {key: root / value for key, value in state.get("days", {}).items()}
