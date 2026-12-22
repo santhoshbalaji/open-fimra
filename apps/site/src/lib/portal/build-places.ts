@@ -14,11 +14,12 @@ export function placeRoutes(site?: URL) {
 
 async function readRegistry(site?: URL) {
   if (!publication || (!site && !URL.canParse(publication))) return [];
+  const required = import.meta.env.PROD && URL.canParse(publication);
   try {
-    return await withRetries(() => loadRegistry(site), import.meta.env.PROD ? [3_000, 10_000, 30_000] : []);
+    return await withRetries(() => loadRegistry(site), required ? [3_000, 10_000, 30_000] : []);
   } catch (error) {
     // Without this list every state and district page would disappear from the site.
-    if (import.meta.env.PROD && URL.canParse(publication)) {
+    if (required) {
       throw new Error("Could not load the place registry. Check the data host, then build again.", { cause: error });
     }
     console.warn("Place registry unavailable at build time. The places query route will load it at runtime.");

@@ -46,22 +46,25 @@ async function countHotspotPixels(canvas) {
 }
 
 export async function checkPagesNotice(browser) {
-  const dist = await mkdtemp(join(tmpdir(), "fire-map-pages-"));
+  const root = await mkdtemp(join(tmpdir(), "fire-map-pages-"));
+  const dist = join(root, "dist");
+  const published = join(root, "published");
   const host = "https://maps.example.invalid/map/";
   let site;
   let page;
   try {
     await buildRootSite(dist, "", host, "");
-    site = await serveDist({ base: "/", directory: dist });
+    await buildPublication(published, "live");
+    site = await serveDist({ base: "/", directory: dist, published: () => published });
     page = await browser.newPage();
-    const published = [];
-    page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/published/")) published.push(request.url()); });
+    const requests = [];
+    page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/published/")) requests.push(request.url()); });
     await page.goto(site.url + "map/");
     await checkPublicNotice(page);
     assert.ok(await page.getByText("The live map runs on the Fire Map host.").isVisible());
     assert.equal(await page.getByRole("link", { name: "Open the live Fire Map" }).getAttribute("href"), host);
     assert.equal(await page.locator("canvas").count(), 0);
-    assert.deepEqual(published, []);
+    assert.deepEqual(requests, []);
     assert.equal((await page.request.get(site.url + "fires/")).status(), 404, "Dossier defaults off");
     for (const path of ["map/", "methods/", "data/", "places/", "season/"]) {
       const response = await page.request.get(site.url + path);
@@ -76,7 +79,7 @@ export async function checkPagesNotice(browser) {
   } finally {
     await page?.close();
     if (site) await new Promise(resolve => site.server.close(resolve));
-    await rm(dist, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 }
 
