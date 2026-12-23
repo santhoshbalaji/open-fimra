@@ -7,11 +7,13 @@ import { directions } from "./numbers";
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 const dayName = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 
-/** Show the weather of the next days at one place, with a column for each day. */
-export function showForecast(section: HTMLElement, forecast: Forecast | null) {
+/** Show the weather of the next days at one place, with a column for each day, and tomorrow in a line at the top. */
+export function showForecast(board: HTMLElement, forecast: Forecast | null) {
+  const section = board.querySelector<HTMLElement>("[data-forecast]")!;
+  const line = board.querySelector<HTMLButtonElement>("[data-forecast-line]")!;
   const now = today.format(new Date());
   const days = forecast?.days.filter(day => day.date >= now) ?? [];
-  section.hidden = !days.length;
+  section.hidden = line.hidden = !days.length;
   if (!forecast || !days.length) return;
   const wind = ({ wind_max_km_h: speed, wind_from_deg: from, gust_max_km_h: gust }: typeof days[number]) => {
     const cell = element("span", `${speed} km/h`);
@@ -29,6 +31,13 @@ export function showForecast(section: HTMLElement, forecast: Forecast | null) {
     rows.map(([name, value]) => [name, ...days.map(value)]), [], { visuallyHideCaption: true });
   grid.classList.add("ahead");
   section.querySelector("[data-forecast-table]")!.replaceChildren(grid);
+  const next = days.find(day => day.date > now) ?? days[0];
+  line.textContent = `${next.date > now ? "Tomorrow" : "Today"}: ${next.temperature_max_c} °C, humidity ${next.rh_min_pct}%, wind ${next.wind_max_km_h} km/h${
+    next.rain_mm ? `, rain ${formatCount(next.rain_mm)} mm` : ""}`;
+  line.onclick = () => {
+    section.scrollIntoView();
+    section.querySelector("h2")!.focus({ preventScroll: true });
+  };
   section.querySelector("[data-forecast-source]")!.textContent =
     `Source: NOAA GFS weather model, run of ${timeLabel(forecast.cycle_at)}. The model sees an area about 25 km wide. Rain is for the whole day, the rest for the daytime.`;
 }

@@ -184,6 +184,9 @@ function landFacts(event: EventSummary) {
   return rows;
 }
 
+/** The record keeps metres per second. The page shows one unit for wind. */
+const kmh = (speed: number) => Math.round(speed * 3.6);
+
 function showWeather(board: HTMLElement, weather?: Weather | null) {
   const list = board.querySelector<HTMLElement>("[data-weather]")!;
   const source = board.querySelector<HTMLElement>("[data-weather-source]")!;
@@ -193,7 +196,7 @@ function showWeather(board: HTMLElement, weather?: Weather | null) {
   }
   const { wind_speed_min_m_s: low, wind_speed_max_m_s: high, wind_from: from } = weather;
   fillFacts(list, [
-    [c.wind, low == null || high == null ? c.unavailableValue : range([low, high], "m/s")],
+    [c.wind, low == null || high == null ? c.unavailableValue : range([kmh(low), kmh(high)], "km/h")],
     [c.windFrom, from ? directions(from.start_deg, from.clockwise_span_deg) : c.unavailableValue],
     ["Lowest humidity", units(weather.rh_min_pct, "%").replace(" %", "%")],
     [c.temperature, units(weather.temperature_max_c, "°C")],
@@ -273,7 +276,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
       showPosition(part("position"), position, title, event);
       if (Date.now() - Date.parse(event.last_seen) < 7 * 86_400_000 && !isHeat(event)) {
         void pageAreas(dossierPublication).then(({ version }) => version.forecastAt(...position))
-          .then(forecast => showForecast(part("forecast"), forecast), () => { /* The section stays hidden. */ });
+          .then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });
       }
     }
     rows.push(["Fire ID", element("code", event.id)]);
