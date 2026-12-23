@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
 test("a chart ends at a round number above its largest count", () => {
@@ -33,4 +34,22 @@ test("a state is busiest in the months near its highest count", () => {
   assert.deepEqual(busyMonths([[10, 60, 100], [10, 60, 100]]), [false, true, true], "60% is enough");
   assert.deepEqual(busyMonths([[50, 0, 0], [0, 40, 0]]), [true, true, false], "Seasons are added together");
   assert.equal(busyMonths([[20, 0, 0], [0, 29, 0]]), null, "Too few to say");
+});
+
+test("the position is inside the largest shape", () => {
+  const square = (x, y, size) => [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]];
+  assert.deepEqual(middleOf([square(0, 0, 1), square(10, 20, 4)]), [12, 22]);
+  // The centre of a U is outside it.
+  const u = [[[0, 0], [9, 0], [9, 9], [6, 9], [6, 3], [2, 3], [2, 9], [0, 9], [0, 0]]];
+  assert.deepEqual(middleOf([u]), [7.5, 4.5]);
+  // A hole is outside too.
+  assert.deepEqual(middleOf([[...square(0, 0, 10), ...square(1, 1, 7)]]), [9, 5]);
+  assert.equal(middleOf([]), null);
+  assert.equal(positionText([92.594391, 27.315561]), "27.3156, 92.5944");
+});
+
+test("each device opens its own maps app", () => {
+  assert.equal(mapsAppHref([77.5, 12.25], "Linux; Android 16"), "geo:12.2500,77.5000?q=12.2500,77.5000");
+  assert.equal(mapsAppHref([77.5, 12.25], "iPhone"), "https://maps.apple.com/?ll=12.2500,77.5000&q=12.2500,77.5000");
+  assert.equal(new URL(mapsAppHref([77.5, 12.25], "Windows NT 10.0")).searchParams.get("query"), "12.2500,77.5000");
 });

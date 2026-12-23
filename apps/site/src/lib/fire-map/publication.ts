@@ -187,6 +187,9 @@ export function eventPointerUrl(setting: string, page: string): URL {
   return new URL("events/latest.json", base);
 }
 
+/** The Atom feed of new fires on the data host. */
+export const fireFeedUrl = (setting: string, page: string) => new URL("changes/summary.atom", eventPointerUrl(setting, page)).href;
+
 export function takeEarlyPointer(href: string) {
   const host = globalThis as typeof globalThis & { fimraEarlyPointer?: { url: string; response: Promise<Response> } };
   const early = host.fimraEarlyPointer;

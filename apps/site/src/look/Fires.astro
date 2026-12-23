@@ -7,9 +7,13 @@ import Fire from "./Fire.astro";
 import Look from "./Look.astro";
 import Picture from "./Picture.astro";
 import Times from "./Times.astro";
+import { fireFeedUrl } from "../lib/fire-map/publication";
+
+const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 ---
 <Look page="dossier" title="Fires" description="Possible fires that satellites have seen more than once in India’s tree cover." noindex>
   <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
+  <link slot="head" rel="alternate" type="application/atom+xml" title="New fires" href={feed} />
   <div data-fires-board hidden>
     <h1>Fires</h1>
     <p class="sub" data-cutoff>Possible fires in tree cover</p>
@@ -49,6 +53,16 @@ import Times from "./Times.astro";
         <p class="note" role="status" data-shown></p>
         <button type="button" class="more" data-more hidden>Show more</button>
       </section>
+      <section data-follow>
+        <h2>Follow new fires</h2>
+        <p>Paste this address into a feed reader app. It shows new tracked fires as we find them, up to 20 from the last seven days.</p>
+        <p class="feed"><code>{feed}</code></p>
+        <div class="links">
+          <button type="button" class="more" data-copy-feed>Copy the address</button>
+          <a class="more" href={feed}>Open the feed</a>
+        </div>
+        <p class="note" role="status" data-copied></p>
+      </section>
       <section>
         <h2>What we track</h2>
         <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. Fires outside tree cover are counted in totals only.</p>
@@ -59,14 +73,20 @@ import Times from "./Times.astro";
 </Look>
 
 <script>
+  import { copyText } from "./copy";
   import { firesBoard } from "./fires";
   import { fireBoard } from "./fire";
   const requested = new URLSearchParams(location.search).get("id");
   if (requested === null) firesBoard(document.querySelector<HTMLElement>("[data-fires-board]")!);
   else fireBoard(document.querySelector<HTMLElement>("[data-fire-board]")!, requested.trim().toUpperCase());
+  const follow = document.querySelector<HTMLElement>("[data-follow]")!;
+  follow.querySelector("[data-copy-feed]")!.addEventListener("click", () =>
+    void copyText(follow.querySelector("code")!.textContent!, follow.querySelector("[data-copied]")!, "Address copied."));
 </script>
 
 <style>
+  .feed { margin-block-start: 12px; overflow-wrap: anywhere; font-weight: 500; }
+  .feed code { font-family: inherit; }
   .finds { display: flex; flex-wrap: wrap; gap: 0 12px; }
   .finds select { inline-size: auto; max-inline-size: 100%; }
   @media (width < 960px) { .finds select { flex: 1; } }
