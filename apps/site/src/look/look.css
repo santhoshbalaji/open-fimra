@@ -61,6 +61,9 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .choice { display: flex; flex-wrap: wrap; gap: 0 20px; margin-block-start: 12px; }
 .choice button { min-block-size: 44px; padding: 0; border: 0; border-block-end: 2px solid transparent; background: none; color: var(--site-secondary); font-size: .9375rem; font-weight: 500; }
 .choice button[aria-pressed=true] { border-color: var(--site-ink); color: var(--site-ink); }
+.choice.is-filled { gap: 4px; margin-inline-start: -14px; }
+.choice.is-filled button { padding-inline: 14px; border: 0; border-radius: 8px; }
+.choice.is-filled button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
 
 .places { list-style: none; padding: 0; margin-block-start: 6px; columns: 2; column-gap: 56px; }
 .places li { break-inside: avoid; }
@@ -121,6 +124,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .key .day { background: var(--look-fire); }
 .key .days { display: inline-block; margin: 0; background: var(--look-fire-days); }
 .key .week { background: var(--look-fire-week); }
+.key .strong { border-radius: 2px; background: var(--look-button); }
 .key .steady { border: 2.5px solid var(--look-steady); }
 
 .find { display: block; inline-size: min(100%, 30rem); min-block-size: 48px; margin-block-start: 20px; padding-inline: 14px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
@@ -133,6 +137,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
   .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .big { margin-block-start: 16px; font-size: min(5.5rem, calc(130vw / var(--characters, 3))); }
   .places { columns: 1; }
+  .choice.is-filled { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: 0; }
   .pair { grid-template-columns: minmax(0, 1fr); }
   .months span { block-size: 160px; gap: 2px; }
 }

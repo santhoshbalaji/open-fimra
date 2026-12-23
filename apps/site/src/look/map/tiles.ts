@@ -48,10 +48,10 @@ function drawWithin(ctx: OffscreenCanvasRenderingContext2D, image: ImageBitmap, 
 const mix = (from: number, to: number, share: number) => from + (to - from) * share;
 
 /** Draw the base map from two kinds of tile: land with its lines, and tree cover. */
-export function openIndiaMap(files: IndiaMap, trouble: () => void) {
+export function openIndiaMap(files: IndiaMap, trouble: () => void, keepPlaces = 24) {
   const base = source(files.base, 4);
   const canopy = source(files.canopy, 6);
-  const places = source(files.places, 24);
+  const places = source(files.places, keepPlaces);
 
   /** Far from India there are no close tiles, so use a wider one. */
   async function land(z: number, x: number, y: number, everywhere: boolean) {
@@ -114,28 +114,35 @@ export function openIndiaMap(files: IndiaMap, trouble: () => void) {
     return ctx.canvas.transferToImageBitmap();
   }
 
-  /** Quieten everything in India outside the chosen place. */
-  async function drawFocus(z: number, x: number, y: number, code: string, colour: Rgb) {
+  /** Colour each part of India by its state and district. Outside India, and without a colour, it stays clear. */
+  async function drawPlaces(z: number, x: number, y: number, colourOf: (state: number, district: number) => Rgb | null, strength = 255, line?: Rgb) {
     const cells = await tile(places, z, x, y);
     if (!cells) return null;
     const ctx = canvas(placeSize);
     ctx.drawImage(cells, 0, 0);
     const image = ctx.getImageData(0, 0, placeSize, placeSize);
     const { data } = image;
-    const [kind, id] = code.split("-");
-    const chosen = Number(id);
+    const row = placeSize * 4;
+    // Later pixels still hold their codes. A coast has no line, so small islands stay in view.
+    const meets = (i: number) => (i + 4) % row && data[i + 4] && data[i + 4] !== data[i] || data[i + row] && data[i + row] !== data[i];
     for (let i = 0; i < data.length; i += 4) {
-      const here = kind === "state" ? data[i] : data[i + 1] * 256 + data[i + 2];
-      const outside = data[i] > 0 && here !== chosen;
-      [data[i], data[i + 1], data[i + 2]] = colour;
-      data[i + 3] = outside ? 150 : 0;
+      const colour = !data[i] ? null : line && meets(i) ? line : colourOf(data[i], data[i + 1] * 256 + data[i + 2]);
+      if (colour) [data[i], data[i + 1], data[i + 2]] = colour;
+      data[i + 3] = colour ? strength : 0;
     }
     ctx.putImageData(image, 0, 0);
     return ctx.canvas.transferToImageBitmap();
   }
 
+  /** Quieten everything in India outside the chosen place. */
+  function drawFocus(z: number, x: number, y: number, code: string, colour: Rgb) {
+    const [kind, id] = code.split("-");
+    const chosen = Number(id);
+    return drawPlaces(z, x, y, (state, district) => (kind === "state" ? state : district) === chosen ? null : colour, 150);
+  }
+
   return {
-    drawBase, drawLines, drawFocus,
+    drawBase, drawLines, drawFocus, drawPlaces,
     /** The state and district under a point. Zero means there is no record. */
     async placeAt(lng: number, lat: number) {
       const across = (lng + 180) / 360 * worldSize(placeZoom);

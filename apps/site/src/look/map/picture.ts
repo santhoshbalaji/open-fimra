@@ -1,6 +1,6 @@
 import type { Position } from "geojson";
 import type { IndiaMap } from "../../lib/fire-map/publication";
-import { css, mapColours, nameFont, nameFontReady, onTheme, writeName } from "./colours";
+import { css, mapColours, nameFont, nameFontReady, onTheme, rgb, writeName } from "./colours";
 import { openIndiaMap, placeSize, placeZoom, size as tileSize } from "./tiles";
 import { closeZoom, keyItem, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
@@ -54,9 +54,12 @@ export function openPicture(host: HTMLElement, options: {
   districts?: boolean;
   maxZoom?: number;
   inside?: (mark: Mark) => boolean;
+  /** Show only the states, with these in the strongest colour. */
+  states?: () => ReadonlySet<number>;
 }) {
-  const { files, bounds: [west, south, east, north], focus, names, districts = true, maxZoom = 12.5, inside } = options;
-  const india = openIndiaMap(files, () => { /* The picture is still right without tree cover. */ });
+  const { files, bounds: [west, south, east, north], focus, names, districts = true, maxZoom = 12.5, inside, states } = options;
+  // A picture of the states is drawn again for each choice. Keep every tile, or each choice would download them all.
+  const india = openIndiaMap(files, () => { /* The picture is still right without tree cover. */ }, states && 96);
   const labels = names ? fetch(files.labels).then(response => response.json() as Promise<Labels>).catch(() => null) : null;
   const surface = document.createElement("canvas");
   const ctx = surface.getContext("2d")!;
@@ -88,6 +91,11 @@ export function openPicture(host: HTMLElement, options: {
     if (satellite) {
       await satellite(target, frame);
       return drawTiles(target, frame, z, tileSize, (x, y) => india.drawLines(z, x, y, districts));
+    }
+    if (states) {
+      const chosen = states(), strong = rgb("button"), quiet = rgb("bar"), line = rgb("map-edge");
+      const wide = Math.min(placeZoom, Math.max(2, Math.round(zoom + 1 + Math.log2(ratio))));
+      return drawTiles(target, frame, wide, placeSize, (x, y) => india.drawPlaces(wide, x, y, state => chosen.has(state) ? strong : quiet, 255, line));
     }
     const colours = mapColours();
     target.fillStyle = css("map-sea");

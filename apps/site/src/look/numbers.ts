@@ -15,6 +15,14 @@ export function compareSeasons(current: number, previous: number) {
   return { change: Math.round((current / previous - 1) * 100) || 0, current, previous };
 }
 
+/** Mark each month with at least 60% of the busiest month. Below 50 hotspots there is too little to say. */
+export function busyMonths(seasons: readonly (readonly number[])[]) {
+  const totals = seasons[0].map((_, month) => seasons.reduce((sum, counts) => sum + counts[month], 0));
+  if (totals.reduce((sum, count) => sum + count, 0) < 50) return null;
+  const least = Math.max(...totals) * .6;
+  return totals.map(count => count >= least);
+}
+
 const compass = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 /** Say a range of bearings in words, clockwise from the first. */
 export function directions(start: number, span: number) {

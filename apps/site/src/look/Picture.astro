@@ -1,11 +1,16 @@
 ---
-interface Props { square?: boolean }
-const { square } = Astro.props;
+interface Props { square?: boolean; states?: boolean }
+const { square, states } = Astro.props;
 ---
 {/* The lists on the page hold the same facts, so only the eye needs the picture. */}
 <figure class="map-picture" data-map-picture>
-  <a class:list={["frame", { square }]} tabindex="-1" aria-hidden="true" data-picture-link><slot /></a>
-  <figcaption><span class="key" data-picture-key></span> <span data-picture-credit>Boundaries: Survey of India. Tree cover: ESA WorldCover 2021</span></figcaption>
+  {states ? <>
+    <div class="frame square is-clear" aria-hidden="true" data-picture-frame></div>
+    <figcaption><span class="key"><span><i class="strong"></i>Usually busiest</span></span> <span>Boundaries: Survey of India</span></figcaption>
+  </> : <>
+    <a class:list={["frame", { square }]} tabindex="-1" aria-hidden="true" data-picture-link><slot /></a>
+    <figcaption><span class="key" data-picture-key></span> <span data-picture-credit>Boundaries: Survey of India. Tree cover: ESA WorldCover 2021</span></figcaption>
+  </>}
 </figure>
 
 <style is:global>
@@ -13,9 +18,10 @@ const { square } = Astro.props;
   .hero:has(.map-picture) .choice, .hero:has(.map-picture) .big.ago { margin-block-start: 0; }
   .map-picture .frame { position: relative; display: block; aspect-ratio: 7 / 6; border-radius: 12px; overflow: hidden; background: var(--look-map-sea); }
   .map-picture .frame.square { aspect-ratio: 10 / 11; }
+  .map-picture .frame.is-clear { border-radius: 0; background: none; }
   .map-picture canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
   .map-picture figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; margin-block-start: 10px; color: var(--site-secondary); font-size: .8125rem; }
   @media (width < 960px) {
-    .map-picture .frame { margin-inline: -20px; border-radius: 0; }
+    .map-picture .frame:not(.is-clear) { margin-inline: -20px; border-radius: 0; }
   }
 </style>

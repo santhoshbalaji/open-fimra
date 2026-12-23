@@ -60,6 +60,10 @@ export async function checkLook({ browser, axe, sizes }) {
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
         assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
         if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
+        if (name === "season") {
+          await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
+          await page.locator("[data-drawn] canvas").waitFor();
+        }
         const numbers = page.getByText("See the numbers", { exact: true });
         if (await numbers.count()) await numbers.press("Enter");
         // Closed rows hold links and tables too.
@@ -250,7 +254,7 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
-      const { page, errors, close } = await open(routes.season);
+      const { page, errors, close } = await open(routes.season, { deviceScaleFactor: 2 });
       assert.equal(await page.locator("[data-big]").innerText(), "35%");
       assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in tree cover than last season");
       await page.getByText("See the numbers", { exact: true }).click();
@@ -259,6 +263,26 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await table.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Months before the archive have no number");
       await page.getByRole("button", { name: "Other land", exact: true }).press("Enter");
       await page.getByRole("img", { name: /Hotspots on other land by month/ }).waitFor();
+      const busiest = page.locator("[data-busiest]");
+      await busiest.scrollIntoViewIfNeeded();
+      await busiest.getByRole("heading", { name: "April" }).waitFor();
+      assert.equal(await busiest.getByRole("button", { name: "Apr" }).getAttribute("aria-pressed"), "true", "Opens on the current month");
+      assert.match(await busiest.innerText(), /From one past season, all land\./);
+      assert.match(await busiest.innerText(), /Boundaries: Survey of India/);
+      assert.equal(await busiest.locator("[data-month-count]").innerText(), "2 states and territories are usually busiest");
+      assert.equal(await busiest.locator("[data-month-states]").innerText(), "Demo State, Synthetic Territory 99");
+      assert.match(await busiest.locator("[data-too-few]").innerText(), /^Too few hotspots to say for Quiet and Still Territory, /);
+      await page.locator("[data-drawn] canvas").waitFor();
+      const busy = await pixels(page);
+      let downloads = 0;
+      page.on("request", () => { downloads += 1; });
+      await busiest.getByRole("button", { name: "Nov" }).press("Enter");
+      await busiest.getByRole("heading", { name: "November" }).waitFor();
+      assert.equal(await busiest.locator("[data-month-count]").innerText(), "No state is usually busiest");
+      await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() !== before, busy);
+      await busiest.getByRole("button", { name: "Mar" }).press("Enter");
+      await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() === before, busy);
+      assert.equal(downloads, 0, "Another month needs no download");
       assert.deepEqual(errors, []);
       await close();
     }

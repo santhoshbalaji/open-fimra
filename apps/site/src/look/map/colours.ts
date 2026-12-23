@@ -2,7 +2,7 @@ import type { MapColours, Rgb } from "./tiles";
 
 export const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--look-${name}`).trim();
 
-function rgb(name: string): Rgb {
+export function rgb(name: string): Rgb {
   const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
   ctx.fillStyle = css(name);
   ctx.fillRect(0, 0, 1, 1);

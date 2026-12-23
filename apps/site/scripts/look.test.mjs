@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
+import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
 test("a chart ends at a round number above its largest count", () => {
   assert.deepEqual(peakLabel(0), { top: 1, label: "1" });
@@ -26,4 +26,11 @@ test("a range of bearings is said in words", () => {
   assert.equal(directions(348, 73), "north to north-east");
   assert.equal(directions(125, 147), "south-east to west");
   assert.equal(directions(10, 340), "all directions");
+});
+
+test("a state is busiest in the months near its highest count", () => {
+  assert.deepEqual(busyMonths([[1, 2, 3, 40], [0, 2, 3, 30]]), [false, false, false, true]);
+  assert.deepEqual(busyMonths([[10, 60, 100], [10, 60, 100]]), [false, true, true], "60% is enough");
+  assert.deepEqual(busyMonths([[50, 0, 0], [0, 40, 0]]), [true, true, false], "Seasons are added together");
+  assert.equal(busyMonths([[20, 0, 0], [0, 29, 0]]), null, "Too few to say");
 });
