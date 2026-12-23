@@ -3,6 +3,7 @@ import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
 import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
+import Picture from "./Picture.astro";
 import Times from "./Times.astro";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string }
@@ -25,12 +26,7 @@ const place = district ?? state;
           <p class="compare" data-comparison hidden>This season: </p>
           <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
         </div>
-        <div>
-          <h2 class="small">Every day this season</h2>
-          <p class="sub"><span data-season-count></span> hotspots in tree cover since 1 November.</p>
-          <div class="days is-tall" data-days></div>
-          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-        </div>
+        <Picture />
       </div>
       <section data-districts hidden>
         <h2>Districts</h2>
@@ -43,6 +39,12 @@ const place = district ?? state;
         <h2>Fires being tracked</h2>
         <p>The number is hotspots.</p>
         <ul class="places" data-rows></ul>
+      </section>
+      <section>
+        <h2>Every day this season</h2>
+        <p><span data-season-count></span> hotspots in tree cover since 1 November.</p>
+        <div class="days" data-days></div>
+        <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
       </section>
       <section>
         <h2>When fires happen</h2>
@@ -70,5 +72,4 @@ const place = district ?? state;
 
 <style>
   .place { margin-block-start: 0; }
-  .small { font-size: 1.125rem; letter-spacing: 0; }
 </style>

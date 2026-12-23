@@ -1,25 +1,31 @@
-import { Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
+import { addProtocol, Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { cellToBoundary, isValidCell } from "h3-js";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
-import { displayPlace } from "../../lib/portal/areas";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
-import { openIndiaMap, type Rgb } from "./tiles";
-import { closeZoom, type Bounds, type Labels, type Mark } from "./view";
+import { css, mapColours, nameFont, writeName } from "./colours";
+import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
+import { closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
 const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
 const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
-/** The outline for the chosen time. A day seen only by a coarse sensor has none. */
-const outlineFor = (group: FireGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
-const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--look-${name}`).trim();
-
-function rgb(name: string): Rgb {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
-  ctx.fillStyle = css(name);
-  ctx.fillRect(0, 0, 1, 1);
-  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  return [r, g, b];
+/** Let the map ask for each tile. Addresses change with the view, so it draws them again. */
+function serveTiles(india: IndiaTiles) {
+  let view: TileView | undefined;
+  let revision = 0;
+  addProtocol("fimra", async ({ url }) => {
+    const [kind, , z, x, y] = url.slice("fimra://".length).split("/");
+    const [zoom, column, row] = [z, x, y].map(Number);
+    const picture = view && (kind === "base" ? await india.drawBase(zoom, column, row, view)
+      : kind === "lines" ? await india.drawLines(zoom, column, row, view.districts)
+      : await india.drawFocus(zoom, column, row, kind, view.colours.india));
+    return { data: picture ?? await createImageBitmap(new ImageData(1, 1)) };
+  });
+  return {
+    set(next: TileView) { view = next; revision++; },
+    tiles: (kind: string) => [`fimra://${kind}/${revision}/{z}/{x}/{y}`],
+  };
 }
 
 const ages = (): ExpressionSpecification => ["match", ["get", "age"], 0, css("fire"), 1, css("fire-days"), css("fire-week")];
@@ -42,13 +48,12 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   hover: (text: string | null, x: number, y: number) => void;
   trouble: () => void;
 }) {
-  const tiles = openIndiaMap(files, options.trouble);
+  const india = openIndiaMap(files, options.trouble);
+  const tiles = serveTiles(india);
   let trees = true, districts = true;
   let satellite = false;
   let focus = "";
-  const paint = () => tiles.set({ trees, districts, colours: {
-    sea: rgb("map-sea"), land: rgb("map-land"), india: rgb("map-india"), tree: rgb("map-tree"), line: rgb("map-line"),
-  } });
+  const paint = () => tiles.set({ trees, districts, colours: mapColours() });
   paint();
   const raster = (kind: string, maxzoom: number, tileSize = 512) =>
     ({ type: "raster" as const, tiles: tiles.tiles(kind), tileSize, minzoom: 2, maxzoom });
@@ -132,20 +137,12 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     const label = text.get(id);
     if (!label) return;
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const scale = 2, font = `500 ${label.size * scale}px "IBM Plex Sans Variable", system-ui, sans-serif`;
+    const scale = 2, font = nameFont(label.size * scale);
     ctx.font = font;
     ctx.canvas.width = Math.ceil(ctx.measureText(label.name).width) + 12;
     ctx.canvas.height = Math.ceil(label.size * scale * 1.6);
     ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 6;
-    const [x, y] = [ctx.canvas.width / 2, ctx.canvas.height / 2];
-    ctx.strokeStyle = css("map-edge");
-    ctx.strokeText(label.name, x, y);
-    ctx.fillStyle = css("map-line");
-    ctx.fillText(label.name, x, y);
+    writeName(ctx, label.name, ctx.canvas.width / 2, ctx.canvas.height / 2, 6);
     const picture = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
     if (map.hasImage(id)) map.updateImage(id, picture);
     else map.addImage(id, picture, { pixelRatio: scale });
@@ -154,7 +151,6 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
 
   let labels: Labels = { states: [], districts: [] };
   let nameKey = "";
-  const nameOf = (name: string) => displayPlace(name).replace(" and ", " & ");
   /** Name the states far out, and the districts of the chosen state, or of every state close in. */
   function drawNames() {
     const zoom = map.getZoom();
@@ -171,7 +167,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       ...labels.districts.filter(([, , , , state]) => showDistricts === "all" || String(state) === showDistricts)
         .map(([id, name, lng, lat], order) => ({ id: `district-${id}`, name, lng, lat, order: 100 + order, size: 12.5 })),
     ];
-    for (const { id, name, size } of features) text.set(id, { name: nameOf(name), size });
+    for (const { id, name, size } of features) text.set(id, { name: shortName(name), size });
     (map.getSource("names") as GeoJSONSource).setData(collection(features.map(({ id, lng, lat, order }) =>
       shape({ type: "Point", coordinates: [lng, lat] }, { image: id, order }))));
   }
@@ -209,7 +205,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   map.on("click", event => {
     const group = markAt(event.point.x, event.point.y, reach(event));
     if (group) return options.mark(group);
-    void tiles.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
+    void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
       if (place) options.place(place.state, place.district);
     }).catch(options.trouble);
   });
@@ -221,7 +217,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       const group = markAt(x, y, 5);
       surface.style.cursor = "pointer";
       if (group) return options.hover(`group ${group}`, x, y);
-      void tiles.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
+      void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
         if (token !== hoverToken) return;
         surface.style.cursor = place ? "pointer" : "";
         const useDistrict = Boolean(focus) || map.getZoom() >= 7;

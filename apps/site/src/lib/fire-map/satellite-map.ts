@@ -1,8 +1,8 @@
 import type { Map as MapLibreMap, RasterTileSource } from "maplibre-gl";
 import { isClear, isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, satelliteTileZoom, satelliteZoom,
-  stillFits, viewTiles, type Picture, type Quality } from "./satellite";
+  stillFits, viewTiles, type Picture, type Quality, type View } from "./satellite";
 
-const days = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const pictureDays = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 type Found = { picture: Picture; result: Quality };
 const layer = "satellite";
 const request = { credentials: "omit", referrerPolicy: "no-referrer" } as const;
@@ -26,7 +26,7 @@ async function fetchOk(url: string) {
   return response;
 }
 
-const listPictures = remember(async url => readPictures(await (await fetchOk(url)).json()));
+export const listPictures = remember(async url => readPictures(await (await fetchOk(url)).json()));
 const loadPixels = remember(async url => {
   const image = await createImageBitmap(await (await fetchOk(url)).blob());
   const context = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true })!;
@@ -34,6 +34,31 @@ const loadPixels = remember(async url => {
   image.close();
   return context;
 });
+
+const tileUrl = (picture: Picture, z: number, x: number, y: number) =>
+  pictureTiles(picture).replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
+
+export const loadPictureTile = async (picture: Picture, z: number, x: number, y: number) =>
+  (await loadPixels(tileUrl(picture, z, x, y))).canvas;
+
+export async function qualityIn(picture: Picture, view: View, zoom: number) {
+  return pictureQuality(await Promise.all(viewTiles(view, zoom).map(async tile =>
+    (await loadPixels(tileUrl(picture, tile.z, tile.x, tile.y))).getImageData(tile.left, tile.top, tile.width, tile.height).data)));
+}
+
+/** Move through the list until a picture is clear and fills the view. */
+export async function findPicture(pictures: readonly Picture[], from: number, step: 1 | -1,
+  quality: (picture: Picture) => Promise<Quality>, stopped = () => false) {
+  let partial: Found | undefined;
+  for (let index = from; index >= 0 && index < pictures.length; index += step) {
+    const picture = pictures[index];
+    const result = await quality(picture);
+    if (stopped()) return;
+    if (isFull(result)) return { picture, result };
+    if (isClear(result) && result.covered > Math.max(.5, partial?.result.covered ?? 0)) partial = { picture, result };
+  }
+  return partial;
+}
 
 export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "density", changed?: (shown: boolean) => void) {
   const choices = Array.from(control.querySelectorAll<HTMLInputElement>("input"));
@@ -51,15 +76,9 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "d
   let token = 0;
   let settle: ReturnType<typeof setTimeout>;
 
-  async function quality(picture: Picture): Promise<Quality> {
+  function quality(picture: Picture) {
     const bounds = map.getBounds();
-    const view = { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() };
-    const template = pictureTiles(picture);
-    return pictureQuality(await Promise.all(viewTiles(view, map.getZoom()).map(async tile => {
-      const pixels = await loadPixels(template.replace("{z}", String(tile.z)).replace("{x}", String(tile.x))
-        .replace("{y}", String(tile.y)));
-      return pixels.getImageData(tile.left, tile.top, tile.width, tile.height).data;
-    })));
+    return qualityIn(picture, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, map.getZoom());
   }
 
   function clear() {
@@ -91,24 +110,13 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "d
     steps.hidden = limit.hidden = !shown;
     if (!shown) return;
     date.dateTime = shown.date;
-    date.textContent = days.format(new Date(shown.date));
+    date.textContent = pictureDays.format(new Date(shown.date));
     // Focus stays on the button when the end of the list is reached.
     older.setAttribute("aria-disabled", String(position < 0 || position === pictures.length - 1));
     newer.setAttribute("aria-disabled", String(position <= 0));
   }
 
-  /** Move through the list until a picture is clear and fills the view. */
-  async function find(from: number, step: 1 | -1, current: number) {
-    let partial: Found | undefined;
-    for (let index = from; index >= 0 && index < pictures.length; index += step) {
-      const picture = pictures[index];
-      const result = await quality(picture);
-      if (current !== token) return;
-      if (isFull(result)) return { picture, result };
-      if (isClear(result) && result.covered > Math.max(.5, partial?.result.covered ?? 0)) partial = { picture, result };
-    }
-    return partial;
-  }
+  const find = (from: number, step: 1 | -1, current: number) => findPicture(pictures, from, step, quality, () => current !== token);
 
   async function run(work: (current: number) => Promise<Found | undefined>, none: string) {
     const current = ++token;

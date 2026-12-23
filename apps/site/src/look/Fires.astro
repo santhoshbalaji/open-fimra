@@ -5,6 +5,7 @@ import { dossierPublication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Fire from "./Fire.astro";
 import Look from "./Look.astro";
+import Picture from "./Picture.astro";
 import Times from "./Times.astro";
 ---
 <Look page="dossier" title="Fires" description="Possible fires that satellites have seen more than once in India’s tree cover." noindex>
@@ -20,14 +21,9 @@ import Times from "./Times.astro";
           <p data-unit></p>
           <p class="sub">Possible fires, not confirmed. At least two satellite passes saw each one.</p>
           <p class="compare" data-large></p>
-          <a class="main-button" href={pageHref("map")}>Open the map</a>
+          <a class="main-button" href={pageHref("map")} data-map>Open the map</a>
         </div>
-        <div>
-          <h2 class="small">New fires each day this season</h2>
-          <p class="sub"><span data-season-count></span> tracked since 1 November.</p>
-          <div class="days is-tall" data-days></div>
-          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-        </div>
+        <Picture square />
       </div>
       <section>
         <h2 data-list-title></h2>
@@ -35,6 +31,12 @@ import Times from "./Times.astro";
         <ul class="places" data-rows></ul>
         <p class="note" data-none hidden>No tracked fires in this time. A low number never means there is no fire.</p>
         <button type="button" class="more" data-more hidden>Show more</button>
+      </section>
+      <section>
+        <h2>New fires each day this season</h2>
+        <p><span data-season-count></span> tracked since 1 November.</p>
+        <div class="days" data-days></div>
+        <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
       </section>
       <section data-large-fires>
         <h2>All large fires</h2>
@@ -65,7 +67,6 @@ import Times from "./Times.astro";
 </script>
 
 <style>
-  .small { font-size: 1.125rem; letter-spacing: 0; }
   .finds { display: flex; flex-wrap: wrap; gap: 0 12px; }
   .finds select { inline-size: auto; max-inline-size: 100%; }
   @media (width < 960px) { .finds select { flex: 1; } }
