@@ -134,6 +134,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await rows.getByRole("button", { name: /^Demo District/ }).press("Enter");
       await heading("Demo District");
       assert.equal(await rows.count(), 4);
+      assert.equal(await page.locator("[data-steady-line]").innerText(), "1 of these is steady heat, which may be an industrial site.");
       assert.match(await rows.last().innerText(), /^Steady heat/);
       await button("24 hours").press("Enter");
       await page.waitForFunction(() => document.querySelectorAll("[data-rows] li").length === 3);
@@ -282,11 +283,14 @@ export async function checkLook({ browser, axe, sizes }) {
       const count = page.locator("[data-count]");
       await count.waitFor();
       assert.equal(await count.innerText(), "80", "The chosen time follows the link");
+      const steady = page.locator("[data-steady-line]");
+      await steady.waitFor();
       await page.reload();
       await count.waitFor();
       assert.equal(await count.innerText(), "80", "A reload keeps the chosen time");
       await time("24 hours").click();
       assert.equal(await count.innerText(), "25");
+      assert.equal(await steady.isVisible(), false, "No steady heat in the last 24 hours");
       assert.equal(new URL(page.url()).hash, "");
       assert.equal(await page.locator("[data-other]").innerText(), "25");
       const picture = page.locator("[data-map-picture]");

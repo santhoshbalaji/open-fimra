@@ -18,7 +18,7 @@ import { nameFontReady, onTheme } from "./colours";
 import { saveButton, myPlaces, readMine } from "../my-places";
 import { locate, nearestFire, wayTo, type Here } from "./near";
 import { weekPlayer } from "./week";
-import { ageAt, closeZoom, india, keyItem, noSeasonMarks, roomAround, type Bounds, type Labels, type Mark } from "./view";
+import { ageAt, closeZoom, inArea, india, keyItem, noSeasonMarks, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
 
 interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
 type Row = { label: string; note?: string; count?: number; choose: () => void };
@@ -52,7 +52,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const age = (date: string) => ageAt(cutoff, date);
   const isDistrict = (item: Place) => Boolean(item.state_lgd_code);
   const stateOf = (item: Place) => isDistrict(item) ? areas.index.states.find(state => state.lgd_code === item.state_lgd_code) : item;
-  const sameArea = (item: FireGroup, area: Place) => (isDistrict(area) ? item.district_lgd_code : item.state_lgd_code) === area.lgd_code;
   /** The season has no marks. Its lists still show where heat was seen this week. */
   const shownGroups = () => time.key === "24h" ? groups.filter(item => item.day) : groups;
   const hotspots = (item: FireGroup) => time.key === "24h" ? item.day?.hotspots ?? 0 : item.hotspots;
@@ -135,7 +134,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     } else {
       title.textContent = time.key === "season" ? "Where the heat is, last 7 days" : "Where the heat is";
       const area = place;
-      if (land === "tree") rows = shownGroups().filter(item => sameArea(item, area)).map(groupRow);
+      if (land === "tree") rows = shownGroups().filter(item => inArea(item, area)).map(groupRow);
       total = rows.length;
       words = `See all ${total}`;
     }
@@ -179,6 +178,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("unit").textContent = `${number === 1 ? "hotspot" : "hotspots"} ${land === "tree" ? "in tree cover" : "on other land"}`;
     part("status").textContent = `${name}: ${formatCount(number)} ${part("unit").textContent}, ${time.words}`;
     part("swap").textContent = land === "tree" ? `${formatCount(all - tree)} more on other land` : `${formatCount(tree)} more in tree cover`;
+    showSteady(part("steady-line"), land === "tree" ? groups : [], time, number, place);
     const days = part("days-section");
     days.hidden = land === "other";
     if (land === "tree") drawDays(part("days"), dailySeries(summary, areas))(time);

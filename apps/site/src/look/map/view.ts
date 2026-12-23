@@ -1,6 +1,8 @@
 import type { Position } from "geojson";
 import type { FireGroup } from "../../lib/fire-map/publication";
-import { displayPlace } from "../../lib/portal/areas";
+import { formatCount } from "../../lib/numbers";
+import { displayPlace, type Place } from "../../lib/portal/areas";
+import type { Time } from "../times";
 
 export type Bounds = [west: number, south: number, east: number, north: number];
 export interface Labels {
@@ -26,6 +28,18 @@ export function roomAround(points: readonly Position[]): Bounds {
 export function ageAt(cutoff: number, date: string) {
   const hours = (cutoff - Date.parse(date)) / 3_600_000;
   return hours < 24 ? 0 : hours < 72 ? 1 : 2;
+}
+
+export const inArea = (group: FireGroup, area: Place) =>
+  (area.state_lgd_code ? group.district_lgd_code : group.state_lgd_code) === area.lgd_code;
+
+/** Say how many of the counted hotspots are steady heat. The season has no groups, so it has no line. */
+export function showSteady(line: HTMLElement, groups: readonly FireGroup[], time: Time, total: number, area?: Place) {
+  const steady = time.key === "season" ? 0 : groups.filter(group => group.steady && (!area || inArea(group, area)))
+    .reduce((sum, group) => sum + (time.key === "24h" ? group.day?.hotspots ?? 0 : group.hotspots), 0);
+  // A group on a border counts in one place, so it can hold more hotspots than the place does.
+  line.textContent = `${formatCount(Math.min(steady, total))} of these ${steady === 1 ? "is" : "are"} steady heat, which may be an industrial site.`;
+  line.hidden = !steady || !total;
 }
 
 /** One entry of the key under a map. */

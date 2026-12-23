@@ -1,5 +1,6 @@
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
+import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
 import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
@@ -10,6 +11,7 @@ import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
 import { saveButton } from "./my-places";
+import { showSteady } from "./map/view";
 import { marksPicture } from "./marks-picture";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
@@ -109,6 +111,9 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const markDays = drawDays(part("days"), dailySeries(summary, areas));
     part("season-count").textContent = formatCount(summary.periods.season_to_date.map_detections);
     const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary);
+    let groups: FireGroup[] = [];
+    let showLine = () => {};
+    void areas.version.fireGroups("groups").then(found => { groups = found; showLine(); }, () => { /* The count is complete without it. */ });
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
     part("observations").hidden = false;
@@ -119,6 +124,8 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     timeChoice(content, time => {
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
       drawBig(part("count"), formatCount(tree));
+      showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
+      showLine();
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in tree cover`;
       part("other").textContent = formatCount(all - tree);
       map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${code}`;
