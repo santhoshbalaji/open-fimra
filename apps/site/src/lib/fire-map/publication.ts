@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, Point, Position } from "geojson";
 import type { Confidence } from "../map-symbols";
 import { csvParse } from "d3-dsv";
+import { hospitalTiles, type Hospital } from "../../look/hospitals.ts";
 import type { AvailableOutlook } from "./outlook";
 
 export const publicSources = { firms: "firms", noaa_nodd: "noaa", cdse: "sentinel3", lsasaf: "meteosat" } as const;
@@ -31,6 +32,8 @@ export interface Snapshot {
   fire_groups?: string;
   official_alerts?: string;
   weather_forecast?: string;
+  /** Only on hosts with permission from the Forest Survey of India. */
+  forest_units?: string;
   points_24h: string;
   points_7d: string;
   points_7d_bytes?: number;
@@ -65,6 +68,21 @@ export interface Forecast {
 }
 interface ForecastIndex { schema_version: number; step: number; tile_degrees: number; tiles: Record<string, string> }
 interface ForecastTile { schema_version: number; cycle_at: string; days: string[]; fields: string[]; cells: Record<string, number[][]> }
+
+/** The forest beat, range and division at the position of a fire. */
+export interface ForestUnits { beat?: string; range?: string; division?: string; forest?: string; recorded?: boolean; credit: string }
+
+interface HospitalIndex {
+  schema_version: number;
+  updated: string;
+  credit: string;
+  licence: string;
+  kinds: string[];
+  tile_degrees: number;
+  /** States with enough hospitals on the list to say which ones are near. */
+  states: string[];
+  tiles: Record<string, string>;
+}
 
 export interface Hotspot {
   hotspot_id: string;
@@ -373,6 +391,27 @@ export function openPublication(setting: string, page: string, request = fetch) 
           const cell = tile.cells[`${north.toFixed(2)},${east.toFixed(2)}`];
           return cell ? { cycle_at: tile.cycle_at, days: tile.days.map((date, day) => ({ date,
             ...Object.fromEntries(forecastFields.map((name, place) => [name, cell[day][place]])) }) as Forecast["days"][number]) } : null;
+        },
+        async forestOf(event: string): Promise<ForestUnits | null> {
+          if (!snapshot.forest_units) return null;
+          const index = await json<{ schema_version: number; credit: string; fires: Record<string, string> }>(
+            asset(snapshot.forest_units, "forest/index.json"));
+          if (index.schema_version !== 1) throw new Error("Unsupported forest names");
+          const key = event.slice(-2, -1);
+          if (!Object.hasOwn(index.fires, key)) return null;
+          const { fires } = await json<{ fires: Record<string, Omit<ForestUnits, "credit">> }>(asset(index.fires[key], `forest/${key}.json`));
+          return Object.hasOwn(fires, event) ? { ...fires[event], credit: index.credit } : null;
+        },
+        /** Read the public hospitals around a position, if the list covers its state well. */
+        async hospitalsAround(position: readonly [number, number], state: number | string | null) {
+          const index = await json<HospitalIndex>(url("hospitals/latest.json"));
+          if (index.schema_version !== 1) throw new Error("Unsupported hospital list");
+          if (!index.states.includes(String(state))) return null;
+          const paths = hospitalTiles(position, index.tile_degrees).filter(key => Object.hasOwn(index.tiles, key));
+          const tiles = await Promise.all(paths.map(key => json<{ hospitals: [string, number, number, number][] }>(url(index.tiles[key]))));
+          const hospitals = tiles.flatMap(tile => tile.hospitals.map(([name, kind, lon, lat]): Hospital =>
+            ({ name, kind: index.kinds[kind], at: [lon, lat] })));
+          return { hospitals, updated: index.updated, credit: index.credit, licence: index.licence };
         },
         async indiaMap(): Promise<IndiaMap> {
           const files = await json<IndiaMap>(url("basemap/india/latest.json"));

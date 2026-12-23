@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
@@ -52,4 +53,16 @@ test("each device opens its own maps app", () => {
   assert.equal(mapsAppHref([77.5, 12.25], "Linux; Android 16"), "geo:12.2500,77.5000?q=12.2500,77.5000");
   assert.equal(mapsAppHref([77.5, 12.25], "iPhone"), "https://maps.apple.com/?ll=12.2500,77.5000&q=12.2500,77.5000");
   assert.equal(new URL(mapsAppHref([77.5, 12.25], "Windows NT 10.0")).searchParams.get("query"), "12.2500,77.5000");
+});
+
+test("the three nearest hospitals come first, and far ones stay out", () => {
+  const list = [[78, 22.4], [78, 21.9], [78.1, 22], [77.95, 22], [78, 22.6]].map((at, i) => ({ name: `Demo ${i}`, kind: "Hospital", at }));
+  assert.deepEqual(nearestHospitals([78, 22], list).map(({ name, km, direction }) => [name, Math.round(km), direction]),
+    [["Demo 3", 5, "west"], ["Demo 2", 10, "east"], ["Demo 1", 11, "south"]]);
+  assert.deepEqual(nearestHospitals([78, 22], [list[4]]), []);
+});
+
+test("a fire near the edge of a tile also reads the next one", () => {
+  assert.deepEqual(hospitalTiles([78, 22], 4), ["20-76"]);
+  assert.deepEqual(hospitalTiles([79.9, 23.9], 4), ["20-76", "20-80", "24-76", "24-80"]);
 });
