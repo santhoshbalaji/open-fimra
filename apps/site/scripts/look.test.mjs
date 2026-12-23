@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareSeasons, peakLabel } from "../src/look/numbers.ts";
+import { compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
 test("a chart ends at a round number above its largest count", () => {
   assert.deepEqual(peakLabel(0), { top: 1, label: "1" });
@@ -17,4 +17,13 @@ test("small seasons give both counts in place of a percentage", () => {
   assert.equal(compareSeasons(987, 1277).change, -23);
   assert.equal(compareSeasons(301, 282).change, 7);
   assert.equal(compareSeasons(500, 501).change, 0);
+});
+
+test("a range of bearings is said in words", () => {
+  assert.equal(directions(0, 0), "north");
+  assert.equal(directions(350, 10), "north");
+  assert.equal(directions(27, 24), "north-east");
+  assert.equal(directions(348, 73), "north to north-east");
+  assert.equal(directions(125, 147), "south-east to west");
+  assert.equal(directions(10, 340), "all directions");
 });

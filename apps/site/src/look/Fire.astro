@@ -1,0 +1,88 @@
+---
+import PublicationPanel from "../components/portal/PublicationPanel.astro";
+import AsyncState from "../components/ui/AsyncState.astro";
+import { dossierCopy as copy } from "../lib/dossier/copy";
+import { pageHref } from "../lib/pages";
+---
+<div data-fire-board hidden>
+  <a class="back" href={pageHref("dossier")}><b aria-hidden="true">←</b><span>Fires</span></a>
+  <h1 data-title>Possible fire</h1>
+  <p class="sub" data-place>Satellite observations</p>
+  <PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
+    <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
+    <div data-observations hidden>
+      <div class="hero">
+        <div>
+          <div class="big ago" data-ago></div>
+          <p>last seen by satellite</p>
+          <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
+          <p class="note" data-notice hidden></p>
+          <dl class="facts" data-facts></dl>
+          <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
+          <a class="more" data-district hidden></a>
+        </div>
+        <div data-picture-side>
+          <div class="picture" data-picture></div>
+          <p class="note">The outline shows satellite pixels, not the burned edge. Terrain and water: NOAA ETOPO, Natural Earth.</p>
+        </div>
+      </div>
+      <section data-passes hidden>
+        <h2>Each time a satellite saw it</h2>
+        <p>Choose one to see its outline. Cloud can hide a fire from a satellite.</p>
+        <ul class="places is-single" data-rows></ul>
+        <button type="button" class="more" data-more hidden></button>
+        <p class="note" data-missed hidden></p>
+      </section>
+      <section class="pair">
+        <div>
+          <h2>The land</h2>
+          <dl class="facts" data-land></dl>
+          <p class="note">Tree cover can include plantations and orchards.</p>
+        </div>
+        <div>
+          <h2>The weather</h2>
+          <dl class="facts" data-weather></dl>
+          <p class="note" data-weather-source></p>
+        </div>
+      </section>
+      <section>
+        <h2>Full record</h2>
+        <div class="folds" data-record></div>
+      </section>
+      <section>
+        <h2>See a fire?</h2>
+        <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
+        <a class="main-button" href="tel:112">Call 112</a>
+      </section>
+    </div>
+  </PublicationPanel>
+</div>
+
+<style is:global>
+  .picture { overflow: hidden; border-radius: 12px; background: var(--site-subtle); }
+  .picture > .note { padding: 24px; margin: 0; }
+  .dossier-map-fallback { position: relative; }
+  .dossier-locator { display: block; inline-size: 100%; block-size: auto; }
+  .dossier-map-overview { position: absolute; inset: 12px 12px auto auto; inline-size: clamp(3.5rem, 14%, 6rem); border-radius: 8px; background: var(--site-canvas); }
+  .dossier-map-overview-point { fill: var(--look-fire); stroke: var(--site-canvas); stroke-width: 1.5; }
+  .dossier-relief-dark, :root[data-theme=dark] .dossier-relief-light { display: none; }
+  :root[data-theme=dark] .dossier-relief-dark { display: block; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .dossier-relief-light { display: none; }
+    :root:not([data-theme]) .dossier-relief-dark { display: block; }
+  }
+  .dossier-outline-shape, .dossier-outline-earlier { fill: var(--look-fire); fill-opacity: .16; stroke: var(--look-fire); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .dossier-map-coordinate { position: absolute; inset: 12px auto auto 12px; padding: 4px 8px; border-radius: 6px; background: var(--site-canvas); font-size: .8125rem; }
+  .dossier-map-scale { position: absolute; inset: auto auto 12px 12px; min-inline-size: max-content; padding: 2px 8px; border-block-end: 3px solid var(--site-ink); background: var(--site-canvas); font-size: .8125rem; text-align: center; }
+  .dossier-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 8px; border-block-end: 1px solid var(--site-divider); }
+  .dossier-facts dt, .dossier-muted { color: var(--site-secondary); font-size: .9375rem; }
+  .dossier-interval { display: grid; }
+  .dossier-links { display: flex; flex-wrap: wrap; gap: 0 24px; }
+  .dossier-links a { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
+  .dossier-meteosat .data-table { max-block-size: 20rem; }
+  .dossier-imagery-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 24px; margin-block: 12px; }
+  .dossier-imagery-dates section { margin: 0; }
+  .dossier-imagery-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+  .dossier-imagery img { max-inline-size: 100%; block-size: auto; border-radius: 8px; }
+  .folds .atlas-control { min-block-size: 44px; padding-inline: 14px; border: 1px solid var(--look-lead); border-radius: 8px; background: none; text-align: start; }
+</style>

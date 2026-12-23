@@ -37,7 +37,7 @@ export function outlineArea(shape: Outline) {
     - holes.reduce((sum, hole) => sum + ringArea(hole), 0), 0);
 }
 
-function extent(shapes: Outline[]): Bounds | undefined {
+export function extent(shapes: Outline[]): Bounds | undefined {
   const patch: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
   for (const shape of shapes) for (const polygon of polygons(shape)) for (const ring of polygon) {
     for (const [lon, lat] of ring) {
@@ -51,12 +51,12 @@ function extent(shapes: Outline[]): Bounds | undefined {
   return patch.every(Number.isFinite) ? patch : undefined;
 }
 
-function locator(bounds: Bounds) {
+export function locator(bounds: Bounds, smallest = .28) {
   const [west, south, east, north] = bounds;
   const longitude = (west + east) / 2;
   const latitude = (south + north) / 2;
   const width = 620, height = 350;
-  const span = Math.max(.28, (east - west) * 1.7, (mercator(north) - mercator(south)) * (width / height) * 1.7);
+  const span = Math.max(smallest, (east - west) * 1.7, (mercator(north) - mercator(south)) * (width / height) * 1.7);
   const scale = width / span;
   const project = (lon: number, lat: number) =>
     [width / 2 + (lon - longitude) * scale, height / 2 - (mercator(lat) - mercator(latitude)) * scale] as const;
@@ -106,6 +106,14 @@ function locator(bounds: Bounds) {
   return { fallback, draw, latitude, longitude, span };
 }
 
+/** The Fire Map, opened on the same area as the picture. */
+export function fireMapHref(longitude: number, latitude: number, span: number) {
+  const zoom = Math.max(2, Math.min(13, Math.log2(360 / span)));
+  const url = new URL((!publication && mapHost) || pageHref("map"), location.href);
+  url.searchParams.set("view", [longitude.toFixed(4), latitude.toFixed(4), zoom.toFixed(2)].join(","));
+  return url.href;
+}
+
 export function outlinePanel(event: EventSummary, combined?: Outline | null, loading?: Node | null) {
   const detail = event.dossier;
   const rows = [...(detail?.passes?.rows ?? [])].sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
@@ -122,11 +130,7 @@ export function outlinePanel(event: EventSummary, combined?: Outline | null, loa
   }
 
   const { fallback, draw, latitude, longitude, span } = locator(bounds);
-  const zoom = Math.max(2, Math.min(13, Math.log2(360 / span)));
-  const view = [longitude.toFixed(4), latitude.toFixed(4), zoom.toFixed(2)].join(",");
-  const mapUrl = new URL((!publication && mapHost) || pageHref("map"), location.href);
-  mapUrl.searchParams.set("view", view);
-  header.append(link("Open on Fire Map", mapUrl.href));
+  header.append(link("Open on Fire Map", fireMapHref(longitude, latitude, span)));
   const mapFrame = element("div", "", "dossier-map-frame");
   const interactive = element("div", "", "dossier-map");
   interactive.hidden = true;

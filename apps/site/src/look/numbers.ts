@@ -14,3 +14,11 @@ export function compareSeasons(current: number, previous: number) {
   if (Math.min(current, previous) < 50) return { change: null, current, previous };
   return { change: Math.round((current / previous - 1) * 100) || 0, current, previous };
 }
+
+const compass = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+/** Say a range of bearings in words, clockwise from the first. */
+export function directions(start: number, span: number) {
+  if (span >= 315) return "all directions";
+  const [first, last] = [start, start + span].map(degrees => compass[Math.round(degrees / 45) % 8]);
+  return first === last ? first : `${first} to ${last}`;
+}

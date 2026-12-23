@@ -53,12 +53,12 @@ export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share =
   }));
 }
 
-export function drawDays(host: HTMLElement, days: readonly [string, number][]) {
+export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in tree cover each day") {
   const largest = Math.max(1, ...days.map(([, count]) => count));
   const busiest = days.find(([, count]) => count === largest);
   host.classList.toggle("is-long", days.length > 100);
   host.setAttribute("role", "img");
-  host.setAttribute("aria-label", "Hotspots in tree cover each day since 1 November." +
+  host.setAttribute("aria-label", `${subject} since 1 November.` +
     (busiest ? ` Highest: ${formatCount(largest)} on ${dateLabel(busiest[0])}.` : ""));
   host.replaceChildren(...days.map(([day, count]) => {
     const bar = element("i");
