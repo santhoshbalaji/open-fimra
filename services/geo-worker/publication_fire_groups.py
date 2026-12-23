@@ -80,7 +80,7 @@ def middle(points):
     return [round(sum(point[key] for point in points) / len(points), 5) for key in ("longitude", "latitude")]
 
 
-def fire_groups(db, days, cutoff, stationary=None, events=None, steady=None):
+def fire_groups(db, days, cutoff, stationary=None, events=None, steady=None, large=()):
     start, today = cutoff - timedelta(days=7), cutoff - timedelta(days=1)
     points = sorted((row for day in days for row in parquet_rows(day / "points.geoparquet", FIELDS)
                      if start < row["observed_at"] <= cutoff), key=lambda row: int(row["hotspot_id"]))
@@ -112,24 +112,25 @@ def fire_groups(db, days, cutoff, stationary=None, events=None, steady=None):
     members += extra.values()
 
     steady_ids = {str(identity) for ids in (stationary or {}).values() for identity in ids}
-    records = [record(group, today, steady_ids, events or {}, steady) for group in members]
+    records = [record(group, today, steady_ids, events or {}, steady, large) for group in members]
     return {"schema_version": SCHEMA, "as_of": utc_text(cutoff), "join_m": JOIN_M,
             "groups": sorted(records, key=lambda item: (item["last"], item["id"]), reverse=True)}
 
 
-def record(group, today, steady_ids, events, places=None):
+def record(group, today, steady_ids, events, places=None, large=()):
     points = [point for point, _ in group]
     shaped = [(point, shape) for point, shape in group if shape is not None]
     recent = [point for point in points if point["observed_at"] > today]
     latest = max(points, key=lambda point: (point["observed_at"], int(point["hotspot_id"])))
     ids = sorted((point["hotspot_id"] for point in points), key=int)
-    passes = len({pass_key(point) for point in points})
+    seen = {pass_key(point) for point in points}
+    passes = len(seen)
     lon, lat = middle(points)
     result = {
         "id": ids[0], "lon": lon, "lat": lat, "hotspots": len(points), "passes": passes,
         "first": utc_text(min(point["observed_at"] for point in points)), "last": utc_text(latest["observed_at"]),
         "tree_cover_share": round(sum(point["tree_cover_share"] for point in points) / len(points)),
-        "members": ids,
+        "members": ids, "satellites": sorted({name for name, *_ in seen}),
         **{key: latest[key] for key in ("state", "state_lgd_code", "district", "district_lgd_code") if latest[key]},
     }
     heat = [point["frp_mw"] for point in points if point["frp_mw"] is not None]
@@ -159,4 +160,6 @@ def record(group, today, steady_ids, events, places=None):
     linked = Counter(events[identity] for identity in ids if identity in events)
     if linked:
         result["event"] = min(linked, key=lambda event: (-linked[event], event))
+        if result["event"] in large:
+            result["large"] = True
     return result

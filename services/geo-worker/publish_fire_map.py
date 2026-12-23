@@ -34,7 +34,7 @@ from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
 from publication_fire_groups import FIRE_GROUPS, SCHEMA as FIRE_GROUPS_SCHEMA, fire_groups
 from publication_ground_reports import ground_reports
-from publication_map_links import HOTSPOT_EVENTS, hotspot_events
+from publication_map_links import HOTSPOT_EVENTS, hotspot_events, large_events
 from publication_formats import (
     FILES,
     changed_points,
@@ -523,7 +523,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 output.move(changes["file"], scratch / changes["file"])
                 linked_events = hotspot_events(
                     db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
-                output.put(FIRE_GROUPS, None, fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady))
+                large = large_events(root, state_data["event_catalogue"]) if publish_events else ()
+                output.put(FIRE_GROUPS, None,
+                           fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large))
                 if publish_events:
                     output.put(HOTSPOT_EVENTS, None, linked_events)
                     if retain_map and AGENCY_POINTS in previous_files:

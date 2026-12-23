@@ -270,7 +270,8 @@ class EventRebuildTests(unittest.TestCase):
         self.assertEqual({row["id"] for row in items}, {row["event_id"] for row in rows[:2]})
         for row in items:
             published = read_json(resolve(self.root, pointer, row["id"]))
-            self.assertEqual(row, {key: published[key] for key in row})
+            location = read_json(resolve(self.root, pointer, row["id"]).with_name("association.json"))["location"]
+            self.assertEqual(row, {**{key: published[key] for key in row if key != "location"}, "location": location})
         refs_path = self.root / "v" / catalogue / "events/.refs.json"
         refs = read_json(refs_path)
         refs["current"] = {key: entry[:6] for key, entry in refs["current"].items()}

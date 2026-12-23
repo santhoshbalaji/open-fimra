@@ -10,6 +10,12 @@ from publication_formats import parquet_rows
 HOTSPOT_EVENTS = "hotspot-events.json"
 
 
+def large_events(root, catalogue):
+    """Name the published fire pages that are large."""
+    current = catalogue_refs(root, catalogue)["current"]
+    return {event for event, entry in current.items() if len(entry) > 7 and entry[7] and entry[7]["tier"] == "large"}
+
+
 def hotspot_events(db, root, catalogue, days, cutoff):
     start = cutoff - timedelta(days=7)
     points = {(row["hotspot_id"], row["observed_at"]) for day in days

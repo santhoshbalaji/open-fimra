@@ -219,7 +219,7 @@ def directory_listing(current, versions, season_start):
             entry = [*entry, *([None] if len(entry) == 6 else []), directory_row(summary)]
             current[event_id] = entry
         if entry[7] is not None and in_page_scope(entry[7], season_start):
-            rows.append(entry[7])
+            rows.append({**entry[7], "location": entry[2]})
     return json_bytes({"schema_version": SCHEMA, "items": sorted(rows, key=lambda row: row["id"])})
 
 
