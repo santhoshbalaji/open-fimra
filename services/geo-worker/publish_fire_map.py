@@ -20,6 +20,8 @@ from urllib.request import Request, urlopen
 import psycopg
 from psycopg.rows import dict_row
 
+import official_alerts
+import weather_forecast
 from admin_assignment import admin_archive_version
 from fire_weather_outlook import CPC_ID, source_id
 from publication_area_cache import ARCHIVE_START, IST, refreshed_cache
@@ -47,7 +49,7 @@ from publication_objects import ObjectStore, Retirement, snapshot_file
 from publication_mask import natural_earth_mask
 from publication_ogc import DEFAULT_URL as OGC_URL, LAYOUT as OGC_LAYOUT, promote_ogc, prune_bundles, publication_url, write_ogc
 from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outlook
-from publication_rights import MASK_VERSION, download_readme, rights
+from publication_rights import GFS_SOURCE, MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
     season_coverage, stationary_roots, write_recurrence,
@@ -347,7 +349,7 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
-            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None,
+            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None,
             publish_briefs=False, publish_priority=False, steady_heat=False):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
@@ -461,10 +463,19 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
             state_data["outlook_inputs"] = digest([outlook_status, outlook_record, admin_version, places])
+        alerts, outside = None, {}
+        if outside_cache is not None:
+            alerts = official_alerts.current_alerts(outside_cache, cutoff, places)
+            forecast = weather_forecast.current_forecast(outside_cache, cutoff)
+            state_data["outside"] = digest([alerts, forecast and forecast["cycle_at"]])
+            if alerts:
+                outside["official_alerts"] = official_alerts.SACHET_SOURCE
+            if forecast:
+                outside["weather_forecast"] = GFS_SOURCE
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year,
                                  outlook_source=outlook_status.get("attribution") if outlook_status else None,
-                                 briefs=publish_briefs, priority=priority_seasons is not None)
+                                 briefs=publish_briefs, priority=priority_seasons is not None, outside=outside)
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
@@ -543,6 +554,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 if outlook_status:
                     write_outlook(output, scratch, state.get("outlook_inputs") == state_data["outlook_inputs"],
                                   db, admin_version, places, mask, outlook_status, outlook_record)
+                if alerts:
+                    output.put(official_alerts.ALERTS, 100_000, alerts)
+                if "weather_forecast" in outside:
+                    weather_forecast.write_forecast(output, forecast)
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -591,6 +606,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         }
         if OUTLOOK_INDEX in files:
             pointer["outlook"] = files[OUTLOOK_INDEX]["path"]
+        if official_alerts.ALERTS in files:
+            pointer["official_alerts"] = files[official_alerts.ALERTS]["path"]
+        if weather_forecast.INDEX in files:
+            pointer["weather_forecast"] = files[weather_forecast.INDEX]["path"]
         if BRIEFS_INDEX in files:
             pointer["briefs"] = files[BRIEFS_INDEX]["path"]
         if RECURRENCE_TILES in files:
@@ -711,6 +730,7 @@ def main():
     if os.environ.get("FIMRA_FIRE_WEATHER_OUTLOOK") == "1":
         outlook_source = source_id(os.environ.get("FIMRA_OUTLOOK_SOURCE", "cpc"))
         outlook_cache = Path(os.environ["FIMRA_OUTLOOK_CACHE"])
+    outside_cache = Path(os.environ["FIMRA_OUTSIDE_CACHE"]) if os.environ.get("FIMRA_OUTSIDE_FEEDS") else None
     crop_options = None
     if publish_events and os.environ.get("FIMRA_FIRE_IMAGERY_CROPS", "0") == "1":
         crop_options = (
@@ -737,6 +757,7 @@ def main():
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
                                   steady_heat=steady_heat,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
+                                  outside_cache=outside_cache,
                                   ground_registry=Path(ground_registry) if ground_registry else None)
                 if marker_roots and publish_events:
                     try:

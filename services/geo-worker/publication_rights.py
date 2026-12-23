@@ -228,7 +228,7 @@ def download_readme(sentinel_years, admin_version=None):
 
 
 def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False,
-           outlook_source=None, briefs=False, priority=False):
+           outlook_source=None, briefs=False, priority=False, outside=None):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -277,4 +277,8 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
         register["datasets"]["fire_weather_outlook_grid"] = sources
         if admin_version:
             register["datasets"]["fire_weather_outlook_regions"] = sources + [item["id"] for item in ADMIN_SOURCES]
+    for dataset, item in (outside or {}).items():
+        if item["id"] not in {known["id"] for known in upstream}:
+            upstream.append(item)
+        register["datasets"][dataset] = [item["id"]]
     return register
