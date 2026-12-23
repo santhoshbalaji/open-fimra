@@ -195,7 +195,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .legend :global(.days) { display: inline-block; margin: 0; background: var(--look-fire-days); }
   .legend :global(.week) { background: var(--look-fire-week); }
   .legend :global(.steady) { border: 2.5px solid var(--look-steady); }
-  .legend :global(:is(.few, .many)) { border-radius: 2px; }
+  .legend :global(:is(.few, .many, .trees)) { border-radius: 2px; }
+  .legend :global(.trees) { background: var(--look-map-tree); }
   .legend :global(.few) { background: var(--look-cell-few); }
   .legend :global(.many) { background: var(--look-cell-many); }
   .credit { position: absolute; z-index: 1; inset: auto 20px 12px auto; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--site-canvas) 78%, transparent); color: var(--site-ink); font-size: .75rem; }

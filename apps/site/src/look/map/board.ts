@@ -37,6 +37,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let group: FireGroup | undefined;
   let everything = false;
   let satelliteOn = new URLSearchParams(location.search).get("background") === "satellite";
+  let pictureShown = false;
   let turn = 0;
   let ownMove = false;
 
@@ -262,6 +263,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     else if (land === "other") key.replaceChildren(dot("few", "Few"), dot("many", "Many hotspots on other land"));
     else key.replaceChildren(dot("day", "Last 24 hours"), ...(time.key === "7d" ? [dot("days", "1–3 days"), dot("week", "3–7 days")] : []),
       ...(steadyShown() ? [dot("steady", "Steady heat")] : []));
+    if (layer("trees").checked && !pictureShown) key.append(dot("trees", "Tree cover"));
     if (!canvas) return;
     const day = time.key === "24h";
     const marks: Mark[] = time.key === "season" || land === "other" ? [] : shownGroups().filter(item => steadyShown() || !item.steady)
@@ -458,6 +460,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const { bindSatellite } = await import("../../lib/fire-map/satellite-map");
       const picture = bindSatellite(made.map, control, "cells", shown => {
         made.setSatellite(shown);
+        pictureShown = shown;
+        drawMarks();
         part("credit").textContent = shown ? root.dataset.satelliteCredit! : root.dataset.credit!;
       });
       picture.set(satelliteOn);
@@ -546,7 +550,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const input = event.target as HTMLInputElement;
     if (input.name === "land") setLand(input.value as "tree" | "other");
     else if (input.name === "steady") drawMarks();
-    else canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
+    else {
+      canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
+      drawMarks();
+    }
   });
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
     if (button.dataset.zoom === "india") {

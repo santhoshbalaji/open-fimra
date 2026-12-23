@@ -151,6 +151,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await layers.press("Enter");
       await axe(page, "new map layers", "[data-stage]");
       await page.getByRole("checkbox", { name: "Tree cover" }).uncheck();
+      assert.doesNotMatch(await page.locator("[data-legend]").innerText(), /Tree cover/, "The key names only what the map shows");
       await page.keyboard.press("Escape");
       assert.equal(await layers.evaluate(item => item === document.activeElement), true);
       await button("Show all of India").press("Enter");
