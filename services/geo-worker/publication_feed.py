@@ -93,12 +93,14 @@ def checkpoint_events(root, catalogue, cutoff):
     return data.getvalue()
 
 
-def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
+def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, steady=None):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
     policy_inputs = [mask_version, sites, AGENCY_EVENTS]
     if recovery := current.get("marker_recovery"):
         policy_inputs.append(recovery)
+    if steady:
+        policy_inputs.append(steady.digest)
     policy = digest(policy_inputs)
     head_sequence = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
     continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
@@ -137,7 +139,7 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit):
             previous_current = (current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"]))["current"]
             start = datetime.fromisoformat(current["season_start"]) if "season_start" in current else None
             records = changes(db, root, objects, prior["cursor"], cursor, previous_current, current["current"],
-                              current["aliases"], mask, fixed_heat_index(sites), start)
+                              current["aliases"], mask, fixed_heat_index(sites), start, steady)
             added = list(batch_files(objects, records, head, latest["through"] if latest else floor, cutoff, epoch))
             batches.extend(added)
             if added:

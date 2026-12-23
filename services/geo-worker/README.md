@@ -1864,6 +1864,34 @@ per-cycle limit. The change feed starts a new epoch. Older event pages can
 take several cycles to return. Restore the paired database backup if you
 need to run a publisher binary that predates marker retention.
 
+### List places that are hot all year as steady heat
+
+Mines, steel works, kilns and power stations stay warm for years. The ledger
+marks an event as persistent stationary heat only when that event alone has at
+least 10 passes within 2.5 km, so a new event on the same site still starts as a
+fire. Set `FIMRA_PUBLISH_STEADY_HEAT=1` to use the whole archive as well.
+
+The publisher divides the map into 500 m cells. A cell is steady when all of
+these are true of FIRMS VIIRS detections since January 2024:
+
+- The cell itself had heat on at least 5 days.
+- The 1.5 km square around it had heat on at least 30 different days.
+- Those days fall in at least 12 different months.
+- At least one of those months is from July to October, when vegetation rarely
+  burns.
+
+An event is steady heat when steady cells cover at least half of its public
+footprint. It is then published with the `persistent_stationary_heat` tier. Its
+page keeps working, but it leaves the directory, the lists, the OGC events, the
+Atom feed and the count of large fires. On the map its group is drawn as steady
+heat. Hotspot counts do not change. The ledger is not changed either, so setting
+the variable back to `0` restores the earlier tiers at the next publication.
+
+The publisher keeps the cells in `.publisher/steady-heat.json`. It rebuilds the
+file from complete months when a new UTC month starts. A changed file renders
+every event page again and starts a new change-feed epoch, so agencies read a
+new checkpoint about once a month.
+
 ### Enable GHSL settlement bands
 
 1. Build the immutable v2 context reference with the GHSL mask and keep the

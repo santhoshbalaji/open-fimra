@@ -80,7 +80,7 @@ def middle(points):
     return [round(sum(point[key] for point in points) / len(points), 5) for key in ("longitude", "latitude")]
 
 
-def fire_groups(db, days, cutoff, stationary=None, events=None):
+def fire_groups(db, days, cutoff, stationary=None, events=None, steady=None):
     start, today = cutoff - timedelta(days=7), cutoff - timedelta(days=1)
     points = sorted((row for day in days for row in parquet_rows(day / "points.geoparquet", FIELDS)
                      if start < row["observed_at"] <= cutoff), key=lambda row: int(row["hotspot_id"]))
@@ -112,12 +112,12 @@ def fire_groups(db, days, cutoff, stationary=None, events=None):
     members += extra.values()
 
     steady_ids = {str(identity) for ids in (stationary or {}).values() for identity in ids}
-    records = [record(group, today, steady_ids, events or {}) for group in members]
+    records = [record(group, today, steady_ids, events or {}, steady) for group in members]
     return {"schema_version": SCHEMA, "as_of": utc_text(cutoff), "join_m": JOIN_M,
             "groups": sorted(records, key=lambda item: (item["last"], item["id"]), reverse=True)}
 
 
-def record(group, today, steady_ids, events):
+def record(group, today, steady_ids, events, places=None):
     points = [point for point, _ in group]
     shaped = [(point, shape) for point, shape in group if shape is not None]
     recent = [point for point in points if point["observed_at"] > today]
@@ -141,8 +141,11 @@ def record(group, today, steady_ids, events):
         west, south, east, north = MultiPoint([shape.centroid for _, shape in shaped]).bounds
         steady = steady or (passes >= STEADY_PASSES
                             and ((east - west) ** 2 + (north - south) ** 2) ** .5 <= STEADY_EXTENT_M)
+        steady = steady or bool(places and places.holds(geographic_union(whole)))
         result["area_km2"] = round(whole.area / 1e6, 2)
         result["outline"] = outline([shape for _, shape in shaped])
+    elif places and not steady:
+        steady = places.holds_points([(point["longitude"], point["latitude"]) for point in points])
     if steady:
         result["steady"] = True
     if recent:
