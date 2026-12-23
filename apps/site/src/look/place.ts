@@ -9,6 +9,7 @@ import { findPlace } from "../lib/portal/find-place";
 import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
+import { saveButton } from "./my-places";
 import { marksPicture } from "./marks-picture";
 import { times, type Time } from "./times";
 import { compareSeasons } from "./numbers";
@@ -101,6 +102,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     back.href = isDistrict ? placeHref(state) : pageHref("places");
     back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
     showCutoff(part("cutoff"), areas.index.as_of);
+    saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, place);
 
     const summary = await areas.summary(place);
     const markDays = drawDays(part("days"), dailySeries(summary, areas));
