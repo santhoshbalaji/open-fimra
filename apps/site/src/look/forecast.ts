@@ -13,16 +13,16 @@ export function showForecast(section: HTMLElement, forecast: Forecast | null) {
   const days = forecast?.days.filter(day => day.date >= now) ?? [];
   section.hidden = !days.length;
   if (!forecast || !days.length) return;
-  const wind = (speed: number, from: number) => {
+  const wind = ({ wind_max_km_h: speed, wind_from_deg: from, gust_max_km_h: gust }: typeof days[number]) => {
     const cell = element("span", `${speed} km/h`);
-    if (speed) cell.append(element("small", `from the ${directions(from, 0)}`));
+    if (speed) cell.append(element("small", `from ${directions(from, 0)}`));
+    if (gust > speed) cell.append(element("small", `gusts ${gust} km/h`));
     return cell;
   };
   const rows: [string, (day: typeof days[number]) => string | HTMLElement][] = [
     ["Highest temperature", day => `${day.temperature_max_c} °C`],
     ["Lowest humidity", day => `${day.rh_min_pct}%`],
-    ["Strongest wind", day => wind(day.wind_max_km_h, day.wind_from_deg)],
-    ["Strongest gust", day => `${day.gust_max_km_h} km/h`],
+    ["Strongest wind", wind],
     ["Rain", day => day.rain_mm ? `${formatCount(day.rain_mm)} mm` : "None"],
   ];
   const grid = table("Weather in the next days", ["", ...days.map(({ date }) => date === now ? "Today" : dayName.format(new Date(date)))],

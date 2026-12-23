@@ -99,7 +99,9 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   }
 
   function drawMarks() {
-    canvas?.setMarks(shown().flatMap((item): Mark[] => item.location ? [{ count: item.viirs_count, age: isRecent(item) ? 0 : 3,
+    // A full season has thousands of large fires, so its dots are smaller.
+    const share = season === current ? 1 : 12;
+    canvas?.setMarks(shown().flatMap((item): Mark[] => item.location ? [{ count: Math.max(1, item.viirs_count / share), age: isRecent(item) ? 0 : 3,
       group: { id: item.id, lon: item.location[0], lat: item.location[1] } as FireGroup }] : []), false);
     canvas?.choose(fire?.id ?? "");
     canvas?.setFocus(state ? `state-${state.lgd_code}` : "");

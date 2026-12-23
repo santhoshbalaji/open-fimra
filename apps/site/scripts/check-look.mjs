@@ -568,7 +568,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await ahead.locator("tr").first().waitFor();
       assert.deepEqual((await ahead.locator("tr").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
         "Today Wed, 15 Apr", "Highest temperature 36 °C 34 °C", "Lowest humidity 14% 22%",
-        "Strongest wind 18 km/h from the west 12 km/h from the east", "Strongest gust 31 km/h 20 km/h", "Rain None 1.4 mm"]);
+        "Strongest wind 18 km/h from west gusts 31 km/h 12 km/h from east", "Rain None 1.4 mm"]);
       assert.match(await ahead.innerText(), /It does not say where a fire will spread\./);
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))

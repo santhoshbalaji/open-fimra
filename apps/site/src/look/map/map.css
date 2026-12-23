@@ -49,11 +49,11 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
 .near { margin-block-start: 12px; padding: 12px 16px; border-radius: 10px; background: var(--site-subtle); }
 .near > p:first-child { font-weight: 600; }
 .hint { margin-block-start: 6px; color: var(--site-secondary); font-size: .8125rem; }
-.week { margin-block-start: 8px; }
-.week button { border: 0; background: none; }
+div.week { margin-block-start: 8px; }
+div.week button { border: 0; background: none; }
 .play-open { display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 0; font-size: 1rem; font-weight: 500; }
-.week > div { padding-block: 8px; }
-.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color: var(--site-accent); font-size: .9375rem; font-weight: 500; }
+div.week > div { padding-block: 8px; }
+div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color: var(--site-accent); font-size: .9375rem; font-weight: 500; }
 .player { display: flex; align-items: center; gap: 12px; }
 .player b { flex: 1; }
 .player .toggle { display: grid; place-items: center; flex: none; inline-size: 48px; block-size: 48px; border-radius: 50%; background: var(--look-button); color: var(--look-button-ink); }
@@ -136,7 +136,7 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
   .zoom { inset: calc(var(--map) - 101px) 12px auto auto; }
   .zoom [data-zoom=india] { display: none; }
   .near-button { inset: calc(var(--map) - 157px) 12px auto auto; padding-inline: 12px; }
-  .week { margin: 0; padding: 4px 20px 0; background: var(--site-canvas); }
+  div.week { margin: 0; padding: 4px 20px 0; background: var(--site-canvas); }
   .look { inset: 12px auto auto 12px; max-inline-size: calc(100% - 132px); }
   .look label span { padding-inline: 12px; }
   .message:is([data-trouble], [data-near-problem]) { inset: 68px 12px auto; max-inline-size: none; }

@@ -243,7 +243,7 @@ async function writeOutside(maps, prefix) {
     fields: ["temperature_max_c", "rh_min_pct", "wind_max_km_h", "wind_from_deg", "gust_max_km_h", "rain_mm"] };
   await mkdir(join(maps, "forecast"), { recursive: true });
   await writeFile(join(maps, "forecast/20-76.json"), JSON.stringify({ ...shared, cells: Object.fromEntries(
-    ["78.25", "78.50"].map(lon => [`22.50,${lon}`, [[30, 40, 5, 0, 9, 3], [36, 14, 18, 271, 31, 0], [34, 22, 12, 90, 20, 1.4]]])) }));
+    ["78.25", "78.50"].map(lon => [`22.50,${lon}`, [[30, 40, 5, 0, 9, 3], [36, 14, 18, 271, 31, 0], [34, 22, 12, 90, 11, 1.4]]])) }));
   await writeFile(join(maps, "forecast/index.json"), JSON.stringify({ ...shared, step: .25, tile_degrees: 4,
     tiles: { "20-76": `${prefix}forecast/20-76.json` } }));
 }
