@@ -29,6 +29,8 @@ export interface Snapshot {
   daily_points?: Record<string, string>;
   hotspot_events?: string;
   fire_groups?: string;
+  official_alerts?: string;
+  weather_forecast?: string;
   points_24h: string;
   points_7d: string;
   points_7d_bytes?: number;
@@ -40,6 +42,29 @@ export interface Snapshot {
     points_24h_initial: boolean;
   };
 }
+
+/** A pre-fire alert from a public agency, in its own words. */
+export interface OfficialAlert {
+  id: string;
+  sender: string;
+  event: string;
+  headline: string;
+  instruction: string;
+  area: string;
+  sent: string;
+  effective: string;
+  expires: string;
+  url: string;
+  states: string[];
+  districts: string[];
+}
+const forecastFields = ["temperature_max_c", "rh_min_pct", "wind_max_km_h", "wind_from_deg", "gust_max_km_h", "rain_mm"] as const;
+export interface Forecast {
+  cycle_at: string;
+  days: ({ date: string } & Record<typeof forecastFields[number], number>)[];
+}
+interface ForecastIndex { schema_version: number; step: number; tile_degrees: number; tiles: Record<string, string> }
+interface ForecastTile { schema_version: number; cycle_at: string; days: string[]; fields: string[]; cells: Record<string, number[][]> }
 
 export interface Hotspot {
   hotspot_id: string;
@@ -327,6 +352,28 @@ export function openPublication(setting: string, page: string, request = fetch) 
           if (file.schema_version !== 1 || !Array.isArray(file.groups)) throw new Error("Unsupported fire groups");
           return file.groups;
         }, 1),
+        officialAlerts: memoize(async (_: "alerts") => {
+          if (!snapshot.official_alerts) return [];
+          const file = await json<{ schema_version: number; items: OfficialAlert[] }>(asset(snapshot.official_alerts, "official-alerts.json"));
+          if (file.schema_version !== 1 || !Array.isArray(file.items)) throw new Error("Unsupported official alerts");
+          return file.items.filter(item => item.url.startsWith("https://sachet.ndma.gov.in/"));
+        }, 1),
+        /** Read the weather of the next days in the model cell that holds a position. */
+        async forecastAt(lon: number, lat: number): Promise<Forecast | null> {
+          if (!snapshot.weather_forecast) return null;
+          const index = await json<ForecastIndex>(asset(snapshot.weather_forecast, "forecast/index.json"));
+          if (index.schema_version !== 1) throw new Error("Unsupported weather forecast");
+          const [north, east] = [lat, lon].map(value => Math.round(value / index.step) * index.step);
+          const key = [north, east].map(value => Math.floor(value / index.tile_degrees) * index.tile_degrees).join("-");
+          if (!Object.hasOwn(index.tiles, key)) return null;
+          const tile = await json<ForecastTile>(asset(index.tiles[key], `forecast/${key}.json`));
+          if (tile.schema_version !== 1 || forecastFields.some((name, place) => tile.fields[place] !== name)) {
+            throw new Error("Unsupported weather forecast");
+          }
+          const cell = tile.cells[`${north.toFixed(2)},${east.toFixed(2)}`];
+          return cell ? { cycle_at: tile.cycle_at, days: tile.days.map((date, day) => ({ date,
+            ...Object.fromEntries(forecastFields.map((name, place) => [name, cell[day][place]])) }) as Forecast["days"][number]) } : null;
+        },
         async indiaMap(): Promise<IndiaMap> {
           const files = await json<IndiaMap>(url("basemap/india/latest.json"));
           const { base, places, canopy, labels } = files;

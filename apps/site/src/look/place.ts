@@ -13,6 +13,7 @@ import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } 
 import { saveButton } from "./my-places";
 import { showSteady } from "./map/view";
 import { marksPicture } from "./marks-picture";
+import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
 import { compareSeasons } from "./numbers";
@@ -117,6 +118,11 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
     part("observations").hidden = false;
+    void areas.version.officialAlerts("alerts").then(items => {
+      const section = part("official");
+      showOfficial(section, alertsFor(items, place));
+      if (!section.hidden && location.hash === "#official") section.scrollIntoView();
+    }, () => { /* The page has no box without them. */ });
     const updatePicture = marksPicture(part("map-picture"), areas, place.map_bounds && {
       bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
       inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,

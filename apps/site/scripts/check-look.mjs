@@ -49,6 +49,15 @@ export async function checkLook({ browser, axe, sizes }) {
       return { page, errors, close: () => context.close() };
     }
 
+    /** The text of a page without the official alerts, which are the words of another agency. */
+    const ownWords = async page => {
+      let text = await page.locator("body").innerText();
+      for (const part of await page.locator("[data-official], [data-official-line]").all()) {
+        if (await part.isVisible()) text = text.replace(await part.innerText(), "");
+      }
+      return text;
+    };
+
     const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
 
     await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
@@ -58,7 +67,7 @@ export async function checkLook({ browser, axe, sizes }) {
         const notice = page.locator("[data-public-notice]");
         assert.match(await notice.innerText(), /Not an official government service\./);
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
-        assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+        assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
         if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
         if (name === "season") {
           await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
@@ -98,7 +107,7 @@ export async function checkLook({ browser, axe, sizes }) {
           assert.match(await notice.innerText(), /Not an official government service\./);
           assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
           assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
-          assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+          assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
           assert.equal(await page.locator("[data-trouble]").isVisible(), false, `${name} loads every part of the map`);
           await axe(page, `new ${name} ${size} ${colorScheme}`);
           if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
@@ -555,6 +564,12 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.deepEqual((await notSeen.locator("dl > div").allInnerTexts()).map(row => row.replace(/\s+/g, " ")),
         ["15 Nov 2026 13:58 NOAA-21 13:09 NOAA-20 02:11 NOAA-21", "14 Nov 2026 13:28 NOAA-20"]);
       await page.locator("[data-weather]").getByText("north-east").waitFor();
+      const ahead = page.locator("[data-forecast]");
+      await ahead.locator("tr").first().waitFor();
+      assert.deepEqual((await ahead.locator("tr").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
+        "Today Wed, 15 Apr", "Highest temperature 36 °C 34 °C", "Lowest humidity 14% 22%",
+        "Strongest wind 18 km/h from the west 12 km/h from the east", "Strongest gust 31 km/h 20 km/h", "Rain None 1.4 mm"]);
+      assert.match(await ahead.innerText(), /It does not say where a fire will spread\./);
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
         .then(() => images.map(image => image.src)));
@@ -708,6 +723,33 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.unroute("**/published/latest.json");
       await page.getByRole("button", { name: "Retry" }).press("Enter");
       await page.locator("[data-count]").waitFor();
+      await close();
+    }
+
+    {
+      const { page, errors, close } = await open(state);
+      const official = page.locator("[data-official]");
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.deepEqual(await official.locator("blockquote p:first-child").allInnerTexts(),
+        ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
+      assert.match(await official.innerText(), /This comes from a public agency, not from Open FIMRA\..*Issued by Demo Forest Agency on 13 Apr 2026, 15:30 IST\. In force until 20 Apr 2026, 15:30 IST\./s);
+      assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
+      await page.goto(url + district);
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
+      await page.goto(url);
+      const line = page.locator("[data-official-line]");
+      await line.getByText("Official pre-fire alerts: Demo State").waitFor();
+      await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));
+      await page.reload();
+      await page.locator("[data-stage][data-ready]").waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await line.isVisible(), false, "An old copy of the page drops an alert when it ends");
+      await page.clock.setFixedTime(new Date(fixtureTime));
+      await page.goto(url);
+      await line.getByRole("link", { name: "Demo State" }).click();
+      await official.waitFor();
+      assert.deepEqual(errors, []);
       await close();
     }
 

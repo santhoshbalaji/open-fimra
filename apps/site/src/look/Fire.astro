@@ -87,6 +87,12 @@ import Picture from "./Picture.astro";
           <p class="note" data-weather-source></p>
         </div>
       </section>
+      <section data-forecast hidden>
+        <h2>Weather in the next days</h2>
+        <p>A forecast of the weather here. It does not say where a fire will spread.</p>
+        <div data-forecast-table></div>
+        <p class="note" data-forecast-source></p>
+      </section>
       <section>
         <h2>Full record</h2>
         <div class="folds" data-record></div>

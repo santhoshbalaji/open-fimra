@@ -17,6 +17,7 @@ import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
 import { saveButton, myPlaces, readMine } from "../my-places";
 import { openPublication } from "../../lib/fire-map/publication";
+import { officialLine } from "../official";
 import { tvView } from "./tv";
 import { filterPanel, filterWords, matches, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
@@ -220,6 +221,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     saveButton(part<HTMLButtonElement>("save"), place);
     showNear();
     void showMine(current);
+    void areas.version.officialAlerts("alerts").then(items => {
+      if (current === turn) officialLine(part("official-line"), items, areas.index.states, place);
+    }, () => { part("official-line").hidden = true; });
     const comparison = part("comparison");
     comparison.hidden = true;
     await showList(current, summary);
