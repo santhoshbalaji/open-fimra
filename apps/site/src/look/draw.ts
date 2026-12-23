@@ -53,6 +53,28 @@ export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share =
   }));
 }
 
+/** A list where a row changes the page instead of opening another one. */
+export interface Row { label: string; note?: string; count?: number; choose: () => void }
+export function fillRows(list: HTMLElement, rows: readonly Row[]) {
+  const largest = Math.max(1, ...rows.map(row => row.count ?? 0));
+  list.replaceChildren(...rows.map(row => {
+    const button = element("button");
+    button.type = "button";
+    button.append(element("span", row.label));
+    if (row.note) button.append(element("small", row.note));
+    if (row.count !== undefined) {
+      button.append(element("b", formatCount(row.count)));
+      const bar = element("i");
+      bar.style.inlineSize = `${100 * row.count / largest}%`;
+      button.append(bar);
+    }
+    button.addEventListener("click", row.choose);
+    const item = element("li");
+    item.append(button);
+    return item;
+  }));
+}
+
 export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in tree cover each day") {
   const largest = Math.max(1, ...days.map(([, count]) => count));
   const busiest = days.find(([, count]) => count === largest);

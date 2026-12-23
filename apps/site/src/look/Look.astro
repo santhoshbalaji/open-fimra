@@ -15,7 +15,7 @@ interface Props { page: Page; title: string; description: string; noindex?: bool
 const { page, title, description, noindex, mainClass, bare } = Astro.props;
 const links: { label: string; page: Page }[] = [
   { label: "Map", page: "home" }, { label: "States", page: "places" },
-  ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }] : []),
+  ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }, { label: "Large fires", page: "largeFires" as const }] : []),
   { label: "Season", page: "season" }, { label: "About the data", page: "methods" },
 ];
 const nav = links.map(link => ({ label: link.label, href: pageHref(link.page), current: link.page === page ? "page" as const : undefined }));

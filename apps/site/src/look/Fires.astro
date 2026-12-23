@@ -44,7 +44,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
       </section>
       <section data-large-fires>
         <h2>All large fires</h2>
-        <p><span data-large-count></span> since <span data-large-since></span>.</p>
+        <p><span data-large-count></span> since <span data-large-since></span>. <a data-prose-link href={pageHref("largeFires")}>See them on a map</a></p>
         <form class="finds" role="search">
           <input class="find" type="search" placeholder="District or fire ID" aria-label="District or fire ID" autocomplete="off" />
           <select class="find" aria-label="State"><option value="">All states</option></select>

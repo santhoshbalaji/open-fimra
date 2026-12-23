@@ -115,6 +115,21 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .facts code { font-family: inherit; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 52px 56px; }
 
+/* The next days of weather: one column for each day. */
+.data-table.ahead { max-inline-size: 800px; margin-block-start: 16px; border: 0; border-radius: 0; }
+.ahead thead { background: none; }
+.ahead :is(th, td) { padding: 11px 8px; text-align: start; vertical-align: top; }
+.ahead td { font-weight: 500; }
+.ahead tbody th { padding-inline-start: 0; color: var(--site-secondary); font-weight: 400; }
+.ahead small { display: block; color: var(--site-secondary); font-size: .875rem; font-weight: 400; }
+
+/* Words of another agency, kept apart from our own. */
+.official article { max-inline-size: 42rem; margin-block-start: 20px; padding-inline-start: 20px; border-inline-start: 3px solid var(--site-ink); }
+.official blockquote { margin: 0; font-size: 1.125rem; font-weight: 500; }
+.official blockquote p + p { margin-block-start: 8px; }
+.official article .sub { margin-block-start: 10px; }
+.official-line { margin-block-start: 10px; font-weight: 500; }
+
 /* Rows that open to show more. */
 .folds { margin-block-start: 12px; border-block-start: 1px solid var(--site-divider); }
 .folds > details { border-block-end: 1px solid var(--site-divider); }
@@ -138,6 +153,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .key .day { background: var(--look-fire); }
 .key .days { display: inline-block; margin: 0; background: var(--look-fire-days); }
 .key .week { background: var(--look-fire-week); }
+.key .past { background: var(--look-past); }
 .key .strong { border-radius: 2px; background: var(--look-button); }
 .key .steady { border: 2.5px solid var(--look-steady); }
 

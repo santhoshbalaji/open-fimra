@@ -33,13 +33,13 @@ function fireGroups(now) {
   const box = (x, y, size) => [[[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]];
   const place = { state: "Demo State", state_lgd_code: "999", district: "Demo District", district_lgd_code: "9999" };
   const group = (id, [lon, lat], members, age, extra) => ({ id, lon, lat, hotspots: members.length, passes: 1, first: at(age + 30),
-    last: at(age), tree_cover_share: 73, members, ...place, ...extra });
+    last: at(age), tree_cover_share: 73, members, satellites: ["NOAA-20"], ...place, ...extra });
   const day = { hotspots: 1 };
   return { schema_version: 1, as_of: at(0), join_m: 100, groups: [
-    group("1", [78.3825, 22.4605], ["1", "5"], 1, { passes: 2, frp_mw_max: 18.6, area_km2: 1.24, event: firePage,
+    group("1", [78.3825, 22.4605], ["1", "5"], 1, { passes: 2, frp_mw_max: 18.6, area_km2: 1.24, event: firePage, large: true,
       outline: box(78.377, 22.457, 0.012), day: { hotspots: 2 } }),
     group("2", [78.48, 22.51], ["2"], 2, { outline: box(78.478, 22.508, 0.004), area_km2: 0.16, day }),
-    group("3", [78.34, 22.5], ["3"], 12, { day }),
+    group("3", [78.34, 22.5], ["3"], 12, { day, satellites: ["Sentinel-3A"] }),
     group("4", [78.4, 22.42], ["4"], 52, { steady: true, passes: 14, outline: box(78.398, 22.418, 0.004), area_km2: 0.16 }),
   ] };
 }
@@ -164,6 +164,7 @@ export async function buildPublication(dir, mode = "live") {
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   if (mode === "live") await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
   if (mode === "live") await writeFile(join(maps, "fire-groups.json"), JSON.stringify(fireGroups(now)));
+  if (mode === "live") await writeOutside(maps, prefix);
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(maps, "downloads.json"), JSON.stringify(
     Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
@@ -216,11 +217,33 @@ export async function buildPublication(dir, mode = "live") {
     downloads: prefix + "downloads.json",
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
-      fire_groups: prefix + "fire-groups.json" }),
+      fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
+      weather_forecast: prefix + "forecast/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });
   await writeFile(join(dir, "latest.json"), pointer);
   await mkdir(join(dir, "areas"), { recursive: true });
   await writeFile(join(dir, "areas/latest.json"), pointer);
+}
+
+/** Official alerts and the weather forecast, which come from other agencies. */
+async function writeOutside(maps, prefix) {
+  const official = (id, text, expires, districts = []) => ({
+    id, sender: "Demo Forest Agency", event: "Pre Fire Alert", headline: text, instruction: "Keep vigilant.", area: "Demo State",
+    sent: "2026-04-13T10:00:00Z", effective: "2026-04-13T10:00:00Z", expires, states: ["999"], districts,
+    url: `https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=${id}`,
+  });
+  await writeFile(join(maps, "official-alerts.json"), JSON.stringify({ schema_version: 1, items: [
+    official("100000001", "Demo message about a high likelihood of forest fire.", "2026-04-20T10:00:00Z"),
+    official("100000002", "Demo message for another district.", "2026-04-20T10:00:00Z", ["9998"]),
+    official("100000003", "Demo message that has ended.", "2026-04-14T09:00:00Z"),
+  ] }));
+  const shared = { schema_version: 1, cycle_at: "2026-04-13T00:00:00Z", days: ["2026-04-13", "2026-04-14", "2026-04-15"],
+    fields: ["temperature_max_c", "rh_min_pct", "wind_max_km_h", "wind_from_deg", "gust_max_km_h", "rain_mm"] };
+  await mkdir(join(maps, "forecast"), { recursive: true });
+  await writeFile(join(maps, "forecast/20-76.json"), JSON.stringify({ ...shared, cells: Object.fromEntries(
+    ["78.25", "78.50"].map(lon => [`22.50,${lon}`, [[30, 40, 5, 0, 9, 3], [36, 14, 18, 271, 31, 0], [34, 22, 12, 90, 11, 1.4]]])) }));
+  await writeFile(join(maps, "forecast/index.json"), JSON.stringify({ ...shared, step: .25, tile_degrees: 4,
+    tiles: { "20-76": `${prefix}forecast/20-76.json` } }));
 }

@@ -28,16 +28,16 @@ function serveTiles(india: IndiaTiles) {
   };
 }
 
-const ages = (): ExpressionSpecification => ["match", ["get", "age"], 0, css("fire"), 1, css("fire-days"), css("fire-week")];
+const ages = (): ExpressionSpecification => ["match", ["get", "age"], 0, css("fire"), 1, css("fire-days"), 3, css("past"), css("fire-week")];
 const near: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 0, closeZoom, 1];
 const far: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 1, closeZoom, 0];
 // A mark that has an outline gives way to it close in. A coarse pixel stays a mark.
 const markOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
   closeZoom - .4, 1, closeZoom, ["case", ["get", "outlined"], 0, 1]];
-const markSize: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
-  3, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]],
-  5, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]],
-  9, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]];
+const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"],
+  3, ["*", scale, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]]],
+  5, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]],
+  9, ["*", scale, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]]];
 
 export async function makeMap(container: HTMLElement, files: IndiaMap, options: {
   bounds: Bounds;
@@ -97,7 +97,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], "circle-color": css("map-line"), "circle-opacity": 0,
           "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
-          paint: { "circle-radius": markSize, "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
+          paint: { "circle-radius": markSize(), "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
         { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2.6, 5, 3.6, 9, 6],
           "circle-opacity": ["case", ["get", "before"], .28, 1], "circle-stroke-opacity": ["case", ["get", "before"], .28, 1],
@@ -148,20 +148,21 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     const label = text.get(id);
     if (!label) return;
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const scale = 2, font = nameFont(label.size * scale);
+    const sharp = 2, font = nameFont(label.size * sharp);
     ctx.font = font;
     ctx.canvas.width = Math.ceil(ctx.measureText(label.name).width) + 12;
-    ctx.canvas.height = Math.ceil(label.size * scale * 1.6);
+    ctx.canvas.height = Math.ceil(label.size * sharp * 1.6);
     ctx.font = font;
     writeName(ctx, label.name, ctx.canvas.width / 2, ctx.canvas.height / 2, 6);
     const picture = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
     if (map.hasImage(id)) map.updateImage(id, picture);
-    else map.addImage(id, picture, { pixelRatio: scale });
+    else map.addImage(id, picture, { pixelRatio: sharp });
   }
   map.on("styleimagemissing", ({ id }) => nameImage(id));
 
   let labels: Labels = { states: [], districts: [] };
   let nameKey = "";
+  let scale = 1;
   /** Name the states far out, and the districts of the chosen state, or of every state close in. */
   function drawNames() {
     const zoom = map.getZoom();
@@ -178,7 +179,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       ...labels.districts.filter(([, , , , state]) => showDistricts === "all" || String(state) === showDistricts)
         .map(([id, name, lng, lat], order) => ({ id: `district-${id}`, name, lng, lat, order: 100 + order, size: 12.5 })),
     ];
-    for (const { id, name, size } of features) text.set(id, { name: shortName(name), size });
+    for (const { id, name, size } of features) text.set(id, { name: shortName(name), size: size * scale });
     (map.getSource("names") as GeoJSONSource).setData(collection(features.map(({ id, lng, lat, order }) =>
       shape({ type: "Point", coordinates: [lng, lat] }, { image: id, order }))));
   }
@@ -307,6 +308,16 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     setCells(cells: ReadonlyMap<string, number>) {
       (map.getSource("cells") as GeoJSONSource).setData(collection(Array.from(cells).filter(([id]) => isValidCell(id)).map(([id, count]) =>
         shape({ type: "Polygon", coordinates: [cellToBoundary(id, true)] }, { count }))));
+    },
+    /** Draw names and marks larger, to read from across a room. */
+    setScale(next: number) {
+      if (next === scale) return;
+      scale = next;
+      map.setPaintProperty("marks", "circle-radius", markSize(scale));
+      for (const id of text.keys()) if (map.hasImage(id)) map.removeImage(id);
+      text.clear();
+      nameKey = "";
+      drawNames();
     },
     choose(id: string) { map.setFilter("chosen", ["==", ["get", "id"], id]); },
     setFocus(next: string) {

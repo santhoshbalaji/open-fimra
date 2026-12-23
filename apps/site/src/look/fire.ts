@@ -14,6 +14,7 @@ import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { dayAndTime, timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
+import { showForecast } from "./forecast";
 import { copyText } from "./copy";
 import { showPictures } from "./pictures";
 import { mapsAppHref, middleOf, positionText } from "./position";
@@ -270,6 +271,10 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     if (position) {
       rows.push(["Position", element("code", positionText(position))]);
       showPosition(part("position"), position, title, event);
+      if (Date.now() - Date.parse(event.last_seen) < 7 * 86_400_000 && !isHeat(event)) {
+        void pageAreas(dossierPublication).then(({ version }) => version.forecastAt(...position))
+          .then(forecast => showForecast(part("forecast"), forecast), () => { /* The section stays hidden. */ });
+      }
     }
     rows.push(["Fire ID", element("code", event.id)]);
     fillFacts(part("facts"), rows);

@@ -49,6 +49,15 @@ export async function checkLook({ browser, axe, sizes }) {
       return { page, errors, close: () => context.close() };
     }
 
+    /** The text of a page without the official alerts, which are the words of another agency. */
+    const ownWords = async page => {
+      let text = await page.locator("body").innerText();
+      for (const part of await page.locator("[data-official], [data-official-line]").all()) {
+        if (await part.isVisible()) text = text.replace(await part.innerText(), "");
+      }
+      return text;
+    };
+
     const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
 
     await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
@@ -58,7 +67,7 @@ export async function checkLook({ browser, axe, sizes }) {
         const notice = page.locator("[data-public-notice]");
         assert.match(await notice.innerText(), /Not an official government service\./);
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
-        assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+        assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
         if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
         if (name === "season") {
           await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
@@ -89,7 +98,7 @@ export async function checkLook({ browser, axe, sizes }) {
     }));
 
     const mapReady = "[data-stage][data-ready]";
-    await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1" }).flatMap(([name, path]) =>
+    await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
           const { page, errors, close } = await open(path, { viewport, colorScheme }, mapReady);
@@ -98,7 +107,7 @@ export async function checkLook({ browser, axe, sizes }) {
           assert.match(await notice.innerText(), /Not an official government service\./);
           assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
           assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
-          assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+          assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
           assert.equal(await page.locator("[data-trouble]").isVisible(), false, `${name} loads every part of the map`);
           await axe(page, `new ${name} ${size} ${colorScheme}`);
           if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
@@ -177,6 +186,128 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await button("7 days").isVisible(), false);
       assert.equal(query().get("window"), "7d", "An older hotspot opens the week");
       assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, errors, close } = await open("#place=999", {}, mapReady);
+      const button = name => page.getByRole("button", { name, exact: true });
+      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const panel = page.getByRole("region", { name: "Filters" });
+      const count = page.locator("[data-count]");
+      const query = () => Object.fromEntries(new URL(page.url()).searchParams);
+      await button("Filters").press("Enter");
+      await panel.getByText("Showing 3 of 3 on the map.").waitFor();
+      await axe(page, "new map filters", "[data-stage]");
+      if (captures) await page.screenshot({ path: join(captures, "filters.png") });
+      assert.equal(await panel.getByRole("combobox", { name: "State" }).inputValue(), "999");
+      await panel.getByRole("combobox", { name: "District" }).selectOption({ label: "Demo District" });
+      await heading("Demo District");
+      await panel.getByRole("checkbox", { name: "Large fires" }).check();
+      await panel.getByText("Showing 1 of 3 on the map.").waitFor();
+      assert.equal(await count.innerText(), "1");
+      assert.equal(await page.locator("[data-unit]").innerText(), "possible fire matches");
+      assert.equal(await page.locator("[data-rows] li").count(), 1);
+      assert.equal(await page.locator("[data-days-section]").isVisible(), false, "The daily counts do not follow the filters");
+      await panel.getByRole("checkbox", { name: "Large fires" }).uncheck();
+      await panel.getByRole("combobox", { name: "Satellite" }).selectOption("Sentinel-3A");
+      await panel.getByText("Showing 1 of 3 on the map.").waitFor();
+      await panel.getByRole("combobox", { name: "Satellite" }).selectOption("");
+      await panel.getByRole("combobox", { name: "Last seen" }).selectOption("6");
+      await panel.getByRole("combobox", { name: "Heat output" }).selectOption("10");
+      await panel.getByText("Showing 1 of 3 on the map.").waitFor();
+      await button("Filters · 2").waitFor();
+      assert.deepEqual(query(), { heat: "10", seen: "6" });
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await panel.getByRole("button", { name: "Copy link" }).press("Enter");
+      await panel.getByText("Link copied.").waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), page.url());
+      await page.keyboard.press("Escape");
+      assert.equal(await panel.isVisible(), false);
+      await button("Season").press("Enter");
+      await page.getByText("Your filters work with 24 hours and 7 days, in tree cover.").waitFor();
+      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      await button("7 days").press("Enter");
+      await page.getByText("Only 10 MW or more, seen in the last 6 hours", { exact: true }).waitFor();
+      await button("Layers").press("Enter");
+      await page.getByRole("checkbox", { name: "Steady heat" }).uncheck();
+      assert.equal(query().hide, "steady");
+
+      await page.goto(url);
+      await heading("Demo District");
+      assert.deepEqual(query(), { window: "7d", heat: "10", seen: "6", hide: "steady" }, "The browser remembers the last settings");
+      await page.locator(mapReady).waitFor();
+      await page.goto(url + "?window=7d");
+      await heading("India");
+      assert.deepEqual(query(), { window: "7d" }, "A link with its own settings wins");
+      await page.goto(url);
+      await heading("Demo District");
+      await button("Clear filters").press("Enter");
+      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      await button("Filters").press("Enter");
+      await panel.getByRole("button", { name: "Clear all" }).press("Enter");
+      await heading("India");
+      await page.goBack();
+      await heading("Demo District");
+      await page.goForward();
+      await heading("India");
+      await page.goto(url + "?window=7d&satellite=NOAA-99");
+      await page.getByText("None in this time.").waitFor();
+      assert.equal(await count.innerText(), "0");
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, errors, close } = await open("?window=7d", { viewport: { width: 1920, height: 1080 } }, mapReady);
+      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      const later = milliseconds => page.clock.runFor(milliseconds);
+      await page.clock.install({ time: new Date(fixtureTime) });
+      await page.reload();
+      const bar = page.getByRole("group", { name: "TV view" });
+      const ready = async () => { while (!await page.locator(mapReady).count()) await later(200); };
+      await ready();
+      await page.getByRole("button", { name: "TV view", exact: true }).press("Enter");
+      await bar.waitFor();
+      assert.ok(await size() > 20, "Text is larger on a TV");
+      assert.equal(await page.locator("body > header").isVisible(), false);
+      assert.match(await page.locator("[data-public-notice]").innerText(), /Not an official government service\./);
+      assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
+      assert.equal(await page.locator("[data-tv-line]").innerText(), "The last 7 days");
+      await axe(page, "new TV view");
+      if (captures) await page.screenshot({ path: join(captures, "tv.png") });
+      await bar.getByRole("combobox", { name: "Places to show" }).selectOption("top");
+      assert.equal(new URL(page.url()).search, "?window=7d&tv=1&tour=top");
+      await later(61_000);
+      await heading("Demo State");
+      const states = page.locator("[data-rows]");
+
+      // A newer publication replaces the numbers and keeps the view.
+      const pointer = await page.evaluate(async () => (await fetch("/published/latest.json")).json());
+      const counts = await page.evaluate(async path => (await fetch("/published/" + path)).json(), pointer.state_directory);
+      counts.rows.find(([place]) => place.lgd_code === "999")[counts.periods.indexOf("last_7d") + 1] = 1234;
+      await page.route("**/published/latest.json", route => route.fulfill({ json: { ...pointer, version: "synthetic-newer" } }));
+      await page.route("**/published/" + pointer.state_directory, route => route.fulfill({ json: counts }));
+      await bar.getByRole("combobox", { name: "Places to show" }).selectOption("");
+      await page.evaluate(() => { location.hash = ""; });
+      await heading("India");
+      await later(181_000);
+      await states.getByText("1,234").waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("tv"), "1");
+
+      // Without a connection the last map stays, and says so.
+      await page.route("**/published/latest.json", route => route.abort());
+      await later(181_000);
+      await bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./).waitFor();
+      assert.ok(await states.getByText("1,234").isVisible());
+      await page.unroute("**/published/latest.json");
+      await later(61_000);
+      await bar.getByText(/^No new data/).waitFor({ state: "hidden" });
+      await bar.getByRole("button", { name: "Exit TV view" }).press("Enter");
+      assert.equal(await size(), 16);
+      assert.equal(new URL(page.url()).search, "?window=7d");
+      assert.deepEqual(errors.filter(error => !/ERR_FAILED/.test(error)), []);
       await close();
     }
 
@@ -433,6 +564,12 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.deepEqual((await notSeen.locator("dl > div").allInnerTexts()).map(row => row.replace(/\s+/g, " ")),
         ["15 Nov 2026 13:58 NOAA-21 13:09 NOAA-20 02:11 NOAA-21", "14 Nov 2026 13:28 NOAA-20"]);
       await page.locator("[data-weather]").getByText("north-east").waitFor();
+      const ahead = page.locator("[data-forecast]");
+      await ahead.locator("tr").first().waitFor();
+      assert.deepEqual((await ahead.locator("tr").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
+        "Day Today Wed, 15 Apr", "Highest temperature 36 °C 34 °C", "Lowest humidity 14% 22%",
+        "Strongest wind 18 km/h from west gusts 31 km/h 12 km/h from east", "Rain None 1.4 mm"]);
+      assert.match(await ahead.innerText(), /It does not say where a fire will spread\./);
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
         .then(() => images.map(image => image.src)));
@@ -525,6 +662,46 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open("large-fires/", {}, mapReady);
+      const button = name => page.getByRole("button", { name, exact: true });
+      const season = page.getByRole("combobox", { name: "Season" });
+      const count = page.locator("[data-count]");
+      await page.getByRole("heading", { name: "Large fires", level: 1 }).waitFor();
+      assert.equal(await count.innerText(), "1");
+      assert.equal(await page.locator("[data-unit]").innerText(), "large fire this season");
+      assert.equal(await page.locator("header").getByRole("link", { name: "Large fires" }).getAttribute("aria-current"), "page");
+      await axe(page, "new large fires");
+      if (captures) await page.screenshot({ path: join(captures, "large.png") });
+      await season.selectOption({ label: "2024–25" });
+      assert.equal(await page.locator("[data-unit]").innerText(), "large fire in 2024–25");
+      assert.equal(await page.locator("[data-recent-section]").isVisible(), false, "A past season has no recent fires");
+      await page.getByRole("combobox", { name: "State" }).selectOption({ label: "Demo State" });
+      assert.equal(await count.innerText(), "0");
+      assert.equal(new URL(page.url()).search, "?season=2024&state=999");
+      await page.reload();
+      await page.locator(mapReady).waitFor();
+      assert.equal(await count.innerText(), "0", "A reload keeps the season and the state");
+      await button("Show all of India").press("Enter");
+      await page.locator("[data-past]").getByRole("button", { name: /^Example/ }).press("Enter");
+      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      assert.equal(await page.locator("[data-fire-ago]").innerText(), "8 Jan 2025");
+      assert.equal(await page.getByRole("link", { name: "Open the full record" }).getAttribute("href"), "/" + fire("olderLarge"));
+      await axe(page, "new large fire chosen");
+      await button("All large fires").press("Enter");
+      await season.waitFor();
+      await page.goBack();
+      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      assert.deepEqual(errors, []);
+      await page.route("**/published/events/latest.json", route => route.fulfill({ status: 503 }));
+      await page.reload();
+      await page.getByText("Couldn’t load the fires.").waitFor();
+      await page.unroute("**/published/events/latest.json");
+      await button("Try again").press("Enter");
+      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      await close();
+    }
+
+    {
       const { page, errors, close } = await open("methods/", {}, "main");
       const feeds = page.locator("#fire-feed-methods");
       assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");
@@ -550,6 +727,33 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open(state);
+      const official = page.locator("[data-official]");
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.deepEqual(await official.locator("blockquote p:first-child").allInnerTexts(),
+        ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
+      assert.match(await official.innerText(), /This comes from a public agency, not from Open FIMRA\..*Issued by Demo Forest Agency on 13 Apr 2026, 15:30 IST\. In force until 20 Apr 2026, 15:30 IST\./s);
+      assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
+      await page.goto(url + district);
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
+      await page.goto(url);
+      const line = page.locator("[data-official-line]");
+      await line.getByText("Official pre-fire alerts: Demo State").waitFor();
+      await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));
+      await page.reload();
+      await page.locator("[data-stage][data-ready]").waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await line.isVisible(), false, "An old copy of the page drops an alert when it ends");
+      await page.clock.setFixedTime(new Date(fixtureTime));
+      await page.goto(url);
+      await line.getByRole("link", { name: "Demo State" }).click();
+      await official.waitFor();
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
       const { page, close } = await open(state, { viewport: sizes.phone, colorScheme: "light" });
       await page.keyboard.press("Tab");
       assert.equal(await page.locator(":focus").textContent(), "Skip to content");
@@ -567,7 +771,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
-    for (const path of ["", ...Object.values(routes), "data/", "privacy/"]) {
+    for (const path of ["", ...Object.values(routes), "large-fires/", "data/", "privacy/"]) {
       const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -575,7 +779,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: map, week, near me, my places, places, season, fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: map, filters, TV view, week, near me, my places, places, season, fires, large fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });
