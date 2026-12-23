@@ -19,9 +19,10 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
   const path = event.dossier?.optical_imagery;
   const get = <T extends HTMLElement>(name: string) => part.querySelector<T>(`[data-${name}]`)!;
   if (event.tier !== "large") return;
+  // A clear scene can still arrive for some weeks.
+  const waiting = Date.now() - Date.parse(event.last_seen) <= 45 * 86_400_000;
   if (!path || !/^imagery\/[0-9a-f]{64}\.json$/.test(path)) {
-    // A clear scene can still arrive for some weeks.
-    part.hidden = Date.now() - Date.parse(event.last_seen) > 45 * 86_400_000;
+    part.hidden = !waiting;
     get("comparison").hidden = true;
     get("no-picture").hidden = false;
     return;
@@ -34,6 +35,12 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
   const crops = manifest.crops;
   const found = periods.filter(period => usable(crops[period]));
   if (!found.length) return;
+
+  if (!found.includes("after")) {
+    get("no-picture").hidden = false;
+    if (waiting) get("no-picture").firstChild!.textContent = "No clear picture after the fire yet.";
+    else get("no-picture").textContent = "There is no clear picture after the fire.";
+  }
 
   const frame = get("compare");
   const [older, newer] = [0, 1].map(() => {
