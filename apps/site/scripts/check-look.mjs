@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildDossiers } from "./dossier-fixture.mjs";
+import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { serveDist } from "./serve-dist.mjs";
+
+const state = "places/?place=demo-state-999";
+const district = state + "/demo-district-9999";
+const routes = { states: "places/", state, district, season: "season/" };
+
+/** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
+export async function checkLook({ browser, axe, sizes }) {
+  const root = await mkdtemp(join(tmpdir(), "new-look-"));
+  const captures = process.env.SITE_LOOK_CAPTURES;
+  const dist = join(root, "dist");
+  const published = join(root, "published");
+  if (captures) await mkdir(captures, { recursive: true });
+  let site;
+  try {
+    const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      stdio: "inherit",
+    });
+    const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
+    assert.equal(code, 0, "New look build");
+    site = await serveDist({ base: "/", directory: dist, published: () => published });
+    const { url } = site;
+
+    async function open(path, options = {}) {
+      const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+      page.on("request", request => { if (!request.url().startsWith(url)) errors.push(request.url()); });
+      await page.clock.setFixedTime(new Date(fixtureTime));
+      await page.goto(url + path);
+      await page.locator("[data-panel-content]").first().waitFor();
+      return { page, errors, close: () => context.close() };
+    }
+
+    await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
+      for (const colorScheme of ["light", "dark"]) {
+        const { page, errors, close } = await open(path, { viewport, colorScheme });
+        await page.waitForLoadState("networkidle");
+        const notice = page.locator("[data-public-notice]");
+        assert.match(await notice.innerText(), /Not an official government service\./);
+        assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
+        assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+        const numbers = page.getByText("See the numbers", { exact: true });
+        if (await numbers.count()) await numbers.press("Enter");
+        await axe(page, `new ${name} ${size} ${colorScheme}`);
+        if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
+        assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
+        await close();
+      }
+    })));
+
+    {
+      const { page, errors, close } = await open(routes.states);
+      const rows = page.locator("[data-states-board] [data-rows] li");
+      const time = name => page.getByRole("button", { name, exact: true });
+      assert.equal(await rows.count(), 36);
+      assert.equal(await time("24 hours").getAttribute("aria-pressed"), "true", "Places open on 24 hours");
+      assert.equal(await rows.first().innerText().then(text => text.replace(/\s+/g, " ")), "Demo State 25");
+      await time("7 days").press("Enter");
+      assert.match(await rows.first().innerText(), /80$/);
+      const find = page.getByRole("searchbox", { name: "Find a state" });
+      await find.fill("quiet");
+      assert.equal(await rows.count(), 1);
+      await find.fill("no such place");
+      assert.ok(await page.getByText("No state matches.").isVisible());
+      await find.fill("demo");
+      await rows.getByRole("link").press("Enter");
+      await page.waitForURL(url + state + "#7d");
+      await page.getByRole("heading", { name: "Demo State", level: 1 }).waitFor();
+      const count = page.locator("[data-count]");
+      await count.waitFor();
+      assert.equal(await count.innerText(), "80", "The chosen time follows the link");
+      await page.reload();
+      await count.waitFor();
+      assert.equal(await count.innerText(), "80", "A reload keeps the chosen time");
+      await time("24 hours").click();
+      assert.equal(await count.innerText(), "25");
+      assert.equal(new URL(page.url()).hash, "");
+      assert.equal(await page.locator("[data-other]").innerText(), "25");
+      const comparison = page.locator("[data-comparison]");
+      await comparison.waitFor();
+      assert.equal(await comparison.innerText(), "This season: 11, against 17 on the same days last season.");
+      const districts = page.locator("[data-districts] li");
+      assert.equal(await districts.count(), 2);
+      const more = page.getByRole("button", { name: "See all 2 districts" });
+      await more.press("Enter");
+      await more.waitFor({ state: "hidden" });
+      await districts.getByRole("link", { name: /Demo District/ }).press("Enter");
+      await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+      await page.locator("[data-observations]").waitFor();
+      assert.equal(await page.locator("[data-districts]").isVisible(), false);
+      await page.getByRole("link", { name: "Demo State" }).press("Enter");
+      await page.getByRole("heading", { name: "Demo State", level: 1 }).waitFor();
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, errors, close } = await open(routes.season);
+      assert.equal(await page.locator("[data-big]").innerText(), "35%");
+      assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in tree cover than last season");
+      await page.getByText("See the numbers", { exact: true }).click();
+      const table = page.getByRole("table");
+      assert.match(await table.innerText(), / so far/, "The current month is marked as unfinished");
+      assert.equal(await table.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Months before the archive have no number");
+      await page.getByRole("button", { name: "Other land", exact: true }).press("Enter");
+      await page.getByRole("img", { name: /Hotspots on other land by month/ }).waitFor();
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, close } = await open("places/?place=missing-1");
+      await page.getByText("We could not find this place.").waitFor();
+      await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
+      await page.goto(url + state);
+      await page.getByText("Couldn’t load the hotspots for this place.").waitFor();
+      await page.unroute("**/published/latest.json");
+      await page.getByRole("button", { name: "Retry" }).press("Enter");
+      await page.locator("[data-count]").waitFor();
+      await close();
+    }
+
+    {
+      const { page, close } = await open(state, { viewport: sizes.phone, colorScheme: "light" });
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator(":focus").textContent(), "Skip to content");
+      const menu = page.locator("header summary");
+      await menu.press("Enter");
+      await axe(page, "new menu", "header");
+      await page.locator("header").getByRole("button", { name: "Light or dark" }).press("Enter");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+      await page.keyboard.press("Escape");
+      assert.equal(await menu.evaluate(item => item === document.activeElement), true);
+      await page.reload();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "The chosen theme is kept");
+      await page.keyboard.press("/");
+      await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
+      await close();
+    }
+
+    for (const path of Object.values(routes)) {
+      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } });
+      await page.waitForLoadState("networkidle");
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(width <= 320, `${path} reflows to ${width}px`);
+      await close();
+    }
+    console.log("New look: places, season, chosen time, retry, menu, theme, search and 200% text passed");
+  } finally {
+    if (site) await new Promise(resolve => site.server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { chromium } = await import("playwright");
+  const { axe } = await import("./check-atlas-layout.mjs");
+  const browser = await chromium.launch();
+  try {
+    await checkLook({ browser, axe, sizes: { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } } });
+  } finally {
+    await browser.close();
+  }
+}

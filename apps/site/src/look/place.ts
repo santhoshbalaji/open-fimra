@@ -1,0 +1,132 @@
+import { trackedFires } from "../components/fires/tracked-fires";
+import { dossierEnabled } from "../lib/fire-map/config";
+import { formatCount } from "../lib/numbers";
+import { firePageHref, pageHref } from "../lib/pages";
+import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
+import { dailySeries, orderedSeasons } from "../lib/portal/charts";
+import { element } from "../lib/portal/dom";
+import { findPlace } from "../lib/portal/find-place";
+import { loadPanel } from "../lib/portal/panels";
+import { stateNames } from "../lib/place-search";
+import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
+import { times, type Time } from "./times";
+import { compareSeasons } from "./numbers";
+import { ago, showCutoff } from "./cutoff";
+
+function showComparison(line: HTMLElement, current: number, previous: number) {
+  const { change } = compareSeasons(current, previous);
+  if (change === null) line.append(`${formatCount(current)}, against ${formatCount(previous)} on the same days last season.`);
+  else if (!change) line.append(element("b", "about the same"), " as the same days last season.");
+  else line.append(element("b", `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}`), " than the same days last season.");
+  line.hidden = false;
+}
+
+async function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary) {
+  const districts = await areas.districts(state);
+  const byCode = new Map(districts.map(district => [district.lgd_code, district]));
+  const list = section.querySelector<HTMLElement>("[data-rows]")!;
+  const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
+  const none = section.querySelector<HTMLElement>("[data-none]")!;
+  let everyDistrict: { place: Place; summary: Summary }[] | null = null;
+  let time: Time = times[0];
+  const row = (place: Place, count: number): PlaceRow =>
+    ({ label: displayPlace(place.name), href: placeHref(place) + (time === times[0] ? "" : "#" + time.key), count });
+  function show(next: Time) {
+    time = next;
+    section.querySelector("[data-window]")!.textContent = time.words;
+    const rows = everyDistrict
+      ? everyDistrict.map(entry => row(entry.place, entry.summary.periods[time.period].map_detections))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      : (summary.top_areas?.[time.period] ?? []).slice(0, 10).flatMap(([code, count]) => {
+        const place = byCode.get(code);
+        return place ? [row(place, count)] : [];
+      });
+    fillPlaces(list, rows);
+    none.hidden = rows.length > 0;
+  }
+  more.textContent = `See all ${districts.length} districts`;
+  more.hidden = districts.length < 2;
+  more.addEventListener("click", async () => {
+    more.disabled = true;
+    more.textContent = "Loading districts…";
+    try {
+      everyDistrict = await collect(districts, async place => ({ place, summary: await areas.summary(place) }));
+      show(time);
+      more.hidden = true;
+      list.querySelector("a")?.focus();
+    } catch {
+      more.textContent = "Couldn’t load every district. Try again";
+      more.disabled = false;
+    }
+  });
+  section.hidden = false;
+  return show;
+}
+
+async function showFires(section: HTMLElement, endpoint: string, place: Place) {
+  const code = Number(place.lgd_code);
+  const fires = (await trackedFires(endpoint, "listing"))
+    .filter(fire => (place.state_lgd_code ? fire.district_lgd_code : fire.state_lgd_code) === code)
+    .sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen));
+  if (!fires.length) return;
+  fillPlaces(section.querySelector<HTMLElement>("[data-rows]")!, fires.map(fire => ({
+    label: fire.district_name ?? displayPlace(place.name),
+    detail: `${fire.tier === "large" ? "Large, last" : "Last"} seen ${ago(fire.last_seen)}`,
+    href: firePageHref(fire.id), count: fire.viirs_count ?? 0,
+  })), false);
+  section.hidden = false;
+}
+
+export function placeBoard(board: HTMLElement, endpoint: string) {
+  const query = new URLSearchParams(location.search);
+  const path = board.dataset.path || query.get("place") || query.get("districts");
+  const legacy = query.get("state");
+  const part = (name: string) => board.querySelector<HTMLElement>(`[data-${name}]`)!;
+  if (!board.dataset.path) part("name").textContent = stateNames.find(name => name === legacy) ?? "Place";
+  board.hidden = false;
+  void loadPanel(board, "place", async content => {
+    const areas = await pageAreas(endpoint);
+    const [found] = await Promise.all([findPlace(areas, path, legacy), preparePlaceLinks()]);
+    if (!found) {
+      part("missing").hidden = false;
+      return;
+    }
+    const { place, state } = found;
+    const isDistrict = Boolean(place.state_lgd_code);
+    const name = displayPlace(place.name);
+    part("name").textContent = name;
+    document.title = `${name} | Open FIMRA`;
+    const back = board.querySelector<HTMLAnchorElement>("[data-back]")!;
+    back.href = isDistrict ? placeHref(state) : pageHref("places");
+    back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
+    showCutoff(part("cutoff"), areas.index.as_of);
+
+    const summary = await areas.summary(place);
+    const markDays = drawDays(part("days"), dailySeries(summary, areas));
+    part("season-count").textContent = formatCount(summary.periods.season_to_date.map_detections);
+    const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary);
+    const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
+    part("observations").hidden = false;
+    timeChoice(content, time => {
+      const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
+      drawBig(part("count"), formatCount(tree));
+      part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in tree cover`;
+      part("other").textContent = formatCount(all - tree);
+      map.href = pageHref("map") + (time.key === "24h" ? "" : "?window=7d") + (place.map_bounds ? `#bbox=${place.map_bounds.join(",")}` : "");
+      markDays(time);
+      updateDistricts?.(time);
+    });
+
+    void loadPanel(content, "months", async section => {
+      const seasons = orderedSeasons(await areas.seasons());
+      const counts = await Promise.all(seasons.slice(0, 3).map(async national => ({ national, bins: await areas.areaSeason(place, national) })));
+      drawMonths(section, counts, areas);
+      const comparison = counts[0]?.bins.comparison;
+      const line = part("comparison");
+      if (comparison && counts[0].national.coverage.comparison.matched_days && line.hidden) {
+        showComparison(line, comparison.viirs_map_detections, comparison.previous_viirs_map_detections);
+      }
+    });
+    if (dossierEnabled) void showFires(part("fires"), endpoint, place).catch(() => { /* The rest of the page does not need the fire list. */ });
+  });
+}

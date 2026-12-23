@@ -2,25 +2,15 @@ import { showTrackedFires } from "../../components/fires/tracked-fires";
 import { dossierEnabled, outlookEnabled, recurrenceEnabled } from "../fire-map/config";
 import { pageHref } from "../pages";
 import { stateNames } from "../place-search";
-import { areaPath, displayPlace, pageAreas, periods, placeHref, preparePlaceLinks, words, type Areas, type Place } from "./areas";
+import { displayPlace, pageAreas, periods, placeHref, preparePlaceLinks, type Place } from "./areas";
 import { drawSeasonChart, orderedSeasons } from "./charts";
 import { placesDirectory } from "./directory";
 import { element, link } from "./dom";
+import { findPlace } from "./find-place";
 import { loadPanel, publishCutoff } from "./panels";
 import { drawCalendar, drawHeatOutput } from "./place-charts";
 import { showRecurrence } from "./recurrence";
 import { fillKpi, fillRankedList } from "./tiles";
-
-async function findPlace(areas: Areas, path: string | null, legacy: string | null) {
-  const [stateSlug, districtSlug, extra] = path?.split("/") ?? [];
-  if (extra !== undefined) return null;
-  const state = areas.index.states.find(place => stateSlug ? place.slug === stateSlug :
-    legacy && words(place.name).join(" ") === words(legacy).join(" "));
-  if (!state) return null;
-  const place = districtSlug ? (await areas.districts(state)).find(district =>
-    district.slug === districtSlug && areaPath(district) === path) : state;
-  return place ? { state, place } : null;
-}
 
 function showPlaceHeader(board: HTMLElement, place: Place, state: Place) {
   const district = Boolean(place.state_lgd_code);

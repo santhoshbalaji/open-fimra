@@ -1,0 +1,33 @@
+---
+import PublicationPanel from "../components/portal/PublicationPanel.astro";
+import { displayPlace } from "../lib/portal/areas";
+import { placeRoutes } from "../lib/portal/build-places";
+import { asset } from "../lib/paths";
+import Times from "./Times.astro";
+
+interface Props { endpoint: string }
+const { endpoint } = Astro.props;
+// The names are in the page, so every state can be reached before the counts load.
+const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
+  .map(({ state, path }) => ({ name: displayPlace(state.name), href: asset(`places/${path}/`) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+---
+<div data-states-board={endpoint}>
+  <h1>States</h1>
+  <p class="sub" data-cutoff>States and union territories</p>
+  <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state.">
+    <Times />
+    <input class="find" type="search" placeholder="Find a state" aria-label="Find a state" autocomplete="off" data-find />
+    <p class="note">Hotspots in tree cover.</p>
+    <ul class="places" data-rows></ul>
+    <p class="note" data-none hidden>No state matches.</p>
+    <p class="note">A low number never means there is no fire. Larger states often show more.</p>
+  </PublicationPanel>
+  <ul class="places" data-names>{states.map(state => <li><a href={state.href}><span>{state.name}</span></a></li>)}</ul>
+</div>
+
+<script>
+  import { statesBoard } from "./states";
+  const board = document.querySelector<HTMLElement>("[data-states-board]");
+  if (board) statesBoard(board, board.dataset.statesBoard!);
+</script>

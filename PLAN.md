@@ -174,6 +174,8 @@ The interface is deliberately calm so that colour is reserved for data.
 - **Type.** Inter for all interface text, bundled. Newsreader for public-site editorial headings. IBM Plex Mono for data figures. Hindi and other Indian scripts use the device’s own fonts.
 - **Field use.** Touch targets of at least 48 px on the phone app.
 
+**New public design.** A simpler design for the public pages is being built in `apps/site/src/look`. Each screen has one large number, one sentence and one short list, set in IBM Plex Sans. Strong colour is only for fire. Place pages open on the last 24 hours. The public build leaves it out until `NEW_LOOK` is 1. When it replaces the current pages, its colours and type move into the shared tokens.
+
 Tokens are in [docs/design-system/tokens.json](docs/design-system/tokens.json), with a visual reference in [docs/design-system/preview.html](docs/design-system/preview.html).
 
 ### 4.5 Public site

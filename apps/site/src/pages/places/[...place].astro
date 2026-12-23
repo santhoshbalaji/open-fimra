@@ -1,5 +1,5 @@
 ---
-import PlacePage from "../../components/portal/PlacePage.astro";
+import Page from "@page/places";
 import { placeRoutes, type PlaceRoute } from "../../lib/portal/build-places";
 
 export async function getStaticPaths({ site }: { site?: URL } = {}) {
@@ -12,4 +12,4 @@ export async function getStaticPaths({ site }: { site?: URL } = {}) {
 
 const { state, district, path } = Astro.props as PlaceRoute;
 ---
-<PlacePage {state} {district} {path} />
+<Page {state} {district} {path} />

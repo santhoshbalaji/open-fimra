@@ -2,12 +2,15 @@
 import AsyncState from "./ui/AsyncState.astro";
 import Icon from "./ui/Icon.astro";
 import { publication } from "../lib/fire-map/config";
+
+interface Props { short?: boolean }
+const { short = false } = Astro.props;
 ---
 <div class="site-search" data-site-search={publication} data-fire-search={import.meta.env.PUBLIC_FIRE_DOSSIER === "1" ? "" : undefined} hidden>
   <button type="button" class="search-field" aria-label="Search place or fire ID" aria-haspopup="dialog"
     aria-controls="site-search-dialog" aria-keyshortcuts="Meta+K Control+K /">
     <Icon name="search" />
-    <span>Search place or fire ID</span>
+    <span>{short ? "Search" : "Search place or fire ID"}</span>
     <kbd aria-hidden="true">/</kbd>
   </button>
   <dialog id="site-search-dialog" aria-labelledby="site-search-title">

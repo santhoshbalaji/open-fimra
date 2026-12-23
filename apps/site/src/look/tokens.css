@@ -1,0 +1,73 @@
+/* Colours and type for the new public pages. These values replace the shared palette on pages with data-look. */
+:root[data-look] {
+  --primitive-palette-canvas: #ffffff;
+  --primitive-palette-surface: #ffffff;
+  --primitive-palette-surface-raised: #ffffff;
+  --primitive-palette-surface-subtle: #f3f5f7;
+  --primitive-palette-surface-hover: #f3f5f7;
+  --primitive-palette-petrol-soft: #f3f5f7;
+  --primitive-palette-ink: #10181f;
+  --primitive-palette-ink-secondary: #53616d;
+  --primitive-palette-ink-muted: #53616d;
+  --primitive-palette-line-subtle: #e2e7eb;
+  --primitive-palette-line-strong: #8b9aa6;
+  --primitive-palette-petrol: #1b4d7a;
+  --primitive-palette-petrol-hover: #1b4d7a;
+  --primitive-palette-focus-ink: #1b4d7a;
+  --look-button: #10181f;
+  --look-button-ink: #ffffff;
+  --look-bar: #d3dbe1;
+  --look-lead: #8b9aa6;
+  --look-fire: #a81616;
+  --type-family: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --type-editorial: var(--type-family);
+  --type-mono: var(--type-family);
+  --type-control-size: .9375rem;
+  --type-meta-size: .8125rem;
+  --type-heading-size: 1.625rem;
+  --type-heading-weight: 600;
+}
+:root[data-look][data-theme=dark] {
+  --primitive-palette-canvas: #0d1318;
+  --primitive-palette-surface: #0d1318;
+  --primitive-palette-surface-raised: #0d1318;
+  --primitive-palette-surface-subtle: #182129;
+  --primitive-palette-surface-hover: #182129;
+  --primitive-palette-petrol-soft: #182129;
+  --primitive-palette-ink: #eef3f7;
+  --primitive-palette-ink-secondary: #a3b3c0;
+  --primitive-palette-ink-muted: #a3b3c0;
+  --primitive-palette-line-subtle: #25313b;
+  --primitive-palette-line-strong: #6f8494;
+  --primitive-palette-petrol: #8fc3ee;
+  --primitive-palette-petrol-hover: #8fc3ee;
+  --primitive-palette-focus-ink: #8fc3ee;
+  --look-button: #eef3f7;
+  --look-button-ink: #0d1318;
+  --look-bar: #33424f;
+  --look-lead: #6f8494;
+  --look-fire: #fa5246;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look]:not([data-theme]) {
+    --primitive-palette-canvas: #0d1318;
+    --primitive-palette-surface: #0d1318;
+    --primitive-palette-surface-raised: #0d1318;
+    --primitive-palette-surface-subtle: #182129;
+    --primitive-palette-surface-hover: #182129;
+    --primitive-palette-petrol-soft: #182129;
+    --primitive-palette-ink: #eef3f7;
+    --primitive-palette-ink-secondary: #a3b3c0;
+    --primitive-palette-ink-muted: #a3b3c0;
+    --primitive-palette-line-subtle: #25313b;
+    --primitive-palette-line-strong: #6f8494;
+    --primitive-palette-petrol: #8fc3ee;
+    --primitive-palette-petrol-hover: #8fc3ee;
+    --primitive-palette-focus-ink: #8fc3ee;
+    --look-button: #eef3f7;
+    --look-button-ink: #0d1318;
+    --look-bar: #33424f;
+    --look-lead: #6f8494;
+    --look-fire: #fa5246;
+  }
+}
