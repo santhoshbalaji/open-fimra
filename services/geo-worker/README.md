@@ -1042,6 +1042,7 @@ switching database installations or restoring a database to an earlier point.
 | `hotspots-24h.geojson`, `hotspots-7d.fgb` and `h3-r{3,4,5,6}.json` | Point and grid products. Use byte ranges against the original FlatGeobuf encoding or GET the full file with gzip. |
 | `daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and `README.txt`. Days and months start at midnight UTC. The pointer's `daily_points` gives the recent UTC-day CSV URLs for map details. |
 | `changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. Resolve `manifest.changes.file` through `manifest.files`, or use the pointer's `changes` URL. |
+| `fire-groups.json` | Tree-cover hotspots of the last 7 days, joined where their satellite pixels touch or lie within 100 m. Each group has its hotspot IDs, times, place, pixel outline and linked fire page. Groups seen in the same place many times carry `steady`. The pointer exposes it as `fire_groups`. |
 | `areas/latest.json` | Alias of `latest.json` with the same `areas` and `state_directory` URLs. |
 | `areas/index.json` and `areas/states.json` | Area index with cutoff, season dates, path templates and place metadata. The state directory includes tree-cover hotspot counts in period order. |
 | `areas/india/summary.json`, `areas/{state,district}/<lgd>/summary.json` | Rolling counts, season-to-date totals, daily bins and leading child areas. |

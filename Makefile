@@ -491,7 +491,7 @@ reference-test: ## Test synthetic reference rasters and public output validation
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_reference.py
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_context_reference.py
 
-.PHONY: terrain-image terrain-build terrain-test
+.PHONY: terrain-image terrain-build terrain-test boundaries-test
 terrain-image: ## Add PMTiles tools to the reference image
 	docker build --build-arg REFERENCE_IMAGE="$(REFERENCE_IMAGE)" -f tools/reference-data/terrain.Dockerfile \
 		-t "$(TERRAIN_IMAGE)" tools/reference-data
@@ -507,6 +507,9 @@ terrain-build: ## Build versioned Fire Map terrain outside Git (set REF_VERSION 
 
 terrain-test: ## Test terrain tiling and publication on synthetic data
 	$(REFERENCE_CONTAINER) --network none "$(TERRAIN_IMAGE)" /tool/test_terrain.py
+
+boundaries-test: ## Test the boundary picture tiles on made-up places
+	$(REFERENCE_CONTAINER) --network none "$(TERRAIN_IMAGE)" /tool/test_boundaries.py
 
 reference-admin-test: ## Test the private administrative loader on synthetic polygons in an owned worktree database
 ifeq ($(FIMRA_SHARED),1)

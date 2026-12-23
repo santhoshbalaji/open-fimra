@@ -32,7 +32,7 @@ ADMIN_SOURCES = [
         "url": "https://www.surveyofindia.gov.in/",
         "terms_url": "https://onlinemaps.surveyofindia.gov.in/addtocart.aspx",
         "credit": "Boundary data by the Survey of India.",
-        "use": "Used on the server to assign state and district and calculate approximate map viewports. No Survey of India geometry is published.",
+        "use": "Used on the server to assign state and district, calculate approximate map viewports and draw the boundary pictures on the Fire Map. No boundary shapes are published.",
     },
     {
         "id": "lgd", "dataset": "Local Government Directory", "terms": "LGD Copyright Policy",

@@ -246,7 +246,7 @@ Before a key is entered, an installation can show recent fires from NASA's publi
 
 **Hierarchy.** Each workspace defines its own levels with local-language labels. Presets cover common patterns, such as `State → Circle → Division → Range → Beat` and variants with Sub-Division, Section or Compartment. Several hierarchies run side by side (territorial, revenue, protected area). Where a layer has no parent code, the parent is worked out from the map and conflicts go to a review queue.
 
-**Basemaps.** The default agency basemap uses compliant boundaries. Open FIMRA Fire Map draws no political lines. The repository guard blocks map-data files outside synthetic data and test fixture folders.
+**Basemaps.** The default agency basemap uses compliant boundaries. Open FIMRA Fire Map shows Survey of India boundaries as pictures. The repository guard blocks map-data files outside synthetic data and test fixture folders.
 
 ### 5.3 Spatial filtering and enrichment
 
@@ -347,7 +347,7 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 ### 6.2 Publication policy and rights register
 
 - Clip detections to India on the server. Publish points for detections in tree cover and only aggregates for other fires.
-- Draw no political lines on public maps. Use Survey of India boundaries only on the server to assign state and district names. Publish names and Local Government Directory codes without Survey of India geometry.
+- Show India, its states and its districts on public maps from Survey of India boundaries only, drawn as pictures and with credit. Show no borders or names for other countries. Never publish the boundary shapes. Assign state and district names on the server and publish them with Local Government Directory codes.
 - Use “satellite hotspot” in public. Reserve “alert” for agency workflows. Every public page carries a non-official notice such as “Independent satellite monitor. For official guidance, consult the responsible authorities.” Get legal review before issuing public notices.
 - Publish in English first and add Hindi in v1.
 - License the project's own derived output under CC BY 4.0. Preserve source provenance and include per-dataset licences and credits with the relevant displays and downloads. Follow source terms for any content drawn from them.
@@ -368,7 +368,7 @@ Run imagery analysis only for events above a size threshold. Keep the evidence c
 | OpenStreetMap | ODbL | Use in the basemap with attribution and follow ODbL share-alike requirements for derived databases |
 | Google Open Buildings | CC BY 4.0 or ODbL | Publish derived products with attribution under the chosen licence and its terms |
 | World Database on Protected Areas (WDPA) | Display only, no redistribution | Keep off Open FIMRA Fire Map until the publisher permits display. Exclude source data from downloads and feeds. |
-| Survey of India | No sharing with foreign individuals or entities except as permitted by law | Server-side only. Publish the assigned names and codes. |
+| Survey of India | No sharing with foreign individuals or entities except as permitted by law | Keep the shapes on the server. Publish the assigned names and codes, and boundary pictures with credit. The project owner approved the pictures. Legal review is still open. |
 
 ## 7. Deployment and operations
 
