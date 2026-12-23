@@ -1,10 +1,11 @@
 import type { APIRoute } from "astro";
-import { briefsEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, dossierEnabled, newLook } from "../lib/fire-map/config";
 import { pageHref, type Page } from "../lib/pages";
 import { placeRoutes } from "../lib/portal/build-places";
 
 const listed: Page[] = ["home", "map", "places", "season", "data", "methods", "agency", "deploy", "integrate",
-  "privacy", "terms", ...(briefsEnabled ? ["briefs" as const] : [])];
+  "privacy", "terms", ...(briefsEnabled ? ["briefs" as const] : []),
+  ...(newLook && dossierEnabled ? ["largeFires" as const] : [])];
 
 export const GET: APIRoute = async ({ site }) => {
   const paths = [...new Set(listed.map(pageHref)), ...(await placeRoutes(site)).map(({ path }) => `${pageHref("places")}${path}/`)];

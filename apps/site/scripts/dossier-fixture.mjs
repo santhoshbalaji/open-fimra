@@ -174,8 +174,8 @@ export async function buildDossiers(dir, addressed = false) {
       summary.last_seen = "2025-01-08T08:23:00Z";
     }
     if ((tier === "tracked" && name !== "archive") || tier === "large") {
-      items.push(Object.fromEntries(["id", "tier", "state_name", "district_name", "first_seen", "last_seen", "viirs_count"]
-        .map(key => [key, summary[key]])));
+      items.push({ ...Object.fromEntries(["id", "tier", "state_name", "district_name", "first_seen", "last_seen", "viirs_count"]
+        .map(key => [key, summary[key]])), location: [77.18, 22.19] });
     }
     await write(dir, path + "summary.json", summary);
     await write(dir, path + "outline.geojson", outline(.06));

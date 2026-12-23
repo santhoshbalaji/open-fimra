@@ -93,6 +93,9 @@ export interface FireGroup {
   last: string;
   tree_cover_share: number;
   members: string[];
+  satellites?: string[];
+  /** Three passes and eight VIIRS hotspots, or more. */
+  large?: boolean;
   state?: string;
   state_lgd_code?: string;
   district?: string;

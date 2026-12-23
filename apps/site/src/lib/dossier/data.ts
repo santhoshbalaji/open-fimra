@@ -139,6 +139,7 @@ export interface EventSummary {
 interface Tombstone { schema_version: 1; id: string; kind: "merged"; survivor: string }
 export type FireRow = Pick<EventSummary, "id" | "state_name" | "district_name" | "first_seen" | "last_seen" | "viirs_count"> & {
   tier: "tracked" | "large";
+  location?: [lng: number, lat: number];
 };
 
 interface EventPointer {

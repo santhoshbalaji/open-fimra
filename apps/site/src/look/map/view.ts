@@ -9,7 +9,7 @@ export interface Labels {
   states: [code: number, name: string, lng: number, lat: number][];
   districts: [code: number, name: string, lng: number, lat: number, state: number][];
 }
-export interface Mark { group: FireGroup; count: number; age: 0 | 1 | 2 }
+export interface Mark { group: FireGroup; count: number; age: 0 | 1 | 2 | 3 }
 export const india: Bounds = [68, 6.5, 97.5, 37.2];
 /** From here on, a group shows as an outline with its hotspots inside. */
 export const closeZoom = 9.6;
@@ -51,3 +51,29 @@ export function keyItem(kind: string, label: string) {
   return item;
 }
 export const noSeasonMarks = "Choose 24 hours or 7 days to see hotspots on the map";
+
+/** Open and close a panel over the map with its button. Escape or a tap outside closes it. */
+export function popup(panel: HTMLElement, opener: HTMLElement) {
+  function show(open: boolean) {
+    panel.hidden = !open;
+    opener.setAttribute("aria-expanded", String(open));
+  }
+  function close(back = false) {
+    if (panel.hidden) return;
+    show(false);
+    if (back) opener.focus();
+  }
+  opener.addEventListener("click", () => show(panel.hidden));
+  document.addEventListener("keydown", event => { if (event.key === "Escape") close(true); });
+  document.addEventListener("pointerdown", event => {
+    const target = event.target as Node;
+    if (!panel.contains(target) && !opener.contains(target)) close();
+  });
+  return close;
+}
+
+/** Put a small card beside the pointer, inside the map. */
+export function placeCard(card: HTMLElement, stage: HTMLElement, x: number, y: number) {
+  card.hidden = false;
+  card.style.translate = `${Math.min(x + 14, stage.clientWidth - card.offsetWidth - 8)}px ${Math.max(8, y - card.offsetHeight - 10)}px`;
+}

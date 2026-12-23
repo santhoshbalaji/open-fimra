@@ -138,6 +138,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .key .day { background: var(--look-fire); }
 .key .days { display: inline-block; margin: 0; background: var(--look-fire-days); }
 .key .week { background: var(--look-fire-week); }
+.key .past { background: var(--look-past); }
 .key .strong { border-radius: 2px; background: var(--look-button); }
 .key .steady { border: 2.5px solid var(--look-steady); }
 

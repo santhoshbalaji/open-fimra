@@ -5,6 +5,7 @@ export const pages = {
   home: { label: "Overview", path: "" },
   map: { label: "Fire Map", path: newLook ? "" : "map/" },
   dossier: { label: "Fire dossier", path: "fires/" },
+  largeFires: { label: "Large fires", path: "large-fires/" },
   places: { label: "Places", path: "places/" },
   season: { label: "Season", path: "season/" },
   briefs: { label: "Fire briefs", path: "briefs/" },
