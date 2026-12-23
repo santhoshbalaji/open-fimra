@@ -590,7 +590,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const hospitals = page.locator("[data-hospitals]");
       await hospitals.locator("li").first().waitFor();
       assert.deepEqual((await hospitals.locator("li").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
-        "Demo Nagar District hospital 7 km south-east", "Demo Bazar Community health centre 24 km east", "Demo Hill Community health centre 38 km north"]);
+        "Demo Nagar District hospital 6 km south", "Demo Bazar Community health centre 21 km east", "Demo Hill Community health centre 38 km north"]);
       assert.match(await hospitals.innerText(), /call 112 first\..*a nearer hospital can be missing.*straight line/s);
       assert.match(await hospitals.getByRole("link", { name: /Demo Nagar/ }).getAttribute("href"), /22\.4000,78\.4000/);
       const pictures = page.locator("[data-pictures]");
