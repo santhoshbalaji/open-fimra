@@ -12,6 +12,12 @@ import { checkLook } from "./check-look.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
+// CI sets SITE_PART to run the parts side by side. Every part runs when it is empty.
+const parts = ["pages", "look", "dossier", "places", "map"];
+const only = process.env.SITE_PART;
+assert.ok(!only || parts.includes(only), `SITE_PART must be one of: ${parts.join(", ")}`);
+const runs = part => !only || only === part;
+
 const { server, url } = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const captures = process.env.SITE_CAPTURES;
@@ -679,7 +685,7 @@ async function checkTourStill(page, id, colorScheme) {
   }, { selector, file });
 }
 
-try {
+async function checkPages() {
   await checkLinks();
   for (const [route, path] of Object.entries(routes)) {
     for (const [size, viewport] of Object.entries(sizes)) {
@@ -755,9 +761,6 @@ try {
   }
 
   await checkSatellitePlayback();
-  await checkPagesNotice(browser);
-  await checkLook({ browser, axe, sizes });
-  await checkFireMap({ browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkPortal, checkDossier });
 
   for (const colorScheme of ["light", "dark"]) {
     const tour = await browser.newPage({ viewport: sizes.phone, colorScheme, reducedMotion: "reduce" });
@@ -832,6 +835,20 @@ try {
   assert.ok(await pass.getByRole("tablist", { name: "Satellite pass steps" }).isVisible());
   await noGl.close();
   console.log("Keyboard, 320px reflow with 200% text, reduced motion, no-JS and WebGL fallback checks passed");
+}
+
+try {
+  if (runs("pages")) await checkPages();
+  if (runs("look")) {
+    await checkPagesNotice(browser);
+    await checkLook({ browser, axe, sizes });
+  }
+  if (runs("dossier") || runs("places") || runs("map")) {
+    await checkFireMap({
+      browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkMap: runs("map"),
+      checkPortal: runs("places") && checkPortal, checkDossier: runs("dossier") && checkDossier,
+    });
+  }
 } finally {
   await browser.close();
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

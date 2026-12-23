@@ -1,25 +1,54 @@
 name: CI
 
+# The plan job works out which jobs still need to run. A job is skipped when the
+# files it depends on have already passed it, on the pull request or before it.
+# See .github/ci.py. Every job runs once a week and when started by hand.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 20 * * 0'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      site-parts: ${{ steps.plan.outputs.site-parts }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - id: plan
+        run: python3 .github/ci.py plan
+        env:
+          CI_FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          GITHUB_TOKEN: ${{ github.token }}
+
   repository:
     name: Repository checks
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['repository']
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: repository
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.3'
       - uses: dart-lang/setup-dart@v1
@@ -29,63 +58,74 @@ jobs:
         run: shellcheck scripts/*.sh
       - name: Run repository checks
         run: make check
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['repository'] }}
 
   database:
     name: Database migrations and schema tests
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['database']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
         with:
-          go-version: stable
-          cache: false
+          name: database
+          goose: true
       - name: Start the development database
         run: make db-up
       - name: Apply, roll back and reapply migrations, then run the schema tests
         run: make db-test
       - name: Load the synthetic demo state and run the reference check
         run: make seed-test
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/passed
         with:
-          python-version: '3.13'
-      - name: Test the Fire Map calibration harness
-        run: |
-          python -m pip install -r tools/fire-event-calibration/requirements.txt
-          make FIMRA_SHARED=1 shared-up
-          trap 'make FIMRA_SHARED=1 worktree-db-drop' EXIT
-          make FIMRA_SHARED=1 worktree-db
-          make FIMRA_SHARED=1 event-calibration-test EVENT_PYTHON=python
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['database'] }}
 
   fire-map-publication:
-    name: Fire Map publication
+    name: Fire Map publication and calibration
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['fire-map-publication']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
         with:
-          go-version: stable
-          cache: false
-      - name: Test publication file and pointer caching
-        working-directory: services/api
-        run: go test -run '^TestPublishedFiles$' .
-      - run: |
-          make FIMRA_SHARED=1 shared-up
-          trap 'make FIMRA_SHARED=1 worktree-db-drop' EXIT
-          make FIMRA_SHARED=1 worktree-db
-          make FIMRA_SHARED=1 publisher-test
+          name: fire-map-publication
+          goose: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r tools/fire-event-calibration/requirements.txt
+      - name: Build the geo worker and start the shared stack
+        run: make -j2 FIMRA_SHARED=1 geo-worker-image shared-up
+      - run: make FIMRA_SHARED=1 worktree-db
+      - name: Test publication
+        run: make FIMRA_SHARED=1 publisher-test
+      - name: Test the Fire Map calibration harness
+        run: make FIMRA_SHARED=1 event-calibration-test EVENT_PYTHON=python
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['fire-map-publication'] }}
 
   web:
     name: Web shell
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['web']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: web
+      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
         with:
           package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.3'
           cache: pnpm
@@ -95,29 +135,38 @@ jobs:
           TZ: UTC
       - run: pnpm typecheck
         working-directory: apps/web
-      - name: Run web tests in Indian Standard Time
-        env:
-          TZ: Asia/Kolkata
-        run: make web-test PNPM=pnpm
-      - name: Run web tests in Pacific/Chatham
-        env:
-          TZ: Pacific/Chatham
-        run: make web-test PNPM=pnpm
+      - name: Run the web tests in Indian Standard Time and Pacific/Chatham, side by side
+        run: |
+          TZ=Asia/Kolkata make web-test PNPM=pnpm > "$RUNNER_TEMP/kolkata.log" 2>&1 & kolkata=$!
+          TZ=Pacific/Chatham make web-test PNPM=pnpm > "$RUNNER_TEMP/chatham.log" 2>&1 & chatham=$!
+          failed=0
+          wait "$kolkata" || failed=1
+          wait "$chatham" || failed=1
+          cat "$RUNNER_TEMP/kolkata.log" "$RUNNER_TEMP/chatham.log"
+          exit "$failed"
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['web'] }}
 
   form-schema:
     name: Form format validators
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['form-schema']
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: form-schema
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
         with:
           package_json_file: apps/web/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.3'
           cache: pnpm
@@ -126,31 +175,47 @@ jobs:
         run: make web-install form-schema-test PNPM=pnpm
       - name: Check the starter forms against the validator and the default workflow
         run: make starter-pack-test
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['form-schema'] }}
 
   api:
     name: Core API lint and unit tests
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['api']
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: api
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache-dependency-path: services/api/go.sum
       - run: make api-lint api-test state-extract-test
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['api'] }}
 
   api-integration:
     name: Core API integration tests
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['api-integration']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: api-integration
+          goose: true
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache-dependency-path: services/api/go.sum
-      - run: make dev
-      - run: make db-migrate
+      - run: make dev db-migrate
       - name: Test the core API, dashboard parity, notification replay and Mailpit delivery
         shell: bash
         run: |
@@ -170,55 +235,85 @@ jobs:
           grep -q 'inserted 0, duplicates 0' backfill-repeat.log
       - name: Check feed health once
         run: make feed-health
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['api-integration'] }}
 
   layer-import:
     name: Layer import, publishing and replay
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['layer-import']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: layer-import
+          goose: true
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache-dependency-path: services/api/go.sum
-      - run: make geo-test
-      - run: make dev db-migrate geo-worker-up
+      # The image build and the services do not depend on each other.
+      - name: Build the geo worker and start the stack
+        run: make -j2 geo-worker-image dev
+      - name: Run the geo worker unit tests, and write and read back every export format with OGR
+        run: make geo-test
+      - run: make db-migrate geo-worker-up
       - name: Test polar pass inventory, event ledger, pass products and weather context
         run: docker compose -f deploy/compose/compose.dev.yml --profile geo exec -T -e FIMRA_PASS_INVENTORY_TEST=1 -e FIMRA_EVENT_LEDGER_TEST=1 -e FIMRA_EVENT_WEATHER_TEST=1 geo-worker python -m unittest -v test_fire_passes test_fire_events test_fire_event_products test_fire_event_weather test_fire_event_era5_weather test_publication_crops
       - name: Test draft review, publishing, grant confirmation and replay history
         run: make geo-test-integration
       - if: failure()
         run: docker compose -f deploy/compose/compose.dev.yml --profile geo logs geo-worker
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['layer-import'] }}
 
   xlsform:
     name: XLSForm import and export
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['xlsform']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: ./.github/actions/job
         with:
-          go-version: '1.26.6'
-          cache: false
+          name: xlsform
+          goose: true
+      - name: Build the geo worker and start the database
+        run: make -j2 geo-worker-image db-up
       - name: Export every example form and convert it with pyxform, the converter ODK uses
         run: make xlsform-odk-check
-      - run: make db-up db-migrate
+      - run: make db-migrate
       - name: Run conversion jobs through the worker on the database
         run: make xlsform-test-integration
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['xlsform'] }}
 
   exports:
     name: File exports and situation reports
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['exports']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: exports
+          goose: true
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache-dependency-path: services/api/go.sum
-      - name: Write and read back every format with OGR
-        run: make geo-test
-      - run: make dev db-migrate geo-worker-up
+      # The image build and the services do not depend on each other.
+      - name: Build the geo worker and start the stack
+        run: make -j2 geo-worker-image dev
+      - run: make db-migrate geo-worker-up
       - name: Export as each demo user, compare with the queue and tiles, and read every download back with OGR
         run: make export-test-integration
       - name: Approve a first report as the division officer, export field reports as each demo user and read them back
@@ -227,70 +322,134 @@ jobs:
         run: make situation-report-test-integration
       - if: failure()
         run: docker compose -f deploy/compose/compose.dev.yml --profile geo logs geo-worker
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['exports'] }}
 
   wizard:
     name: First-run wizard on an empty database
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['wizard']
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: wizard
+          goose: true
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
           cache-dependency-path: services/api/go.sum
-      - run: make dev
+      # The image build and the services do not depend on each other.
+      - name: Build the geo worker and start the stack
+        run: make -j2 geo-worker-image dev
       - name: Claim a fresh install, upload layers, save a FIRMS key, invite officers and check their alerts
         run: make wizard-test-integration
       - if: failure()
         run: docker compose -f deploy/compose/compose.dev.yml --profile geo --profile mail logs
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['wizard'] }}
 
-  mobile:
-    name: Field app lint, tests and Android build
+  mobile-checks:
+    name: Field app lint and tests
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['mobile-checks']
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The Flutter image, the Android NDK and Gradle's files need about 17 GB.
-      - name: Free disk space for the Android build
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: ./.github/actions/job
+        with:
+          name: mobile-checks
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .mobile-cache/pub
           key: mobile-pub-${{ hashFiles('apps/mobile/pubspec.lock') }}
-      # Gradle's downloads, so each build does not fetch every plugin from Maven Central again.
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            .mobile-cache/gradle/caches/modules-2
-            .mobile-cache/gradle/wrapper
-          key: mobile-gradle-${{ hashFiles('apps/mobile/android/**/*.gradle.kts', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/pubspec.lock') }}
-          restore-keys: mobile-gradle-
       - name: Check formatting, analysis and the generated theme
         run: make mobile-lint
       - name: Run the unit and widget tests
         run: make mobile-test
+      # The container writes as root, and the cache action runs as the runner user.
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .mobile-cache apps/mobile
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['mobile-checks'] }}
+
+  mobile-build:
+    name: Field app Android build
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['mobile-build']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: mobile-build
+      # The Flutter image, the Android NDK and Gradle's files need about 17 GB. Deleting
+      # takes minutes, so it carries on while the next steps download.
+      - name: Free disk space for the Android build
+        run: |
+          df -h /
+          sudo mkdir /deleted
+          sudo mv /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /deleted/ || true
+          sudo nohup rm -rf /deleted > /dev/null 2>&1 &
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .mobile-cache/pub
+          key: mobile-pub-${{ hashFiles('apps/mobile/pubspec.lock') }}
+      # Gradle's downloads and compiled plugins, and the Android parts, so a build does not fetch them again.
+      - id: android-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .mobile-cache/gradle/caches/modules-2
+            .mobile-cache/gradle/caches/build-cache-1
+            .mobile-cache/gradle/wrapper
+            .mobile-cache/android-ndk
+            .mobile-cache/android-cmake
+            .mobile-cache/android-platforms
+          key: mobile-android-${{ hashFiles('apps/mobile/android/**/*.gradle.kts', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/pubspec.lock') }}
+          restore-keys: mobile-android-
       # The hosted runner has 16 GB and 4 CPUs. The 4 GB local default left the
       # Gradle and Kotlin daemons short of memory, and the kernel sometimes killed one.
       - name: Build the Android test build
         run: make mobile-build MOBILE_MEMORY=8g MOBILE_CPUS=4
-      # The cache action runs as the runner user, and the container wrote the cache as root.
+      # The container writes as root, and the cache action runs as the runner user.
       - if: always()
         run: sudo chown -R "$(id -u):$(id -g)" .mobile-cache apps/mobile
       # Save even after a failed build, so a run cut short by a download limit still warms the cache.
-      - if: always()
+      - if: always() && steps.android-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .mobile-cache/gradle/caches/modules-2
+            .mobile-cache/gradle/caches/build-cache-1
             .mobile-cache/gradle/wrapper
-          key: mobile-gradle-${{ hashFiles('apps/mobile/android/**/*.gradle.kts', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/pubspec.lock') }}-${{ github.run_id }}
+            .mobile-cache/android-ndk
+            .mobile-cache/android-cmake
+            .mobile-cache/android-platforms
+          key: mobile-android-${{ hashFiles('apps/mobile/android/**/*.gradle.kts', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/pubspec.lock') }}
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['mobile-build'] }}
 
   mobile-integration:
     name: Field app sign-in and API client on the stack
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['mobile-integration']
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: mobile-integration
+          goose: true
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.6'
@@ -299,8 +458,100 @@ jobs:
         with:
           path: .mobile-cache/pub
           key: mobile-pub-${{ hashFiles('apps/mobile/pubspec.lock') }}
-      - run: make dev
+      - name: Fetch the Flutter image and start the stack
+        run: make -j2 mobile-deps dev
       - name: Sign in with PKCE as each demo user and check alerts, steps and tiles
         run: make mobile-test-integration
+      # The container writes as root, and the cache action runs as the runner user.
       - if: always()
         run: sudo chown -R "$(id -u):$(id -g)" .mobile-cache apps/mobile
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['mobile-integration'] }}
+
+  site:
+    name: Public site build and briefs
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['site']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/site
+    env:
+      SITE_BASE: /open-fimra/
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: site
+      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+        with:
+          package_json_file: apps/site/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+          cache-dependency-path: apps/site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Check Astro types and Atlas design rules
+        run: pnpm check
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:briefs
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)['site'] }}
+
+  site-browser:
+    name: Public site in a browser (${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.site-parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.site-parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/site
+    env:
+      SITE_BASE: /open-fimra/
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/job
+        with:
+          name: site-${{ matrix.part }}
+      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+        with:
+          package_json_file: apps/site/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+          cache-dependency-path: apps/site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm build
+      - run: pnpm test:browser
+        env:
+          SITE_PART: ${{ matrix.part }}
+      - uses: ./.github/actions/passed
+        with:
+          marker: ${{ fromJSON(needs.plan.outputs.jobs)[format('site-{0}', matrix.part)] }}
+
+  # One result for the whole run. Skipped jobs already passed on the same files.
+  passed:
+    name: CI passed
+    needs: [plan, repository, database, fire-map-publication, web, form-schema, api, api-integration, layer-import, xlsform, exports, wizard, mobile-checks, mobile-build, mobile-integration, site, site-browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "A job failed or was cancelled."
+          exit 1

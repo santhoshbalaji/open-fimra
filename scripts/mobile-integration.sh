@@ -18,8 +18,9 @@
 
 set -euo pipefail
 : "${MODE:?}" "${MOBILE_DB:?}" "${MOBILE_DATABASE_URL:?}" "${MOBILE_API_ADDR:?}" "${MOBILE_WEB_PORT:?}"
-: "${FIMRA_OIDC_ISSUER:?}" "${FIMRA_OIDC_AUDIENCE:?}" "${GOOSE_VERSION:?}" "${FLUTTER_IMAGE:?}"
+: "${FIMRA_OIDC_ISSUER:?}" "${FIMRA_OIDC_AUDIENCE:?}" "${GOOSE_CMD:?}" "${FLUTTER_IMAGE:?}"
 read -ra compose <<< "${COMPOSE_CMD:?}"
+read -ra goose <<< "$GOOSE_CMD"
 read -ra docker_flags <<< "${MOBILE_DOCKER_FLAGS:-}"
 cd "$(git rev-parse --show-toplevel)"
 
@@ -36,7 +37,7 @@ psql_test() {
 }
 
 echo "Migrating the test database $MOBILE_DB"
-go run "github.com/pressly/goose/v3/cmd/goose@$GOOSE_VERSION" -dir db/migrations postgres "$MOBILE_DATABASE_URL" up > /dev/null
+"${goose[@]}" -dir db/migrations postgres "$MOBILE_DATABASE_URL" up > /dev/null
 
 (cd services/api && go build -o "$work/api" .)
 ingest() {
