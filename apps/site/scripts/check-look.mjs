@@ -15,7 +15,7 @@ const fire = name => "fires/?id=" + dossierIds[name];
 const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", fire: fire("large"), heat: fire("heat"),
   about: "methods/#fire-feed-methods" };
 // These pages keep their parts and take the new header, footer, type and colours.
-const kept = { home: "", map: "map/", data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
+const kept = { data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
   privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
 
 /** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
@@ -28,7 +28,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -81,6 +81,113 @@ export async function checkLook({ browser, axe, sizes }) {
         await close();
       }
     }));
+
+    const mapReady = "[data-stage][data-ready]";
+    await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1" }).flatMap(([name, path]) =>
+      Object.entries(sizes).map(async ([size, viewport]) => {
+        for (const colorScheme of ["light", "dark"]) {
+          const { page, errors, close } = await open(path, { viewport, colorScheme }, mapReady);
+          await page.waitForLoadState("networkidle");
+          const notice = page.locator("[data-public-notice]");
+          assert.match(await notice.innerText(), /Not an official government service\./);
+          assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
+          assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
+          assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+          assert.equal(await page.locator("[data-trouble]").isVisible(), false, `${name} loads every part of the map`);
+          await axe(page, `new ${name} ${size} ${colorScheme}`);
+          if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
+          assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
+          await close();
+        }
+      })));
+
+    {
+      const { page, errors, close } = await open("", {}, mapReady);
+      const rows = page.locator("[data-rows] li");
+      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const button = name => page.getByRole("button", { name, exact: true });
+      const count = page.locator("[data-count]");
+      const query = () => new URL(page.url()).searchParams;
+      await heading("India");
+      assert.equal(await rows.count(), 1);
+      await button("See all 36 states and territories").press("Enter");
+      assert.equal(await rows.count(), 36);
+      await rows.getByRole("button", { name: /^Demo State/ }).press("Enter");
+      await heading("Demo State");
+      assert.equal(await count.innerText(), "25");
+      assert.equal(new URL(page.url()).hash, "#place=999");
+      assert.equal(await page.getByRole("link", { name: "Open the Demo State page" }).getAttribute("href"), "/" + state);
+      await button("25 more on other land").press("Enter");
+      await page.getByText("hotspots on other land", { exact: true }).waitFor();
+      assert.equal(query().get("land"), "other");
+      assert.match(await page.locator("[data-legend]").innerText(), /Many hotspots on other land/);
+      await button("Season").press("Enter");
+      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      assert.match(await page.locator("[data-legend]").innerText(), /Choose 24 hours or 7 days/, "A season has no marks");
+      await button("7 days").press("Enter");
+      await rows.getByRole("button", { name: /^Demo District/ }).press("Enter");
+      await heading("Demo District");
+      assert.equal(await rows.count(), 4);
+      assert.match(await rows.last().innerText(), /^Steady heat/);
+      await button("24 hours").press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll("[data-rows] li").length === 3);
+      await rows.first().getByRole("button").press("Enter");
+      await heading("Possible fire in Demo District");
+      assert.equal(await page.locator("[data-group-ago]").innerText(), "1 hour ago");
+      assert.ok(await page.getByText("Not confirmed. Only people on the ground can confirm a fire.").isVisible());
+      assert.equal(await page.getByRole("link", { name: "Open the full record of this fire" }).getAttribute("href"),
+        "/fires/?id=IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE");
+      await page.getByRole("radio", { name: "Satellite" }).waitFor();
+      assert.equal(await button("Look closer").isVisible(), false, "A fire from the list opens close in");
+      assert.equal(query().get("hotspot"), "1");
+      await page.reload();
+      await heading("Possible fire in Demo District");
+      await page.goBack();
+      await heading("Demo District");
+      await button("Demo State").press("Enter");
+      await heading("Demo State");
+      await page.locator(mapReady).waitFor();
+      const layers = button("Layers");
+      await layers.press("Enter");
+      await axe(page, "new map layers", "[data-stage]");
+      await page.getByRole("checkbox", { name: "Tree cover" }).uncheck();
+      assert.doesNotMatch(await page.locator("[data-legend]").innerText(), /Tree cover/, "The key names only what the map shows");
+      await page.keyboard.press("Escape");
+      assert.equal(await layers.evaluate(item => item === document.activeElement), true);
+      await button("Show all of India").press("Enter");
+      await heading("India");
+
+      await page.goto(url + "map/?window=7d&view=75.5,29.5,6.8#place=999");
+      await heading("Demo State");
+      assert.equal(new URL(page.url()).pathname, "/", "Older map links open the home page");
+      assert.equal(await count.innerText(), "80");
+      await page.goto(url + "?view=75.5,29.5,6.8");
+      await page.locator(mapReady).waitFor();
+      await page.locator("[data-stage] canvas").click();
+      await heading("Quiet And Still Territory");
+      await page.goto(url + "?hotspot=4");
+      await heading("Steady heat in Demo District");
+      assert.equal(await button("7 days").isVisible(), false);
+      assert.equal(query().get("window"), "7d", "An older hotspot opens the week");
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, close } = await open("", {}, mapReady);
+      await page.route("**/*-fire-groups.json", route => route.fulfill({ status: 503 }));
+      await page.route("**/fire-groups.json", route => route.fulfill({ status: 503 }));
+      await page.reload();
+      await page.getByText("Part of the map could not load. The numbers and lists still work.").waitFor();
+      await page.locator("[data-count]").waitFor();
+      await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
+      await page.reload();
+      await page.getByText("Couldn’t load the hotspots.").waitFor();
+      await page.unroute("**/published/latest.json");
+      await page.getByRole("button", { name: "Try again" }).press("Enter");
+      await page.locator("[data-count]").waitFor();
+      await close();
+    }
 
     {
       const { page, errors, close } = await open(routes.states);
@@ -238,7 +345,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
-    for (const path of [...Object.values(routes), "data/", "privacy/"]) {
+    for (const path of ["", ...Object.values(routes), "data/", "privacy/"]) {
       const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -246,7 +353,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: places, season, fires, one fire, about, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: map, places, season, fires, one fire, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });

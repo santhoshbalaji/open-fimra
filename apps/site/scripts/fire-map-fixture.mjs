@@ -27,6 +27,23 @@ function point(id, coordinates, age, source, now, admin = false) {
   };
 }
 
+/** The marks and outlines the new map draws, for the named points above. */
+function fireGroups(now) {
+  const at = age => new Date(now - age * hour).toISOString();
+  const box = (x, y, size) => [[[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]];
+  const place = { state: "Demo State", state_lgd_code: "999", district: "Demo District", district_lgd_code: "9999" };
+  const group = (id, [lon, lat], members, age, extra) => ({ id, lon, lat, hotspots: members.length, passes: 1, first: at(age + 30),
+    last: at(age), tree_cover_share: 73, members, ...place, ...extra });
+  const day = { hotspots: 1 };
+  return { schema_version: 1, as_of: at(0), join_m: 100, groups: [
+    group("1", [78.3825, 22.4605], ["1", "5"], 1, { passes: 2, frp_mw_max: 18.6, area_km2: 1.24, event: firePage,
+      outline: box(78.377, 22.457, 0.012), day: { hotspots: 2 } }),
+    group("2", [78.48, 22.51], ["2"], 2, { outline: box(78.478, 22.508, 0.004), area_km2: 0.16, day }),
+    group("3", [78.34, 22.5], ["3"], 12, { day }),
+    group("4", [78.4, 22.42], ["4"], 52, { steady: true, passes: 14, outline: box(78.398, 22.418, 0.004), area_km2: 0.16 }),
+  ] };
+}
+
 export async function buildPublication(dir, mode = "live") {
   if (mode === "missing") {
     await mkdir(dir, { recursive: true });
@@ -146,6 +163,7 @@ export async function buildPublication(dir, mode = "live") {
   }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   if (mode === "live") await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
+  if (mode === "live") await writeFile(join(maps, "fire-groups.json"), JSON.stringify(fireGroups(now)));
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(maps, "downloads.json"), JSON.stringify(
     Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
@@ -159,6 +177,17 @@ export async function buildPublication(dir, mode = "live") {
       terrain[layer] = prefix + name;
     }
     await writeFile(join(basemap, "latest.json"), JSON.stringify({ version, ...terrain }));
+    const india = {};
+    for (const layer of ["base", "places", "canopy"]) {
+      const name = `synthetic-india-${layer}.pmtiles`;
+      await copyFile(new URL(`./fixtures/${name}`, import.meta.url), join(maps, name));
+      india[layer] = prefix + name;
+    }
+    await writeFile(join(maps, "labels.json"), JSON.stringify({ version, credit: "Synthetic boundaries",
+      states: [[999, "Demo State", 77.5, 22.5], [98, "Quiet And Still Territory", 75.5, 29.5]],
+      districts: [[9999, "Demo District", 78.41, 22.45, 999], [10000, "Second District", 78, 22.15, 999]] }));
+    await mkdir(join(basemap, "india"), { recursive: true });
+    await writeFile(join(basemap, "india/latest.json"), JSON.stringify({ version, ...india, labels: prefix + "labels.json" }));
   }
   if (mode === "live") await buildAreas(maps, time, day.features.length, 300);
   if (mode === "live") {
@@ -186,7 +215,8 @@ export async function buildPublication(dir, mode = "live") {
     points_7d_bytes: mode === "live" ? 68_000 : undefined,
     downloads: prefix + "downloads.json",
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
-      recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json" }),
+      recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
+      fire_groups: prefix + "fire-groups.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });

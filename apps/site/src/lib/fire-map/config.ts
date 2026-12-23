@@ -10,3 +10,5 @@ export const satelliteEnabled = import.meta.env.PUBLIC_SATELLITE_PICTURES === "1
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
 export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";
+/** The new design puts the map on the home page. */
+export const newLook = import.meta.env.PUBLIC_NEW_LOOK === "1";

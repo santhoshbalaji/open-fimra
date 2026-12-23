@@ -11,10 +11,10 @@ import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref, pages, type Page } from "../lib/pages";
 import { asset } from "../lib/paths";
 
-interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string }
-const { page, title, description, noindex, mainClass } = Astro.props;
+interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string; bare?: boolean }
+const { page, title, description, noindex, mainClass, bare } = Astro.props;
 const links: { label: string; page: Page }[] = [
-  { label: "Map", page: "map" }, { label: "States", page: "places" },
+  { label: "Map", page: "home" }, { label: "States", page: "places" },
   ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }] : []),
   { label: "Season", page: "season" }, { label: "About the data", page: "methods" },
 ];
@@ -59,12 +59,12 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
       </div>
     </header>
     <main id="main" class={mainClass} tabindex="-1"><slot /></main>
-    <footer>
+    {!bare && <footer>
       <div>
         <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>
         <nav aria-label="Footer">{small.map(key => <a href={pageHref(key)}>{pages[key].label}</a>)}<a href={source}>Source code</a></nav>
       </div>
-    </footer>
+    </footer>}
   </body>
 </html>
 

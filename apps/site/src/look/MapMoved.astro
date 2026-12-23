@@ -1,0 +1,19 @@
+---
+import { pageHref } from "../lib/pages";
+
+// The map is the home page now. Older links keep their place, time and view.
+const home = pageHref("home");
+---
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Open FIMRA fire map</title>
+    <link rel="canonical" href={Astro.site ? new URL(home, Astro.site).href : home} />
+    <script is:inline define:vars={{ home }}>location.replace(home + location.search + location.hash);</script>
+    <noscript><meta http-equiv="refresh" content={`0; url=${home}`} /></noscript>
+  </head>
+  <body><p>The fire map is on the home page now. <a href={home}>Open the fire map</a></p></body>
+</html>

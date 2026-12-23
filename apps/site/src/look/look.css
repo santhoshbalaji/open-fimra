@@ -58,7 +58,7 @@ button { cursor: pointer; }
 main section { margin-block-start: 72px; }
 main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: var(--site-secondary); }
 
-.choice { display: flex; gap: 20px; margin-block-start: 12px; }
+.choice { display: flex; flex-wrap: wrap; gap: 0 20px; margin-block-start: 12px; }
 .choice button { min-block-size: 44px; padding: 0; border: 0; border-block-end: 2px solid transparent; background: none; color: var(--site-secondary); font-size: .9375rem; font-weight: 500; }
 .choice button[aria-pressed=true] { border-color: var(--site-ink); color: var(--site-ink); }
 

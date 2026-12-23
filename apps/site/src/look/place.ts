@@ -112,7 +112,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       drawBig(part("count"), formatCount(tree));
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in tree cover`;
       part("other").textContent = formatCount(all - tree);
-      map.href = pageHref("map") + (time.key === "24h" ? "" : "?window=7d") + (place.map_bounds ? `#bbox=${place.map_bounds.join(",")}` : "");
+      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${place.lgd_code}`;
       markDays(time);
       updateDistricts?.(time);
     });

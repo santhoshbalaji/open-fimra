@@ -189,8 +189,10 @@ ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspot
 ```
 
 The new page design is off by default. It lives in `src/look`. The place,
-season, fire and methods pages have new layouts. Every other page keeps its
-content inside the new header, footer, type and colours.
+season, fire and methods pages have new layouts. The Fire Map becomes the home
+page, and `/map/` sends old links there. It needs `fire_groups` in the
+publication and the [boundary pictures](../../tools/reference-data/README.md#boundary-pictures-for-the-fire-map)
+at `basemap/india/latest.json`. Every other page keeps its content inside the new header, footer, type and colours.
 `scripts/page-design.mjs` picks the current or the new page before bundling, so
 a build contains only one of them. After wording review, set the GitHub
 repository variable `NEW_LOOK=1` and run the Public site workflow on `main`. For

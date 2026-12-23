@@ -7,7 +7,7 @@ const listed: Page[] = ["home", "map", "places", "season", "data", "methods", "a
   "privacy", "terms", ...(briefsEnabled ? ["briefs" as const] : [])];
 
 export const GET: APIRoute = async ({ site }) => {
-  const paths = [...listed.map(pageHref), ...(await placeRoutes(site)).map(({ path }) => `${pageHref("places")}${path}/`)];
+  const paths = [...new Set(listed.map(pageHref)), ...(await placeRoutes(site)).map(({ path }) => `${pageHref("places")}${path}/`)];
   const urls = site ? paths.map(path => `<url><loc>${new URL(path, site).href}</loc></url>`) : [];
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

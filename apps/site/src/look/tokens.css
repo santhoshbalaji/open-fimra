@@ -21,6 +21,18 @@
   --look-bar: #d3dbe1;
   --look-lead: #8b9aa6;
   --look-fire: #a81616;
+  --look-fire-days: #dc630b;
+  --look-fire-week: #ebb224;
+  --look-steady: #2b4a66;
+  --look-cell-few: #ecd2a4;
+  --look-cell-many: #9e6322;
+  --look-map-sea: #c8d9e4;
+  --look-map-land: #dfe2e7;
+  --look-map-india: #fafbfc;
+  --look-map-tree: #5d8f78;
+  --look-map-line: #10181f;
+  --look-map-edge: #ffffff;
+  --look-shadow: 0 1px 2px rgb(16 24 31 / 10%), 0 6px 20px rgb(16 24 31 / 10%);
   --type-family: "IBM Plex Sans Variable", system-ui, sans-serif;
   --type-editorial: var(--type-family);
   --type-mono: var(--type-family);
@@ -51,6 +63,18 @@
   --look-bar: #33424f;
   --look-lead: #6f8494;
   --look-fire: #fa5246;
+  --look-fire-days: #f59c28;
+  --look-fire-week: #fde678;
+  --look-steady: #b8d2e8;
+  --look-cell-few: #5c4a28;
+  --look-cell-many: #e0a458;
+  --look-map-sea: #0b1a24;
+  --look-map-land: #1b242c;
+  --look-map-india: #232e37;
+  --look-map-tree: #3f7a5f;
+  --look-map-line: #c3d0da;
+  --look-map-edge: #0d1318;
+  --look-shadow: 0 1px 2px rgb(0 0 0 / 50%), 0 8px 24px rgb(0 0 0 / 45%);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-look]:not([data-theme]) {
@@ -75,5 +99,17 @@
     --look-bar: #33424f;
     --look-lead: #6f8494;
     --look-fire: #fa5246;
+    --look-fire-days: #f59c28;
+    --look-fire-week: #fde678;
+    --look-steady: #b8d2e8;
+    --look-cell-few: #5c4a28;
+    --look-cell-many: #e0a458;
+    --look-map-sea: #0b1a24;
+    --look-map-land: #1b242c;
+    --look-map-india: #232e37;
+    --look-map-tree: #3f7a5f;
+    --look-map-line: #c3d0da;
+    --look-map-edge: #0d1318;
+    --look-shadow: 0 1px 2px rgb(0 0 0 / 50%), 0 8px 24px rgb(0 0 0 / 45%);
   }
 }
