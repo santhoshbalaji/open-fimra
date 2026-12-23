@@ -25,7 +25,7 @@ export function showForecast(section: HTMLElement, forecast: Forecast | null) {
     ["Strongest wind", wind],
     ["Rain", day => day.rain_mm ? `${formatCount(day.rain_mm)} mm` : "None"],
   ];
-  const grid = table("Weather in the next days", ["", ...days.map(({ date }) => date === now ? "Today" : dayName.format(new Date(date)))],
+  const grid = table("Weather in the next days", ["Day", ...days.map(({ date }) => date === now ? "Today" : dayName.format(new Date(date)))],
     rows.map(([name, value]) => [name, ...days.map(value)]), [], { visuallyHideCaption: true });
   grid.classList.add("ahead");
   section.querySelector("[data-forecast-table]")!.replaceChildren(grid);
