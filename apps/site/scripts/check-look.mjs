@@ -64,8 +64,7 @@ export async function checkLook({ browser, axe, sizes }) {
           await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
           await page.locator("[data-drawn] canvas").waitFor();
         }
-        const numbers = page.getByText("See the numbers", { exact: true });
-        if (await numbers.count()) await numbers.press("Enter");
+        for (const numbers of await page.getByText("See the numbers", { exact: true }).all()) await numbers.press("Enter");
         // Closed rows hold links and tables too.
         await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
         await page.waitForLoadState("networkidle");
@@ -181,6 +180,72 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open("?window=7d", { geolocation: { longitude: 78.5, latitude: 22.6 } }, mapReady);
+      const button = name => page.getByRole("button", { name, exact: true });
+      const legend = page.locator("[data-legend]");
+      await button("Play the week").press("Enter");
+      const player = page.getByRole("group", { name: "The last 7 days" });
+      await player.waitFor();
+      const days = player.locator("[data-play-days] button");
+      assert.equal(await days.count(), 7);
+      await button("Pause").press("Enter");
+      await days.last().press("Enter");
+      assert.match(await player.locator("[data-play-words]").innerText(), /^\d[\d,]* on \d+ \w+ \d{4} so far$/);
+      assert.match(await legend.innerText(), /This day\s+The day before/);
+      await axe(page, "new map week", "[data-stage]");
+      if (captures) await page.screenshot({ path: join(captures, "week.png") });
+      await player.getByRole("button", { name: "Close" }).press("Enter");
+      assert.match(await legend.innerText(), /Last 24 hours/);
+      await button("Play the week").press("Enter");
+      await player.waitFor();
+      await button("24 hours").press("Enter");
+      assert.equal(await page.locator("[data-week]").isVisible(), false, "Only the week can be played");
+
+      await button("Near me").press("Enter");
+      await page.getByText("Your browser did not share your location.").waitFor();
+      await page.context().grantPermissions(["geolocation"]);
+      await button("Near me").press("Enter");
+      const near = page.locator("[data-near]");
+      await near.waitFor();
+      assert.match(await near.innerText(), /You are in Synthetic Territory 99/);
+      assert.match(await near.innerText(), /Nearest possible fire in tree cover\s*\d+ km [a-z-]+, seen 2 hours ago/);
+      assert.doesNotMatch(page.url(), /22\.6|78\.5/, "The address never holds the location");
+      assert.match(await legend.innerText(), /You$/);
+      await axe(page, "new map near me");
+      if (captures) await page.screenshot({ path: join(captures, "near.png") });
+      await near.getByRole("button").press("Enter");
+      await page.getByRole("heading", { name: "Possible fire in Demo District" }).waitFor();
+      await page.goto(url + "#place=9999");
+      await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+      assert.equal(await near.isVisible(), false, "Only the place the person is in names the nearest fire");
+      await button("Save to My places: Demo District").press("Enter");
+      await button("Remove from My places: Demo District").waitFor();
+      await button("Show all of India").press("Enter");
+      const mine = page.locator("[data-mine]");
+      await mine.getByRole("button", { name: /^Demo District/ }).waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), '["9999"]', "Only the code of the place is kept");
+      await page.context().setGeolocation({ longitude: 0, latitude: 51 });
+      await button("Near me").press("Enter");
+      await page.getByText("You seem to be outside India. This map covers India only.").waitFor();
+
+      await page.goto(url + routes.states);
+      const saved = mine.getByRole("link", { name: /^Demo District/ });
+      await saved.waitFor();
+      assert.match(await saved.innerText(), /Demo State/);
+      await axe(page, "new my places");
+      if (captures) await page.screenshot({ path: join(captures, "mine.png") });
+      await mine.getByRole("button", { name: "Add a place" }).press("Enter");
+      await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
+      await page.keyboard.press("Escape");
+      await saved.press("Enter");
+      await page.getByRole("button", { name: "Remove from My places: Demo District" }).press("Enter");
+      await page.goto(url + routes.states);
+      await page.getByText("choose “Save to My places” to see it here first").waitFor();
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
       const { page, close } = await open("", {}, mapReady);
       await page.route("**/*-fire-groups.json", route => route.fulfill({ status: 503 }));
       await page.route("**/fire-groups.json", route => route.fulfill({ status: 503 }));
@@ -257,8 +322,22 @@ export async function checkLook({ browser, axe, sizes }) {
       const { page, errors, close } = await open(routes.season, { deviceScaleFactor: 2 });
       assert.equal(await page.locator("[data-big]").innerText(), "35%");
       assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in tree cover than last season");
-      await page.getByText("See the numbers", { exact: true }).click();
-      const table = page.getByRole("table");
+      const weeks = page.locator("[data-weeks-section]");
+      await weeks.getByText("See the numbers", { exact: true }).click();
+      const weekly = weeks.getByRole("table");
+      assert.equal(await weekly.getByRole("row").count(), 36, "The numbers cover the whole season");
+      assert.equal(await weekly.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Weeks before the archive have no number");
+      assert.match(await weekly.getByRole("row").nth(24).innerText(), / so far/, "A week that is not over is marked");
+      const lines = () => weeks.locator("[data-weeks] > .weeks path").evaluateAll(paths => paths.map(path => path.getAttribute("d").split(/[ML]/).length - 1));
+      assert.deepEqual(await lines(), [9, 23, 23]);
+      await weeks.getByRole("button", { name: "Whole season" }).press("Enter");
+      assert.deepEqual(await lines(), [21, 35, 23]);
+      const chart = weeks.getByRole("img", { name: /each week, by season/ });
+      await chart.hover({ position: { x: 300, y: 100 } });
+      assert.match(await chart.innerText(), /Week from \d+ \w+\s*This season: \d/);
+      const monthly = page.locator("[data-months]");
+      await monthly.getByText("See the numbers", { exact: true }).click();
+      const table = monthly.getByRole("table");
       assert.match(await table.innerText(), / so far/, "The current month is marked as unfinished");
       assert.equal(await table.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Months before the archive have no number");
       await page.getByRole("button", { name: "Other land", exact: true }).press("Enter");
@@ -468,7 +547,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: map, places, season, fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: map, week, near me, my places, places, season, fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });

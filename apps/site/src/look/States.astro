@@ -15,6 +15,13 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 <div data-states-board={endpoint}>
   <h1>States</h1>
   <p class="sub" data-cutoff>States and union territories</p>
+  <section class="mine" data-mine hidden>
+    <h2>My places</h2>
+    <p>Kept in this browser only. No account.</p>
+    <ul class="places" data-mine-rows></ul>
+    <p class="note" data-mine-none>Open a state or district and choose “Save to My places” to see it here first.</p>
+    <button type="button" class="more" data-mine-add>Add a place</button>
+  </section>
   <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state.">
     <Times />
     <input class="find" type="search" placeholder="Find a state" aria-label="Find a state" autocomplete="off" data-find />
@@ -31,3 +38,7 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
   const board = document.querySelector<HTMLElement>("[data-states-board]");
   if (board) statesBoard(board, board.dataset.statesBoard!);
 </script>
+
+<style>
+  .mine { margin-block: 24px 40px; }
+</style>

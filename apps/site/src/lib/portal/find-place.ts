@@ -11,3 +11,9 @@ export async function findPlace(areas: Areas, path: string | null, legacy: strin
     district.slug === districtSlug && areaPath(district) === path) : state;
   return place ? { state, place } : null;
 }
+
+/** Find a state or district by its government code. */
+export async function placeByCode(areas: Areas, code: string) {
+  return areas.index.states.find(state => state.lgd_code === code)
+    ?? (await areas.shard(code.slice(0, 2))).find(item => item.lgd_code === code);
+}

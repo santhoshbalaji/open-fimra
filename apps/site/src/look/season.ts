@@ -4,6 +4,7 @@ import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { loadPanel } from "../lib/portal/panels";
 import { showBusiest } from "./busiest";
 import { choice, drawBig, drawDays, drawMonths } from "./draw";
+import { drawWeeks } from "./weeks";
 import { times } from "./times";
 import { compareSeasons } from "./numbers";
 import { showCutoff } from "./cutoff";
@@ -35,6 +36,7 @@ export function seasonBoard(board: HTMLElement, endpoint: string) {
       part("matched").textContent = `${formatCount(comparison.viirs_map_detections)} now and ${formatCount(comparison.previous_viirs_map_detections)} last season, on the same ${formatCount(matched.matched_days)} finished days, from ${matched.satellites.join(" and ")}.`;
     }
     showBusiest(part("busiest"), areas, seasons.map(({ national }) => national));
+    drawWeeks(part("weeks-section"), seasons, areas);
     const months = part("months");
     drawMonths(months, seasons, areas);
     choice(part("land"), land => drawMonths(months, seasons, areas, land as "tree" | "other"));

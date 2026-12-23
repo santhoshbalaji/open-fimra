@@ -74,6 +74,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         marks: { type: "geojson", data: collection(), promoteId: "id" },
         points: { type: "geojson", data: collection() },
         names: { type: "geojson", data: collection() },
+        day: { type: "geojson", data: collection() },
+        here: { type: "geojson", data: collection() },
       },
       layers: [
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
@@ -96,6 +98,11 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
           "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
           paint: { "circle-radius": markSize, "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
+        { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2.6, 5, 3.6, 9, 6],
+          "circle-opacity": ["case", ["get", "before"], .28, 1], "circle-stroke-opacity": ["case", ["get", "before"], .28, 1],
+          "circle-stroke-width": ["case", ["get", "steady"], 2, ["get", "before"], 0, .8] } },
+        { id: "here", type: "circle", source: "here", paint: { "circle-radius": 7, "circle-stroke-width": 3 } },
       ],
     },
   });
@@ -122,6 +129,10 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     map.setPaintProperty("outline-line", "line-color", mark);
     map.setPaintProperty("points", "circle-color", mark);
     map.setPaintProperty("points", "circle-stroke-color", edge);
+    map.setPaintProperty("day", "circle-color", ["case", ["get", "steady"], edge, css("fire")]);
+    map.setPaintProperty("day", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
+    map.setPaintProperty("here", "circle-color", css("here"));
+    map.setPaintProperty("here", "circle-stroke-color", edge);
     map.setPaintProperty("chosen", "circle-color", css("map-line"));
     map.setPaintProperty("chosen", "circle-stroke-color", css("map-line"));
     // Steady heat is a hollow ring, so it never looks like a new fire.
@@ -279,6 +290,20 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         return shape(geometry, { id: group?.id ?? "", age: age(properties.observed_at), steady: Boolean(group?.steady) });
       })));
     },
+    /** Show one day on its own, with the day before it faded. Without a day, the usual marks come back. */
+    setDay(points?: readonly HotspotFeature[], before: readonly HotspotFeature[] = [], steady: (id: string) => boolean = () => false) {
+      const dots = (list: readonly HotspotFeature[], faded: boolean) => list.map(({ geometry, properties }) =>
+        shape(geometry, { before: faded, steady: steady(properties.hotspot_id) }));
+      (map.getSource("day") as GeoJSONSource).setData(collection([...dots(before, true), ...dots(points ?? [], false)]));
+      for (const id of [...interactive, "outline-edge", "outline-line", "chosen"]) {
+        map.setLayoutProperty(id, "visibility", points ? "none" : "visible");
+      }
+    },
+    /** Mark where the person is. */
+    setHere(spot?: readonly [lng: number, lat: number]) {
+      (map.getSource("here") as GeoJSONSource).setData(collection(spot ? [shape({ type: "Point", coordinates: [...spot] })] : []));
+    },
+    placeAt: (lng: number, lat: number) => india.placeAt(lng, lat),
     setCells(cells: ReadonlyMap<string, number>) {
       (map.getSource("cells") as GeoJSONSource).setData(collection(Array.from(cells).filter(([id]) => isValidCell(id)).map(([id, count]) =>
         shape({ type: "Polygon", coordinates: [cellToBoundary(id, true)] }, { count }))));

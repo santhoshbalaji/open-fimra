@@ -107,6 +107,11 @@ class AreaTests(unittest.TestCase):
         bins = season_bins(2024, date(2025, 3, 4), {"2025-02-02": [24, 30, 17]}, cohort, pairs, True)
         self.assertEqual(bins["monthly"][3], ["2025-02", [24, 30, 17]])
         self.assertEqual(bins["comparison"], {"viirs_map_detections": 10, "previous_viirs_map_detections": 4})
+        # 1 and 2 February share week 13, 17 February is in week 15 and 4 March in week 17, which is not over.
+        self.assertEqual(bins["weekly_comparable"], [0] * 13 + [15, 0, 9, 0, 12])
+        archived = season_bins(2023, date(2025, 3, 4), {}, {"2024-02-01": 9, "2024-02-08": 3, "2024-06-30": 2}, [], False)
+        self.assertEqual(archived["weekly_comparable"], [None] * 14 + [3] + [0] * 19 + [2],
+                         "The archive starts inside week 13")
 
     def test_monthly_bins_include_an_archive_start_mid_month(self):
         start = datetime(2024, 2, 15, tzinfo=UTC)

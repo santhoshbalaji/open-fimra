@@ -4,6 +4,7 @@ import { publication } from "../lib/fire-map/config";
 import { months } from "../lib/portal/charts";
 import Look from "./Look.astro";
 import Picture from "./Picture.astro";
+import Weeks from "./Weeks.astro";
 ---
 <Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
   <div data-season-board={publication}>
@@ -38,6 +39,7 @@ import Picture from "./Picture.astro";
         </div>
         <p class="note">A month counts when it has at least 60% of the hotspots of the state’s busiest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
       </section>
+      <Weeks />
       <section>
         <h2>Month by month</h2>
         <p>Hotspots each month. We do not cover July to October.</p>
@@ -49,7 +51,7 @@ import Picture from "./Picture.astro";
       </section>
       <section>
         <h2>How we compare</h2>
-        <p>We count only the same finished days and the same satellites in both seasons. The monthly chart counts every satellite, so it can differ. One fire can make many hotspots, and a day with none can still have fires.</p>
+        <p>We count only the same finished days and the same satellites in both seasons. The weekly chart uses these satellites too. The monthly chart counts every satellite, so it can differ. One fire can make many hotspots, and a day with none can still have fires.</p>
       </section>
     </PublicationPanel>
   </div>

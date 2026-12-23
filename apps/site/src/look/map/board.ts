@@ -7,6 +7,7 @@ import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Ar
   from "../../lib/portal/areas";
 import { dailySeries } from "../../lib/portal/charts";
 import { element } from "../../lib/portal/dom";
+import { placeByCode } from "../../lib/portal/find-place";
 import { timeLabel } from "../../lib/timestamps";
 import { ago, showCutoff } from "../cutoff";
 import { choice, drawBig, drawDays } from "../draw";
@@ -14,6 +15,9 @@ import { compareSeasons } from "../numbers";
 import { times, type Time } from "../times";
 import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
+import { saveButton, myPlaces, readMine } from "../my-places";
+import { locate, nearestFire, wayTo, type Here } from "./near";
+import { weekPlayer } from "./week";
 import { ageAt, closeZoom, india, keyItem, noSeasonMarks, roomAround, type Bounds, type Labels, type Mark } from "./view";
 
 interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
@@ -41,6 +45,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let pictureShown = false;
   let turn = 0;
   let ownMove = false;
+  let here: Here | undefined;
+  let herePlace = "";
+  let playing = false;
 
   const age = (date: string) => ageAt(cutoff, date);
   const isDistrict = (item: Place) => Boolean(item.state_lgd_code);
@@ -49,11 +56,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   /** The season has no marks. Its lists still show where heat was seen this week. */
   const shownGroups = () => time.key === "24h" ? groups.filter(item => item.day) : groups;
   const hotspots = (item: FireGroup) => time.key === "24h" ? item.day?.hotspots ?? 0 : item.hotspots;
-
-  async function findPlace(code: string) {
-    return areas.index.states.find(state => state.lgd_code === code)
-      ?? (await areas.shard(code.slice(0, 2))).find(item => item.lgd_code === code);
-  }
 
   function address(push: boolean) {
     const url = new URL(location.href);
@@ -186,6 +188,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       page.href = placeHref(place) + (time.key === "24h" ? "" : "#" + time.key);
       page.textContent = `Open the ${name} page`;
     }
+    saveButton(part<HTMLButtonElement>("save"), place);
+    showNear();
+    void showMine(current);
     const comparison = part("comparison");
     comparison.hidden = true;
     await showList(current, summary);
@@ -195,6 +200,29 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const bins = place ? await areas.areaSeason(place, national) : national;
       if (current === turn) showComparison(national, bins);
     } catch { /* The counts are complete without the comparison. */ }
+  }
+
+  /** Name the closest possible fire while the panel shows the place the person is in. */
+  function showNear() {
+    const section = part("near");
+    section.hidden = !here || place?.lgd_code !== herePlace;
+    if (section.hidden) return;
+    const { spot, within } = here!;
+    part("near-words").textContent = `You are in ${displayPlace(place!.name)}`;
+    const nearest = nearestFire(spot, groups);
+    const rough = within > 5 ? `, give or take ${Math.round(within)} km` : "";
+    fillRows(part("near-rows"), nearest ? [{ label: "Nearest possible fire in tree cover",
+      note: `${wayTo(spot, [nearest.lon, nearest.lat])}${rough}, seen ${ago(nearest.last)}`, choose: () => chooseGroup(nearest, true) }] : []);
+  }
+
+  async function showMine(current: number) {
+    const section = part("mine");
+    section.hidden = true;
+    if (place || !myPlaces().length) return;
+    const mine = await readMine(areas).catch(() => []);
+    if (current !== turn || !mine.length) return;
+    fillRows(part("mine-rows"), mine.map(({ place: item, summary }) => placeRow(item, count(summary))));
+    section.hidden = false;
   }
 
   function showGroup() {
@@ -247,13 +275,40 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     address(push);
   }
 
+  const inPlace = (point: HotspotFeature) => !place
+    || (isDistrict(place) ? point.properties.district_lgd_code : point.properties.state_lgd_code) === place.lgd_code;
+  const isSteady = (id: string) => Boolean(groupOf.get(id)?.steady);
+  const week = weekPlayer(part("week"), {
+    cutoff: () => cutoff,
+    points: async () => {
+      const [west, south, east, north] = place?.map_bounds ?? india;
+      const points = await areas.version.weekPoints([Math.floor(west), Math.floor(south), Math.ceil(east), Math.ceil(north)].join(","));
+      return points.filter(point => inPlace(point) && (steadyShown() || !isSteady(point.properties.hotspot_id)));
+    },
+    draw: (points, before) => canvas?.setDay(points, before, isSteady),
+    playing: on => {
+      playing = on;
+      if (!on) canvas?.setDay();
+      drawMarks();
+    },
+  });
+
+  // On a phone the player sits under the map. On a wide screen it would cover the south, so it goes in the panel.
+  const placeWeek = () => phone.matches ? part("legend").after(part("week")) : part("days-section").before(part("week"));
+  placeWeek();
+  phone.addEventListener("change", placeWeek);
+
   function drawMarks() {
+    week.offer(canvas && time.key === "7d" && land === "tree" && !group ? `${place?.lgd_code ?? "india"} ${steadyShown()}` : "");
     const key = part("legend");
-    if (time.key === "season") key.replaceChildren(element("span", noSeasonMarks));
+    if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
+      ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
+    else if (time.key === "season") key.replaceChildren(element("span", noSeasonMarks));
     else if (land === "other") key.replaceChildren(keyItem("few", "Few"), keyItem("many", "Many hotspots on other land"));
     else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
     if (layer("trees").checked && !pictureShown) key.append(keyItem("trees", "Tree cover"));
+    if (here) key.append(keyItem("here", "You"));
     if (!canvas) return;
     const day = time.key === "24h";
     const marks: Mark[] = time.key === "season" || land === "other" ? [] : shownGroups().filter(item => steadyShown() || !item.steady)
@@ -321,6 +376,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function chooseGroup(next: FireGroup, fromList = false) {
     group = next;
+    if (time.key === "24h" && !next.day) { time = times[1]; showTime(time.key); }
     render(true);
     part("panel").scrollTop = 0;
     if (!canvas) return;
@@ -394,7 +450,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     group = id ? groupOf.get(id) : undefined;
     // A link to an older hotspot can point outside the last 24 hours.
     if (group && time.key === "24h" && !group.day) { time = times[1]; showTime(time.key); }
-    place = code && /^[1-9]\d{0,9}$/.test(code) ? await findPlace(code) : undefined;
+    place = code && /^[1-9]\d{0,9}$/.test(code) ? await placeByCode(areas, code) : undefined;
   }
 
   function startingView() {
@@ -519,6 +575,29 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   part("closer").addEventListener("click", () => {
     ownMove = true;
     canvas?.fit(groupBounds(group!));
+  });
+  const nearButton = part<HTMLButtonElement>("near-button"), nearProblem = part("near-problem");
+  nearButton.addEventListener("click", async () => {
+    nearButton.disabled = true;
+    nearProblem.hidden = true;
+    try {
+      const found = await locate();
+      const at = await canvas!.placeAt(...found.spot);
+      if (!at) throw new Error("You seem to be outside India. This map covers India only.");
+      const state = areas.index.states.find(item => item.lgd_code === at.state);
+      if (!state) throw new Error("We could not find your state.");
+      const district = at.district && (await areas.districts(state)).find(item => item.lgd_code === at.district);
+      here = found;
+      const next = district ? { ...district, state_lgd_code: at.state } : state;
+      herePlace = next.lgd_code;
+      canvas!.setHere(found.spot);
+      await choosePlace(next, true);
+    } catch (error) {
+      nearProblem.textContent = error instanceof Error ? error.message : String(error);
+      nearProblem.hidden = false;
+    } finally {
+      nearButton.disabled = false;
+    }
   });
   part("retry").addEventListener("click", () => void load());
   const layers = part("layers"), opener = part("layers-button");

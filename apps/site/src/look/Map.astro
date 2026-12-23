@@ -28,6 +28,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
     <section class="stage" aria-label="Fire map" data-stage>
       <div class="canvas" data-canvas></div>
       <p class="float message" data-no-map hidden>The map could not start. The numbers and lists still work.</p>
+      <p class="float message" role="status" data-near-problem hidden></p>
       <p class="float message" role="status" data-trouble hidden>Part of the map could not load. The numbers and lists still work.</p>
       <div data-tools hidden>
         {satelliteEnabled && <div class="float look" data-satellite hidden>
@@ -59,11 +60,29 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>District lines<input type="checkbox" name="districts" checked /></label>
           </fieldset>
         </div>
+        <button type="button" class="float near-button" data-near-button>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>Near me
+        </button>
         <div class="float zoom" role="group" aria-label="Zoom">
           {zooms.map(([value, label, path]) => <button type="button" data-zoom={value} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>)}
         </div>
       </div>
       <div class="legend key" data-legend></div>
+      <div class="week" data-week hidden>
+        <button type="button" class="play-open" data-play-open>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg><span>Play the week</span>
+        </button>
+        <div role="group" aria-label="The last 7 days" data-play-panel hidden>
+          <div class="player">
+            <button type="button" class="toggle" data-play-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg></button>
+            <b data-play-words></b>
+            <button type="button" class="close" data-play-close>Close</button>
+          </div>
+          <div class="week-days" data-play-days></div>
+          <p class="hint">Hotspots in tree cover. Possible fires, not confirmed.</p>
+          <p class="sr-only" role="status" data-play-said></p>
+        </div>
+      </div>
       <p class="credit" data-credit-line><span data-credit>{credit}</span></p>
       <div class="float hover" aria-hidden="true" data-hover hidden></div>
     </section>
@@ -87,6 +106,11 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <button type="button" class="back" data-back hidden><b aria-hidden="true">←</b><span></span></button>
           <h1 tabindex="-1" data-name>India</h1>
           <p class="sub" data-cutoff></p>
+          <div class="near" data-near hidden>
+            <p data-near-words></p>
+            <ul class="places" data-near-rows></ul>
+            <p class="hint">Your location stays on this device. We never receive it. Satellites miss small and short fires.</p>
+          </div>
           <Times />
           <div class="big" data-count></div>
           <p data-unit></p>
@@ -104,6 +128,12 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" class="more" data-more hidden></button>
           </div>
           <a class="main-button" data-page hidden></a>
+          <button type="button" class="more" data-save hidden></button>
+          <div data-mine hidden>
+            <h2>My places</h2>
+            <p class="hint">Kept in this browser only. No account.</p>
+            <ul class="places" data-mine-rows></ul>
+          </div>
         </div>
         <div data-group-view hidden>
           <button type="button" class="back" data-group-back><b aria-hidden="true">←</b><span></span></button>
@@ -162,7 +192,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .canvas { position: absolute; inset: 0; }
   .float { position: absolute; z-index: 2; border-radius: 10px; background: var(--site-canvas); color: var(--site-ink); box-shadow: var(--look-shadow); }
   .message { inset: 50% auto auto 50%; translate: -50% -50%; max-inline-size: min(24rem, 90%); padding: 12px 16px; }
-  .message[data-trouble] { inset: auto auto 76px 20px; translate: none; font-size: .875rem; }
+  .message:is([data-trouble], [data-near-problem]) { inset: 84px auto auto 20px; translate: none; font-size: .875rem; }
   svg { inline-size: 20px; block-size: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .layers-button { inset: 20px 20px auto auto; display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 14px; border: 0; font-size: .9375rem; font-weight: 500; }
   .layers { inset: 72px 20px auto auto; z-index: 3; inline-size: 18rem; padding: 12px 20px 16px; }
@@ -171,9 +201,26 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .layers label { display: flex; align-items: center; justify-content: space-between; min-block-size: 44px; font-size: .9375rem; cursor: pointer; }
   .layers input { inline-size: 20px; block-size: 20px; accent-color: var(--site-ink); }
   .zoom { inset: auto 20px 44px auto; display: grid; overflow: hidden; }
+  .near-button { inset: auto 20px 188px auto; display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 14px; border: 0; font-size: .9375rem; font-weight: 500; }
+  .near { margin-block-start: 12px; padding: 12px 16px; border-radius: 10px; background: var(--site-subtle); }
+  .near > p:first-child { font-weight: 600; }
+  .hint { margin-block-start: 6px; color: var(--site-secondary); font-size: .8125rem; }
+  .week { margin-block-start: 8px; }
+  .week button { border: 0; background: none; }
+  .play-open { display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 0; font-size: 1rem; font-weight: 500; }
+  .week > div { padding-block: 8px; }
+  .week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color: var(--site-accent); font-size: .9375rem; font-weight: 500; }
+  .player { display: flex; align-items: center; gap: 12px; }
+  .player b { flex: 1; }
+  .player .toggle { display: grid; place-items: center; flex: none; inline-size: 48px; block-size: 48px; border-radius: 50%; background: var(--look-button); color: var(--look-button-ink); }
+  .week-days { margin-block-start: 8px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .week-days :global(button) { display: grid; grid-template-rows: 44px auto; align-items: end; justify-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--site-secondary); font-size: .8125rem; }
+  .week-days :global(i) { inline-size: 60%; min-block-size: 2px; background: var(--look-bar); }
+  .week-days :global(button[aria-pressed=true]) { color: var(--site-ink); font-weight: 600; }
+  .week-days :global(button[aria-pressed=true] i) { background: var(--look-fire); }
   .zoom button, .dates button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border: 0; background: none; }
   .zoom button + button { border-block-start: 1px solid var(--site-divider); }
-  .zoom button:hover, .layers-button:hover { background: var(--site-subtle); }
+  .zoom button:hover, .layers-button:hover, .near-button:hover { background: var(--site-subtle); }
   .look { inset: 20px auto auto 20px; display: flex; flex-wrap: wrap; align-items: center; max-inline-size: 23rem; padding: 4px; }
   .look fieldset { display: flex; }
   .look label { position: relative; display: block; cursor: pointer; }
@@ -191,6 +238,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .legend:empty { display: none; }
   .legend :global(:is(.few, .many, .trees)) { border-radius: 2px; }
   .legend :global(.trees) { background: var(--look-map-tree); }
+  .legend :global(.before) { opacity: .28; background: var(--look-fire); }
+  .legend :global(.here) { background: var(--look-here); }
   .legend :global(.few) { background: var(--look-cell-few); }
   .legend :global(.many) { background: var(--look-cell-many); }
   .credit { position: absolute; z-index: 1; inset: auto 20px 12px auto; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--site-canvas) 78%, transparent); color: var(--site-ink); font-size: .75rem; }
@@ -216,8 +265,10 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
     .layers { inset: 64px 12px auto; inline-size: auto; }
     .zoom { inset: calc(var(--map) - 101px) 12px auto auto; }
     .zoom [data-zoom=india] { display: none; }
+    .near-button { inset: calc(var(--map) - 157px) 12px auto auto; padding-inline: 12px; }
+    .week { margin: 0; padding: 4px 20px 0; background: var(--site-canvas); }
     .look { inset: 12px auto auto 12px; max-inline-size: calc(100% - 132px); }
     .look label span { padding-inline: 12px; }
-    .message[data-trouble] { inset: calc(var(--map) - 76px) 68px auto 12px; }
+    .message:is([data-trouble], [data-near-problem]) { inset: 68px 12px auto; max-inline-size: none; }
   }
 </style>

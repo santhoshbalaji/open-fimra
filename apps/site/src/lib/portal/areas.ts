@@ -57,6 +57,8 @@ interface Coverage {
 export interface SeasonBins {
   start_year: number;
   monthly: [month: string, values: number[] | null][];
+  /** One count for each week since 1 November. A week without a full archive has none. */
+  weekly_comparable?: (number | null)[];
   comparison: { viirs_map_detections: number; previous_viirs_map_detections: number } | null;
 }
 export interface NationalSeason extends SeasonBins {
