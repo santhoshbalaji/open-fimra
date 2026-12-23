@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, Point } from "geojson";
+import type { Feature, FeatureCollection, Point, Position } from "geojson";
 import type { Confidence } from "../map-symbols";
 import { csvParse } from "d3-dsv";
 import type { AvailableOutlook } from "./outlook";
@@ -28,6 +28,7 @@ export interface Snapshot {
   recurrence_tiles?: string;
   daily_points?: Record<string, string>;
   hotspot_events?: string;
+  fire_groups?: string;
   points_24h: string;
   points_7d: string;
   points_7d_bytes?: number;
@@ -80,6 +81,33 @@ interface Rights {
 interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
 interface AreaFiles { objects?: Record<string, string>; file_indexes?: Record<string, string> }
 interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
+type Outline = Position[][][];
+/** Hotspots whose satellite pixels touch, or lie within 100 m of each other. */
+export interface FireGroup {
+  id: string;
+  lon: number;
+  lat: number;
+  hotspots: number;
+  passes: number;
+  first: string;
+  last: string;
+  tree_cover_share: number;
+  members: string[];
+  state?: string;
+  state_lgd_code?: string;
+  district?: string;
+  district_lgd_code?: string;
+  frp_mw_max?: number;
+  area_km2?: number;
+  /** Coarse sensors have no outline, because their pixels are about 1 km wide. */
+  outline?: Outline;
+  steady?: boolean;
+  /** The part seen in the last 24 hours. */
+  day?: { hotspots: number; lon?: number; lat?: number; outline?: Outline };
+  event?: string;
+}
+/** Picture tiles for the base map. They hold pixels, not boundary shapes. */
+export interface IndiaMap { base: string; places: string; canopy: string; labels: string }
 export type TerrainLayer = "terrain" | "tree";
 export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
 export interface RecurrenceTotals { years: number; seasons: number }
@@ -287,6 +315,16 @@ export function openPublication(setting: string, page: string, request = fetch) 
           const index = await readAreaIndex(asset(snapshot.areas, "areas/index.json"));
           const href = (path: string) => areaHref(path, index);
           return { index: index as T, href, read: async <R>(path: string) => json<R>(await href(path)) };
+        },
+        fireGroups: memoize(async (_: "groups") => {
+          const file = await json<{ schema_version: number; groups: FireGroup[] }>(asset(snapshot.fire_groups, "fire-groups.json"));
+          if (file.schema_version !== 1 || !Array.isArray(file.groups)) throw new Error("Unsupported fire groups");
+          return file.groups;
+        }, 1),
+        async indiaMap(): Promise<IndiaMap> {
+          const files = await json<IndiaMap>(url("basemap/india/latest.json"));
+          const { base, places, canopy, labels } = files;
+          return { base: url(base), places: url(places), canopy: url(canopy), labels: url(labels) };
         },
         async terrain(): Promise<TerrainUrls> {
           const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });

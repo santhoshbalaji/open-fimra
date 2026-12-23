@@ -1,0 +1,305 @@
+import { Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
+import { cellToBoundary, isValidCell } from "h3-js";
+import { asset } from "../../lib/paths";
+import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
+import { displayPlace } from "../../lib/portal/areas";
+import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
+import { openIndiaMap, type Rgb } from "./tiles";
+import { closeZoom, type Bounds, type Labels, type Mark } from "./view";
+
+const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
+const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
+/** The outline for the chosen time. A day seen only by a coarse sensor has none. */
+const outlineFor = (group: FireGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--look-${name}`).trim();
+
+function rgb(name: string): Rgb {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
+  ctx.fillStyle = css(name);
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
+
+const ages = (): ExpressionSpecification => ["match", ["get", "age"], 0, css("fire"), 1, css("fire-days"), css("fire-week")];
+const near: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 0, closeZoom, 1];
+const far: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 1, closeZoom, 0];
+// A mark that has an outline gives way to it close in. A coarse pixel stays a mark.
+const markOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
+  closeZoom - .4, 1, closeZoom, ["case", ["get", "outlined"], 0, 1]];
+const markSize: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
+  3, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]],
+  5, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]],
+  9, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]];
+
+export async function makeMap(container: HTMLElement, files: IndiaMap, options: {
+  bounds: Bounds;
+  view?: { lng: number; lat: number; zoom: number };
+  mark: (group: string) => void;
+  place: (state: string, district: string | null) => void;
+  moved: (byHand: boolean) => void;
+  hover: (text: string | null, x: number, y: number) => void;
+  trouble: () => void;
+}) {
+  const tiles = openIndiaMap(files, options.trouble);
+  let trees = true, districts = true;
+  let satellite = false;
+  let focus = "";
+  const paint = () => tiles.set({ trees, districts, colours: {
+    sea: rgb("map-sea"), land: rgb("map-land"), india: rgb("map-india"), tree: rgb("map-tree"), line: rgb("map-line"),
+  } });
+  paint();
+  const raster = (kind: string, maxzoom: number, tileSize = 512) =>
+    ({ type: "raster" as const, tiles: tiles.tiles(kind), tileSize, minzoom: 2, maxzoom });
+  const { view, bounds: [west, south, east, north] } = options;
+  const map = new MapLibreMap({
+    container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    maxPitch: 0, minZoom: 2.5, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false, cooperativeGestures: false,
+    pixelRatio: Math.min(devicePixelRatio, 2), fadeDuration: 0,
+    ...(view ? { center: [view.lng, view.lat] as [number, number], zoom: view.zoom }
+      : { bounds: [[west, south], [east, north]] as [[number, number], [number, number]], fitBoundsOptions: { padding: padding() } }),
+    style: {
+      version: 8,
+      sources: {
+        world: { type: "geojson", data: asset("fire-map/physical.json") },
+        base: raster("base", 12),
+        cells: { type: "geojson", data: collection() },
+        outlines: { type: "geojson", data: collection() },
+        marks: { type: "geojson", data: collection(), promoteId: "id" },
+        points: { type: "geojson", data: collection() },
+        names: { type: "geojson", data: collection() },
+      },
+      layers: [
+        { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
+        { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
+        { id: "base", type: "raster", source: "base", paint: { "raster-fade-duration": 0 } },
+        { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": .82,
+          "fill-color": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")] } },
+        { id: "names", type: "symbol", source: "names", layout: {
+          "icon-image": ["get", "image"], "icon-padding": 3, "symbol-sort-key": ["get", "order"],
+        } },
+        { id: "outline", type: "fill", source: "outlines", minzoom: closeZoom - .4, paint: { "fill-opacity": .16 } },
+        { id: "outline-edge", type: "line", source: "outlines", minzoom: closeZoom - .4, layout: { "line-join": "round" },
+          paint: { "line-width": 5, "line-opacity": near } },
+        { id: "outline-line", type: "line", source: "outlines", minzoom: closeZoom - .4, layout: { "line-join": "round" },
+          paint: { "line-width": 2.2, "line-opacity": near } },
+        { id: "points", type: "circle", source: "points", minzoom: closeZoom - .4, paint: { "circle-radius": 5,
+          "circle-stroke-width": 1.2, "circle-opacity": near, "circle-stroke-opacity": near } },
+        { id: "chosen", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""], paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], "circle-color": css("map-line"), "circle-opacity": 0,
+          "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
+        { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
+          paint: { "circle-radius": markSize, "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
+      ],
+    },
+  });
+  map.touchZoomRotate.disableRotation();
+  const surface = map.getCanvas();
+  surface.setAttribute("role", "img");
+  surface.setAttribute("aria-label", "Map of satellite hotspots in India");
+  await new Promise<void>(resolve => map.once("style.load", () => resolve()));
+
+  function padding() {
+    const { width } = container.getBoundingClientRect();
+    return width < 700 ? { top: 16, right: 8, bottom: 16, left: 8 } : { top: 36, right: 72, bottom: 48, left: 36 };
+  }
+
+  function colour() {
+    const steady = css("steady"), edge = css("map-edge");
+    const mark: ExpressionSpecification = ["case", ["get", "steady"], steady, ages()];
+    map.setPaintProperty("sea", "background-color", css("map-sea"));
+    map.setPaintProperty("world", "fill-color", css("map-land"));
+    map.setPaintProperty("cells", "fill-color",
+      ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")]);
+    map.setPaintProperty("outline", "fill-color", mark);
+    map.setPaintProperty("outline-edge", "line-color", edge);
+    map.setPaintProperty("outline-line", "line-color", mark);
+    map.setPaintProperty("points", "circle-color", mark);
+    map.setPaintProperty("points", "circle-stroke-color", edge);
+    map.setPaintProperty("chosen", "circle-color", css("map-line"));
+    map.setPaintProperty("chosen", "circle-stroke-color", css("map-line"));
+    // Steady heat is a hollow ring, so it never looks like a new fire.
+    map.setPaintProperty("marks", "circle-color", ["case", ["get", "steady"], edge, ages()]);
+    map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
+    map.setPaintProperty("marks", "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
+  }
+  colour();
+
+  // Names are drawn as images, so no font files come from another host.
+  const text = new Map<string, { name: string; size: number }>();
+  function nameImage(id: string) {
+    const label = text.get(id);
+    if (!label) return;
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const scale = 2, font = `500 ${label.size * scale}px "IBM Plex Sans Variable", system-ui, sans-serif`;
+    ctx.font = font;
+    ctx.canvas.width = Math.ceil(ctx.measureText(label.name).width) + 12;
+    ctx.canvas.height = Math.ceil(label.size * scale * 1.6);
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 6;
+    const [x, y] = [ctx.canvas.width / 2, ctx.canvas.height / 2];
+    ctx.strokeStyle = css("map-edge");
+    ctx.strokeText(label.name, x, y);
+    ctx.fillStyle = css("map-line");
+    ctx.fillText(label.name, x, y);
+    const picture = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (map.hasImage(id)) map.updateImage(id, picture);
+    else map.addImage(id, picture, { pixelRatio: scale });
+  }
+  map.on("styleimagemissing", ({ id }) => nameImage(id));
+
+  let labels: Labels = { states: [], districts: [] };
+  let nameKey = "";
+  const nameOf = (name: string) => displayPlace(name).replace(" and ", " & ");
+  /** Name the states far out, and the districts of the chosen state, or of every state close in. */
+  function drawNames() {
+    const zoom = map.getZoom();
+    const [kind, code] = focus.split("-");
+    const state = kind === "state" ? Number(code) : kind === "district"
+      ? labels.districts.find(([id]) => id === Number(code))?.[4] : undefined;
+    const showDistricts = zoom >= 7.4 ? "all" : state !== undefined && zoom >= 5.2 ? String(state) : "";
+    const key = [showDistricts, zoom >= 7.4].join();
+    if (key === nameKey) return;
+    nameKey = key;
+    const features = [
+      ...(showDistricts === "all" ? [] : labels.states.filter(([id]) => String(id) !== showDistricts).map(([id, name, lng, lat], order) =>
+        ({ id: `state-${id}`, name, lng, lat, order, size: 13 }))),
+      ...labels.districts.filter(([, , , , state]) => showDistricts === "all" || String(state) === showDistricts)
+        .map(([id, name, lng, lat], order) => ({ id: `district-${id}`, name, lng, lat, order: 100 + order, size: 12.5 })),
+    ];
+    for (const { id, name, size } of features) text.set(id, { name: nameOf(name), size });
+    (map.getSource("names") as GeoJSONSource).setData(collection(features.map(({ id, lng, lat, order }) =>
+      shape({ type: "Point", coordinates: [lng, lat] }, { image: id, order }))));
+  }
+
+  function redraw() {
+    paint();
+    (map.getSource("base") as RasterTileSource).setTiles(tiles.tiles("base"));
+    if (map.getSource("lines")) (map.getSource("lines") as RasterTileSource).setTiles(tiles.tiles("lines"));
+  }
+
+  function showFocus() {
+    if (map.getLayer("focus")) map.removeLayer("focus");
+    if (map.getSource("focus")) map.removeSource("focus");
+    if (!focus) return;
+    map.addSource("focus", raster(focus, 7, 256));
+    map.addLayer({ id: "focus", type: "raster", source: "focus", paint: { "raster-fade-duration": 0,
+      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 10.5, 0] } }, satellite ? "lines" : "cells");
+  }
+
+  const reach = (event: { originalEvent: Event }) => (event.originalEvent as PointerEvent).pointerType === "mouse" ? 6 : 16;
+  const interactive = ["marks", "outline", "points"];
+  function markAt(x: number, y: number, distance: number) {
+    const found = map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]], { layers: interactive })
+      .filter(feature => feature.layer.id !== "marks" || map.getZoom() < closeZoom || !feature.properties.outlined);
+    let best: string | undefined, nearest = Infinity;
+    for (const feature of found) {
+      const id = String(feature.properties.id);
+      const point = map.project(feature.layer.id === "outline" ? [feature.properties.lon, feature.properties.lat]
+        : (feature.geometry as GeoJSON.Point).coordinates as [number, number]);
+      const away = Math.hypot(point.x - x, point.y - y);
+      if (away < nearest) { best = id; nearest = away; }
+    }
+    return best;
+  }
+  map.on("click", event => {
+    const group = markAt(event.point.x, event.point.y, reach(event));
+    if (group) return options.mark(group);
+    void tiles.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
+      if (place) options.place(place.state, place.district);
+    }).catch(options.trouble);
+  });
+  let hoverToken = 0;
+  if (matchMedia("(hover: hover)").matches) {
+    map.on("mousemove", event => {
+      const token = ++hoverToken;
+      const { x, y } = event.point;
+      const group = markAt(x, y, 5);
+      surface.style.cursor = "pointer";
+      if (group) return options.hover(`group ${group}`, x, y);
+      void tiles.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
+        if (token !== hoverToken) return;
+        surface.style.cursor = place ? "pointer" : "";
+        const useDistrict = Boolean(focus) || map.getZoom() >= 7;
+        options.hover(place && (useDistrict && place.district ? `district ${place.district}` : `state ${place.state}`), x, y);
+      }).catch(() => {});
+    });
+    surface.addEventListener("mouseleave", () => { hoverToken++; options.hover(null, 0, 0); });
+  }
+  map.on("zoom", drawNames);
+  map.on("moveend", event => options.moved(Boolean((event as { originalEvent?: Event }).originalEvent)));
+  map.on("error", event => {
+    // The satellite control reports its own missing tiles.
+    if ((event as { sourceId?: string }).sourceId !== "satellite") options.trouble();
+  });
+
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const duration = () => still.matches ? 0 : 700;
+  return {
+    map, closeZoom,
+    setLabels(next: Labels) { labels = next; nameKey = ""; drawNames(); },
+    setTheme() {
+      colour();
+      redraw();
+      for (const id of text.keys()) if (map.hasImage(id)) nameImage(id);
+    },
+    setLayers(next: { trees: boolean; districts: boolean }) {
+      if (next.trees === trees && next.districts === districts) return;
+      ({ trees, districts } = next);
+      redraw();
+    },
+    /** Put the lines back over a satellite picture. */
+    setSatellite(shown: boolean) {
+      if (shown === satellite) return;
+      satellite = shown;
+      if (map.getLayer("lines")) map.removeLayer("lines");
+      if (map.getSource("lines")) map.removeSource("lines");
+      if (shown) {
+        map.addSource("lines", raster("lines", 12));
+        map.addLayer({ id: "lines", type: "raster", source: "lines", paint: { "raster-fade-duration": 0 } }, "cells");
+      }
+      showFocus();
+    },
+    setMarks(marks: readonly Mark[], day: boolean) {
+      const facts = ({ group, count, age }: Mark) => ({ id: group.id, count, age, steady: Boolean(group.steady),
+        lon: group.lon, lat: group.lat, outlined: Boolean(outlineFor(group, day)) });
+      (map.getSource("marks") as GeoJSONSource).setData(collection(marks.map(mark => {
+        const { group } = mark;
+        const { lon = group.lon, lat = group.lat } = day ? group.day ?? {} : {};
+        return shape({ type: "Point", coordinates: [lon, lat] }, facts(mark));
+      })));
+      (map.getSource("outlines") as GeoJSONSource).setData(collection(marks.flatMap(mark => {
+        const outline = outlineFor(mark.group, day);
+        return outline ? [shape({ type: "MultiPolygon", coordinates: outline }, facts(mark))] : [];
+      })));
+    },
+    setPoints(points: readonly HotspotFeature[], groupOf: (id: string) => FireGroup | undefined, age: (date: string) => 0 | 1 | 2) {
+      (map.getSource("points") as GeoJSONSource).setData(collection(points.map(({ geometry, properties }) => {
+        const group = groupOf(properties.hotspot_id);
+        return shape(geometry, { id: group?.id ?? "", age: age(properties.observed_at), steady: Boolean(group?.steady) });
+      })));
+    },
+    setCells(cells: ReadonlyMap<string, number>) {
+      (map.getSource("cells") as GeoJSONSource).setData(collection(Array.from(cells).filter(([id]) => isValidCell(id)).map(([id, count]) =>
+        shape({ type: "Polygon", coordinates: [cellToBoundary(id, true)] }, { count }))));
+    },
+    choose(id: string) { map.setFilter("chosen", ["==", ["get", "id"], id]); },
+    setFocus(next: string) {
+      if (next === focus) return;
+      focus = next;
+      nameKey = "";
+      showFocus();
+      drawNames();
+    },
+    fit([west, south, east, north]: Bounds, instant = false) {
+      map.fitBounds([[west, south], [east, north]], { padding: padding(), maxZoom: 12.5, duration: instant ? 0 : duration() });
+    },
+    zoom(step: 1 | -1) { map.zoomTo(map.getZoom() + step, { duration: duration() / 2 }); },
+  };
+}
+
+export type FireMapCanvas = Awaited<ReturnType<typeof makeMap>>;

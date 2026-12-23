@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 const designs = {
   "@page/places": ["components/portal/PlacePage.astro", "look/Places.astro"],
   "@page/fires": ["components/fires/FiresPage.astro", "look/Fires.astro"],
+  "@page/home": ["components/portal/HomePage.astro", "look/Map.astro"],
   "@page/layout": ["layouts/AtlasPage.astro", "look/Page.astro"],
+  "@page/map": ["components/map/MapPage.astro", "look/MapMoved.astro"],
   "@page/methods": ["components/portal/MethodsPage.astro", "look/About.astro"],
   "@page/season": ["components/portal/SeasonPage.astro", "look/Season.astro"],
 };

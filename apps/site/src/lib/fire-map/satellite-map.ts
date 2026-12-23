@@ -35,7 +35,7 @@ const loadPixels = remember(async url => {
   return context;
 });
 
-export function bindSatellite(map: MapLibreMap, control: HTMLElement) {
+export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "density", changed?: (shown: boolean) => void) {
   const choices = Array.from(control.querySelectorAll<HTMLInputElement>("input"));
   const details = control.querySelector<HTMLElement>("[data-satellite-details]")!;
   const [older, newer] = ["older", "newer"].map(name =>
@@ -66,6 +66,7 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement) {
     if (map.getLayer(layer)) map.removeLayer(layer);
     if (map.getSource(layer)) map.removeSource(layer);
     shown = undefined;
+    changed?.(false);
   }
 
   function show(picture: Picture, result: Quality) {
@@ -76,10 +77,11 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement) {
       map.addSource(layer, { type: "raster", tiles, tileSize: 256, maxzoom: satelliteTileZoom });
       // Keep the picture above the drawn land and below every observation.
       map.addLayer({ id: layer, type: "raster", source: layer, minzoom: satelliteZoom,
-        paint: { "raster-fade-duration": 0 } }, "density");
+        paint: { "raster-fade-duration": 0 } }, below);
     }
     shown = picture;
     shownQuality = result;
+    changed?.(true);
   }
 
   function render(message = "") {
