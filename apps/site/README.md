@@ -188,15 +188,16 @@ FIRE_MAP_FIXTURE_EXPORT=/tmp/fire-map-fixture node --input-type=module -e \
 ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspots-7d.fgb /tmp/fire-map-fixture/hotspots-7d.geojson
 ```
 
-The new page design is off by default. It covers the place, season, fire and
-methods pages so far, and lives in `src/look`. `scripts/page-design.mjs` picks
-the current or the new page before bundling, so a build contains only one of
-them. After wording review, set the GitHub repository variable `NEW_LOOK=1` and
-run the Public site workflow on `main`. For a local build use
-`PUBLIC_NEW_LOOK=1`. `node scripts/check-look.mjs` builds and checks the new
-pages on their own. The browser suite includes it. The pages use the variable
-Latin subset of IBM Plex Sans. See the [IBM copyright and SIL Open Font
-License](public/fonts/ibmplexsans-OFL.txt).
+The new page design is off by default. It lives in `src/look`. The place,
+season, fire and methods pages have new layouts. Every other page keeps its
+content inside the new header, footer, type and colours.
+`scripts/page-design.mjs` picks the current or the new page before bundling, so
+a build contains only one of them. After wording review, set the GitHub
+repository variable `NEW_LOOK=1` and run the Public site workflow on `main`. For
+a local build use `PUBLIC_NEW_LOOK=1`. `node scripts/check-look.mjs` builds and
+checks the new pages on their own. The browser suite includes it. The pages use
+the variable Latin subset of IBM Plex Sans. See the [IBM copyright and SIL Open
+Font License](public/fonts/ibmplexsans-OFL.txt).
 
 Satellite pictures on the Fire Map are off by default. After wording review, set
 the GitHub repository variable `SATELLITE_PICTURES=1` and run the Public site

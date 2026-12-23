@@ -14,6 +14,9 @@ const district = state + "/demo-district-9999";
 const fire = name => "fires/?id=" + dossierIds[name];
 const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", fire: fire("large"), heat: fire("heat"),
   about: "methods/#fire-feed-methods" };
+// These pages keep their parts and take the new header, footer, type and colours.
+const kept = { home: "", map: "map/", data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
+  privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
 
 /** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
 export async function checkLook({ browser, axe, sizes }) {
@@ -39,7 +42,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-      page.on("request", request => { if (!request.url().startsWith(url)) errors.push(request.url()); });
+      page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("blob:")) errors.push(request.url()); });
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.goto(url + path);
       await page.locator(ready).filter({ visible: true }).first().waitFor();
@@ -65,6 +68,19 @@ export async function checkLook({ browser, axe, sizes }) {
         await close();
       }
     })));
+
+    await Promise.all([[sizes.desktop, "light"], [sizes.phone, "dark"]].map(async ([viewport, colorScheme]) => {
+      for (const [name, path] of Object.entries(kept)) {
+        const { page, errors, close } = await open(path, { viewport, colorScheme }, "h1");
+        await page.waitForLoadState("networkidle");
+        assert.equal(await page.locator("html").getAttribute("data-look"), "", `${name} has the new design`);
+        assert.equal(await page.locator("footer [data-public-notice]").count(), 1);
+        await axe(page, `new ${name} ${colorScheme}`);
+        if (captures) await page.screenshot({ path: join(captures, `${name}-${colorScheme}.png`), fullPage: true });
+        assert.deepEqual(errors, [], `${name} ${colorScheme}`);
+        await close();
+      }
+    }));
 
     {
       const { page, errors, close } = await open(routes.states);
@@ -222,8 +238,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
-    for (const path of Object.values(routes)) {
-      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } });
+    for (const path of [...Object.values(routes), "data/", "privacy/"]) {
+      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
