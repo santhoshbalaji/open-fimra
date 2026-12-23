@@ -6,7 +6,8 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     map_bounds: [76, 21, 79, 24] };
   const quiet = { name: "Quiet And Still Territory", lgd_code: "98", slug: "quiet-territory-98", url: "/places/quiet-territory-98", map_bounds: [75, 29, 76, 30] };
   const otherStates = Array.from({ length: 34 }, (_, i) => {
-    const lgd_code = String(9001 + i);
+    // One has the code that the picture tiles hold.
+    const lgd_code = i ? String(9001 + i) : "99";
     const slug = `synthetic-territory-${lgd_code}`;
     return { name: `Synthetic Territory ${lgd_code}`, lgd_code, slug, url: "/places/" + slug };
   });
@@ -83,9 +84,9 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     const path = `seasons/${year}/summary.json`;
     seasons[year] = path;
     files[path] = { ...bins(20), coverage, area_season_template: "areas/{kind}/{lgd}/seasons/{start_year}.json" };
-    for (const place of [state, quiet, ...districts]) {
+    for (const place of [...states, ...districts]) {
       files[`areas/${place.state_lgd_code ? "district" : "state"}/${place.lgd_code}/seasons/${year}.json`]
-        = bins(place === quiet ? 0 : 1);
+        = bins([state, otherStates[0], ...districts].includes(place) ? 1 : 0);
     }
   }
   const shards = {

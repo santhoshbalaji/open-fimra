@@ -1,7 +1,9 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { publication } from "../lib/fire-map/config";
+import { months } from "../lib/portal/charts";
 import Look from "./Look.astro";
+import Picture from "./Picture.astro";
 ---
 <Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
   <div data-season-board={publication}>
@@ -20,6 +22,22 @@ import Look from "./Look.astro";
           <p class="note">Hotspots in tree cover each day. <span data-tree></span> in all from every satellite, and <span data-other></span> more on other land.</p>
         </div>
       </div>
+      <section data-busiest>
+        <h2>When each state is busiest</h2>
+        <p>From <span data-past></span>, all land. This shows timing, not how many fires.</p>
+        <div class="choice is-filled" role="group" aria-label="Month" data-month>
+          {months.map((month, i) => <button type="button" value={i} aria-pressed="false">{month}</button>)}
+        </div>
+        <div class="busiest">
+          <div aria-live="polite">
+            <h3 data-month-name>Loading…</h3>
+            <p data-month-count></p>
+            <p class="note" data-month-states></p>
+          </div>
+          <Picture states />
+        </div>
+        <p class="note">A month counts when it has at least 60% of the hotspots of the state’s busiest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
+      </section>
       <section>
         <h2>Month by month</h2>
         <p>Hotspots each month. We do not cover July to October.</p>
@@ -36,6 +54,18 @@ import Look from "./Look.astro";
     </PublicationPanel>
   </div>
 </Look>
+
+<style>
+  .busiest { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 16px 56px; margin-block-start: 20px; }
+  .busiest h3 { font-size: 2.75rem; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; }
+  .busiest h3 + p { margin-block-start: 8px; font-weight: 500; }
+  @media (width < 960px) {
+    .busiest { grid-template-columns: minmax(0, 1fr); }
+    /* The list grows and shrinks, so it comes after the map. */
+    .busiest > div { order: 1; }
+    .busiest h3 { font-size: 2rem; }
+  }
+</style>
 
 <script>
   import { seasonBoard } from "./season";
