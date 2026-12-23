@@ -2214,6 +2214,24 @@ wording in staging before setting `FIMRA_OUTLOOK_SOURCE=gwis` and restarting
 the fetcher and publisher together. In the current build, the fetch job rejects
 that setting and the publisher reports the outlook as unavailable.
 
+## Official alerts and the weather forecast
+
+`outside_feeds.py watch` checks two public feeds every 15 minutes and keeps
+the result in a small cache volume. It needs no database and no key. Set
+`FIMRA_OUTSIDE_FEEDS=alerts,forecast`, then start `public-outside` and
+recreate `public-publisher`. Leave out a name to turn that feed off.
+
+- `alerts` reads the national SACHET listing and keeps the messages about
+  forest fires. `official-alerts.json` quotes the issuing agency's own words
+  with its end time and a link to the message. An alert leaves when it ends,
+  when the agency replaces or cancels it, or when the feed was unreachable
+  for 24 hours.
+- `forecast` reads the midnight and noon GFS runs. `forecast/index.json`
+  points to one file for each 4° square, with the daytime maximum
+  temperature, lowest humidity, strongest wind and gust, and the day's rain
+  on a 0.25° grid for three days. A run older than 36 hours is not published.
+  It is a weather forecast. It does not predict where a fire will spread.
+
 ## Publish agency ground outcomes
 
 The Fire Map can pull agency-owned static feeds. Set
