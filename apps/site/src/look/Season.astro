@@ -1,0 +1,44 @@
+---
+import PublicationPanel from "../components/portal/PublicationPanel.astro";
+import { publication } from "../lib/fire-map/config";
+import Look from "./Look.astro";
+---
+<Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
+  <div data-season-board={publication}>
+    <h1>This season</h1>
+    <p class="sub" data-cutoff>1 November to 30 June</p>
+    <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
+      <div class="hero">
+        <div>
+          <div class="big" data-big></div>
+          <p data-big-label></p>
+          <p class="sub" data-matched></p>
+        </div>
+        <div>
+          <div class="days is-tall" data-days></div>
+          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+          <p class="note">Hotspots in tree cover each day. <span data-tree></span> in all from every satellite, and <span data-other></span> more on other land.</p>
+        </div>
+      </div>
+      <section>
+        <h2>Month by month</h2>
+        <p>Hotspots each month. We do not cover July to October.</p>
+        <div class="choice" role="group" aria-label="Land" data-land>
+          <button type="button" value="tree" aria-pressed="true">Tree cover</button>
+          <button type="button" value="other" aria-pressed="false">Other land</button>
+        </div>
+        <div data-months></div>
+      </section>
+      <section>
+        <h2>How we compare</h2>
+        <p>We count only the same finished days and the same satellites in both seasons. The monthly chart counts every satellite, so it can differ. One fire can make many hotspots, and a day with none can still have fires.</p>
+      </section>
+    </PublicationPanel>
+  </div>
+</Look>
+
+<script>
+  import { seasonBoard } from "./season";
+  const board = document.querySelector<HTMLElement>("[data-season-board]")!;
+  seasonBoard(board, board.dataset.seasonBoard!);
+</script>

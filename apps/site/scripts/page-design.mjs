@@ -1,0 +1,10 @@
+import { fileURLToPath } from "node:url";
+
+// Each page has a current and a new design. The build bundles only the one in use.
+const designs = {
+  "@page/places": ["components/portal/PlacePage.astro", "look/Places.astro"],
+  "@page/season": ["components/portal/SeasonPage.astro", "look/Season.astro"],
+};
+
+export const pageDesign = (newLook = process.env.PUBLIC_NEW_LOOK === "1") => Object.fromEntries(
+  Object.entries(designs).map(([name, files]) => [name, fileURLToPath(new URL("../src/" + files[Number(newLook)], import.meta.url))]));

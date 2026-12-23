@@ -1,0 +1,6 @@
+---
+import { times } from "./times";
+---
+<div class="choice" role="group" aria-label="Time" data-times>
+  {times.map(({ key, label }, i) => <button type="button" value={key} aria-pressed={i === 0 ? "true" : "false"}>{label}</button>)}
+</div>

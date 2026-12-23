@@ -1,0 +1,122 @@
+---
+import "../tokens.css";
+import "./tokens.css";
+import "./look.css";
+import bodyFont from "../fonts/ibm-plex-sans-latin.woff2?url";
+import Brand from "../components/Brand.astro";
+import GlobalSearch from "../components/GlobalSearch.astro";
+import SkipLink from "../components/SkipLink.astro";
+import { shortIndependence, source } from "../lib/credits";
+import { dossierEnabled } from "../lib/fire-map/config";
+import { pageHref, pages, type Page } from "../lib/pages";
+import { asset } from "../lib/paths";
+
+interface Props { page: Page; title: string; description: string }
+const { page, title, description } = Astro.props;
+const links: { label: string; page: Page }[] = [
+  { label: "Map", page: "map" }, { label: "States", page: "places" },
+  ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }] : []),
+  { label: "Season", page: "season" }, { label: "About the data", page: "methods" },
+];
+const nav = links.map(link => ({ label: link.label, href: pageHref(link.page), current: link.page === page ? "page" as const : undefined }));
+const small: Page[] = ["data", "agency", "privacy", "terms"];
+---
+<!doctype html>
+<html lang="en-IN" data-look>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{`${title} | Open FIMRA`}</title>
+    <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin="anonymous" />
+    <link rel="icon" href={asset("media/icon.svg")} type="image/svg+xml" />
+    <script is:inline>
+      try {
+        const theme = localStorage.getItem("fimra-site-theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <SkipLink />
+    <header>
+      <Brand href={pageHref("home")} />
+      <nav class="wide" aria-label="Main">{nav.map(link => <a href={link.href} aria-current={link.current}>{link.label}</a>)}</nav>
+      <div class="tools">
+        <GlobalSearch short />
+        <button type="button" class="tool wide" data-theme-switch aria-label="Switch between light and dark" hidden>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>
+        </button>
+        <details class="narrow">
+          <summary class="tool" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></summary>
+          <nav aria-label="Main">
+            {nav.map(link => <a href={link.href} aria-current={link.current}>{link.label}</a>)}
+            <button type="button" data-theme-switch hidden>Light or dark</button>
+          </nav>
+        </details>
+      </div>
+    </header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <footer>
+      <div>
+        <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>
+        <nav aria-label="Footer">{small.map(key => <a href={pageHref(key)}>{pages[key].label}</a>)}<a href={source}>Source code</a></nav>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<script>
+  const root = document.documentElement;
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-switch]")) {
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      const theme = getComputedStyle(root).colorScheme === "dark" ? "light" : "dark";
+      root.dataset.theme = theme;
+      try { localStorage.setItem("fimra-site-theme", theme); } catch {}
+    });
+  }
+  const menu = document.querySelector<HTMLDetailsElement>("header details")!;
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.defaultPrevented && menu.open) {
+      menu.open = false;
+      menu.querySelector("summary")!.focus();
+    }
+  });
+  document.addEventListener("click", event => {
+    if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+  });
+</script>
+
+<style>
+  header { position: relative; display: flex; align-items: center; gap: 36px; block-size: 64px; padding-inline: 32px; border-block-end: 1px solid var(--site-divider); }
+  nav.wide { display: flex; gap: 4px; block-size: 100%; }
+  nav.wide a { display: flex; align-items: center; padding-inline: 12px; border-block: 2px solid transparent; color: var(--site-secondary); font-size: .9375rem; font-weight: 500; text-decoration: none; }
+  nav.wide a:hover { color: var(--site-ink); }
+  nav.wide a[aria-current] { color: var(--site-ink); border-block-end-color: var(--site-ink); }
+  .tools { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+  .tool { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 44px; block-size: 44px; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+  .tool:hover { background: var(--site-subtle); }
+  .tools :global(.search-field) { border: 0; background: none; color: var(--site-ink); font-weight: 500; }
+  .tools :global(.search-field:hover) { background: var(--site-subtle); }
+  .tools :global(.search-field > span) { display: inline; }
+  .tools :global(.search-field kbd) { display: none; }
+  .narrow { display: none; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .narrow nav { position: absolute; z-index: 10; inset: 100% 0 auto; background: var(--site-canvas); border-block-end: 1px solid var(--site-divider); }
+  .narrow a, .narrow button { display: flex; align-items: center; inline-size: 100%; min-block-size: 52px; padding-inline: 20px; border: 0; border-block-start: 1px solid var(--site-divider); background: none; color: var(--site-ink); font-size: 1.0625rem; font-weight: 500; text-decoration: none; }
+  .narrow a[aria-current] { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+  footer { padding: 20px 32px 32px; border-block-start: 1px solid var(--site-divider); color: var(--site-secondary); font-size: .8125rem; }
+  footer > div { max-inline-size: 66rem; margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 32px; }
+  footer p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+  footer a { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 44px; min-block-size: 44px; color: inherit; }
+  footer p a { font-weight: 600; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
+  @media (width < 960px) {
+    header { flex-wrap: wrap; gap: 0 16px; block-size: auto; min-block-size: 56px; padding-inline: 16px 8px; }
+    .wide { display: none !important; }
+    .narrow { display: block; }
+    footer { padding-inline: 20px; }
+  }
+</style>

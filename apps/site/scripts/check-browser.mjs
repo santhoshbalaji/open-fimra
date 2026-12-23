@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
+import { checkLook } from "./check-look.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -755,6 +756,7 @@ try {
 
   await checkSatellitePlayback();
   await checkPagesNotice(browser);
+  await checkLook({ browser, axe, sizes });
   await checkFireMap({ browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkPortal, checkDossier });
 
   for (const colorScheme of ["light", "dark"]) {

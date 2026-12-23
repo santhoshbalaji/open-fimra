@@ -1,0 +1,18 @@
+---
+import { publication } from "../lib/fire-map/config";
+import { displayPlace, type Place as Entry } from "../lib/portal/areas";
+import Look from "./Look.astro";
+import Place from "./Place.astro";
+import States from "./States.astro";
+
+interface Props { state?: Entry; district?: Entry; path?: string }
+const { state, district, path } = Astro.props;
+const place = district ?? state;
+const title = place ? displayPlace(place.name) : "States";
+const description = place ? `Satellite hotspots and the fire season in ${title}.`
+  : "Satellite hotspots in tree cover for every state and union territory of India.";
+---
+<Look page="places" {title} {description}>
+  <Place endpoint={publication} {state} {district} {path} />
+  {!place && <States endpoint={publication} />}
+</Look>

@@ -1,0 +1,121 @@
+import { formatCount } from "../lib/numbers";
+import type { Areas, NationalSeason, SeasonBins } from "../lib/portal/areas";
+import { dateLabel, months, seasonLabel, unavailable } from "../lib/portal/charts";
+import { element, table } from "../lib/portal/dom";
+import { peakLabel } from "./numbers";
+import { times, type Time } from "./times";
+
+/** Join a set of buttons where one is chosen. */
+export function choice(group: HTMLElement, choose: (value: string) => void) {
+  const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
+  function show(value: string) {
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.value === value));
+  }
+  for (const button of buttons) button.addEventListener("click", () => { show(button.value); choose(button.value); });
+  return show;
+}
+
+/** Keep the chosen time in the address, so a link or a reload opens the same view. */
+export function timeChoice(board: HTMLElement, change: (time: Time) => void) {
+  const fromAddress = () => times.find(time => "#" + time.key === location.hash) ?? times[0];
+  const show = choice(board.querySelector<HTMLElement>("[data-times]")!, key => {
+    history.replaceState(null, "", key === times[0].key ? location.pathname + location.search : "#" + key);
+    change(fromAddress());
+  });
+  const update = () => { show(fromAddress().key); change(fromAddress()); };
+  addEventListener("hashchange", update);
+  update();
+}
+
+/** Longer numbers are drawn a little smaller, so they always fit. */
+export function drawBig(host: HTMLElement, text: string) {
+  host.textContent = text;
+  host.style.setProperty("--characters", String(Math.max(3, text.length)));
+}
+
+export interface PlaceRow { label: string; detail?: string; href: string; count: number }
+export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share = true) {
+  const largest = Math.max(1, ...rows.map(row => row.count));
+  list.replaceChildren(...rows.map(row => {
+    const name = element("span", row.label);
+    if (row.detail) name.append(element("small", row.detail));
+    const anchor = element("a");
+    anchor.href = row.href;
+    anchor.append(name, element("b", formatCount(row.count)));
+    if (share) {
+      const bar = element("i");
+      bar.style.inlineSize = `${100 * row.count / largest}%`;
+      anchor.append(bar);
+    }
+    const item = element("li");
+    item.append(anchor);
+    return item;
+  }));
+}
+
+export function drawDays(host: HTMLElement, days: readonly [string, number][]) {
+  const largest = Math.max(1, ...days.map(([, count]) => count));
+  const busiest = days.find(([, count]) => count === largest);
+  host.classList.toggle("is-long", days.length > 100);
+  host.setAttribute("role", "img");
+  host.setAttribute("aria-label", "Hotspots in tree cover each day since 1 November." +
+    (busiest ? ` Highest: ${formatCount(largest)} on ${dateLabel(busiest[0])}.` : ""));
+  host.replaceChildren(...days.map(([day, count]) => {
+    const bar = element("i");
+    bar.style.blockSize = `${100 * count / largest}%`;
+    bar.title = `${dateLabel(day)}: ${formatCount(count)}`;
+    return bar;
+  }));
+  return (time: Time) => {
+    const first = days.length - time.days;
+    [...host.children].forEach((bar, i) => bar.classList.toggle("on", i >= first));
+  };
+}
+
+export type SeasonCounts = { national: NationalSeason; bins: SeasonBins };
+/** The newest season first. Months outside the archive have no bar. */
+export function drawMonths(host: HTMLElement, seasons: readonly SeasonCounts[], areas: Areas, land: "tree" | "other" = "tree") {
+  const tree = areas.column("map_detections");
+  const all = areas.column("all_land_detections");
+  const shown = seasons.slice(0, 3).map(({ national, bins }) => ({
+    national,
+    label: national.start_year === areas.index.current_season ? "This season" : seasonLabel(national.start_year),
+    counts: bins.monthly.map(([, values]) => values && (land === "tree" ? values[tree] : values[all] - values[tree])),
+  }));
+  const { top, label } = peakLabel(Math.max(0, ...shown.flatMap(season => season.counts.map(count => count ?? 0))));
+  const chart = element("div", "", "months");
+  chart.setAttribute("role", "img");
+  const subject = land === "tree" ? "Hotspots in tree cover" : "Hotspots on other land";
+  chart.setAttribute("aria-label", `${subject} by month. The table below has the numbers.`);
+  chart.append(element("b", label), ...months.map((month, i) => {
+    const bars = element("span");
+    shown.forEach(({ counts, label: season }, age) => {
+      const count = counts[i];
+      if (count === null) return;
+      const bar = element("i", "", `season-${age}`);
+      bar.style.blockSize = `${100 * count / top}%`;
+      bar.title = `${month}, ${season}: ${formatCount(count)}`;
+      bars.prepend(bar);
+    });
+    const column = element("div");
+    column.append(bars, element("em", month));
+    return column;
+  }));
+  const marks = element("div", "", "marks");
+  shown.forEach(({ label: season }, age) => {
+    const mark = element("span");
+    mark.append(element("i", "", `season-${age}`), season);
+    marks.prepend(mark);
+  });
+  const numbers = element("details");
+  const inProgress = shown[0]?.national.coverage.in_progress_day;
+  numbers.append(element("summary", "See the numbers", "more"), table(`${subject} by month`,
+    ["Month", ...shown.map(season => season.label)],
+    months.map((month, i) => [month, ...shown.map(({ counts, national }) => {
+      const count = counts[i];
+      if (count === null) return unavailable;
+      const partial = Boolean(national.start_year === areas.index.current_season && inProgress?.startsWith(national.monthly[i][0]));
+      return formatCount(count) + (partial ? " so far" : "");
+    })]), shown.map((_, i) => i + 1), { visuallyHideCaption: true }));
+  host.replaceChildren(chart, marks, numbers);
+}

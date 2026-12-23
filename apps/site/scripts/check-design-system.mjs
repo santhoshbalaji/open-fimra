@@ -28,7 +28,7 @@ for (const [path, source] of files) {
     if (!covered) fail(match.index, `Undefined custom property ${name}`);
     if (path !== "tokens.css" && name.startsWith("--primitive-")) fail(match.index, `Use a semantic role in place of ${name}`);
   }
-  if (path !== "tokens.css" && !palettes.has(path)) {
+  if (!["tokens.css", "look/tokens.css"].includes(path) && !palettes.has(path)) {
     for (const match of source.matchAll(/(?<![\w-])#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b|\b(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\(\s*(?=[\d.])/gi)) {
       fail(match.index, `Raw colour ${match[0]}`);
     }
