@@ -231,8 +231,8 @@ remove the bands from subsequent snapshots.
 
 Serve only the assets from `public/` for a pinned build. The five GeoJSON
 files provide land, coastline, rivers, lakes, and physical labels. The label
-points include named landforms and water bodies. Build the site without
-political lines or layers. Add `hillshade.png` as a MapLibre image source using
+points include named landforms and water bodies. The files hold no political
+lines. The section on boundary pictures below covers those. Add `hillshade.png` as a MapLibre image source using
 `coordinates` from `hillshade.json` in upper-left, upper-right, lower-right,
 lower-left order. The hillshade is on a 2 km Web Mercator grid. Output sizes
 are recorded per file in the manifest.
@@ -248,6 +248,38 @@ extents, geometry types and property allowlists, and raster value ranges.
 The public vectors are compiled exclusively from the listed Natural Earth
 physical sources. The separate administrative loader has no path to the
 public output directory.
+
+## Boundary pictures for the Fire Map
+
+`boundaries.py` draws the loaded Survey of India states and districts as WebP
+picture tiles, and `canopy.py` adds ESA WorldCover tree cover inside India. The
+archives hold pixels, never shapes. Run both on a private host outside Git.
+Export the units from the public database as its owner.
+
+```sh
+out="$HOME/fimra-data/reference/boundaries"
+mkdir -p "$out/work"
+public exec -T public-db psql -U fimra_public -d fimra_public -c "COPY (
+  SELECT level, lgd_code, name, coalesce(state_lgd_code, lgd_code), source_version, encode(ST_AsBinary(geom), 'hex')
+  FROM ref_admin.units) TO STDOUT WITH (FORMAT csv, HEADER)" > "$out/work/units.csv"
+```
+
+`--land` takes the world land polygons without borders. Use the land features of
+the site's `physical.json`. The tools run in the terrain image.
+
+```sh
+make terrain-image
+run() { docker run --rm --network none -v "$PWD/tools/reference-data:/tool:ro" -v "$out:/out" \
+  -v "$HOME/fimra-data/reference/india-v1/analysis:/raster:ro" --entrypoint python open-fimra-terrain-tools "$@"; }
+run /tool/boundaries.py --units /out/work/units.csv --land /out/work/land.geojson --output /out --version india-map-v1
+run /tool/canopy.py --raster /raster/tree-cover.tif --boundaries /out/india-map-v1
+run /tool/boundaries_publish.py /out/india-map-v1 <mounted publish root>
+```
+
+The last command copies the archives to `v/basemap-<version>/` and switches
+`basemap/india/latest.json`. Published archives never change, so a new build needs a
+new version. Credit "Boundaries: Survey of India" wherever the pictures show. Delete
+the exported units afterwards. `make boundaries-test` checks the tools on made-up places.
 
 ## Private administrative reference for the public stack
 
@@ -270,8 +302,8 @@ server database. Development uses synthetic inputs.
    require Survey of India attribution, compliance with the geospatial
    guidelines (2021) and National Geospatial Policy (2022), and restrict sharing with foreign
    individuals and entities except as permitted by law. Use the geometry
-   solely for server-side point assignment. Keep it out of snapshots, browser
-   assets, and development and shared databases.
+   for server-side point assignment and the boundary pictures below. Keep the
+   shapes out of snapshots, browser assets, and development and shared databases.
 2. At [LGD → Download Directory](https://lgdirectory.gov.in/downloadDirectory.do),
    select **Download Directory (one entity at a time)**. Generate **All States of
    India** and **All Districts of India** as XLS reports, completing the CAPTCHA

@@ -246,6 +246,50 @@ class PublicationUnitTests(unittest.TestCase):
             with gdal.OpenEx(str(path / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
                 self.assertEqual(flat.GetLayer().GetFeatureCount(), 0)
 
+    def test_fire_groups_join_footprints_and_keep_coarse_pixels_as_points(self):
+        from publication_fire_groups import fire_groups
+
+        def point(identity, lon, hours, **fields):
+            return {"hotspot_id": str(identity), "observed_at": NOW - timedelta(hours=hours), "longitude": lon,
+                    "latitude": 22.0, "product": "VIIRS_NOAA20_NRT", "satellite": "N20", "instrument": "VIIRS",
+                    "scan_m": 400, "track_m": 400, "frp_mw": 5, "tree_cover_share": 80, "state": "Demo State",
+                    "state_lgd_code": "999", "district": "Demo District", "district_lgd_code": "9991", **fields}
+
+        coarse = {"product": "SLSTR_S3A_FRP", "satellite": "S3A", "instrument": "SLSTR", "scan_m": 1000, "track_m": 1000}
+        points = [
+            # Two footprints touch. The older one is outside the last day.
+            point(1, 78.0, 50), point(2, 78.0039, 5, frp_mw=9.44),
+            # A coarse pixel nearby joins them. The next one stands alone.
+            point(3, 78.006, 6, **coarse), point(4, 79.0, 30, **coarse),
+            # Twelve passes over one place read as steady heat.
+            *(point(10 + n, 80.0, 12 * n + 1) for n in range(12)),
+            # A tracked steady site keeps that label with a single hotspot.
+            point(40, 81.0, 40), point(41, 78.0, 24 * 8),
+        ]
+        db = Mock()
+        db.execute.return_value = []
+        event = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE"
+        with patch("publication_fire_groups.parquet_rows", return_value=points):
+            result = fire_groups(db, [Path("day")], NOW, {NOW.date(): [40]}, {"2": event})
+        groups = {group["id"]: group for group in result["groups"]}
+        self.assertEqual(set(groups), {"1", "4", "10", "40"})
+        joined = groups["1"]
+        self.assertEqual((joined["members"], joined["hotspots"], joined["passes"], joined["event"]),
+                         (["1", "2", "3"], 3, 3, event))
+        self.assertEqual((joined["frp_mw_max"], joined["day"]["hotspots"]), (9.4, 2))
+        self.assertAlmostEqual(joined["area_km2"], .32, 1)
+        # One outline for the week, and a smaller one for the last day.
+        self.assertEqual(len(joined["outline"]), 1)
+        self.assertGreater(min(x for x, _ in joined["day"]["outline"][0][0]), min(x for x, _ in joined["outline"][0][0]))
+        self.assertNotIn("steady", joined)
+        self.assertNotIn("outline", groups["4"])
+        self.assertNotIn("day", groups["4"])
+        self.assertTrue(groups["10"]["steady"])
+        self.assertTrue(groups["40"]["steady"])
+        self.assertEqual(result["groups"][0]["id"], "10")
+        with patch("publication_fire_groups.parquet_rows", return_value=[]):
+            self.assertEqual(fire_groups(db, [Path("day")], NOW)["groups"], [])
+
     def test_map_formats_carry_optional_point_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -447,7 +491,7 @@ class PublicationIntegration(unittest.TestCase):
                     self.assertNotEqual(asset(v1, f"{period}/{name}"), asset(v2, f"{period}/{name}"))
                     self.assertEqual(asset(v2, f"{period}/{name}"), asset(idle, f"{period}/{name}"))
                 readme = asset(v2, f"{period}/README.txt").read_text()
-                self.assertIn("No Survey of India geometry is published", readme)
+                self.assertIn("No boundary shapes are published", readme)
                 self.assertIn("reported under their former district", readme)
 
             # A late insert on a previously assigned day only fills its new key.

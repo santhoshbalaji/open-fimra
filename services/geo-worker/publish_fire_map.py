@@ -32,6 +32,7 @@ from publication_event_inputs import oldest_writer
 from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
+from publication_fire_groups import FIRE_GROUPS, SCHEMA as FIRE_GROUPS_SCHEMA, fire_groups
 from publication_ground_reports import ground_reports
 from publication_map_links import HOTSPOT_EVENTS, hotspot_events
 from publication_formats import (
@@ -424,6 +425,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "daily_start": day_start.isoformat(),
             "map_as_of": utc_text(data_cutoff),
             "map_point_fields": MAP_POINT_FIELDS,
+            "fire_groups": FIRE_GROUPS_SCHEMA,
             "as_of": utc_text(cutoff),
             "area_inputs": digest([AREA_SCHEMA, area_inputs, places]),
             "recurrence_inputs": digest(recurrence_identity),
@@ -514,9 +516,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         output.files["rights.json"]["path"], state_data.get("event_catalogue"), cutoff, event_scope,
                     )
                 output.move(changes["file"], scratch / changes["file"])
+                linked_events = hotspot_events(
+                    db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
+                output.put(FIRE_GROUPS, None, fire_groups(db, map_days, data_cutoff, stationary, linked_events))
                 if publish_events:
-                    output.put(HOTSPOT_EVENTS, None, hotspot_events(
-                        db, root, state_data["event_catalogue"], map_days, data_cutoff))
+                    output.put(HOTSPOT_EVENTS, None, linked_events)
                     if retain_map and AGENCY_POINTS in previous_files:
                         output.reuse(AGENCY_POINTS)
                     else:
@@ -570,7 +574,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 "changes": "changes.ndjson.gz", "points_24h": MAP_FILES[0], "points_7d": MAP_FILES[1],
                 "areas": "areas/index.json",
                 "state_directory": STATE_DIRECTORY, "downloads": "downloads.json",
-                "recurrence": RECURRENCE_INDEX,
+                "recurrence": RECURRENCE_INDEX, "fire_groups": FIRE_GROUPS,
             }.items()},
             "h3": {str(n): files[f"h3-r{n}.json"]["path"] for n in range(3, 7)},
             "daily_points": {day: files[f"daily/{day}/points.csv"]["path"]
