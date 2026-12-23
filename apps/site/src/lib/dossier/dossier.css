@@ -206,9 +206,6 @@
   gap: var(--space-16);
 }
 .dossier-imagery-dates section { min-inline-size: 0; }
-.dossier-optical > div > * + *, .dossier-estimate > * + * { margin-block-start: var(--space-8); }
-.dossier-optical figure img { background: var(--site-selected); max-inline-size: 100%; block-size: auto; }
-.dossier-static-outline { display: block; inline-size: 100%; background: var(--site-subtle); }
 .dossier-imagery-list { display: grid; gap: var(--space-8); padding: 0; list-style: none; }
 .dossier-imagery-list button { text-align: start; }
 .dossier-imagery figure { margin-block: var(--space-8); }

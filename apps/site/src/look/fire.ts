@@ -2,7 +2,6 @@ import { firmsAcknowledgement, terrainCredit, terrainLicence, terrainNotice, wc 
 import { dossierCopy as c } from "../lib/dossier/copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Outline, type Weather } from "../lib/dossier/data";
 import { imageryContent } from "../lib/dossier/imagery";
-import { opticalImagery } from "../lib/dossier/optical";
 import { extent, fireMapHref, locator, outlineArea } from "../lib/dossier/outline";
 import { missedPasses, passRows, type PassRow } from "../lib/dossier/passes";
 import { creditNote, firePlaces, history, isHeat, meteosat, percent, progression, range, settingEvidence,
@@ -16,6 +15,7 @@ import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
 import { copyText } from "./copy";
+import { showPictures } from "./pictures";
 import { mapsAppHref, middleOf, positionText } from "./position";
 import { bindBackground } from "./map/background";
 import { openPicture, scaleBar } from "./map/picture";
@@ -186,14 +186,11 @@ function record(event: EventSummary, objectUrl: string) {
   const setting = settingEvidence(event);
   if (setting) rows.push(foldSection(setting));
   if (detail?.progression?.steps?.length) rows.push(foldSection(progression(event)));
-  const large = event.tier === "large";
-  if (large && detail?.meteosat) {
+  if (event.tier === "large" && detail?.meteosat) {
     rows.push(foldSection(meteosat(detail.meteosat, detail.credits.find(item => item.id === "lsasaf"))));
   }
-  const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && large && detail?.optical_imagery
-    ? opticalImagery(detail.optical_imagery, objectUrl) : null;
-  const imagery = imageryContent(detail?.imagery, crops);
-  if (imagery) rows.push(fold("Satellite pictures", imagery));
+  const imagery = imageryContent(detail?.imagery);
+  if (imagery) rows.push(fold("Daily pictures from NASA", imagery));
 
   const files = element("p", "", "links");
   files.append(link("Event record (JSON)", objectUrl + "summary.json"));
@@ -221,7 +218,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   const title = (isHeat(event) ? "Steady heat" : "Possible fire") + (event.district_name ? ` in ${event.district_name}` : "");
   part("title").textContent = title;
   document.title = `${title} | Open FIMRA`;
-  const size = { sighting: "Seen once", tracked: "Tracked fire", large: "Large fire", persistent_stationary_heat: "Same place, many passes" };
+  const size = { sighting: "Seen once", tracked: "Tracked fire", large: "Large fire", persistent_stationary_heat: "Heat at the same place" };
   const place = part("place");
   place.replaceChildren();
   if (state) place.append(inline(displayPlace(state.name), state.href), " · ");
@@ -294,6 +291,9 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
       part("record").prepend(row);
     }
   });
+  if (import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1") {
+    void showPictures(part("pictures"), event, objectUrl).catch(() => { /* The page works without pictures. */ });
+  }
   part("observations").hidden = false;
 }
 

@@ -2076,66 +2076,65 @@ successful cycle publishes a new event epoch and checkpoint. Check that the
 snapshot has `agency_observations` and the latest event checkpoint has
 `agency_events`.
 
-### Sentinel-2 and Landsat dossier crops
+### Satellite pictures of large fires
 
 Set `FIMRA_FIRE_IMAGERY_CROPS=1` alongside `FIMRA_PUBLISH_EVENTS=1` in the
-public data host's private Compose environment and rebuild and recreate
+public data host's private Compose environment, then rebuild and recreate
 `public-publisher`. The existing publication mount and data origin serve the
-files. There is no database migration or grant change. Enable the
-`FIRE_IMAGERY_CROPS` repository variable for a Pages build with
-`FIRE_DOSSIER=1` after wording approval. A local site build uses
-`PUBLIC_FIRE_IMAGERY_CROPS=1`. Both imagery flags default off.
+files. There is no database migration or grant change. Set the
+`FIRE_IMAGERY_CROPS` repository variable to `1` for a Pages build with
+`FIRE_DOSSIER=1`. A local site build uses `PUBLIC_FIRE_IMAGERY_CROPS=1`. Both
+flags default to off.
 
-The publisher checks current, D2-eligible large fires. Each crop uses the
-public outline's bounding box with 300 m of padding. An extent over 25 km on
-either side is skipped. The search uses one to 45 days before first detection
-or after last detection, in UTC. It checks recent events first and rotates
-through a bounded catalogue result. A candidate must have at least 70% clear
-crop pixels. Selection favours a same-sensor pair with usable overlap. An
-accepted crop remains until a candidate has a greater clear
-fraction, the dates no longer qualify, or a bounding edge moves more than 90 m.
-The cycle attempts up to two events. Set
-`FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE` to change that limit.
+The publisher looks for Sentinel-2 pictures of each current large fire:
+
+| Period | Scenes it considers | First choice |
+|---|---|---|
+| Before | From 45 days to 12 hours before the first detection | The latest |
+| During | From the first detection to 3 hours after the last one | The latest |
+| After | From 3 hours to 45 days after the last detection | The earliest |
+
+It reads up to four scenes for a period in one turn and stops at a clear one.
+The score is the clear share of the picture from the scene classes, lowered for
+haze. Haze is measured from the darkest blue pixels, because the scene classes
+often miss it. A score of at least 0.7 is needed before and after a fire, and 0.4
+during a fire, when smoke is part of the picture. Later turns read the next
+scenes. A picture is replaced when a clearer scene is found, or during a fire
+when a newer one is.
+
+New scenes usually appear in the catalogue within a day. The publisher checks a
+fire again after 6 hours for its first 10 days, then every 2 days until day 50.
+It searches recent fires first. One cycle starts up to two fires and spends at
+most 55 seconds on them. Set `FIMRA_FIRE_IMAGERY_CROPS_PER_CYCLE` to change the
+number. Places that are listed as steady heat get no pictures.
+
+Every picture of a fire uses the same frame, 640 by 448 pixels and at least 5 km
+wide. A fire that needs more than 25 km gets no picture. The frame stays while
+the fire and a margin still fit, so older pictures remain comparable. Each scene
+gives two pictures with a fixed stretch:
+
+- **Natural colour** uses the red, green and blue bands.
+- **Heat and burnt land** uses B12, B8A and B4. Strong heat is bright orange.
+  Burnt land and bare soil can both look dark red or brown.
+
+The pictures cannot prove what burned, and the site says so beside them.
 
 [Earth Search Collection 1](https://registry.opendata.aws/sentinel-2-l2a-cogs/)
-serves Sentinel-2 COGs anonymously without requester pays. The
+serves the scenes without an account. The
 [Copernicus Sentinel licence](https://ewds.climate.copernicus.eu/licences/ec-sentinel)
-permits modification and redistribution with acquisition-year credit.
-[Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/docs/)
-provides free, throttled access to USGS Landsat 8 and 9 COGs via
-[short-lived read tokens](https://planetarycomputer.microsoft.com/docs/concepts/sas/).
-The [USGS citation policy](https://www.usgs.gov/centers/eros/data-citation)
-describes its public-domain imagery and requests credit.
-
-The worker uses windowed COG reads, source reflectance scales and offsets,
-and a common grid. Sentinel-2 SCL and Landsat QA_PIXEL exclude cloud and
-shadow with a one-cell buffer. Landsat radiometric saturation and high aerosol
-flags exclude additional pixels. See the [Sentinel-2 classification guide](https://sentiwiki.copernicus.eu/web/s2-processing)
-and [Landsat reflectance quality guide](https://www.usgs.gov/landsat-missions/landsat-8-9-surface-reflectance-quality-assessment).
-Fine aerosols scatter more blue light than red.
-The visible-band screen therefore masks bright, blue-biased haze. Surface
-colour can trigger the heuristic and dark smoke can pass it. Masked pixels
-are transparent in the WebP. Images use a fixed stretch and WebP quality 75.
-The evidence JSON records each STAC ID, product baseline, acquisition and
-retrieval times, grid, checksums and processing settings version.
-
-The GeoJSON uses before NBR minus after NBR, with B8A/B12 on Sentinel-2 or
-B5/B7 on Landsat. This follows the [USGS burn mapping method](https://burnseverity.cr.usgs.gov/baer/background-products-applications).
-The estimate requires the same sensor family and at least 70% paired clear
-land pixels. It shows contiguous changes at dNBR 0.15 or above, removes
-patches under nine grid cells and simplifies the outline. The estimate has
-no local validation. Dry-season leaf fall can produce similar changes.
+permits changes and redistribution with credit for the year of acquisition. The
+worker reads only the byte ranges that a frame needs. The evidence JSON records
+the scene ID, product baseline, times of acquisition and reading, score, frame
+and settings version. File names are SHA-256 checksums.
 
 `FIMRA_FIRE_IMAGERY_CROPS_BUDGET_BYTES` defaults to 2 GiB of unique retained
-assets. `FIMRA_FIRE_IMAGERY_CROPS_EVENT_BYTES` defaults to 128 KiB per event
-bundle, including the evidence JSON and outline. The publisher writes up to two
-512 px crops. It stores each checksum once and links it into immutable event
-releases on the same filesystem. Snapshot and feed retention preserve the
-links for older published revisions. Cleanup removes an asset when its last
-published link has expired. If a budget is lowered below retained usage, new
-writes pause until space is available. Band windows exist in memory during processing. Publisher logs and
-`$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and
-the count of D2-eligible large fires by first-seen year.
+assets. `FIMRA_FIRE_IMAGERY_CROPS_EVENT_BYTES` defaults to 512 KiB per event.
+Most fires use 60 to 210 KiB. The publisher stores each file once and links it
+into immutable event releases on the same filesystem. Cleanup removes a file when
+its last published link has expired. If a budget is lowered below the retained
+usage, new writes pause until space is available. Publisher logs and
+`$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and the
+number of large fires by first-seen year.
 
 ## Fire weather outlook
 
