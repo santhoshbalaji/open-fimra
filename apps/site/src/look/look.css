@@ -113,6 +113,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .folds > details > div > * + * { margin-block-start: 12px; }
 .folds details details > summary { min-block-size: 44px; align-content: center; color: var(--site-accent); cursor: pointer; }
 .links { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.links button { min-inline-size: 44px; min-block-size: 44px; text-decoration: underline; }
 .links a, .folds :is(p, li, span) > a:not([data-prose-link]) { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
 .folds .data-table { border: 0; border-radius: 0; }
 .folds .data-table thead { background: none; }

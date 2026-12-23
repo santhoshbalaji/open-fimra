@@ -15,6 +15,8 @@ import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
+import { copyText } from "./copy";
+import { mapsAppHref, middleOf, positionText } from "./position";
 import { bindBackground } from "./map/background";
 import { openPicture, scaleBar } from "./map/picture";
 import { roomAround } from "./map/view";
@@ -41,6 +43,23 @@ function fillFacts(list: HTMLElement, rows: [string, string | HTMLElement][]) {
 }
 
 const polygons = (shape: Outline) => shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+
+/** Give the position of a fire, and ways to take it to another app or person. */
+function showPosition(part: HTMLElement, position: readonly [number, number], title: string, event: EventSummary) {
+  const status = part.querySelector<HTMLElement>("[data-copied]")!;
+  const text = positionText(position);
+  const address = new URL(firePageHref(event.id), location.href).href;
+  const message = `${title}${event.state_name ? ", " + displayPlace(event.state_name) : ""}. Last seen by satellite ${timeLabel(event.last_seen)}. `
+    + `Not confirmed. Position ${text}.`;
+  part.querySelector<HTMLAnchorElement>("[data-maps-app]")!.href = mapsAppHref(position, navigator.userAgent);
+  part.querySelector<HTMLButtonElement>("[data-copy-position]")!.onclick = () => void copyText(text, status, "Position copied.");
+  part.querySelector<HTMLButtonElement>("[data-share]")!.onclick = () => {
+    if (!navigator.share) return void copyText(`${message} ${address}`, status, "Details and link copied.");
+    // Closing the share sheet also rejects, and needs no message.
+    navigator.share({ title, text: message, url: address }).catch(() => {});
+  };
+  part.hidden = false;
+}
 
 /** Draw every outline at first, and one pass when it is chosen. */
 function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combined?: Outline | null) {
@@ -227,6 +246,12 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     if (outline) {
       const area = outlineArea(outline);
       rows.push(["Area of the satellite pixels", area > 0 && area < .1 ? "Under 0.1 sq km" : units(area, "sq km")]);
+    }
+    const shape = passes.find(pass => pass.outline)?.outline ?? outline;
+    const position = shape && middleOf(polygons(shape));
+    if (position) {
+      rows.push(["Position", element("code", positionText(position))]);
+      showPosition(part("position"), position, title, event);
     }
     rows.push(["Fire ID", element("code", event.id)]);
     fillFacts(part("facts"), rows);

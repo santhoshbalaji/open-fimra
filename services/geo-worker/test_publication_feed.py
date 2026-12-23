@@ -299,8 +299,11 @@ class FeedPublicationTests(unittest.TestCase):
             for event_id, entry in entry_ids(atom()).items():
                 for element in ("id", "title", "updated", "summary", "link"):
                     self.assertIsNotNone(entry.find(f"{{{ATOM}}}{element}"))
-                link = entry.find(f"{{{ATOM}}}link")
+                page, link = entry.findall(f"{{{ATOM}}}link")
+                self.assertEqual((page.get("rel"), page.get("type")), ("alternate", "text/html"))
+                self.assertEqual(page.get("href"), entry.findtext(f"{{{ATOM}}}id"))
                 href = link.get("href")
+                self.assertEqual(link.get("rel"), "related")
                 self.assertEqual(link.get("type"), "application/json")
                 self.assertEqual(href, "https://data.fimra.cloud/published/" + applied[event_id]["detail"])
                 self.assertIn("dossier", read_json(root / applied[event_id]["detail"]))

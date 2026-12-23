@@ -20,6 +20,15 @@ import Picture from "./Picture.astro";
           <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
           <p class="note" data-notice hidden></p>
           <dl class="facts" data-facts></dl>
+          <div class="position" data-position hidden>
+            <p class="note">The position is the middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
+            <div class="links">
+              <button type="button" class="more" data-copy-position>Copy position</button>
+              <button type="button" class="more" data-share>Share</button>
+              <a class="more" data-maps-app rel="noreferrer">Open in a maps app</a>
+            </div>
+            <p class="note" role="status" data-copied></p>
+          </div>
           <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
           <a class="more" data-district hidden></a>
         </div>
@@ -68,6 +77,9 @@ import Picture from "./Picture.astro";
 </div>
 
 <style is:global>
+  .position .links { margin-block-start: 4px; }
+  .position [data-copied] { margin-block-start: 0; }
+  .position [data-copied]:empty { display: none; }
   .fire-picture { position: relative; }
   .fire-picture .scale { position: absolute; inset: auto 14px 12px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
   .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }

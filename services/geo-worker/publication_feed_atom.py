@@ -71,14 +71,16 @@ def atom_bytes(entries, cutoff):
     add(feed, "updated", utc_text(max((entry[-1] for entry in entries), default=cutoff)))
     add(ET.SubElement(feed, "author"), "name", "Open FIMRA")
     ET.SubElement(feed, "link", rel="self", href=DATA + PATH, type="application/atom+xml")
-    ET.SubElement(feed, "link", rel="alternate", href=SITE + "/map/")
+    ET.SubElement(feed, "link", rel="alternate", href=SITE + "/fires/", type="text/html")
     ET.SubElement(feed, "link", rel="related", href=RIGHTS_URL, title="Data sources and credits")
     for event_id, tier, district, state, path, recorded in entries:
         entry = ET.SubElement(feed, "entry")
-        add(entry, "id", SITE + "/fires/?id=" + event_id)
+        page = SITE + "/fires/?id=" + event_id
+        add(entry, "id", page)
         location = f" in {district} district" if district else f" in {state}" if state else ""
         add(entry, "title", f"New {tier} fire{location}")
         add(entry, "updated", utc_text(recorded))
         add(entry, "summary", "Based on satellite observations. " + NOTICE)
-        ET.SubElement(entry, "link", rel="alternate", href=DATA + path, type="application/json")
+        ET.SubElement(entry, "link", rel="alternate", href=page, type="text/html")
+        ET.SubElement(entry, "link", rel="related", href=DATA + path, type="application/json", title="Event record")
     return ET.tostring(feed, encoding="utf-8", xml_declaration=True) + b"\n"
