@@ -272,13 +272,15 @@ class PublicationUnitTests(unittest.TestCase):
         db.execute.return_value = []
         event = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE"
         with patch("publication_fire_groups.parquet_rows", return_value=points):
-            result = fire_groups(db, [Path("day")], NOW, {NOW.date(): [40]}, {"2": event})
+            result = fire_groups(db, [Path("day")], NOW, {NOW.date(): [40]}, {"2": event}, large={event})
         groups = {group["id"]: group for group in result["groups"]}
         self.assertEqual(set(groups), {"1", "4", "10", "40"})
         joined = groups["1"]
         self.assertEqual((joined["members"], joined["hotspots"], joined["passes"], joined["event"]),
                          (["1", "2", "3"], 3, 3, event))
         self.assertEqual((joined["frp_mw_max"], joined["day"]["hotspots"]), (9.4, 2))
+        self.assertEqual((joined["satellites"], joined["large"]), (["NOAA-20", "Sentinel-3A"], True))
+        self.assertNotIn("large", groups["4"])
         self.assertAlmostEqual(joined["area_km2"], .32, 1)
         # One outline for the week, and a smaller one for the last day.
         self.assertEqual(len(joined["outline"]), 1)
