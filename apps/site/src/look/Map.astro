@@ -148,7 +148,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .panel h1 { font-size: 1.875rem; }
   .panel h1:focus { outline: 0; }
   .panel h2 { margin-block-start: 32px; font-size: 1.125rem; letter-spacing: 0; }
-  .panel .big { margin-block-start: 16px; font-size: min(5.75rem, calc(27rem / var(--characters, 3))); }
+  .panel .big { margin-block-start: 16px; }
   .panel .big.ago { font-size: 2.75rem; }
   .panel .places { columns: 1; }
   .panel .places :global(small) { margin-inline-start: auto; }
@@ -204,6 +204,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   .hover :global(b), .hover :global(span) { display: block; white-space: nowrap; }
   .hover :global(b) { font-weight: 600; }
   .hover :global(span) { color: var(--site-secondary); }
+  @media (width >= 960px) {
+    .panel .big:not(.ago) { font-size: min(5.75rem, calc(27rem / var(--characters, 3))); }
+  }
   @media (width < 960px) {
     .map { display: block; block-size: auto; min-block-size: 0; }
     .stage { display: flex; flex-direction: column; --map: max(52svh, 320px); }
