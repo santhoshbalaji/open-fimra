@@ -1,7 +1,9 @@
--- Keep the latest revision in each batch. A checkpoint may overwrite a
--- revision after a ledger restore. Only full checkpoints clear absent IDs.
+-- Keep the latest record for each event in the batch. The ledger refreshes a
+-- coverage revision in place, so the same revision can arrive again with a
+-- higher sequence. Batches apply in sequence order. A checkpoint may
+-- overwrite a revision after a ledger restore. Only full checkpoints clear absent IDs.
 WITH newest AS (
-    SELECT DISTINCT ON (id) * FROM public_event_updates ORDER BY id, revision DESC
+    SELECT DISTINCT ON (id) * FROM public_event_updates ORDER BY id, revision DESC, sequence DESC
 ), applied AS (
     INSERT INTO agency_public_events (id,revision,updated_at,status,detail_url,observed_during,location)
     SELECT id,revision,updated_at,status,detail_url,
@@ -11,7 +13,7 @@ WITH newest AS (
     ON CONFLICT (id) DO UPDATE SET revision=excluded.revision, updated_at=excluded.updated_at,
         status=excluded.status, detail_url=excluded.detail_url, observed_during=excluded.observed_during,
         location=excluded.location
-    WHERE $1::boolean OR agency_public_events.revision < excluded.revision
+    WHERE $1::boolean OR agency_public_events.revision <= excluded.revision
     RETURNING id, revision
 ), reset_missing AS (
     UPDATE agency_public_events e SET status=NULL, detail_url=NULL, observed_during=NULL, location=NULL
@@ -26,4 +28,4 @@ WITH newest AS (
        OR ($2 AND NOT EXISTS (SELECT FROM newest n WHERE n.id=s.event_id))
 )
 UPDATE public_event_updates u SET applied=true
-FROM applied a WHERE (u.id,u.revision) = (a.id,a.revision);
+FROM applied a JOIN newest n USING (id) WHERE (u.id,u.revision,u.sequence) = (n.id,n.revision,n.sequence);

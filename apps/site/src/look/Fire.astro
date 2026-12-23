@@ -73,6 +73,7 @@ import Picture from "./Picture.astro";
         <ul class="places is-single" data-rows></ul>
         <button type="button" class="more" data-more hidden></button>
         <p class="note" data-missed hidden></p>
+        <div class="folds" data-not-seen hidden></div>
       </section>
       <section class="pair">
         <div>
@@ -103,6 +104,8 @@ import Picture from "./Picture.astro";
   .position .links { margin-block-start: 4px; }
   .position [data-copied] { margin-block-start: 0; }
   .position [data-copied]:empty { display: none; }
+  .not-seen { margin-block-start: 8px; }
+  .not-seen dd > span { display: flex; flex-wrap: wrap; gap: 4px 20px; }
   .fire-picture { position: relative; }
   .fire-picture .scale { position: absolute; inset: auto 14px 12px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
   .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }

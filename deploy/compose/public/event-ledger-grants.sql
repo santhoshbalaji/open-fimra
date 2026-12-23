@@ -15,5 +15,8 @@ GRANT SELECT, INSERT ON fire_events, fire_event_footprints, fire_event_revisions
     fire_event_backfill_days TO fimra_public_events;
 GRANT UPDATE (group_key, current_revision, merged_into, next_status_at, membership_key)
     ON fire_events TO fimra_public_events;
+-- The worker refreshes a coverage revision in place as later passes go over.
+GRANT UPDATE (sequence, recorded_at, summary, changed_fields, input_watermark)
+    ON fire_event_revisions TO fimra_public_events;
 GRANT SELECT, INSERT, DELETE ON fire_event_dirty_groups, fire_event_clusters, fire_event_members TO fimra_public_events;
 GRANT UPDATE (ready_at, generation) ON fire_event_dirty_groups TO fimra_public_events;

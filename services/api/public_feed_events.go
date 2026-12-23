@@ -177,14 +177,14 @@ func (f *publicFeed) eventBatches(ctx context.Context, pointer publicEventPointe
 func (f *publicFeed) applyEvents(ctx context.Context, db ingestDB, file, epoch string, through, after int64, batch *publicEventBatch, dossier *url.URL, clearMissing bool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TEMP TABLE public_event_updates (
-			id text, revision int, updated_at timestamptz, status text, detail_url text,
+			id text, revision int, sequence bigint, updated_at timestamptz, status text, detail_url text,
 			first_seen timestamptz, last_seen timestamptz, lon float8, lat float8,
 			source_keys text[], successors text[], applied boolean DEFAULT false
 		) ON COMMIT DROP`)
 		if err != nil {
 			return err
 		}
-		columns := []string{"id", "revision", "updated_at", "status", "detail_url", "first_seen", "last_seen", "lon", "lat", "source_keys", "successors"}
+		columns := []string{"id", "revision", "sequence", "updated_at", "status", "detail_url", "first_seen", "last_seen", "lon", "lat", "source_keys", "successors"}
 		rows := make([][]any, 0, 512)
 		flush := func() error {
 			if len(rows) == 0 {
@@ -301,5 +301,5 @@ func (f *publicFeed) eventValues(row publicEventRecord, dossier *url.URL) ([]any
 			}
 		}
 	}
-	return []any{row.ID, row.Revision, row.Updated, status, detail, first, last, lon, lat, keys, successors}, nil
+	return []any{row.ID, row.Revision, row.Sequence, row.Updated, status, detail, first, last, lon, lat, keys, successors}, nil
 }

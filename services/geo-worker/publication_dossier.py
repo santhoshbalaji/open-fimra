@@ -17,6 +17,7 @@ MAX_FRP_ROWS = 48
 MAX_METEOSAT_ROWS = 48
 MAX_STEPS = 12
 MAX_HISTORY = 6
+MAX_NOT_SEEN = 64
 INSTRUMENTS = ("VIIRS", "MODIS", "SLSTR")
 REASONS = ("initial", "late_data", "merge", "split", "correction", "coverage")
 SUPPRESSIONS = (
@@ -128,6 +129,10 @@ def coverage(raw):
             result.pop("cloud")
             result["sky_counts"] = counts
             result["not_seen"] = " · ".join(sky_wording(n, state).text for state, n in counts.items() if n)
+    # Records from before the list was kept have only the count.
+    if isinstance(rows := raw.get("not_seen_passes"), list) and result.get("delivered_no_detection"):
+        passes = [[timestamp(when), label(satellite)] for when, satellite in rows[-MAX_NOT_SEEN:]]
+        result["not_seen_passes"] = [row for row in passes if None not in row]
     return result
 
 

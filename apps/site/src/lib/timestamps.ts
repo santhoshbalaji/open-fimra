@@ -11,6 +11,12 @@ export function timeLabel(date: string, zone: Zone = "IST") {
   return `${calendars[zone].format(instant)}, ${clocks[zone].format(instant)} ${zone}`;
 }
 
+/** The day and the clock time in India, for lists grouped by day. */
+export function dayAndTime(date: string) {
+  const instant = new Date(date);
+  return [calendars.IST.format(instant), clocks.IST.format(instant)] as const;
+}
+
 export function snapshotLabel(date: string) {
   const instant = new Date(date);
   const utc = calendars.IST.format(instant) === calendars.UTC.format(instant)

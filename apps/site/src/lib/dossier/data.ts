@@ -90,6 +90,8 @@ export interface Detail {
     sky_counts?: { clear: number; cloudy: number; unknown: number };
     delivered_no_detection?: number;
     missed_or_not_delivered?: number;
+    /** The time and satellite of each pass that sent data without this fire. */
+    not_seen_passes?: [string, string][];
   };
   progression?: { reason?: string; partial?: boolean; steps?: {
     from_at: string; to_at: string; sector: string; bearing_deg: Range; distance_km: Range; rate_km_per_day: Range;
