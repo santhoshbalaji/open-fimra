@@ -230,6 +230,13 @@ def coverage_metrics(passes, as_of):
     result = {"cloud": "unknown", "delivered_no_detection": wording.get("notSeen", {}).get("count", 0),
               "missed_or_not_delivered": wording.get("noData", {}).get("count", 0),
               "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
+    # The two fields a reader needs for each pass that delivered data without
+    # this event: the middle of the pass over the fire, and the satellite.
+    result["not_seen_passes"] = [
+        [(p.starts_at + (p.ends_at - p.starts_at) / 2).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ"), p.satellite]
+        for p in passes if p.confidence == "fresh" and p.due_at <= as_of
+        and p.status == "observed_with_no_fire_detected"
+    ]
     counts = sky_counts(passes, as_of)
     if counts.get("clear") or counts.get("cloudy"):
         result["sky_counts"] = {state: counts.get(state, 0) for state in ("clear", "cloudy", "unknown")}
@@ -263,7 +270,8 @@ def ordered_outlines(clusters, viirs):
     return sorted(outlines(clusters, viirs), key=lambda row: (row.observed_at, row.pass_key))
 
 
-def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosat=(), passes=None):
+def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosat=(), passes=None,
+                    previous=None):
     if passes is None:
         passes = ordered_outlines(clusters, viirs)
     rows = [(p.pass_key, p.observed_at, p.satellite, p.viirs_count, list(p.footprint_methods), geometry_hex(p.shape))
@@ -271,10 +279,19 @@ def derive_products(tier, clusters, viirs, coarse, coverage, has_gap, *, meteosa
     movement = progression(tier, passes, has_gap)
     frp = frp_metrics([*viirs, *coarse])
     pilot = meteosat_series(meteosat) if tier == "large" else None
+    products = product_digest(rows, movement, frp, coverage, pilot, meteosat), movement, frp, coverage, rows, pilot
+    if previous is None:
+        return products, False
+    # The saved digest covers every product. If swapping in the saved coverage
+    # reproduces it, then the passes since the last sighting are all that changed.
+    return products, product_digest(rows, movement, frp, previous["coverage"], pilot, meteosat) == previous["digest"]
+
+
+def product_digest(rows, movement, frp, coverage, pilot, meteosat):
     inputs = [rows, movement, frp, coverage]
     if pilot:
         inputs.extend((pilot, sorted({(row["observed_at"], row["source_key"]) for row in meteosat})))
-    return digest(inputs), movement, frp, coverage, rows, pilot
+    return digest(inputs)
 
 
 def save_products(db, batch):
@@ -292,3 +309,27 @@ def save_products(db, batch):
         for event_id, revision, (_, _, _, _, rows, _) in batch:
             for row in rows:
                 stream.write_row((event_id, revision, *row))
+
+
+def update_coverage(db, batch):
+    """Refresh the current coverage revision and its products in place.
+
+    The new ledger sequence tells the publisher and the change feed to read
+    the revision again. Lineage only points at superseded revisions and at
+    merge or split revisions, so it never holds the sequence replaced here.
+    """
+    ids, revisions, statuses, fields, watermarks, tokens, coverages = zip(*batch)
+    db.execute("""
+        UPDATE fire_event_revisions r
+        SET sequence = DEFAULT, recorded_at = transaction_timestamp(), changed_fields = u.fields::text[],
+            summary = jsonb_set(r.summary, '{status}', u.status), input_watermark = u.watermark
+        FROM unnest(%s::text[], %s::int[], %s::jsonb[], %s::text[], %s::jsonb[])
+            AS u(event_id, revision, status, fields, watermark)
+        WHERE (r.event_id, r.revision) = (u.event_id, u.revision) AND r.reason = 'coverage'
+    """, (list(ids), list(revisions), list(statuses), ["{" + ",".join(names) + "}" for names in fields],
+          list(watermarks)))
+    db.execute("""
+        UPDATE fire_event_products p SET input_digest = u.token, coverage = u.coverage
+        FROM unnest(%s::text[], %s::int[], %s::text[], %s::jsonb[]) AS u(event_id, revision, token, coverage)
+        WHERE (p.event_id, p.revision) = (u.event_id, u.revision)
+    """, (list(ids), list(revisions), list(tokens), list(coverages)))

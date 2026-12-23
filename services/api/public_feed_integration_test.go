@@ -302,12 +302,20 @@ func TestPublicFeedIntegration(t *testing.T) {
 	if link := readLinks(firstCase)[eventA]; link.Decision != "confirmed" || link.Status != "No data for the last pass" || link.UpdatedAt == "" {
 		t.Fatalf("revision lost link or status: %+v", link)
 	}
+	// The ledger refreshes a coverage revision in place under a new sequence.
+	again := event(eventA, 2, "8", "Not seen in 3 expected passes · cloud unknown", key, 80, 20)
+	refreshed := batch("refreshed", "7", "8", revised, again)
+	pointer("8", refreshed)
+	poll()
+	if link := readLinks(firstCase)[eventA]; link.Decision != "confirmed" || link.Status != "Not seen in 3 expected passes · cloud unknown" {
+		t.Fatalf("a refreshed revision kept the old status: %+v", link)
+	}
 	tombstone := func(id, sequence, kind, merge string, successors ...string) map[string]any {
 		return map[string]any{"schema_version": 1, "id": id, "revision": 3, "sequence": sequence,
 			"recorded_at": now, "tombstone": kind, "merged_into": merge, "successors": successors}
 	}
-	merged := batch("merge", "7", "8", revised, tombstone(eventA, "8", "merged", eventB))
-	pointer("8", merged)
+	merged := batch("merge", "8", "9", refreshed, tombstone(eventA, "9", "merged", eventB))
+	pointer("9", merged)
 	poll()
 	if links := readLinks(firstCase); len(links) != 1 || links[eventB].Decision != "rejected" {
 		t.Fatalf("newer decision on survivor should persist: %+v", links)
@@ -315,16 +323,16 @@ func TestPublicFeedIntegration(t *testing.T) {
 	if links := readLinks(otherCase); len(links) != 1 || links[eventB].Decision != "confirmed" {
 		t.Fatalf("merge lost the confirmed link: %+v", links)
 	}
-	published := batch("successors", "8", "10", merged,
-		event(eventC, 1, "9", "Seen in the last pass", keyOther, 80, 20),
-		tombstone(eventB, "10", "superseded", "", eventC, eventD))
-	pointer("10", published)
+	published := batch("successors", "9", "11", merged,
+		event(eventC, 1, "10", "Seen in the last pass", keyOther, 80, 20),
+		tombstone(eventB, "11", "superseded", "", eventC, eventD))
+	pointer("11", published)
 	poll()
 	if links := readLinks(otherCase); len(links) != 1 || links[eventC].Decision != "confirmed" {
 		t.Fatalf("supersession failed: %+v", links)
 	}
-	late := batch("late", "10", "11", published, event(eventD, 1, "11", "Seen in the last pass", key, 80, 20))
-	pointer("12", late)
+	late := batch("late", "11", "12", published, event(eventD, 1, "12", "Seen in the last pass", key, 80, 20))
+	pointer("13", late)
 	poll()
 	if links := readLinks(otherCase); len(links) != 2 || links[eventC].Decision != "confirmed" || links[eventD].Decision != "confirmed" {
 		t.Fatalf("late successor did not inherit confirmed link: %+v", links)
@@ -337,10 +345,10 @@ func TestPublicFeedIntegration(t *testing.T) {
 	// Recover after the feed floor advances. An event absent from a scoped
 	// checkpoint keeps the status and agency decision already imported.
 	const scopedCheckpoint = "v/scoped/events/changes/checkpoint.json"
-	jsonFile(scopedCheckpoint, map[string]any{"schema_version": 1, "epoch": "fixture", "cursor": "13",
+	jsonFile(scopedCheckpoint, map[string]any{"schema_version": 1, "epoch": "fixture", "cursor": "14",
 		"agency_events": "agency-events.ndjson.gz", "scope_limited": true})
-	linesFile("v/scoped/events/changes/agency-events.ndjson.gz", event(eventC, 2, "13", "No data for the last pass", keyOther, 80, 20))
-	jsonFile(eventPointer, map[string]any{"schema_version": 1, "epoch": "fixture", "floor": "13", "cursor": "13",
+	linesFile("v/scoped/events/changes/agency-events.ndjson.gz", event(eventC, 2, "14", "No data for the last pass", keyOther, 80, 20))
+	jsonFile(eventPointer, map[string]any{"schema_version": 1, "epoch": "fixture", "floor": "14", "cursor": "14",
 		"dossier": "https://fire-map.example.invalid/fires/", "checkpoints": []map[string]string{{"file": scopedCheckpoint}}})
 	poll()
 	if links := readLinks(otherCase); links[eventC].Status != "No data for the last pass" ||

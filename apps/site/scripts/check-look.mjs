@@ -428,6 +428,10 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.notEqual(await pixels(page), everyPass);
       await passes.first().press("Enter");
       assert.equal(await pixels(page), everyPass, "Choosing a pass again shows every pass");
+      const notSeen = page.locator("[data-not-seen]");
+      await notSeen.getByText("Passes that did not see it").press("Enter");
+      assert.deepEqual((await notSeen.locator("dl > div").allInnerTexts()).map(row => row.replace(/\s+/g, " ")),
+        ["15 Nov 2026 13:58 NOAA-21 13:09 NOAA-20 02:11 NOAA-21", "14 Nov 2026 13:28 NOAA-20"]);
       await page.locator("[data-weather]").getByText("north-east").waitFor();
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))

@@ -126,7 +126,9 @@ export async function buildDossiers(dir, addressed = false) {
           last_detected_at: meteosatRows.at(-1).observed_at, rows: meteosatRows, partial: true,
         } : undefined,
         coverage: tier === "large"
-          ? { sky_counts: { clear: 2, cloudy: 1, unknown: 1 }, delivered_no_detection: 4, missed_or_not_delivered: 1 }
+          ? { sky_counts: { clear: 2, cloudy: 1, unknown: 1 }, delivered_no_detection: 4, missed_or_not_delivered: 1,
+            not_seen_passes: [[14, "07:58", "NOAA-20"], [14, "20:41", "NOAA-21"], [15, "07:39", "NOAA-20"], [15, "08:28", "NOAA-21"]]
+              .map(([day, time, satellite]) => [date(day).slice(0, 11) + time + "Z", satellite]) }
           : { cloud: "unknown", delivered_no_detection: tier === "tracked" ? 3 : 0, missed_or_not_delivered: 1 },
         progression: tier === "large" ? { steps: [
           { from_at: date(7), to_at: date(8), sector: "E", bearing_deg: [64, 109],

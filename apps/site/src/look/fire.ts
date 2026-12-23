@@ -12,7 +12,7 @@ import { dossierPublication } from "../lib/fire-map/config";
 import { displayPlace, pageAreas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
-import { timeLabel } from "../lib/timestamps";
+import { dayAndTime, timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
 import { copyText } from "./copy";
 import { showPictures } from "./pictures";
@@ -150,6 +150,27 @@ function showPasses(section: HTMLElement, passes: PassRow[], show?: (pass?: Pass
   section.hidden = !rows.length;
 }
 
+/** List the passes since the last sighting that did not see the fire, newest first. */
+function showNotSeen(part: HTMLElement, passes: [string, string][] = []) {
+  const days = new Map<string, HTMLElement[]>();
+  for (const [date, satellite] of [...passes].sort((a, b) => Date.parse(b[0]) - Date.parse(a[0]))) {
+    const [day, time] = dayAndTime(date);
+    const pass = element("span");
+    pass.append(Object.assign(element("time", time), { dateTime: date }), ` ${satellite}`);
+    days.set(day, [...days.get(day) ?? [], pass]);
+  }
+  part.hidden = !days.size;
+  if (part.hidden) return;
+  const list = element("dl", "", "facts not-seen");
+  fillFacts(list, [...days].map(([day, seen]) => {
+    const value = element("span");
+    value.append(...seen);
+    return [day, value];
+  }));
+  part.replaceChildren(fold("Passes that did not see it",
+    element("p", "These satellites passed after the fire was last seen, and sent no hotspot here. Times are in IST."), list));
+}
+
 function landFacts(event: EventSummary) {
   const { land_cover_shares: cover, terrain } = event.dossier?.context ?? {};
   const rows: [string, string][] = Object.entries(c.landClasses).flatMap(([code, label]) =>
@@ -275,6 +296,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   const line = part("missed");
   line.textContent = missed.length ? missed.join(". ") + ". " + (event.dossier?.coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
   line.hidden = !missed.length;
+  showNotSeen(part("not-seen"), event.dossier?.coverage?.not_seen_passes);
 
   fillFacts(part("land"), landFacts(event));
   const weather = event.dossier?.weather;

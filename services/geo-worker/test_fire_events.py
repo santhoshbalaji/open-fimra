@@ -12,9 +12,10 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from shapely import box
 
-from fire_clusters import VERSION
+from fire_clusters import VERSION, geometry_hex
+from fire_event_products import ordered_outlines, product_digest
 from fire_event_state import event_status, identity_claims, sensor_metrics
-from fire_events import backfill, drain_batch, enqueue_day, enqueue_products_day
+from fire_events import backfill, drain_batch, enqueue_day, enqueue_products_day, load_evidence
 from fire_link_geometry import group_attributes
 from fire_links import parameters_for, process_coarse, save_groups
 from fire_pass_evidence import PassEvidence
@@ -392,13 +393,98 @@ class FireEventDatabaseTest(unittest.TestCase):
             self.assertEqual(self.drain(), 1)
         after = self.current(key)
         self.assertEqual(after["event_id"], before["event_id"])
-        self.assertEqual(after["revision"], before["revision"] + 2)
+        # A second change to the passes refreshes the same revision.
+        self.assertEqual(after["revision"], mixed["revision"])
+        self.assertGreater(after["sequence"], mixed["sequence"])
         self.assertEqual(after["summary"]["status"]["text"], "Not seen in 1 expected pass · cloud unknown")
         counts = self.db.execute("""
             SELECT coverage FROM fire_event_products WHERE event_id = %s ORDER BY revision
         """, (after["event_id"],)).fetchall()
-        self.assertEqual([row["coverage"]["missed_or_not_delivered"] for row in counts], [1, 1, 0])
-        self.assertEqual([row["coverage"]["delivered_no_detection"] for row in counts], [0, 1, 1])
+        self.assertEqual([row["coverage"]["missed_or_not_delivered"] for row in counts], [1, 0])
+        self.assertEqual([row["coverage"]["delivered_no_detection"] for row in counts], [0, 1])
+
+    def test_later_passes_refresh_one_revision_until_the_fire_changes(self):
+        key = self.cluster(1, 0)
+        self.link({key: [key]})
+        passes = []
+
+        def refresh(count, *, status="observed_with_no_fire_detected"):
+            passes[:] = [PassEvidence(f"pass-{n}", "NOAA-21", "VIIRS", ZERO + timedelta(hours=6 * n),
+                                      ZERO + timedelta(hours=6 * n, minutes=2), "fresh", status,
+                                      ZERO + timedelta(hours=6 * n + 4), ()) for n in range(1, count + 1)]
+            enqueue_day(self.db, VERSION, ZERO.date(), refresh=True)
+            with patch("fire_events.expected_passes_batch", return_value={key: passes}):
+                return self.drain()
+
+        def ledger():
+            return self.db.execute("""
+                SELECT r.revision, r.sequence, r.reason, r.changed_fields, r.summary, p.input_digest, p.coverage,
+                       r.input_watermark->'delivery_passes' AS watermark,
+                       (SELECT count(*) FROM fire_event_pass_metrics m
+                        WHERE (m.event_id, m.revision) = (r.event_id, r.revision)) AS metrics
+                FROM fire_event_revisions r LEFT JOIN fire_event_products p USING (event_id, revision)
+                JOIN fire_events e USING (event_id) WHERE e.group_key = %s ORDER BY r.revision
+            """, (key,)).fetchall()
+
+        self.assertEqual(refresh(0), 1)
+        first = ledger()
+        self.assertEqual(refresh(1), 1)
+        self.assertEqual(refresh(2), 1)
+        self.assertEqual(refresh(2), 0)
+        rows = ledger()
+        self.assertEqual([row["reason"] for row in rows], ["initial", "coverage"])
+        self.assertEqual(rows[0], first[0])
+        self.assertEqual(rows[1]["changed_fields"], ["pass_products", "status"])
+        self.assertEqual(rows[1]["summary"]["status"]["count"], 2)
+        self.assertEqual({**rows[1]["summary"], "status": None}, {**rows[0]["summary"], "status": None})
+        self.assertEqual(rows[1]["coverage"]["not_seen_passes"],
+                         [[(ZERO + timedelta(hours=6 * n, minutes=1)).strftime("%Y-%m-%dT%H:%MZ"), "NOAA-21"]
+                          for n in (1, 2)])
+        self.assertEqual(len(rows[1]["watermark"]), 2)
+        self.assertEqual([row["metrics"] for row in rows], [1, 1])
+
+        # Records from before the list was kept gain it without a new revision.
+        self.db.execute("""
+            UPDATE fire_event_products SET coverage = %s, input_digest = %s WHERE event_id = %s AND revision = 2
+        """, (Jsonb({"old": True}), self.saved_digest(key, {"old": True}), self.current(key)["event_id"]))
+        self.assertEqual(refresh(2), 1)
+        self.assertEqual([(r["revision"], r["coverage"], r["input_digest"]) for r in ledger()],
+                         [(r["revision"], r["coverage"], r["input_digest"]) for r in rows])
+
+        # A change to the fire itself always gets its own revision, and the
+        # passes after it start a new coverage revision.
+        later = self.cluster(2, 3)
+        self.link({key: [key, later]})
+        self.assertEqual(refresh(2), 1)
+        self.assertEqual(refresh(3), 1)
+        self.assertEqual(refresh(4), 1)
+        rows = ledger()
+        self.assertEqual([row["reason"] for row in rows], ["initial", "coverage", "late_data", "coverage"])
+        self.assertEqual([row["summary"]["status"]["count"] for row in rows], [0, 2, 2, 4])
+        sequences = [row["sequence"] for row in rows]
+        self.assertEqual(sequences, sorted(sequences))
+
+        # Lineage points at the refreshed revision when the fire then merges.
+        other = self.cluster(3, -1, longitude=78.004)
+        self.link({key: [key, later], other: [other]})
+        self.assertEqual(self.drain(), 2)
+        self.link({other: [other, key, later]})
+        self.assertEqual(self.drain(), 2)
+        edge = self.db.execute("""
+            SELECT l.predecessor_revision, r.reason FROM fire_event_lineage l
+            JOIN fire_event_revisions r ON (r.event_id, r.revision) = (l.predecessor_id, l.predecessor_revision)
+        """).fetchone()
+        self.assertEqual(edge, {"predecessor_revision": 4, "reason": "coverage"})
+
+    def saved_digest(self, key, coverage):
+        event = self.current(key)
+        row = self.db.execute("""
+            SELECT progression, frp_by_sensor FROM fire_event_products WHERE (event_id, revision) = (%s, %s)
+        """, (event["event_id"], event["revision"])).fetchone()
+        clusters, members, _ = load_evidence(self.db, VERSION, {key: None})
+        rows = [(p.pass_key, p.observed_at, p.satellite, p.viirs_count, list(p.footprint_methods), geometry_hex(p.shape))
+                for p in ordered_outlines(clusters[key], members[key])]
+        return product_digest(rows, row["progression"], row["frp_by_sensor"], coverage, None, ())
 
     def test_merge_split_remerge_and_tombstone_chain(self):
         a, extra, b, older = (self.cluster(i, hour, longitude=78.0 + i * .002)

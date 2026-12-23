@@ -18,7 +18,7 @@ from shapely import from_wkb
 from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
                            use_backfill_timeout, utc_days)
 from fire_event_products import (adjacent_progression_days, afternoon, coverage_metrics, daily_progression_passes,
-                                 derive_products, ordered_outlines, save_products)
+                                 derive_products, ordered_outlines, save_products, update_coverage)
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
                               identity_claims, revision_fields, subsequent_passes)
 from fire_links import parameters_for
@@ -36,8 +36,8 @@ VIIRS_SATELLITES = ("NOAA-20", "NOAA-21", "Suomi NPP")
 LOGGER = logging.getLogger(__name__)
 
 CURRENT_EVENTS = """
-    SELECT e.*, r.summary, r.footprint_key, r.sequence, p.input_digest AS products_digest,
-           p.meteosat IS NOT NULL AS has_meteosat
+    SELECT e.*, r.summary, r.footprint_key, r.sequence, r.reason, r.changed_fields,
+           p.input_digest AS products_digest, p.coverage, p.meteosat IS NOT NULL AS has_meteosat
     FROM fire_events e JOIN fire_event_revisions r
     ON (r.event_id, r.revision) = (e.event_id, e.current_revision)
     LEFT JOIN fire_event_products p ON (p.event_id, p.revision) = (e.event_id, e.current_revision)
@@ -443,7 +443,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
             edges.update((event_id, target, "split") for target in targets)
             split_ids.update([event_id, *targets])
 
-    footprints, revisions, pass_products = {}, [], []
+    footprints, revisions, pass_products, refreshed = {}, [], [], []
     new_events, updates = [], []
     membership_changes = {}
     meteosat_changes = {}
@@ -455,7 +455,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         footprint_key = None
         next_status = None
         membership_key = None
-        products = None
+        products, coverage_only = None, False
         meteosat = []
         if key is None:
             summary = {"lineage_state": "merged", "merged_into": merge_target} if merge_target else {
@@ -469,12 +469,14 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 meteosat = [row for row in coarse[key] if row["instrument"] == "SEVIRI"]
             summary, footprint = event_attributes(groups[key], clusters[key], members[key], polar, status)
             known_passes = {row["pass_key"] for row in clusters[key]}
-            products = derive_products(
+            products, coverage_only = derive_products(
                 summary["tier"], clusters[key], members[key], polar, counts,
                 lambda earlier, later: progression_gap(
                     passes.get((key, earlier.pass_key, later.pass_key), ()), known_passes, earlier, later, as_of,
                 ),
                 meteosat=meteosat, passes=pass_outlines.get(key),
+                previous={"digest": old["products_digest"], "coverage": old["coverage"]}
+                if old and old["products_digest"] else None,
             )
             footprint_key = digest(footprint)
             membership_key = digest([[c["cluster_key"] for c in clusters[key]], [
@@ -494,15 +496,22 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         old_products = old["products_digest"] if old else None
         if products is not None and old_products is not None and products[0] != old_products:
             fields = sorted([*fields, "pass_products"])
+        # Keep one revision for the passes since the last change to the fire
+        # itself, and update it in place as further passes go over.
+        coverage_only = coverage_only and set(fields) <= {"status", "pass_products"}
         revision = old["current_revision"] if old else 1
-        if fields:
+        if fields and coverage_only and old["reason"] == "coverage":
+            refreshed.append((event_id, revision, Jsonb(summary["status"]),
+                              sorted({*old["changed_fields"], *fields}), Jsonb(watermark), products[0],
+                              Jsonb(products[3])))
+        elif fields:
             if event_id in merge_ids:
                 reason = "merge"
             elif event_id in split_ids:
                 reason = "split"
             elif old is None:
                 reason = "initial"
-            elif "status" in fields and set(fields) <= {"status", "pass_products"}:
+            elif coverage_only or ("status" in fields and set(fields) <= {"status", "pass_products"}):
                 reason = "coverage"
             elif (key is not None and old["group_key"] is not None and
                   overlaps[event_id][key] == old["summary"]["viirs_count"] < summary["viirs_count"]):
@@ -511,7 +520,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 reason = "correction"
             revision = old["current_revision"] + 1 if old else 1
             revisions.append((event_id, revision, Jsonb(summary), footprint_key, fields, reason, Jsonb(watermark)))
-        if products is not None and (fields or old_products is None):
+        if products is not None and (revision != (old or {}).get("current_revision") or old_products is None):
             pass_products.append((event_id, revision, products))
         if meteosat or (old and old["has_meteosat"]):
             meteosat_changes[event_id] = meteosat
@@ -550,6 +559,8 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
                 stream.write_row(row)
     if pass_products:
         save_products(db, pass_products)
+    if refreshed:
+        update_coverage(db, refreshed)
     if updates:
         update_events(db, updates)
     if membership_changes:
@@ -560,7 +571,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
         write_lineage(db, prior, edges)
     db.execute("DELETE FROM fire_event_dirty_groups WHERE parameter_version = %s AND group_key = ANY(%s)",
                (version, sorted(keys)))
-    return len(revisions)
+    return len(revisions) + len(refreshed)
 
 
 def enqueue_status(db, version, as_of):

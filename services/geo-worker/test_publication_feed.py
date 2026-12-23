@@ -389,3 +389,31 @@ class FeedPublicationTests(unittest.TestCase):
 
             run(now + timedelta(minutes=10), mask_version="fixture-cutover", events_per_cycle=1)
             self.assertEqual([row["id"] for row in replay(root, pointer(), before_rebuild)[0]], [earlier, later_fire])
+
+            # The event worker refreshes a coverage revision in place. The feed
+            # sends it again under its new sequence, with the new status.
+            before_refresh, now = pointer(), now + timedelta(minutes=15)
+            seen = {**notable, "last_seen": (now - timedelta(minutes=30)).isoformat()}
+            tail = add_revision(db, later_fire, 2, now, "coverage", data=seen)
+            db.execute("INSERT INTO fire_event_products VALUES (%s, 2, repeat('a', 64), '{}', '[]', '{}')", (later_fire,))
+            run(now, mask_version="fixture-cutover")
+            with db.transaction():
+                refreshed = db.execute("""
+                    UPDATE fire_event_revisions SET sequence = DEFAULT, recorded_at = %s,
+                        summary = jsonb_set(summary, '{status}', %s)
+                    WHERE (event_id, revision) = (%s, 2) RETURNING sequence
+                """, (now + timedelta(minutes=4), Jsonb({"key": "firePass.notSeen.other", "count": 7, "text": "synthetic"}),
+                      later_fire)).fetchone()["sequence"]
+                db.execute("""
+                    UPDATE fire_event_products SET input_digest = repeat('b', 64), coverage = %s WHERE event_id = %s
+                """, (Jsonb({"delivered_no_detection": 7, "not_seen_passes": [["2026-01-02T07:58Z", "NOAA-20"]]}),
+                      later_fire))
+            run(now + timedelta(minutes=5), mask_version="fixture-cutover")
+            records = replay(root, pointer(), before_refresh)[0]
+            self.assertEqual([(int(row["sequence"]), row["id"], row["revision"], row["reason"]) for row in records],
+                             [(tail, later_fire, 2, "coverage"), (refreshed, later_fire, 2, "coverage")])
+            self.assertEqual(records[1]["summary"]["status"]["count"], 7)
+            self.assertEqual(read_json(root / records[1]["detail"])["dossier"]["coverage"]["not_seen_passes"],
+                             [["2026-01-02T07:58:00Z", "NOAA-20"]])
+            listed = read_json(root / read_json(root / "latest.json")["events"]["home"])
+            self.assertIn(later_fire, str(listed))

@@ -134,6 +134,8 @@ class FireEventProductRulesTest(unittest.TestCase):
         self.assertEqual(counts["cloud"], "unknown")
         self.assertEqual(counts["not_seen"]["text"], "Not seen in 2 expected passes · cloud unknown")
         self.assertEqual(counts["no_data"]["text"], "No data received for 1 pass")
+        self.assertEqual(counts["not_seen_passes"],
+                         [[(start + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%MZ"), "NOAA-20"]] * 2)
 
     def test_expected_gap_requires_due_local_afternoon_delivery(self):
         earlier, later = observed(0), observed(1, 1000)

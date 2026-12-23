@@ -1339,6 +1339,11 @@ IDs remain as tombstones and resolve through later merges. Lineage
 connects specific revisions in increasing sequence order.
 
 Each revision records changed fields, a reason and the input watermark.
+When only the passes since the last sighting have changed, the worker adds
+one `coverage` revision and then refreshes that revision in place as later
+passes go over. A refresh gives it a new sequence and recorded time and
+leaves its footprint, pass metrics and weather alone. Revisions that record
+a change to the fire itself never change.
 A database transaction commits membership, revisions, lineage and the
 queue checkpoint together. It also provides the ordered revision
 sequence for consumers. The worker loads orbit candidates in one query
@@ -1676,6 +1681,9 @@ revision of each existing event. Older revisions from before migration
   `not_seen` and `no_data` when the respective count is positive. It uses
   fresh local VIIRS expectations after the last sighting and delivery grace,
   up to the ledger's seven-day horizon. Cloud status is unknown.
+  `not_seen_passes` lists each pass in the first count as a pair, its UTC
+  time over the fire to the minute and the satellite. Passes without
+  delivered data are left out of the list.
 
 Progression uses the earliest daytime VIIRS pass in the local solar
 afternoon on each UTC date. It requires at least three comparable passes
@@ -1993,9 +2001,10 @@ combine the pointer's `epoch` and the last applied ledger sequence.
 3. Apply the collected batches oldest first and skip any record at or below
    your saved sequence. Each file holds up to 512 records sorted by sequence.
    Gaps are normal and include changes to private events. Use the sequence
-   to deduplicate, and apply an event revision only if it is newer than the
-   one stored for that ID. Save the pointer's `cursor` once all records have
-   been applied.
+   to deduplicate, and skip a record whose revision is older than the one
+   stored for that ID. A `coverage` revision can arrive again with the same
+   number and a higher sequence. Apply it over the stored one. Save the
+   pointer's `cursor` once all records have been applied.
 
 Each record carries the ID, revision, ledger reason, recorded time, source
 IDs, tracking and algorithm versions, and an immutable detail URL. The

@@ -551,6 +551,11 @@ class EventPublicationUnitTests(unittest.TestCase):
         self.assertEqual(output["coverage"]["cloud"], "unknown")
         self.assertEqual(output["coverage"]["not_seen"], "Not seen in 3 expected passes · cloud unknown")
         self.assertEqual(output["coverage"]["no_data"], "No data received for 1 pass")
+        self.assertNotIn("not_seen_passes", output["coverage"])
+        raw["coverage"]["not_seen_passes"] = [["2026-01-02T07:58Z", "NOAA-20"], ["yesterday", "NOAA-20"],
+                                              ["2026-01-02T08:40Z", "<b>"]]
+        self.assertEqual(products_detail(raw, "large")["coverage"]["not_seen_passes"],
+                         [["2026-01-02T07:58:00Z", "NOAA-20"]])
         self.assertEqual(len(output["frp"]["rows"]), MAX_FRP_ROWS)
         self.assertTrue(output["frp"]["partial"])
         self.assertEqual(output["frp"]["rows"][0]["sum_mw"], 88)
