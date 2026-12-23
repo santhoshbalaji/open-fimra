@@ -263,6 +263,14 @@ export async function checkLook({ browser, axe, sizes }) {
       const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
       const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
       const later = milliseconds => page.clock.runFor(milliseconds);
+      // Small steps give a request time to finish. One long run would pass its time limit first, and the page would cancel it.
+      const until = async (locator, state = "visible") => {
+        for (let step = 0; step < 100; step++) {
+          await later(2000);
+          if (await locator.waitFor({ state, timeout: 100 }).then(() => true, () => false)) return;
+        }
+        assert.fail(`Not ${state} in time: ${locator}`);
+      };
       await page.clock.install({ time: new Date(fixtureTime) });
       await page.reload();
       const bar = page.getByRole("group", { name: "TV view" });
@@ -292,18 +300,18 @@ export async function checkLook({ browser, axe, sizes }) {
       await bar.getByRole("combobox", { name: "Places to show" }).selectOption("");
       await page.evaluate(() => { location.hash = ""; });
       await heading("India");
-      await later(181_000);
-      await states.getByText("1,234").waitFor();
+      await later(100_000);
+      await until(states.getByText("1,234"));
       assert.equal(new URL(page.url()).searchParams.get("tv"), "1");
 
       // Without a connection the last map stays, and says so.
       await page.route("**/published/latest.json", route => route.abort());
-      await later(181_000);
-      await bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./).waitFor();
+      await later(150_000);
+      const problem = bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./);
+      await until(problem);
       assert.ok(await states.getByText("1,234").isVisible());
       await page.unroute("**/published/latest.json");
-      await later(61_000);
-      await bar.getByText(/^No new data/).waitFor({ state: "hidden" });
+      await until(problem, "hidden");
       await bar.getByRole("button", { name: "Exit TV view" }).press("Enter");
       assert.equal(await size(), 16);
       assert.equal(new URL(page.url()).search, "?window=7d");
