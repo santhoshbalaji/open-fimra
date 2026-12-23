@@ -332,6 +332,13 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.deepEqual(await lines(), [9, 23, 23]);
       await weeks.getByRole("button", { name: "Whole season" }).press("Enter");
       assert.deepEqual(await lines(), [21, 35, 23]);
+      const spill = () => weeks.locator("[data-weeks] > .weeks > svg").evaluate(chart => [...chart.querySelectorAll("text")]
+        .filter(text => text.getBoundingClientRect().right > chart.getBoundingClientRect().right + 1).map(text => text.textContent));
+      for (const width of [1440, 1100, 900, 700, 500, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.deepEqual(await spill(), [], `Every date fits at ${width}px`);
+      }
+      await page.setViewportSize(sizes.desktop);
       const chart = weeks.getByRole("img", { name: /each week, by season/ });
       await chart.hover({ position: { x: 300, y: 100 } });
       assert.match(await chart.innerText(), /Week from \d+ \w+\s*This season: \d/);
@@ -439,6 +446,19 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
       await record.getByText("Download", { exact: true }).press("Enter");
       assert.ok(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible());
+      await page.route("**/imagery/*.json", async route => {
+        const response = await route.fetch(), manifest = await response.json();
+        delete manifest.crops.after;
+        await route.fulfill({ response, json: manifest });
+      });
+      await page.clock.setFixedTime(new Date("2027-02-01T00:00:00Z"));
+      await page.reload();
+      await pictures.getByText("There is no clear picture after the fire.").waitFor();
+      await page.clock.setFixedTime(new Date("2026-11-25T00:00:00Z"));
+      await page.reload();
+      await pictures.getByText("No clear picture after the fire yet. A picture satellite passes every few days").waitFor();
+      await page.clock.setFixedTime(new Date(fixtureTime));
+      await page.unroute("**/imagery/*.json");
       await page.goto(url + fire("alias"));
       await page.getByText("The record you requested was merged into this one.").waitFor();
       assert.ok(page.url().endsWith(dossierIds.large), "A merged fire opens at its new address");

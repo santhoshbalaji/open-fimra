@@ -50,7 +50,9 @@ export function drawWeeks(section: HTMLElement, seasons: readonly SeasonCounts[]
         text(formatCount(tick), left - 8, y(tick) + 4, "end"));
     }
     const every = Math.max(1, Math.ceil(weeks / Math.max(2, Math.floor((width - left) / 72))));
-    for (let i = 0; i < weeks; i += every) svg.append(text(week(i), x(i), height - 6, i ? "middle" : "start"));
+    for (let i = 0; i < weeks; i += every) {
+      svg.append(text(week(i), x(i), height - 6, i === 0 ? "start" : i === weeks - 1 ? "end" : "middle"));
+    }
     for (const season of [...shown].reverse()) {
       let d = "", last: number[] | undefined;
       for (let i = 0; i < weeks; i++) {
