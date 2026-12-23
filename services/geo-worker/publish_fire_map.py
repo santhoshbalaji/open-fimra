@@ -61,6 +61,7 @@ from publication_rows import (
     settings,
     utc_text,
 )
+from steady_heat import steady_places
 
 # Bump when changing cached formats or publication selection.
 SCHEMA_VERSION = 4
@@ -347,7 +348,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None,
-            publish_briefs=False, publish_priority=False):
+            publish_briefs=False, publish_priority=False, steady_heat=False):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
     with publisher_lock(root), ExitStack() as stack:
@@ -402,6 +403,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
         places = place_registry(db, admin_version)
         stationary = stationary_roots(db, archive)
+        steady = steady_places(db, work, cutoff) if steady_heat else None
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
         recurrence_seasons = season_coverage(archive, cutoff)
         covered = complete_archive_days(archive) if publish_briefs else set()
@@ -432,6 +434,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         }
         if publish_briefs:
             state_data["briefs"] = BRIEFS_SCHEMA
+        if steady:
+            state_data["steady_heat"] = steady.digest
         if ogc_url:
             state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
@@ -448,10 +452,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 publication_year=cutoff.year, crops=crops,
                 settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
                 limit=events_per_cycle, event_scope=event_scope, ground_reports=reports,
+                steady=steady,
             )
             state_data["event_catalogue"] = catalogue
             sentinel_years.update(event_years)
-            feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle)
+            feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle, steady)
         outlook_status, outlook_record = (outlook_at(outlook_cache, outlook_source, cutoff)
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
@@ -518,7 +523,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 output.move(changes["file"], scratch / changes["file"])
                 linked_events = hotspot_events(
                     db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
-                output.put(FIRE_GROUPS, None, fire_groups(db, map_days, data_cutoff, stationary, linked_events))
+                output.put(FIRE_GROUPS, None, fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady))
                 if publish_events:
                     output.put(HOTSPOT_EVENTS, None, linked_events)
                     if retain_map and AGENCY_POINTS in previous_files:
@@ -692,6 +697,7 @@ def main():
     publish_events = os.environ.get("FIMRA_PUBLISH_EVENTS", "0") == "1"
     publish_briefs = os.environ.get("FIMRA_PUBLISH_BRIEFS", "0") == "1"
     publish_priority = os.environ.get("FIMRA_PUBLISH_BRIEF_PRIORITY", "0") == "1"
+    steady_heat = os.environ.get("FIMRA_PUBLISH_STEADY_HEAT", "0") == "1"
     ogc_url = os.environ.get("FIMRA_PUBLISH_OGC_URL", OGC_URL) if os.environ.get("FIMRA_PUBLISH_OGC", "0") == "1" else None
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
@@ -727,6 +733,7 @@ def main():
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope,
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
+                                  steady_heat=steady_heat,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   ground_registry=Path(ground_registry) if ground_registry else None)
                 if marker_roots and publish_events:

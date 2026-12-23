@@ -1,7 +1,7 @@
 """Public projections of the committed Fire Map revision ledger."""
 
 from publication_events import (
-    SCHEMA as DETAIL_SCHEMA, alias_files, eligible, event_core, in_page_scope, json_bytes, outline,
+    SCHEMA as DETAIL_SCHEMA, alias_files, eligible, event_core, in_page_scope, json_bytes, mark_steady, outline,
     read_footprints, scoped_footprint,
 )
 from publication_files import read_json
@@ -33,8 +33,9 @@ def detail_url(key, event_id):
     return f"v/{key}/events/{event_id}/summary.json"
 
 
-def historical_detail(objects, row, shape):
+def historical_detail(objects, row, shape, steady=None):
     core = event_core(row)
+    mark_steady(core, shape, steady)
     data, partial = outline(shape)
     core["footprint"] = {"file": "outline.geojson", "partial": partial} if data else None
     directory = row["event_id"]
@@ -44,7 +45,8 @@ def historical_detail(objects, row, shape):
     return objects.add(files), core
 
 
-def changes(db, root, objects, after, through, previous, current, aliases, mask, fixed, season_start=None):
+def changes(db, root, objects, after, through, previous, current, aliases, mask, fixed, season_start=None,
+            steady=None):
     visible = {}
     with db.cursor("fire_map_event_feed") as cursor:
         cursor.execute(REVISIONS, (after, through))
@@ -70,7 +72,7 @@ def changes(db, root, objects, after, through, previous, current, aliases, mask,
                 elif seq in historical:
                     shape = scoped_footprint(footprints[row["footprint_key"]], mask, fixed)
                     if shape is not None:
-                        key, core = historical_detail(objects, row, shape)
+                        key, core = historical_detail(objects, row, shape, steady)
                 elif row["summary"].get("lineage_state") == "merged" and (alias := aliases.get(event_id)):
                     key = objects.key(alias_files(event_id, *alias))
                     merged_into = alias[1]

@@ -38,6 +38,8 @@ from publication_events import (
 from publication_files import digest, read_json, sha256
 from publication_imagery import imagery_snapshots, snapshot_frame
 from publish_fire_map import publish
+from steady_heat import SteadyPlaces
+from test_steady_heat import cells_near
 from test_publish_fire_map import (
     MASK, NOW, POLICY, PRIVATE_TOKEN, PRIVATE_VERTEX, database, database_role,
     synthetic_admin_version, threshold,
@@ -127,7 +129,7 @@ class EventRebuildTests(unittest.TestCase):
         self.history = {}
 
     def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False,
-                scope="all", context_dirty=(), floor="0", ground_reports=None):
+                scope="all", context_dirty=(), floor="0", ground_reports=None, steady=None):
         self.db.reset_mock()
         current = {(row["event_id"], row["sequence"]): row for row in rows}
         self.history.update(current)
@@ -152,7 +154,8 @@ class EventRebuildTests(unittest.TestCase):
         ):
             catalogue, pointer, sources, _, progress = events.build_events(
                 self.db, self.root, cutoff, MASK, [], POLICY, previous, context_version=context, limit=limit,
-                full_scan=full_scan, event_scope=scope, ground_reports=ground_reports)
+                full_scan=full_scan, event_scope=scope, ground_reports=ground_reports,
+                steady=steady)
         return catalogue, {"events": pointer}, sources, progress, render.call_count
 
     def ledger_rows(self):
@@ -240,6 +243,22 @@ class EventRebuildTests(unittest.TestCase):
         catalogue, steady, _, progress, rendered = self.rebuild(rows, previous)
         self.assertEqual((catalogue, steady, progress, rendered), (previous, pointer, (3, 3), 0))
         self.assertEqual(self.rebuild(rows, limit=3)[0], catalogue)
+
+    def test_steady_places_leave_the_lists_and_keep_their_pages(self):
+        rows = self.ledger_rows()
+        rows[0]["summary"]["tier"] = "large"
+        before, listed, _, _, _ = self.rebuild(rows, limit=3)
+        places = SteadyPlaces(cells_near(77.115, 22.125, reach=3))
+        after, pointer, _, _, rendered = self.rebuild(rows, before, limit=3, steady=places)
+        self.assertEqual(rendered, 3)
+        for name in ("directory", "listing", "home"):
+            self.assertEqual(len(read_json(self.root / listed["events"][name])["items"]), 3)
+            self.assertEqual(read_json(self.root / pointer["events"][name])["items"], [])
+        for row in rows:
+            self.assertEqual(read_json(resolve(self.root, pointer, row["event_id"]))["tier"], events.HEAT)
+        self.assertEqual(self.rebuild(rows, after, limit=3, steady=places)[::4], (after, 0))
+        # Switching the rule off restores every list.
+        self.assertEqual(self.rebuild(rows, after, limit=3)[1], listed)
 
     def test_directory_indexes_current_tracked_and_older_large_dossiers(self):
         rows = self.ledger_rows()

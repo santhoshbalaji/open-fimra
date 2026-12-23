@@ -89,6 +89,14 @@ def in_page_scope(summary, season_start):
     return stamp.tzinfo is not None and stamp >= season_start
 
 
+def mark_steady(core, shape, steady):
+    """List a fire as steady heat when it lies mostly on a place that is hot all year."""
+    if steady and core["tier"] in TIERS and steady.holds(shape):
+        core["tier"] = HEAT
+        return True
+    return False
+
+
 def scope_rows(db, ids, season_start):
     return {row["event_id"]: row for batch in batches(sorted(ids))
             for row in db.execute(SCOPE_ROWS, (season_start, batch))}
@@ -533,7 +541,7 @@ def recent_entries(db, cached, cutoff, season_start):
     recent = []
     for row in db.execute(RECENT_ROWS, (season_start, lower, cutoff)):
         event_id = row["event_id"]
-        if not (entry := cached.get(event_id)) or entry[0] != row["sequence"]:
+        if not (entry := cached.get(event_id)) or entry[0] != row["sequence"] or entry[8:]:
             continue
         summary = row["summary"]
         seen = datetime.fromisoformat(summary["last_seen"])
@@ -559,7 +567,7 @@ def alias_files(event_id, revision, target):
 
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
                *, policy=None, crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE,
-               full_scan=False, season_start=None):
+               full_scan=False, season_start=None, steady=None):
     # A restored copy can predate retained history. Rebuild from the ledger
     # without carrying its cached dossiers or losing deletions.
     previous_mark = prior.get("watermark")
@@ -736,6 +744,13 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     crops.checked(event_id, due, 30)
                 continue
             core = event_core({**row, "summary": summaries[event_id]})
+            context = contexts.get(event_id)
+            moved = mark_steady(core, public_shape, steady)
+            if moved:
+                context = {key: value for key, value in (context or {}).items() if key != "settlement_band"}
+                manifest = None
+                if due:
+                    crops.checked(event_id, due, 30)
             seen = datetime.fromisoformat(core["last_seen"])
             used = {series["source"] for groups in core["frp_by_sensor"].values() for series in groups}
             used.update({"worldcover", "natural_earth"})
@@ -753,7 +768,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             if data:
                 files[f"{event_id}/outline.geojson"] = data
             core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
-                                           catalog, contexts.get(event_id), used, years, publication_year, weather)
+                                           catalog, context, used, years, publication_year, weather)
             links = None
             if crops and core["tier"] == "large":
                 manifest = crops.update(core, public_shape.bounds, manifest, due)
@@ -772,7 +787,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             key = objects.add(files, links)
             # The change feed reads the sequence and object key from this entry.
             entry = [row["sequence"], key, location, event_token(token, manifest, crops), sorted(used), sorted(years),
-                     manifest, directory_row(core)]
+                     manifest, directory_row(core), *([True] if moved else [])]
             cached[event_id] = entry
 
     merged = ({row["event_id"]: row["merged_into"] for row in db.execute(MERGE_TARGETS, (list(aliases),))}
@@ -807,7 +822,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             if entry := cached.get(event_id):
                 if row["current"]:
                     ordered[event_id] = entry
-                if entry[0] == row["sequence"]:
+                if entry[0] == row["sequence"] and not entry[8:]:
                     crops.eligible[row["summary"]["first_seen"][:4]] += 1
         cached = {**ordered, **cached}
     if removals:
@@ -856,7 +871,7 @@ def scoped_ground_reports(db, reports, current, season_start):
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
                  crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False,
-                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None):
+                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None, steady=None):
     season_start = event_season_start(cutoff, event_scope)
     versions = root / "v"
     versions.mkdir(exist_ok=True)
@@ -865,6 +880,8 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
                      policy, context_version, catalog.digest.hex()]
     if settlement_bands:
         policy_inputs.append("settlement_bands")
+    if steady:
+        policy_inputs.append(steady.digest)
     policy = digest(policy_inputs)
     prior = read_json(versions / previous / "events/.refs.json") if previous else {}
     prior.pop("ids", None)
@@ -875,7 +892,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         public, current, aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint = event_rows(
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
             policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan,
-            season_start=season_start)
+            season_start=season_start, steady=steady)
         directory_start = event_season_start(cutoff, "season-large")
         lists = {"directory": directory_listing(current, versions, directory_start),
                  "listing": listing(recent, 128, LISTING_BYTES),

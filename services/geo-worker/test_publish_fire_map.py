@@ -248,6 +248,8 @@ class PublicationUnitTests(unittest.TestCase):
 
     def test_fire_groups_join_footprints_and_keep_coarse_pixels_as_points(self):
         from publication_fire_groups import fire_groups
+        from steady_heat import SteadyPlaces
+        from test_steady_heat import cells_near
 
         def point(identity, lon, hours, **fields):
             return {"hotspot_id": str(identity), "observed_at": NOW - timedelta(hours=hours), "longitude": lon,
@@ -287,6 +289,11 @@ class PublicationUnitTests(unittest.TestCase):
         self.assertTrue(groups["10"]["steady"])
         self.assertTrue(groups["40"]["steady"])
         self.assertEqual(result["groups"][0]["id"], "10")
+        # Places that are hot all year are steady too, with or without an outline.
+        places = SteadyPlaces(cells_near(78.0, 22.0) + cells_near(79.0, 22.0))
+        with patch("publication_fire_groups.parquet_rows", return_value=points):
+            groups = {group["id"]: group for group in fire_groups(db, [Path("day")], NOW, steady=places)["groups"]}
+        self.assertEqual({identity for identity, group in groups.items() if group.get("steady")}, {"1", "4", "10"})
         with patch("publication_fire_groups.parquet_rows", return_value=[]):
             self.assertEqual(fire_groups(db, [Path("day")], NOW)["groups"], [])
 
