@@ -11,8 +11,9 @@ import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
 import { saveButton } from "./my-places";
-import { showSteady } from "./map/view";
+import { showSteady, type Labels } from "./map/view";
 import { marksPicture } from "./marks-picture";
+import { showForecast } from "./forecast";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
@@ -83,6 +84,15 @@ async function showFires(section: HTMLElement, endpoint: string, place: Place) {
   section.hidden = false;
 }
 
+/** Read the forecast at the point where the map writes the name of the district. */
+async function districtForecast({ version }: Areas, code: string) {
+  const { labels } = await version.indiaMap();
+  const response = await fetch(labels);
+  if (!response.ok) throw new Error("Names are unavailable");
+  const middle = (await response.json() as Labels).districts.find(([id]) => String(id) === code);
+  return middle ? version.forecastAt(middle[2], middle[3]) : null;
+}
+
 export function placeBoard(board: HTMLElement, endpoint: string) {
   const query = new URLSearchParams(location.search);
   const path = board.dataset.path || query.get("place") || query.get("districts");
@@ -123,6 +133,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       showOfficial(section, alertsFor(items, place));
       if (!section.hidden && location.hash === "#official") section.scrollIntoView();
     }, () => { /* The page has no box without them. */ });
+    if (isDistrict) void districtForecast(areas, code).then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });
     const updatePicture = marksPicture(part("map-picture"), areas, place.map_bounds && {
       bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
       inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,

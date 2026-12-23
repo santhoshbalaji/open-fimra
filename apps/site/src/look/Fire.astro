@@ -4,6 +4,7 @@ import AsyncState from "../components/ui/AsyncState.astro";
 import { dossierCopy as copy } from "../lib/dossier/copy";
 import { satelliteEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
+import Forecast from "./Forecast.astro";
 import Picture from "./Picture.astro";
 ---
 <div data-fire-board hidden>
@@ -19,6 +20,7 @@ import Picture from "./Picture.astro";
           <p>last seen by satellite</p>
           <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
           <p class="note" data-notice hidden></p>
+          <button type="button" class="more" data-forecast-line hidden></button>
           <dl class="facts" data-facts></dl>
           <div class="position" data-position hidden>
             <p class="note">The position is the middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
@@ -82,17 +84,12 @@ import Picture from "./Picture.astro";
           <p class="note">Tree cover can include plantations and orchards.</p>
         </div>
         <div>
-          <h2>The weather</h2>
+          <h2>Weather when it was seen</h2>
           <dl class="facts" data-weather></dl>
           <p class="note" data-weather-source></p>
         </div>
       </section>
-      <section data-forecast hidden>
-        <h2>Weather in the next days</h2>
-        <p>A forecast of the weather here. It does not say where a fire will spread.</p>
-        <div data-forecast-table></div>
-        <p class="note" data-forecast-source></p>
-      </section>
+      <Forecast intro="A forecast of the weather here. It does not say where a fire will spread." />
       <section>
         <h2>Full record</h2>
         <div class="folds" data-record></div>

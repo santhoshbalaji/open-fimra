@@ -570,6 +570,11 @@ export async function checkLook({ browser, axe, sizes }) {
         "Day Today Wed, 15 Apr", "Highest temperature 36 °C 34 °C", "Lowest humidity 14% 22%",
         "Strongest wind 18 km/h from west gusts 31 km/h 12 km/h from east", "Rain None 1.4 mm"]);
       assert.match(await ahead.innerText(), /It does not say where a fire will spread\./);
+      assert.ok(await page.locator("[data-weather]").getByText("12–27 km/h").isVisible(), "Both weather parts use one unit for wind");
+      const tomorrow = page.locator("[data-forecast-line]");
+      assert.equal(await tomorrow.innerText(), "Tomorrow: 34 °C, humidity 22%, wind 12 km/h, rain 1.4 mm");
+      await tomorrow.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Weather in the next days");
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
         .then(() => images.map(image => image.src)));
@@ -734,9 +739,13 @@ export async function checkLook({ browser, axe, sizes }) {
         ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
       assert.match(await official.innerText(), /This comes from a public agency, not from Open FIMRA\..*Issued by Demo Forest Agency on 13 Apr 2026, 15:30 IST\. In force until 20 Apr 2026, 15:30 IST\./s);
       assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
+      assert.equal(await page.locator("[data-forecast]").isVisible(), false, "A state is too large for one forecast");
       await page.goto(url + district);
       await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
       assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
+      await page.locator("[data-forecast] table").waitFor();
+      assert.match(await page.locator("[data-forecast]").innerText(), /A forecast for the middle of the district\..*36 °C/s);
+      assert.equal(await page.locator("[data-forecast-line]").isVisible(), true);
       await page.goto(url);
       const line = page.locator("[data-official-line]");
       await line.getByText("Official pre-fire alerts: Demo State").waitFor();

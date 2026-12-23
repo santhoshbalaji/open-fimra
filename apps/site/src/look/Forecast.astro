@@ -1,0 +1,10 @@
+---
+interface Props { intro: string }
+const { intro } = Astro.props;
+---
+<section data-forecast hidden>
+  <h2 tabindex="-1">Weather in the next days</h2>
+  <p>{intro}</p>
+  <div data-forecast-table></div>
+  <p class="note" data-forecast-source></p>
+</section>

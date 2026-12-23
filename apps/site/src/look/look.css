@@ -120,7 +120,9 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .ahead thead { background: none; }
 .ahead :is(th, td) { padding: 11px 8px; text-align: start; vertical-align: top; }
 .ahead td { font-weight: 500; }
-.ahead tbody th { padding-inline-start: 0; color: var(--site-secondary); font-weight: 400; }
+.ahead tr > :first-child { padding-inline-start: 0; }
+.ahead tbody th { color: var(--site-secondary); font-weight: 400; }
+[data-forecast-line] { text-align: start; }
 .ahead small { display: block; color: var(--site-secondary); font-size: .875rem; font-weight: 400; }
 
 /* Words of another agency, kept apart from our own. */
