@@ -1233,6 +1233,10 @@ number from November 1. For every series, `bin_columns` in the index gives
 the order of the counts. Live bins can include the partial current day up
 to the snapshot cutoff.
 
+Every season has `weekly_comparable`, one NOAA-20 and NOAA-21 tree-cover count
+for each seven-day bin. A bin that starts before the archive is null. The
+last bin of a running season can be incomplete.
+
 The first season starts partway through the archive's calendar window on
 February 1, 2024 at 00:00 UTC. Historic and current season files identify
 partial coverage, open poll gaps and unresolved archive windows in national

@@ -5,6 +5,7 @@ import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import Picture from "./Picture.astro";
 import Times from "./Times.astro";
+import Weeks from "./Weeks.astro";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string }
 const { endpoint, state, district, path } = Astro.props;
@@ -47,6 +48,7 @@ const place = district ?? state;
         <div class="days" data-days></div>
         <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
       </section>
+      <Weeks />
       <section>
         <h2>When fires happen</h2>
         <p>Hotspots in tree cover each month. We do not cover July to October.</p>

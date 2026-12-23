@@ -64,8 +64,7 @@ export async function checkLook({ browser, axe, sizes }) {
           await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
           await page.locator("[data-drawn] canvas").waitFor();
         }
-        const numbers = page.getByText("See the numbers", { exact: true });
-        if (await numbers.count()) await numbers.press("Enter");
+        for (const numbers of await page.getByText("See the numbers", { exact: true }).all()) await numbers.press("Enter");
         // Closed rows hold links and tables too.
         await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
         await page.waitForLoadState("networkidle");
@@ -323,8 +322,22 @@ export async function checkLook({ browser, axe, sizes }) {
       const { page, errors, close } = await open(routes.season, { deviceScaleFactor: 2 });
       assert.equal(await page.locator("[data-big]").innerText(), "35%");
       assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in tree cover than last season");
-      await page.getByText("See the numbers", { exact: true }).click();
-      const table = page.getByRole("table");
+      const weeks = page.locator("[data-weeks-section]");
+      await weeks.getByText("See the numbers", { exact: true }).click();
+      const weekly = weeks.getByRole("table");
+      assert.equal(await weekly.getByRole("row").count(), 36, "The numbers cover the whole season");
+      assert.equal(await weekly.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Weeks before the archive have no number");
+      assert.match(await weekly.getByRole("row").nth(24).innerText(), / so far/, "A week that is not over is marked");
+      const lines = () => weeks.locator("[data-weeks] > .weeks path").evaluateAll(paths => paths.map(path => path.getAttribute("d").split(/[ML]/).length - 1));
+      assert.deepEqual(await lines(), [9, 23, 23]);
+      await weeks.getByRole("button", { name: "Whole season" }).press("Enter");
+      assert.deepEqual(await lines(), [21, 35, 23]);
+      const chart = weeks.getByRole("img", { name: /each week, by season/ });
+      await chart.hover({ position: { x: 300, y: 100 } });
+      assert.match(await chart.innerText(), /Week from \d+ \w+\s*This season: \d/);
+      const monthly = page.locator("[data-months]");
+      await monthly.getByText("See the numbers", { exact: true }).click();
+      const table = monthly.getByRole("table");
       assert.match(await table.innerText(), / so far/, "The current month is marked as unfinished");
       assert.equal(await table.getByRole("row").nth(1).getByRole("cell").last().innerText(), "—", "Months before the archive have no number");
       await page.getByRole("button", { name: "Other land", exact: true }).press("Enter");

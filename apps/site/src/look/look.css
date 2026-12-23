@@ -95,6 +95,19 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .marks span { display: flex; align-items: center; gap: 7px; }
 .marks i { inline-size: 12px; block-size: 12px; border-radius: 2px; }
 
+.weeks { position: relative; block-size: 270px; margin-block-start: 12px; touch-action: pan-y; }
+.weeks text { fill: var(--site-secondary); font-size: .8125rem; }
+.weeks .grid { stroke: var(--site-divider); }
+.weeks .cross { stroke: var(--look-lead); }
+.weeks .now { fill: var(--look-fire); stroke: var(--site-canvas); stroke-width: 2; }
+[class^=line-] { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.line-0 { stroke: var(--look-fire); stroke-width: 3; }
+.line-1 { stroke: var(--site-secondary); }
+.line-2 { stroke: var(--look-lead); stroke-dasharray: 4 4; }
+.tip { position: absolute; inset-block-start: 0; padding: 8px 12px; border-radius: 8px; background: var(--site-canvas); box-shadow: var(--look-shadow); font-size: .875rem; pointer-events: none; }
+.tip :is(b, span) { display: block; white-space: nowrap; }
+.tip b { font-weight: 600; }
+
 .facts { margin-block-start: 20px; }
 .facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 11px; border-block-end: 1px solid var(--site-divider); }
 .facts dt { color: var(--site-secondary); }

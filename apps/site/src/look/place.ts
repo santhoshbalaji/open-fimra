@@ -11,6 +11,7 @@ import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
 import { saveButton } from "./my-places";
 import { marksPicture } from "./marks-picture";
+import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
 import { compareSeasons } from "./numbers";
 import { ago, showCutoff } from "./cutoff";
@@ -130,6 +131,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       const seasons = orderedSeasons(await areas.seasons());
       const counts = await Promise.all(seasons.slice(0, 3).map(async national => ({ national, bins: await areas.areaSeason(place, national) })));
       drawMonths(section, counts, areas);
+      drawWeeks(part("weeks-section"), counts, areas);
       const comparison = counts[0]?.bins.comparison;
       const line = part("comparison");
       if (comparison && counts[0].national.coverage.comparison.matched_days && line.hidden) {

@@ -79,6 +79,8 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
         return [`${i < 2 ? year : year + 1}-${month}`, (year === 2023 && i < 3) || (current && i > 5)
           ? null : [count, count * 2, count]];
       }),
+      weekly_comparable: Array.from({ length: current ? 24 : 35 }, (_, i) =>
+        year === 2023 && i < 14 ? null : Math.round((20 + 60 * Math.exp(-(((i - 20) / 5) ** 2)) - (year - 2023) * 5) * factor)),
       comparison: { viirs_map_detections: 11 * factor, previous_viirs_map_detections: 17 * factor },
     });
     const path = `seasons/${year}/summary.json`;

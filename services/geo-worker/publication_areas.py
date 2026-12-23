@@ -21,6 +21,7 @@ SEASON_END_MONTH = 7  # Exclusive, in the following year.
 PERIODS = ("last_24h", "last_7d", "season_to_date")
 BIN_COLUMNS = ["map_detections", "all_land_detections", "viirs_map_detections"]
 STATE_DIRECTORY = "areas/states.json"
+SEASON_LAYOUT = 2  # A new number rewrites the files of past seasons once.
 
 
 def current_season(day):
@@ -218,9 +219,17 @@ def season_bins(year, today, days, cohort, pairs, current):
                 for index, value in enumerate(days.get(day.isoformat(), ())):
                     totals[index] += value
         day += DAY
+    # One count for each week of the season, from the satellites that every
+    # season has. A week that the archive holds only in part has no count.
+    comparable = []
+    for first in range(0, (min(end, today + DAY) - start).days, 7):
+        dates = [start + (first + offset) * DAY for offset in range(7)]
+        comparable.append(sum(cohort.get(day.isoformat(), 0) for day in dates if day < end)
+                          if dates[0] > archive_day else None)
     return {
         "monthly": [[month, values] for month, values in months.items()],
         **({"weekly": [[int(week), values] for week, values in weeks.items()]} if current else {}),
+        "weekly_comparable": comparable,
         "comparison": {
             "viirs_map_detections": sum(cohort.get(a, 0) for a, _ in pairs),
             "previous_viirs_map_detections": sum(cohort.get(b, 0) for _, b in pairs),
@@ -335,7 +344,7 @@ def write_areas(output, prior, cache, places, cutoff, feeds):
         when = min(today, date.fromisoformat(details["end_exclusive"]))
         is_current = int(year) == current
         week = (when - date.fromisoformat(details["start"])).days // 7 if is_current else None
-        season_keys[year] = [is_current, when.isoformat()[:7], week, bool(details["comparison"]["matched_days"])]
+        season_keys[year] = [SEASON_LAYOUT, is_current, when.isoformat()[:7], week, bool(details["comparison"]["matched_days"])]
         pairs = metadata[year][1]
         comparison_dates[year] = pairs
         changed = {day for pair in set(pairs).symmetric_difference(map(tuple, old_comparisons.get(year, ())))
