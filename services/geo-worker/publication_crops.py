@@ -9,33 +9,33 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from itertools import product
 from pathlib import Path
 
-from shapely.errors import GEOSException
-
 from publication_files import digest, read_json, sync, write_json
-from publication_optical import (
-    CODE_VERSION, LANDSAT, MIN_CLEAR, MIN_DNBR, NBR, QUALITY, RGB, SENTINEL, SETTINGS_VERSION,
-    Grid, OpticalSource, OpticalUnavailable,
-    burn_scar, scene_record, webp,
-)
-from publication_rights import LANDSAT_SOURCE, SENTINEL_CROP_SOURCE
+from publication_optical import CODE_VERSION, SETTINGS_VERSION, Grid, OpticalSource, OpticalTimeout, OpticalUnavailable
+from publication_rights import SENTINEL_CROP_SOURCE
 from publication_rows import compact, utc_text
 
 DEFAULT_TOTAL = 2 * 1024**3
-DEFAULT_EVENT = 128 * 1024
+DEFAULT_EVENT = 512 * 1024
 DEFAULT_PER_CYCLE = 2
-FILE = re.compile(r"[0-9a-f]{64}\.(webp|geojson|json)")
-SOURCES = {SENTINEL: SENTINEL_CROP_SOURCE, LANDSAT: LANDSAT_SOURCE}
-PERIODS = ("before", "after")
+FILE = re.compile(r"[0-9a-f]{64}\.(webp|json)")
+PERIODS = ("before", "during", "after")
+# Smoke is part of the picture during a fire, and the scene classes often call it cloud.
+MIN_QUALITY = {"before": .7, "during": .4, "after": .7}
+GOOD_QUALITY = .9
+TRIES = 4
+
+
+def windows(first, last, cutoff):
+    """Split the scenes by the times of detection. Heat can start some hours before it is first seen."""
+    return {"before": (first - timedelta(days=45), first - timedelta(hours=12)),
+            "during": (first, min(last + timedelta(hours=3), cutoff)),
+            "after": (last + timedelta(hours=3), min(last + timedelta(days=45), cutoff))}
 
 
 def manifest_files(name, manifest):
-    files = [name, *(crop["file"] for crop in manifest["crops"].values())]
-    if (scar := manifest.get("burn_scar")) and scar["file"]:
-        files.append(scar["file"])
-    return set(files)
+    return {name, *(file for crop in manifest["crops"].values() for file in crop["pictures"].values())}
 
 
 def prune_crop_pool(work):
@@ -73,24 +73,6 @@ def crop_publication(work, cutoff, options):
         db.close()
 
 
-def select_crops(choices):
-    # Prefer a usable same-sensor pair. Each candidate has already cleared
-    # the quality of any existing crop on its side of the event.
-    pairs = []
-    for before, after in product(*(choices[period].values() for period in PERIODS)):
-        if before[0]["collection"] != after[0]["collection"]:
-            continue
-        if before[2] is not None and after[2] is not None and (before[2].land & after[2].land).mean() < MIN_CLEAR:
-            continue
-        shares = before[0]["clear_share"], after[0]["clear_share"]
-        pairs.append((min(shares), sum(shares), before, after))
-    if pairs:
-        _, _, before, after = max(pairs, key=lambda pair: pair[:2])
-        return dict(zip(PERIODS, (before, after)))
-    return {period: max(options.values(), key=lambda option: option[0]["clear_share"])
-            for period, options in choices.items() if options}
-
-
 class CropPublication:
     def __init__(self, pool, db, cutoff, total_limit, event_limit, per_cycle):
         self.pool, self.db, self.cutoff = pool, db, cutoff
@@ -119,6 +101,12 @@ class CropPublication:
             self.remaining -= 1
             return check
 
+    def release(self, event_id, due):
+        """Give the slot of an event that gets no pictures to the next one."""
+        if due:
+            self.remaining += 1
+            self.checked(event_id, due, 30)
+
     def checked(self, event_id, due, retry_days):
         if due is not None:
             signature, turn = due
@@ -128,140 +116,94 @@ class CropPublication:
     def publication_assets(self, event_id, name):
         manifest = read_json(self.pool / name)
         links = {f"{event_id}/imagery/{asset}": self.pool / asset for asset in manifest_files(name, manifest)}
-        sources = {SOURCES[crop["collection"]]["id"] for crop in manifest["crops"].values()}
-        return links, sources
+        return links, {SENTINEL_CROP_SOURCE["id"]}
 
     def update(self, event, bounds, previous, due):
-        grid = Grid.around(bounds)
+        old = read_json(self.pool / previous) if previous else {}
+        grid = Grid(tuple(old["bounds"])) if old.get("settings_version") == SETTINGS_VERSION else None
+        if grid is None or not grid.holds(bounds):
+            old, previous, grid = {}, None, Grid.around(bounds)
         if grid is None:
             self.stats["extent_too_large"] += 1
             self.checked(event["id"], due, 30)
             return None
-        old = read_json(self.pool / previous) if previous else {}
-        if previous and sum((self.pool / file).stat().st_size for file in manifest_files(previous, old)) > self.event_limit:
-            old, previous = {}, None
-        if old.get("settings_version") == SETTINGS_VERSION:
-            stored = Grid(tuple(old["bounds"]), old["width"], old["height"])
-            if grid.near(stored):
-                grid = stored
-            else:
-                old, previous = {}, None
-        else:
-            old, previous = {}, None
-
         first, last = (datetime.fromisoformat(event[field]) for field in ("first_seen", "last_seen"))
-        windows = {"before": (first - timedelta(days=45), first - timedelta(days=1)),
-                   "after": (last + timedelta(days=1), min(last + timedelta(days=45), self.cutoff))}
+        spans = windows(first, last, self.cutoff)
         crops = {period: crop for period, crop in old.get("crops", {}).items()
-                 if windows[period][0] <= datetime.fromisoformat(crop["acquired_at"]) <= windows[period][1]}
-        valid_previous = previous if crops == old.get("crops") else None
-        additions, readings = {}, {}
-        scar = old.get("burn_scar") if valid_previous else None
-        fallback = self.save(grid, crops, scar, {}) if previous and not valid_previous else valid_previous
+                 if spans[period][0] <= datetime.fromisoformat(crop["acquired_at"]) <= spans[period][1]}
+        fallback = previous if crops == old.get("crops") else self.save(grid, crops, {})
         if due is None or (self.deadline and self.deadline - time.monotonic() < 5):
             return fallback
 
         self.stats["searched"] += 1
-        _, turn = due
         if self.deadline is None:
             self.deadline = time.monotonic() + 55
-        source = OpticalSource(self.deadline)
-        periods = PERIODS if turn % 2 == 0 else tuple(reversed(PERIODS))
-        choices = {period: {} for period in PERIODS}
-        for period in periods:
-            window = windows[period]
-            old_crop = crops.get(period)
-            if old_crop:
-                choices[period][old_crop["collection"]] = old_crop, None, None
-            if window[0] >= window[1] or (old_crop and old_crop["clear_share"] == 1):
-                continue
-            # Alternate the order so a slow mirror or date window cannot
-            # consistently use the entire cycle's time.
-            collections = (SENTINEL, LANDSAT) if turn % 2 == 0 else (LANDSAT, SENTINEL)
-            for collection in collections:
-                try:
-                    candidates = source.candidates(collection, grid, window, turn)
-                    for item in candidates:
-                        try:
-                            record = scene_record(item)
-                            if old_crop and all(old_crop[field] == value for field, value in record.items()):
-                                continue
-                            sample = source.sample(item, grid, utc_text(datetime.now(UTC)))
-                            if sample is None:
-                                continue
-                            share = round(sample.share, 4)
-                            previous_choice = choices[period].get(collection)
-                            if (old_crop and share <= old_crop["clear_share"]) or (
-                                previous_choice and share <= previous_choice[0]["clear_share"]
-                            ):
-                                continue
-                            choices[period][collection] = {**record, "clear_share": share}, item, sample
-                            if share == 1:
-                                break
-                        except (OpticalUnavailable, KeyError, TypeError, ValueError):
-                            self.stats["unavailable_candidates"] += 1
-                except (OpticalUnavailable, KeyError, TypeError, ValueError):
-                    self.stats["unavailable_searches"] += 1
-                if time.monotonic() >= self.deadline:
-                    break
-
-        for period, (record, item, sample) in select_crops(choices).items():
-            if sample is None:
-                continue
-            image = webp(sample)
-            file = self.name(image, "webp")
-            collection = record["collection"]
-            additions[file] = image
-            readings[period] = item, sample
-            crops[period] = {
-                **record, "read_at": sample.read_at, "file": file,
-                "sha256": file.split(".")[0], "assets": (*RGB, *QUALITY[collection]),
-                "credit": (f"Contains modified Copernicus Sentinel data {record['acquired_at'][:4]}."
-                           if collection == SENTINEL else LANDSAT_SOURCE["credit"]),
-            }
-
-        if readings:
-            scar = None
-        if len(crops) == 2 and not scar and crops["before"]["collection"] == crops["after"]["collection"]:
+        source, additions, complete = OpticalSource(self.deadline), {}, True
+        for period in PERIODS:
             try:
-                for period, crop in crops.items():
-                    if period not in readings:
-                        item = source.item(crop)
-                        sample = source.sample(item, grid, utc_text(datetime.now(UTC)))
-                        if sample is None:
-                            raise OpticalUnavailable
-                        readings[period] = item, sample
-                before, after = (source.nbr(readings[period][0], grid, readings[period][1]) for period in PERIODS)
-                overlap, vector = burn_scar(before, after, grid)
-                if overlap is not None:
-                    file = self.name(vector, "geojson") if vector else None
-                    if file:
-                        additions[file] = vector
-                    scar = {"file": file, "clear_overlap": overlap, "threshold": MIN_DNBR, "assets": NBR,
-                            "read_at": utc_text(datetime.now(UTC))}
-            except (GEOSException, OpticalUnavailable, KeyError, TypeError, ValueError):
-                self.stats["unavailable_pairs"] += 1
-        retry_days = 2 if self.cutoff - last < timedelta(days=66) else 30
-        self.checked(event["id"], due, retry_days)
-        result = self.save(grid, crops, scar, additions) or fallback
-        if result is None and len(crops) == 2:
-            # A large pair may exceed a byte cap even when one crop fits.
-            for period, crop in sorted(crops.items(), key=lambda pair: -pair[1]["clear_share"]):
-                result = self.save(grid, {period: crop}, None, additions)
-                if result:
+                if found := self.search(source, grid, period, spans[period], crops.get(period), due[1]):
+                    crops[period], files = found
+                    additions.update(files)
+            except (OpticalUnavailable, KeyError, TypeError, ValueError) as error:
+                self.stats["timeouts" if isinstance(error, OpticalTimeout) else "unavailable_searches"] += 1
+                complete = False
+        # New scenes usually appear within a day. Settled fires need no further checks.
+        age = self.cutoff - last
+        retry_days = .25 if age < timedelta(days=10) else 2 if age < timedelta(days=50) else 365
+        if complete:
+            self.checked(event["id"], due, retry_days)
+        else:
+            # Read the same scenes again after an interrupted search.
+            self.checked(event["id"], (due[0], due[1] - 1), .25)
+        return (self.save(grid, crops, additions) if additions else None) or fallback
+
+    def search(self, source, grid, period, window, saved, turn):
+        """Prefer the scene closest to the fire, unless an earlier or later one is much clearer."""
+        if window[0] >= window[1] or (period != "during" and saved and saved["quality"] >= GOOD_QUALITY):
+            return None
+        scenes = source.scenes(grid, window)
+        if period != "after":
+            scenes.reverse()
+        if saved:
+            scenes = [scene for scene in scenes if scene[0]["item_id"] != saved["item_id"]
+                      and (period != "during" or scene[0]["acquired_at"] > saved["acquired_at"])]
+        # Later turns reach the scenes that the first turn had no time to read.
+        start = turn * TRIES % max(1, len(scenes))
+        # During a fire, a newer picture is worth a little more cloud.
+        needed, best = -.2 if period == "during" else .01, None
+        for record, item in scenes[start:start + TRIES]:
+            try:
+                quality = source.quality(item, grid)
+            except OpticalTimeout:
+                raise
+            except (OpticalUnavailable, KeyError, TypeError, ValueError):
+                self.stats["unavailable_scenes"] += 1
+                continue
+            floor = max(MIN_QUALITY[period], saved["quality"] + needed if saved else 0)
+            if quality >= floor and (best is None or quality > best[0]):
+                best = quality, record, item
+                if quality >= GOOD_QUALITY:
                     break
-        return result
+        if best is None:
+            return None
+        quality, record, item = best
+        files, pictures = {}, {}
+        for kind, data in source.pictures(item, grid).items():
+            pictures[kind] = self.name(data, "webp")
+            files[pictures[kind]] = data
+        return {**record, "quality": quality, "read_at": utc_text(datetime.now(UTC)), "pictures": pictures,
+                "credit": f"Contains modified Copernicus Sentinel data {record['acquired_at'][:4]}."}, files
 
     @staticmethod
     def name(data, suffix):
         return f"{hashlib.sha256(data).hexdigest()}.{suffix}"
 
-    def save(self, grid, crops, scar, additions):
+    def save(self, grid, crops, additions):
         if not crops:
             return None
-        manifest = {"schema_version": 1, "settings_version": SETTINGS_VERSION, "code_version": CODE_VERSION,
-                    "mask": "webp_alpha", "crs": "EPSG:4326", "bounds": grid.bounds, "width": grid.width, "height": grid.height,
-                    "crops": crops, "burn_scar": scar}
+        manifest = {"schema_version": 2, "settings_version": SETTINGS_VERSION, "code_version": CODE_VERSION,
+                    "crs": "EPSG:4326", "bounds": grid.bounds, "width": grid.width, "height": grid.height,
+                    "crops": {period: crops[period] for period in PERIODS if period in crops}}
         data = (compact(manifest) + "\n").encode()
         name = self.name(data, "json")
         additions = {**additions, name: data}

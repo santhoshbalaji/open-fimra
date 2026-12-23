@@ -640,7 +640,9 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             event_id = row["event_id"]
             if not available:
                 break
-            if (row["current"] and row["footprint_key"] and publishable(row["summary"])
+            # Steady places get no pictures, so they must not use a slot.
+            steady_place = same_policy and saved_events.get(event_id, ())[8:]
+            if (row["current"] and row["footprint_key"] and publishable(row["summary"]) and not steady_place
                     and saved_exclusions.get(event_id) != row["footprint_key"] and crops.check_signature(row)):
                 wanted.add(event_id)
                 available -= 1
@@ -749,8 +751,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             if moved:
                 context = {key: value for key, value in (context or {}).items() if key != "settlement_band"}
                 manifest = None
-                if due:
-                    crops.checked(event_id, due, 30)
+                if crops:
+                    crops.release(event_id, due)
             seen = datetime.fromisoformat(core["last_seen"])
             used = {series["source"] for groups in core["frp_by_sensor"].values() for series in groups}
             used.update({"worldcover", "natural_earth"})

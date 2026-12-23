@@ -1,8 +1,7 @@
-"""Small synthetic imagery fixtures. No access to the imagery mirrors."""
+"""Small synthetic imagery fixtures. No access to the imagery mirror."""
 
 import hashlib
 import io
-import json
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -15,61 +14,91 @@ from PIL import Image
 from shapely import STRtree, box
 
 from context_raster import spatial_reference
+from publication_crops import crop_publication, prune_crop_pool, windows
 from publication_event_inputs import CANDIDATE_ROWS
-from publication_crops import crop_publication, prune_crop_pool
 from publication_events import EventObjects, event_rows
 from publication_files import read_json
-from publication_optical import LANDSAT, SENTINEL, Grid, OpticalSource, Sample, aligned_window, burn_scar, qa_mask, webp
+from publication_optical import (BANDS, HEIGHT, SENTINEL, WIDTH, Grid, OpticalSource, OpticalTimeout, OpticalUnavailable,
+                                 aligned_window)
+from steady_heat import SteadyPlaces
 from test_publication_events import event_query_fixture, identity, summary
+from test_steady_heat import cells_near
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
-GRID = Grid((78.12, 21.12, 78.13, 21.13), 12, 12)
+BOUNDS = (78.12, 21.12, 78.13, 21.13)
+GRID = Grid.around(BOUNDS)
+EVENT = {"id": "fixture", "first_seen": "2026-05-04T00:00:00Z", "last_seen": "2026-05-08T00:00:00Z"}
+OPTIONS = 1 << 20, 1 << 16, 4
+
+
+def scene(name, day):
+    stamp = f"2026-05-{day:02}T05:00:00Z"
+    return ({"collection": SENTINEL, "item_id": name, "acquired_at": stamp, "processing_baseline": "05.11"}, name)
+
+
+def remote_scenes(scenes, quality):
+    """Replace the remote catalogue and rasters. Record which scenes were scored."""
+    scored = []
+
+    def score(self, item, grid):
+        scored.append(item)
+        if isinstance(quality.get(item), Exception):
+            raise quality[item]
+        return quality.get(item, 1)
+
+    def listed(self, grid, window):
+        return [row for row in scenes if window[0] <= datetime.fromisoformat(row[0]["acquired_at"]) <= window[1]]
+
+    return scored, patch.multiple(OpticalSource, scenes=listed, quality=score, pictures=lambda self, item, grid: {
+        "natural": f"natural {item}".encode(), "heat": f"heat {item}".encode()})
 
 
 class OpticalTests(unittest.TestCase):
-    def test_windows_and_alpha(self):
-        raster = gdal.GetDriverByName("MEM").Create("", 24, 24, 1, gdal.GDT_UInt16)
-        west, dx, _, north, _, dy = GRID.transform
-        raster.SetGeoTransform((west - dx * 6, dx, 0, north - dy * 6, 0, dy))
+    def test_frame_surrounds_small_fires_and_stays_while_the_fire_fits(self):
+        west, south, east, north = GRID.bounds
+        self.assertAlmostEqual((north - south) * 111_320, 5000 * HEIGHT / WIDTH, delta=1)
+        self.assertTrue(GRID.holds(BOUNDS))
+        self.assertTrue(GRID.holds((78.115, 21.12, 78.135, 21.13)))
+        self.assertFalse(GRID.holds((78.09, 21.12, 78.13, 21.13)))
+        self.assertTrue(Grid.around((78, 21, 78.2, 21.1)).holds((78, 21, 78.2, 21.1)))
+        self.assertIsNone(Grid.around((78, 21, 78.3, 21.1)))
+
+    def test_windows_quality_and_pictures(self):
+        raster = gdal.GetDriverByName("MEM").Create("", 40, 40, 1, gdal.GDT_UInt16)
+        west, south, east, north = GRID.bounds
+        raster.SetGeoTransform((west, (east - west) / 40, 0, north, 0, (south - north) / 40))
         raster.SetSpatialRef(spatial_reference(4326))
-        input_data = np.zeros((24, 24), dtype=np.uint16)
-        input_data[6:18, 6:18] = 4
-        input_data[9, 9] = 8
-        raster.GetRasterBand(1).WriteArray(input_data)
-        scl = aligned_window(raster, GRID).astype(np.uint16)
-        np.testing.assert_array_equal(scl, input_data[6:18, 6:18])
+        classes = np.full((40, 40), 4, dtype=np.uint16)
+        classes[:, :10] = 9
+        raster.GetRasterBand(1).WriteArray(classes)
+        aligned = aligned_window(raster, GRID, "near")
+        self.assertEqual(aligned.shape, (HEIGHT, WIDTH))
+        self.assertAlmostEqual((aligned == 9).mean(), .25)
 
-        qa = np.zeros_like(scl)
-        qa[3, 3] = 1 << 4
-        qa[10, 9] = 1 << 7
-        clear, water = qa_mask(LANDSAT, qa)
-        self.assertEqual(np.count_nonzero(~clear), 9)
-        self.assertEqual(np.count_nonzero(water), 1)
+        def read(dark):
+            bands = {band: np.full(aligned.shape, .10, np.float32) for band in BANDS}
+            bands["blue"][:, ::2] = dark
+            return patch.object(OpticalSource, "window", side_effect=lambda item, key, grid:
+                                aligned.astype(np.uint8) if key == "scl" else bands[key])
 
-        item = {"collection": SENTINEL}
-        reflectances = {key: np.full(scl.shape, .08, np.float32) for key in ("red", "green", "blue")}
-        reflectances["blue"][9, 9] = .18
-        values = {**reflectances, "scl": scl}
-        with patch.object(OpticalSource, "window", side_effect=lambda item, key, grid, **kw: values[key]):
-            sample = OpticalSource(0).sample(item, GRID, "2026-06-01T00:00:00Z")
-        self.assertEqual(np.count_nonzero(~sample.clear), 10)
-        encoded = Image.open(io.BytesIO(webp(sample)))
-        self.assertEqual((encoded.format, encoded.size), ("WEBP", (12, 12)))
-        self.assertEqual(np.count_nonzero(np.array(encoded)[:, :, 3] == 0), 10)
+        source = OpticalSource(0)
+        with read(.03):
+            self.assertEqual(source.quality(None, GRID), .75)
+            pictures = source.pictures(None, GRID)
+        # Haze brightens the darkest ground, so a clear scene class is not enough.
+        with read(.09):
+            self.assertAlmostEqual(source.quality(None, GRID), .45, 3)
+        self.assertEqual(set(pictures), {"natural", "heat"})
+        image = Image.open(io.BytesIO(pictures["heat"]))
+        self.assertEqual((image.format, image.size, image.mode), ("WEBP", (WIDTH, HEIGHT), "RGB"))
 
-    def test_vector_uses_only_paired_pixels(self):
-        before = np.full((12, 12), .60, np.float32)
-        after = np.full_like(before, .56)
-        after[2:8, 2:8] = .20
-        after[8:11, 8:11] = np.nan
-        overlap, output = burn_scar(before, after, GRID)
-        self.assertEqual(overlap, .9375)
-        vector = json.loads(output)
-        self.assertEqual(vector["type"], "GeometryCollection")
-        self.assertEqual(len(vector["geometries"]), 1)
-        self.assertEqual(vector["geometries"][0]["type"], "Polygon")
-        after[:6] = np.nan
-        self.assertEqual(burn_scar(before, after, GRID), (None, None))
+    def test_periods_do_not_overlap(self):
+        first, last = datetime(2026, 5, 4, tzinfo=UTC), datetime(2026, 5, 8, tzinfo=UTC)
+        spans = windows(first, last, NOW)
+        self.assertLess(spans["before"][1], spans["during"][0])
+        self.assertEqual(spans["during"][1], spans["after"][0])
+        # An active fire has no picture from after it.
+        self.assertGreater(*windows(first, last, last + timedelta(hours=1))["after"])
 
     def test_budget_deduplication_and_shared_revision_retention(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -77,12 +106,12 @@ class OpticalTests(unittest.TestCase):
             versions, stage = root / "v", root / "stage"
             versions.mkdir()
             stage.mkdir()
-            image = webp(Sample(np.full((3, 12, 12), .08), np.ones((12, 12), bool), np.ones((12, 12), bool), ""))
+            image = b"synthetic picture"
             file = hashlib.sha256(image).hexdigest() + ".webp"
-            crop = {"before": {"file": file, "collection": SENTINEL}}
+            crop = {"before": {"pictures": {"natural": file, "heat": file}}}
             with crop_publication(root, NOW, (4096, 2048, 2)) as storage:
-                manifest = storage.save(GRID, crop, None, {file: image})
-                self.assertEqual(manifest, storage.save(GRID, crop, None, {}))
+                manifest = storage.save(GRID, crop, {file: image})
+                self.assertEqual(manifest, storage.save(GRID, crop, {}))
                 objects = EventObjects(versions, stage)
                 first = objects.add({"event/summary.json": b"first"}, storage.publication_assets("event", manifest)[0])
                 second = objects.add({"event/summary.json": b"second"}, storage.publication_assets("event", manifest)[0])
@@ -97,57 +126,64 @@ class OpticalTests(unittest.TestCase):
                 (versions / second / "events/event/imagery" / file).unlink()
                 self.assertEqual(prune_crop_pool(root)[0], 1)
             with crop_publication(root, NOW, (1, 2048, 2)) as storage:
-                self.assertIsNone(storage.save(GRID, crop, None, {file: image}))
+                self.assertIsNone(storage.save(GRID, crop, {file: image}))
                 self.assertEqual(storage.stats["budget_skips"], 1)
             with crop_publication(root, NOW, (4096, 1, 2)) as storage:
-                self.assertIsNone(storage.save(GRID, crop, None, {file: image}))
+                self.assertIsNone(storage.save(GRID, crop, {file: image}))
                 self.assertEqual(storage.stats["event_cap_skips"], 1)
 
-    def test_keeps_existing_crop_until_window_or_extent_changes(self):
-        event = {"id": "fixture", "first_seen": "2026-05-04T00:00:00Z", "last_seen": "2026-05-08T00:00:00Z"}
-        bounds = (78.12, 21.12, 78.13, 21.13)
-        with tempfile.TemporaryDirectory() as directory, crop_publication(Path(directory), NOW, (4096, 2048, 2)) as storage:
-            grid = Grid.around(bounds)
-            image = b"synthetic webp payload"
-            file = storage.name(image, "webp")
-            manifest = storage.save(grid, {"before": {
-                "file": file, "collection": SENTINEL, "acquired_at": "2026-05-02T00:00:00Z",
-            }}, None, {file: image})
+    def test_chooses_clear_scenes_closest_to_the_fire(self):
+        scenes = [scene("old", 1), scene("eve", 3), scene("early", 5), scene("late", 7),
+                  scene("cloudy", 9), scene("broken", 10), scene("clear", 12), scene("distant", 20)]
+        quality = {"late": .5, "early": .3, "cloudy": .2, "broken": OpticalUnavailable()}
+        scored, remote = remote_scenes(scenes, quality)
+        with tempfile.TemporaryDirectory() as directory, crop_publication(Path(directory), NOW, OPTIONS) as storage, remote:
+            name = storage.update(EVENT, BOUNDS, None, ("state", 0))
+            manifest = read_json(storage.pool / name)
+            self.assertEqual({period: crop["item_id"] for period, crop in manifest["crops"].items()},
+                             {"before": "eve", "during": "late", "after": "clear"})
+            self.assertEqual(scored, ["eve", "late", "early", "cloudy", "broken", "clear"])
+            self.assertEqual(manifest["schema_version"], 2)
+            heat = manifest["crops"]["during"]["pictures"]["heat"]
+            self.assertEqual((storage.pool / heat).read_bytes(), b"heat late")
+            # Clear pictures stay. Only a newer picture of the fire itself is still worth reading.
+            scored.clear()
+            self.assertEqual(storage.update(EVENT, BOUNDS, name, ("state", 0)), name)
+            self.assertEqual(scored, [])
+
+    def test_active_fire_takes_the_newest_picture_and_moves_with_its_dates(self):
+        event = dict(EVENT, last_seen="2026-05-06T00:00:00Z")
+        scenes = [scene("eve", 3), scene("early", 5)]
+        with tempfile.TemporaryDirectory() as directory, crop_publication(Path(directory), NOW, OPTIONS) as storage:
+            with remote_scenes(scenes, {})[1]:
+                first = storage.update(event, BOUNDS, None, ("state", 0))
+            with remote_scenes([*scenes, scene("late", 7)], {"late": .85})[1]:
+                second = storage.update(EVENT, BOUNDS, first, ("next", 0))
+            self.assertEqual(read_json(storage.pool / second)["crops"]["during"]["item_id"], "late")
             with patch("publication_crops.OpticalSource") as source:
-                self.assertEqual(storage.update(event, bounds, manifest, None), manifest)
-                self.assertEqual(storage.update(event, (78.1201, *bounds[1:]), manifest, None), manifest)
-                self.assertIsNone(storage.update(event, (78.121, *bounds[1:]), manifest, None))
-                self.assertIsNone(storage.update(dict(event, first_seen="2026-05-01T00:00:00Z"), bounds, manifest, None))
+                self.assertEqual(storage.update(EVENT, BOUNDS, second, None), second)
+                # An earlier start leaves a picture that no longer shows the time before the fire.
+                moved = storage.update(dict(EVENT, first_seen="2026-05-02T00:00:00Z"), BOUNDS, second, None)
+                self.assertEqual(set(read_json(storage.pool / moved)["crops"]), {"during"})
+                self.assertIsNone(storage.update(EVENT, (78.05, *BOUNDS[1:]), second, None))
                 source.assert_not_called()
 
-    def test_selects_only_a_clearer_scene_on_the_same_grid(self):
-        event = {"id": "fixture", "first_seen": "2026-05-04T00:00:00Z", "last_seen": "2026-05-08T00:00:00Z"}
-        bounds = (78.12, 21.12, 78.13, 21.13)
-        grid = Grid.around(bounds)
-        rgb = np.full((3, grid.height, grid.width), .08, np.float32)
-
-        def candidate(collection, grid, window, turn):
-            if collection == LANDSAT or window[0] < NOW - timedelta(days=60):
-                return []
-            return [{"collection": SENTINEL, "id": f"synthetic-{turn}", "properties": {
-                "s2:processing_baseline": "05.11", "datetime": "2026-05-15T00:00:00Z",
-            }}]
-
-        def sample(item, grid, read_at):
-            mask = np.ones(rgb.shape[1:], dtype=bool)
-            mask[:{"synthetic-0": 10, "synthetic-1": 14, "synthetic-2": 6}[item["id"]]] = False
-            return Sample(rgb, mask, mask, read_at)
-
-        with tempfile.TemporaryDirectory() as directory, crop_publication(Path(directory), NOW, (8192, 4096, 4)) as storage:
-            with patch.object(OpticalSource, "candidates", side_effect=candidate), patch.object(OpticalSource, "sample", side_effect=sample):
-                first = storage.update(event, bounds, None, ("state", 0))
-                self.assertEqual(read_json(storage.pool / first)["crops"]["after"]["item_id"], "synthetic-0")
-                self.assertEqual(storage.update(event, bounds, first, ("state", 1)), first)
-                better = storage.update(event, bounds, first, ("state", 2))
-                self.assertNotEqual(better, first)
-                crop = read_json(storage.pool / better)["crops"]["after"]
-                self.assertEqual(crop["item_id"], "synthetic-2")
-                self.assertEqual(crop["sha256"], hashlib.sha256((storage.pool / crop["file"]).read_bytes()).hexdigest())
+    def test_interrupted_search_reads_the_same_scenes_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            row = {"event_id": "fixture", "footprint_key": "fixture", "summary": EVENT}
+            with crop_publication(Path(directory), NOW, OPTIONS) as storage:
+                due = storage.due(row)
+                self.assertEqual((due[1], storage.remaining), (0, 3))
+                with remote_scenes([scene("eve", 3)], {"eve": OpticalTimeout()})[1]:
+                    self.assertIsNone(storage.update(EVENT, BOUNDS, None, due))
+                self.assertEqual(storage.stats["timeouts"], 1)
+            with crop_publication(Path(directory), NOW + timedelta(hours=7), OPTIONS) as storage:
+                due = storage.due(row)
+                self.assertEqual(due[1], 0)
+                storage.release("fixture", due)
+                self.assertEqual(storage.remaining, 4)
+            with crop_publication(Path(directory), NOW + timedelta(days=9), OPTIONS) as storage:
+                self.assertIsNone(storage.due(row))
 
     def test_attaches_to_d2_large_events_and_honours_the_feature_gate(self):
         ids = [identity(i)[0] for i in range(3)]
@@ -159,13 +195,7 @@ class OpticalTests(unittest.TestCase):
                      era5_weather=None, gfs_weather=None, recorded_at=NOW) for i, (event_id, core) in enumerate(zip(ids, summaries))]
         details = dict(history=[], progression=None, passes=[], first_footprint=None)
         db = MagicMock()
-        scene = {"collection": SENTINEL, "id": "synthetic-pre", "properties": {
-            "s2:processing_baseline": "05.11", "datetime": "2026-05-24T03:00:00Z",
-        }}
-
-        def sample(item, grid, read_at):
-            mask = np.ones((grid.height, grid.width), dtype=bool)
-            return Sample(np.full((3, grid.height, grid.width), .08), mask, mask, read_at)
+        scored, remote = remote_scenes([scene("eve", 24)], {})
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -174,10 +204,10 @@ class OpticalTests(unittest.TestCase):
             stage.mkdir()
             objects = EventObjects(versions, stage)
 
-            def run(crops=None, prior=None):
+            def run(crops=None, prior=None, **options):
                 event_query_fixture(db, rows)
                 result = event_rows(db, prior or {}, box(78, 21, 79, 22), STRtree([]), None,
-                                    objects, NOW, None, NOW.year, crops=crops)
+                                    objects, NOW, None, NOW.year, crops=crops, **options)
                 objects.commit()
                 return result[0], {"current": result[1], **result[8]}
 
@@ -185,16 +215,15 @@ class OpticalTests(unittest.TestCase):
                 return read_json(versions / public[event_id] / "events" / event_id / "summary.json")["dossier"]
 
             with (
-                crop_publication(root, NOW, (8192, 4096, 2)) as storage,
+                crop_publication(root, NOW, OPTIONS) as storage,
                 patch.multiple("publication_events", read_context=lambda *_, **__: {}, member_keys=lambda *_: {},
                                read_detail_rows=lambda _, ids: dict.fromkeys(ids, details),
-                               read_footprints=lambda *_: {"fixture": box(*GRID.bounds).wkb}),
-                patch.object(OpticalSource, "candidates", side_effect=[[scene], []]) as catalogue,
-                patch.object(OpticalSource, "sample", side_effect=sample),
+                               read_footprints=lambda *_: {"fixture": box(*BOUNDS).wkb}),
+                remote,
             ):
                 public, prior = run(storage)
                 self.assertEqual(set(public), {ids[0], ids[2]})
-                self.assertEqual(catalogue.call_count, 2)
+                self.assertEqual(scored, ["eve"])
                 self.assertEqual(storage.eligible, {"2026": 1})
                 imagery = detail(ids[0], public)["optical_imagery"]
                 self.assertTrue((versions / public[ids[0]] / "events" / ids[0] / imagery).is_file())
@@ -204,4 +233,8 @@ class OpticalTests(unittest.TestCase):
                 self.assertNotIn("optical_imagery", detail(ids[0], public))
                 reads = [call.args[1][0] for call in db.execute.call_args_list if call.args[0] == CANDIDATE_ROWS]
                 self.assertEqual(reads, [[ids[0]]])
-                self.assertEqual(catalogue.call_count, 2)
+                self.assertEqual(scored, ["eve"])
+                # A place that is hot all year gets no pictures and leaves its slot to another fire.
+                public, prior = run(storage, steady=SteadyPlaces(cells_near(78.125, 21.125, reach=3)), policy="steady")
+                self.assertEqual(detail(ids[0], public).get("optical_imagery"), None)
+                self.assertEqual((storage.remaining, scored), (3, ["eve"]))

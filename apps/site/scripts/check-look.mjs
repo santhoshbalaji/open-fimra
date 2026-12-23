@@ -28,7 +28,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -339,6 +339,23 @@ export async function checkLook({ browser, axe, sizes }) {
       await passes.first().press("Enter");
       assert.equal(await pixels(page), everyPass, "Choosing a pass again shows every pass");
       await page.locator("[data-weather]").getByText("north-east").waitFor();
+      const pictures = page.locator("[data-pictures]");
+      const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
+        .then(() => images.map(image => image.src)));
+      await pictures.getByText("During · 13 Nov 2026").waitFor();
+      assert.ok(await pictures.getByText("Before · 6 Nov 2026").isVisible());
+      const natural = await shown();
+      assert.equal(natural.length, 2);
+      const slider = pictures.getByRole("slider", { name: "Compare the two pictures" });
+      await slider.press("End");
+      assert.equal(await pictures.locator("[data-compare]").evaluate(frame => frame.style.getPropertyValue("--at")), "100%");
+      await pictures.getByRole("button", { name: "Heat and burnt land" }).press("Enter");
+      assert.notDeepEqual(await shown(), natural);
+      assert.ok(await pictures.getByText("Bright orange shows strong heat.").isVisible());
+      await pictures.getByRole("button", { name: "After" }).press("Enter");
+      await pictures.getByText("After · 20 Nov 2026").waitFor();
+      assert.match(await pictures.innerText(), /It cannot prove what burned\..*Contains modified Copernicus Sentinel data 2026\./s);
+      await axe(page, "new fire with pictures of the area", "[data-pictures]");
       const record = page.locator("[data-record]");
       assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
       await record.getByText("Download", { exact: true }).press("Enter");
@@ -350,6 +367,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-passes]").waitFor({ state: "attached" });
       await page.locator("[data-observations]").waitFor();
       assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
+      assert.equal(await page.locator("[data-pictures]").isVisible(), false, "An old fire without pictures has no empty section");
       await page.locator("[data-drawn]").waitFor();
       for (const id of [dossierIds.absent, "not-an-id"]) {
         await page.goto(url + "fires/?id=" + id);

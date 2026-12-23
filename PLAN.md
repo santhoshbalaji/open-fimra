@@ -689,7 +689,7 @@ The public agency demo runs on a separate stack with synthetic data. Merged in #
 | Slice | Delivers |
 |---|---|
 | 4.1 | Show true-colour GIBS snapshots for events above the size threshold. |
-| 4.2 | Read Sentinel-2 and Landsat crops from cloud-optimised mirrors. Mask cloud, shadow and smoke. Label dNBR as an unvalidated burn-scar estimate and explain the effect of leaf fall. Keep evidence as described in section 5.8. |
+| 4.2 | Read Sentinel-2 pictures from before, during and after a large fire from a cloud-optimised mirror. Prefer scenes without cloud and haze. Say beside them that they cannot prove what burned. Keep evidence as described in section 5.8. |
 
 #### Phase 5. Notices and prevention
 

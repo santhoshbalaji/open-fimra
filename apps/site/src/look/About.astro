@@ -67,8 +67,9 @@ import Look from "./Look.astro";
         </div>
       </details>
       <details id="fixed-heat">
-        <summary>Known fixed heat</summary>
-        <div><p>Heat that comes back at the same place for months can be a kiln, a factory or a gas flare. Once we confirm a site, we stop showing it as a point and leave it out of place and season totals. The map cells still count it.</p></div>
+        <summary>Steady heat</summary>
+        <div><p>Some places are hot in most months of the year, such as a mine, a kiln, a factory or a gas flare. We mark them with a hollow ring and do not list them as fires. Hotspot totals still include them.</p>
+          <p>A place counts as steady when satellites saw heat there on at least 30 days, in at least 12 different months, including one from July to October.</p></div>
       </details>
       {dossierEnabled && <details id="fire-events">
         <summary>Fire pages</summary>

@@ -23,13 +23,13 @@ async function write(dir, path, data) {
 }
 
 
-// Synthetic true-colour fixtures with a transparent corner and a changed patch.
+// Synthetic pictures of one area on two dates.
 const opticalImages = [
   "UklGRsQAAABXRUJQVlA4WAoAAAAQAAAAFwAADwAAQUxQSCEAAAABDzD/ERFCTdtI0kJfaAvlIFz5n+tjENH/DJKi0Rkcng8AVlA4IHwAAADwBACdASoYABAAPpE4l0eloyIhMAgAsBIJY12bY5Qb/9UDj/XW+5QQ5Vgu/8CupAAA/uxokBz3DHOf3N3nYYzT5Yw0pR9U/i9VgU/2l2tTXCUQ4xndNpB8G9aMHbO9Reikkwr0U2ZGtVcFgO4AEAhyayBxQScIJBBVAAAA",
   "UklGRs4AAABXRUJQVlA4WAoAAAAQAAAAFwAADwAAQUxQSCEAAAABDzD/ERFCTdtI0kJfaAvlIFz5n+tjENH/DJKi0Rkcng8AVlA4IIYAAACQBACdASoYABAAPpE6l0eloyIhMAgAsBIJZF2G18CrNsBHf119/qkTxWeG6gAA/u1mwEqsSkIdVajHpvn4eReyxDDbgybJMnkU6m+XrPb++Xr+qlX2BaHU9VdYoKTPw+ul7uBISsI4Z1P+EQwUkZUZvXAVXWv3QjX69/sY/d7/5fY6oGAAAA==",
 ].map(image => Buffer.from(image, "base64"));
 
-async function opticalFixture(dir, path, dates, geometry) {
+async function opticalFixture(dir, path, dates) {
   const folder = join(dir, path, "imagery");
   await mkdir(folder, { recursive: true });
   async function asset(data, extension) {
@@ -37,15 +37,13 @@ async function opticalFixture(dir, path, dates, geometry) {
     await writeFile(join(folder, name), data);
     return name;
   }
-  const image = async (index) => ({
-    file: await asset(opticalImages[index], ".webp"), collection: "sentinel-2-c1-l2a",
-    acquired_at: dates[index], clear_share: .9,
+  const crop = async (index) => ({
+    collection: "sentinel-2-c1-l2a", acquired_at: dates[index], quality: .9,
+    pictures: { natural: await asset(opticalImages[index % 2], ".webp"), heat: await asset(opticalImages[(index + 1) % 2], ".webp") },
     credit: "Contains modified Copernicus Sentinel data 2026.",
   });
-  const outline = await asset(JSON.stringify({ type: "GeometryCollection", geometries: [geometry] }), ".geojson");
-  const manifest = { schema_version: 1, width: 24, height: 16, bounds: [78.31, 22.42, 78.44, 22.49],
-    crops: { before: await image(0), after: await image(1) },
-    burn_scar: { file: outline, clear_overlap: .86 } };
+  const manifest = { schema_version: 2, width: 24, height: 16, bounds: [78.31, 22.42, 78.44, 22.49],
+    crops: { before: await crop(0), during: await crop(1), after: await crop(2) } };
   return "imagery/" + await asset(JSON.stringify(manifest), ".json");
 }
 
@@ -159,7 +157,7 @@ export async function buildDossiers(dir, addressed = false) {
     };
     if (tier === "large") {
       summary.dossier.credits.push(meteosatCredit);
-      summary.dossier.optical_imagery = await opticalFixture(dir, path, [date(6), date(13)], outline(.025));
+      summary.dossier.optical_imagery = await opticalFixture(dir, path, [date(6), date(13), date(20)]);
     }
     if (name === "large") summary.dossier.credits.push({
       id: "ghsl", dataset: "Global Human Settlement Layer (GHSL)",

@@ -9,7 +9,6 @@ import { dossierCopy as c } from "./copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type Credit, type EventSummary,
   type GroundReport, type Meteosat, type Outline, type Range, type Weather } from "./data";
 import { imageryContent } from "./imagery";
-import { opticalImagery } from "./optical";
 import { outlineArea, outlinePanel } from "./outline";
 import { missedPasses, passRows } from "./passes";
 import { fireLoadState, showPublicationTime, when } from "./view";
@@ -365,9 +364,7 @@ function renderDossier(root: HTMLElement, record: NonNullable<Awaited<ReturnType
     missing.push({ name: c.progression, description: reason && Object.hasOwn(c.progressionReasons, reason)
       ? c.progressionReasons[reason] : c.progressionUnavailable });
   }
-  const crops = import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && event.tier === "large"
-    && event.dossier?.optical_imagery ? opticalImagery(event.dossier.optical_imagery, objectUrl) : null;
-  const imagery = imageryContent(event.dossier?.imagery, crops);
+  const imagery = imageryContent(event.dossier?.imagery);
   if (imagery) extras.append(section(c.imagery, imagery));
   else if (!isHeat(event)) missing.push({ name: c.imagery, description: c.imageryUnavailable });
   const series = event.dossier?.meteosat;
