@@ -49,6 +49,8 @@ export async function checkLook({ browser, axe, sizes }) {
       return { page, errors, close: () => context.close() };
     }
 
+    const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
+
     await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
       for (const colorScheme of ["light", "dark"]) {
         const { page, errors, close } = await open(path, { viewport, colorScheme });
@@ -57,6 +59,7 @@ export async function checkLook({ browser, axe, sizes }) {
         assert.match(await notice.innerText(), /Not an official government service\./);
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
         assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
+        if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
         const numbers = page.getByText("See the numbers", { exact: true });
         if (await numbers.count()) await numbers.press("Enter");
         // Closed rows hold links and tables too.
@@ -217,6 +220,17 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await count.innerText(), "25");
       assert.equal(new URL(page.url()).hash, "");
       assert.equal(await page.locator("[data-other]").innerText(), "25");
+      const picture = page.locator("[data-map-picture]");
+      const key = picture.locator("[data-picture-key]");
+      await key.getByText("Last 24 hours").waitFor();
+      assert.match(await picture.innerText(), /Boundaries: Survey of India/);
+      const day = await pixels(page);
+      await time("Season").click();
+      assert.equal(await key.innerText(), "Choose 24 hours or 7 days to see hotspots on the map");
+      assert.notEqual(await pixels(page), day, "A season has no marks");
+      await time("24 hours").click();
+      assert.equal(await pixels(page), day);
+      assert.equal(await picture.locator("a").getAttribute("href"), url + "#place=999", "The picture opens the same map");
       const comparison = page.locator("[data-comparison]");
       await comparison.waitFor();
       assert.equal(await comparison.innerText(), "This season: 11, against 17 on the same days last season.");
@@ -272,15 +286,14 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
       await page.locator("[data-observations]").waitFor();
       const passes = page.locator("[data-passes]").getByRole("button");
-      const outline = page.locator(".dossier-locator");
       assert.equal(await passes.count(), 4);
-      const everyPass = await outline.innerHTML();
+      await page.locator("[data-drawn]").waitFor();
+      const everyPass = await pixels(page);
       await passes.first().press("Enter");
       assert.equal(await passes.first().getAttribute("aria-pressed"), "true");
-      assert.match(await outline.getAttribute("aria-label"), /^Outline from 10 Nov 2026/);
-      assert.notEqual(await outline.innerHTML(), everyPass);
+      assert.notEqual(await pixels(page), everyPass);
       await passes.first().press("Enter");
-      assert.equal(await outline.innerHTML(), everyPass, "Choosing a pass again shows every pass");
+      assert.equal(await pixels(page), everyPass, "Choosing a pass again shows every pass");
       await page.locator("[data-weather]").getByText("north-east").waitFor();
       const record = page.locator("[data-record]");
       assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
@@ -293,12 +306,52 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-passes]").waitFor({ state: "attached" });
       await page.locator("[data-observations]").waitFor();
       assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
-      await outline.waitFor();
+      await page.locator("[data-drawn]").waitFor();
       for (const id of [dossierIds.absent, "not-an-id"]) {
         await page.goto(url + "fires/?id=" + id);
         await page.getByText("No public fire page is available for this ID.").waitFor();
       }
       assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, close } = await open(fire("large"));
+      const picture = page.locator("[data-picture-side]");
+      const tile = Buffer.from(await page.evaluate(() => {
+        const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
+        ctx.fillStyle = "#3a4a2a";
+        ctx.fillRect(0, 0, 256, 256);
+        return ctx.canvas.toDataURL().split(",")[1];
+      }), "base64");
+      const headers = { "access-control-allow-origin": "*" };
+      let pictures = [];
+      await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry: pictures } } }));
+      await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: tile }));
+      const satellite = picture.getByRole("button", { name: "Satellite" });
+      await satellite.waitFor();
+      const map = await pixels(page);
+      await satellite.press("Enter");
+      await picture.getByText("No clear picture found for this area.").waitFor();
+      assert.equal(await satellite.getAttribute("aria-pressed"), "false");
+      pictures = [{ title: "HLS.S30.T43PEQ", time_start: "2026-11-09T05:00:00Z" }];
+      await page.reload();
+      await satellite.press("Enter");
+      await picture.getByText("9 Nov 2026. Not live. It cannot prove what burned.").waitFor();
+      assert.match(await picture.innerText(), /Picture: NASA GIBS/);
+      assert.notEqual(await pixels(page), map);
+      await axe(page, "new fire with a satellite picture", "[data-picture-side]");
+      await picture.getByRole("button", { name: "Map", exact: true }).press("Enter");
+      await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
+      await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() === before, map);
+
+      await page.route("**/basemap/india/latest.json", route => route.fulfill({ status: 503 }));
+      await page.reload();
+      await page.locator(".dossier-locator").waitFor();
+      assert.match(await picture.innerText(), /Terrain and water: NOAA ETOPO/, "The plain drawing takes over");
+      await page.goto(url + state);
+      await page.getByText("The map could not load. The numbers and lists still work.").waitFor();
+      assert.ok(await page.locator("[data-count]").isVisible());
       await close();
     }
 
@@ -353,7 +406,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: map, places, season, fires, one fire, about, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: map, places, season, fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });

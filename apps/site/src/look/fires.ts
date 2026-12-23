@@ -1,11 +1,14 @@
 import { listFires, type FireRow } from "../lib/dossier/data";
 import { formatCount } from "../lib/numbers";
-import { firePageHref } from "../lib/pages";
-import { displayPlace, words as terms } from "../lib/portal/areas";
+import { firePageHref, pageHref } from "../lib/pages";
+import { dossierPublication } from "../lib/fire-map/config";
+import { displayPlace, pageAreas, words as terms } from "../lib/portal/areas";
 import { istDate, plusDays } from "../lib/portal/charts";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { ago, showCutoff } from "./cutoff";
+import { marksPicture } from "./marks-picture";
+import { india } from "./map/view";
 import { drawBig, drawDays, fillPlaces, timeChoice, type PlaceRow } from "./draw";
 
 const calendar = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" });
@@ -101,6 +104,8 @@ export function firesBoard(board: HTMLElement) {
     part("season-count").textContent = formatCount(days.reduce((sum, [, count]) => sum + count, 0));
     const list = part("list-title").closest("section")!;
     const fill = pages(list, 20);
+    const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
+    const updatePicture = marksPicture(part("map-picture"), pageAreas(dossierPublication), { bounds: india, districts: false });
     timeChoice(content, time => {
       const start = time.key === "season" ? Date.parse(seasonStart(cutoff) + "T00:00:00+05:30")
         : Date.parse(cutoff) - time.days * 86_400_000;
@@ -126,6 +131,9 @@ export function firesBoard(board: HTMLElement) {
       })));
       part("none").hidden = seen.length > 0;
       markDays(time);
+      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`);
+      const ids = new Set(seen.map(fire => fire.id));
+      updatePicture(time, map.href, group => ids.has(group.event ?? ""));
     });
     showLarge(part("large-fires"), fires.filter(fire => fire.tier === "large"));
   });

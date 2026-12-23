@@ -9,6 +9,7 @@ import { findPlace } from "../lib/portal/find-place";
 import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
+import { marksPicture } from "./marks-picture";
 import { times, type Time } from "./times";
 import { compareSeasons } from "./numbers";
 import { ago, showCutoff } from "./cutoff";
@@ -106,13 +107,19 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     part("season-count").textContent = formatCount(summary.periods.season_to_date.map_detections);
     const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary);
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
+    const code = place.lgd_code;
     part("observations").hidden = false;
+    const updatePicture = marksPicture(part("map-picture"), areas, place.map_bounds && {
+      bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
+      inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
+    });
     timeChoice(content, time => {
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
       drawBig(part("count"), formatCount(tree));
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in tree cover`;
       part("other").textContent = formatCount(all - tree);
-      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${place.lgd_code}`;
+      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${code}`;
+      updatePicture(time, map.href);
       markDays(time);
       updateDistricts?.(time);
     });

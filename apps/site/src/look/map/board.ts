@@ -1,5 +1,5 @@
 import { dossierEnabled, satelliteEnabled } from "../../lib/fire-map/config";
-import { hour, type CellRow, type FireGroup, type HotspotFeature } from "../../lib/fire-map/publication";
+import type { CellRow, FireGroup, HotspotFeature } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref } from "../../lib/pages";
@@ -13,7 +13,8 @@ import { choice, drawBig, drawDays } from "../draw";
 import { compareSeasons } from "../numbers";
 import { times, type Time } from "../times";
 import type { FireMapCanvas } from "./canvas";
-import { closeZoom, india, type Bounds, type Labels, type Mark } from "./view";
+import { nameFontReady, onTheme } from "./colours";
+import { ageAt, closeZoom, india, keyItem, noSeasonMarks, roomAround, type Bounds, type Labels, type Mark } from "./view";
 
 interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
 type Row = { label: string; note?: string; count?: number; choose: () => void };
@@ -41,10 +42,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let turn = 0;
   let ownMove = false;
 
-  const age = (date: string) => {
-    const hours = (cutoff - Date.parse(date)) / hour;
-    return hours < 24 ? 0 : hours < 72 ? 1 : 2;
-  };
+  const age = (date: string) => ageAt(cutoff, date);
   const isDistrict = (item: Place) => Boolean(item.state_lgd_code);
   const stateOf = (item: Place) => isDistrict(item) ? areas.index.states.find(state => state.lgd_code === item.state_lgd_code) : item;
   const sameArea = (item: FireGroup, area: Place) => (isDistrict(area) ? item.district_lgd_code : item.state_lgd_code) === area.lgd_code;
@@ -235,14 +233,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showCloser();
   }
 
-  function groupBounds(item: FireGroup): Bounds {
-    const points = item.outline?.flat(2) ?? [[item.lon, item.lat]];
-    const [xs, ys] = [0, 1].map(axis => points.map(point => point[axis]));
-    // Leave ground around it, so the picture shows where it is.
-    const around = Math.max(.012, (Math.max(...xs) - Math.min(...xs)) * .8);
-    return [Math.min(...xs) - around, Math.min(...ys) - around, Math.max(...xs) + around, Math.max(...ys) + around];
-  }
-
+  const groupBounds = (item: FireGroup) => roomAround(item.outline?.flat(2) ?? [[item.lon, item.lat]]);
   const showCloser = () => { part("closer").hidden = !canvas || canvas.map.getZoom() >= closeZoom; };
 
   function render(push = false) {
@@ -258,12 +249,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function drawMarks() {
     const key = part("legend");
-    const dot = (kind: string, label: string) => { const item = element("span"); item.append(element("i", "", kind), label); return item; };
-    if (time.key === "season") key.replaceChildren(element("span", "Choose 24 hours or 7 days to see hotspots on the map"));
-    else if (land === "other") key.replaceChildren(dot("few", "Few"), dot("many", "Many hotspots on other land"));
-    else key.replaceChildren(dot("day", "Last 24 hours"), ...(time.key === "7d" ? [dot("days", "1–3 days"), dot("week", "3–7 days")] : []),
-      ...(steadyShown() ? [dot("steady", "Steady heat")] : []));
-    if (layer("trees").checked && !pictureShown) key.append(dot("trees", "Tree cover"));
+    if (time.key === "season") key.replaceChildren(element("span", noSeasonMarks));
+    else if (land === "other") key.replaceChildren(keyItem("few", "Few"), keyItem("many", "Many hotspots on other land"));
+    else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
+      ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
+    if (layer("trees").checked && !pictureShown) key.append(keyItem("trees", "Tree cover"));
     if (!canvas) return;
     const day = time.key === "24h";
     const marks: Mark[] = time.key === "season" || land === "other" ? [] : shownGroups().filter(item => steadyShown() || !item.steady)
@@ -419,7 +409,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       if (!response.ok) throw new Error("Names unavailable");
       return response.json() as Promise<Labels>;
     });
-    const [{ makeMap }] = await Promise.all([import("./canvas"), document.fonts.load('500 26px "IBM Plex Sans Variable"').catch(() => {})]);
+    const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
     const made = await makeMap(part("canvas"), files, {
       bounds: group ? groupBounds(group) : place?.map_bounds ?? (box ? [...box[0], ...box[1]] as Bounds : india),
       view,
@@ -452,9 +442,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       list.states.sort((a, b) => (width.get(String(b[0])) ?? 0) - (width.get(String(a[0])) ?? 0));
       made.setLabels(list);
     }).catch(() => { part("trouble").hidden = false; });
-    const theme = () => made.setTheme();
-    new MutationObserver(theme).observe(document.documentElement, { attributeFilter: ["data-theme"] });
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", theme);
+    onTheme(() => made.setTheme());
     if (satelliteEnabled) {
       const control = part("satellite");
       const { bindSatellite } = await import("../../lib/fire-map/satellite-map");

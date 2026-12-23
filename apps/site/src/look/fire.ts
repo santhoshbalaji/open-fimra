@@ -9,11 +9,15 @@ import { creditNote, firePlaces, history, isHeat, meteosat, percent, progression
   showGroundReports, units } from "../lib/dossier/render";
 import { formatCount } from "../lib/numbers";
 import { firePageHref } from "../lib/pages";
-import { displayPlace } from "../lib/portal/areas";
+import { dossierPublication } from "../lib/fire-map/config";
+import { displayPlace, pageAreas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
+import { bindBackground } from "./map/background";
+import { openPicture, scaleBar } from "./map/picture";
+import { roomAround } from "./map/view";
 import { fold, foldSection } from "./fold";
 import { directions } from "./numbers";
 
@@ -36,28 +40,54 @@ function fillFacts(list: HTMLElement, rows: [string, string | HTMLElement][]) {
   }));
 }
 
+const polygons = (shape: Outline) => shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+
 /** Draw every outline at first, and one pass when it is chosen. */
-function showPicture(side: HTMLElement, passes: PassRow[], combined?: Outline | null) {
-  const shapes = passes.flatMap(pass => pass.outline ?? []);
-  const bounds = extent([...(combined ? [combined] : []), ...shapes]);
-  const picture = side.querySelector<HTMLElement>("[data-picture]")!;
-  const note = side.querySelector<HTMLElement>(".note")!;
-  note.hidden = !bounds;
+function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combined?: Outline | null) {
+  const single = passes.flatMap(pass => pass.outline ?? []);
+  const shapes = combined ? [combined] : single;
+  const bounds = extent([...shapes, ...single]);
+  const frame = side.querySelector<HTMLAnchorElement>("[data-picture-link]")!;
+  const note = side.querySelector<HTMLElement>("[data-picture-note]")!;
+  const credit = side.querySelector<HTMLElement>("[data-picture-credit]")!;
+  note.hidden = credit.hidden = !bounds;
   if (!bounds) {
-    picture.replaceChildren(element("p", "The outline is unavailable for this fire.", "note"));
+    frame.replaceChildren(element("p", "The outline is unavailable for this fire.", "note"));
     return null;
   }
-  const { fallback, draw, longitude, latitude, span } = locator(bounds, .1);
-  const drawAll = () => combined ? draw(combined, [], "Outline of every pass") : draw(shapes[0], shapes.slice(1), "Outline of every pass");
-  drawAll();
-  picture.replaceChildren(fallback);
-  return {
-    map: fireMapHref(longitude, latitude, span),
-    show(pass?: PassRow) {
-      if (pass?.outline) draw(pass.outline, [], `Outline from ${timeLabel(pass.date)}`);
-      else drawAll();
-    },
-  };
+  const [west, south, east, north] = bounds;
+  frame.replaceChildren();
+  frame.href = fireMapHref((west + east) / 2, (south + north) / 2, Math.max(.1, (east - west) * 1.7));
+  let chosen: PassRow | undefined;
+  let draw = () => {};
+
+  async function start() {
+    const areas = await pageAreas(dossierPublication);
+    const picture = openPicture(frame, { files: await areas.version.indiaMap(), bounds: roomAround([[west, south], [east, north]]) });
+    draw = () => picture.show({ outline: (chosen?.outline ? [chosen.outline] : shapes).flatMap(polygons), steady: heat });
+    draw();
+    await picture.ready;
+    const { label, width } = scaleBar(picture.frame());
+    const bar = element("span", label, "scale");
+    const line = element("i");
+    line.style.inlineSize = `${width}px`;
+    bar.append(line);
+    frame.append(bar);
+    const control = side.querySelector<HTMLElement>("[data-background]");
+    if (control) bindBackground(control, picture, credit);
+  }
+  void start().catch(() => {
+    // The drawing that ships with the site still shows where the fire is.
+    const { fallback, draw: drawShape } = locator(bounds, .1);
+    draw = () => {
+      const [first, ...others] = chosen?.outline ? [chosen.outline] : shapes;
+      drawShape(first, others, "Outline");
+    };
+    draw();
+    frame.replaceChildren(fallback);
+    credit.textContent = "Terrain and water: NOAA ETOPO, Natural Earth";
+  });
+  return { map: frame.href, show(pass?: PassRow) { chosen = pass; draw(); } };
 }
 
 function showPasses(section: HTMLElement, passes: PassRow[], show?: (pass?: PassRow) => void) {
@@ -202,7 +232,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     fillFacts(part("facts"), rows);
   }
   function showOutline(outline?: Outline | null) {
-    const picture = showPicture(part("picture-side"), passes, outline);
+    const picture = showPicture(part("picture-side"), passes, isHeat(event), outline);
     if (picture) board.querySelector<HTMLAnchorElement>("[data-map]")!.href = picture.map;
     showFacts(outline);
     showPasses(part("passes"), passes, picture?.show);
