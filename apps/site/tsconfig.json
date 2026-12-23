@@ -4,6 +4,9 @@
   "exclude": ["dist"],
   "compilerOptions": {
     "paths": {
+      "@page/fires": ["./src/look/Fires.astro"],
+      "@page/layout": ["./src/look/Page.astro"],
+      "@page/methods": ["./src/look/About.astro"],
       "@page/places": ["./src/look/Places.astro"],
       "@page/season": ["./src/look/Season.astro"]
     }

@@ -11,17 +11,18 @@ import { findEvent, readLegacyOutline, readWeather, validId, type Credit, type E
 import { imageryContent } from "./imagery";
 import { opticalImagery } from "./optical";
 import { outlineArea, outlinePanel } from "./outline";
+import { missedPasses, passRows } from "./passes";
 import { fireLoadState, showPublicationTime, when } from "./view";
 
 const value = (number?: number | null) => number == null ? c.unavailableValue : formatMeasurement(number);
-const units = (number: number | null | undefined, unit: string) => number == null ? c.unavailableValue : `${value(number)} ${unit}`;
-const range = ([first, last]: Range, unit: string) =>
+export const units = (number: number | null | undefined, unit: string) => number == null ? c.unavailableValue : `${value(number)} ${unit}`;
+export const range = ([first, last]: Range, unit: string) =>
   first === last ? units(first, unit) : `${value(first)}–${value(last)} ${unit}`;
-const percent = (share: number) => share > 0 && share < .001 ? "<0.1%" : `${formatMeasurement(share * 100)}%`;
+export const percent = (share: number) => share > 0 && share < .001 ? "<0.1%" : `${formatMeasurement(share * 100)}%`;
 const bearing = ([start, span]: Range) =>
   span ? c.aspectRange(value(start), value((start + span) % 360)) : units(start, "°");
 
-const isHeat = (event: EventSummary) => event.tier === "persistent_stationary_heat";
+export const isHeat = (event: EventSummary) => event.tier === "persistent_stationary_heat";
 
 function facts(rows: [string, string | HTMLElement][]) {
   const list = element("dl", "", "dossier-facts");
@@ -41,6 +42,17 @@ function section(title: string, ...nodes: HTMLElement[]) {
   return panel;
 }
 
+/** The state page and the district page of a fire, where they are known. */
+export function firePlaces(event: EventSummary) {
+  const { state_name: state, district_name: district } = event;
+  if (!state || !event.state_lgd_code) return [];
+  const slug = (name: string, code: number, fallback: string) => `${words(name).join("-") || fallback}-${code}`;
+  const place = (name: string, path: string) => ({ name, href: pageHref("places") + "?" + new URLSearchParams({ place: path }) });
+  const path = slug(state, event.state_lgd_code, "state");
+  return [place(state, path), ...(district && event.district_lgd_code
+    ? [place(district, `${path}/${slug(district, event.district_lgd_code, "district")}`)] : [])];
+}
+
 function heading(root: HTMLElement, event: EventSummary, merged: boolean) {
   const select = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const title = (isHeat(event) ? c.heatTitle : c.title)(event.district_name);
@@ -51,20 +63,11 @@ function heading(root: HTMLElement, event: EventSummary, merged: boolean) {
   select("[data-dossier-place]").textContent = event.state_name ?? "";
   const latest = event.dossier?.history?.[0]?.recorded_at ?? event.last_seen;
   showPublicationTime(select("[data-dossier-as-of]"), latest, latest);
-  const state = event.state_name;
-  const district = event.district_name;
   const crumbs = select("nav[aria-label=Breadcrumb] ol");
-  if (state && event.state_lgd_code) {
-    const statePath = `${words(state).join("-") || "state"}-${event.state_lgd_code}`;
-    const place = (name: string, path: string) => {
-      const item = element("li");
-      item.append(link(name, pageHref("places") + "?" + new URLSearchParams({ place: path })));
-      crumbs.append(item);
-    };
-    place(state, statePath);
-    if (district && event.district_lgd_code) {
-      place(district, `${statePath}/${words(district).join("-") || "district"}-${event.district_lgd_code}`);
-    }
+  for (const place of firePlaces(event)) {
+    const item = element("li");
+    item.append(link(place.name, place.href));
+    crumbs.append(item);
   }
   root.querySelectorAll<HTMLElement>("[data-dossier-header]").forEach(node => { node.hidden = false; });
   const button = select<HTMLButtonElement>("[data-copy-id]");
@@ -102,7 +105,7 @@ function summary(root: HTMLElement, event: EventSummary, outline?: Outline | nul
   if (event.dossier?.overview_partial || event.footprint?.partial) tiles[3].nextElementSibling!.textContent = "Partial VIIRS pixel outlines";
 }
 
-function creditNote(item: Credit) {
+export function creditNote(item: Credit) {
   const group = element("div", "", "dossier-source");
   group.append(element("p", item.credit, "dossier-muted"));
   if (item.acknowledgement) group.append(element("p", item.acknowledgement, "dossier-muted"));
@@ -125,25 +128,11 @@ function satellitePasses(event: EventSummary, path: string) {
     element("p", "Heat output in MW · full table in the downloads", "dossier-muted"));
   panel.append(heading);
 
-  const names: Record<string, string> = { SLSTR: "SLSTR", MODIS: "MODIS", VIIRS: "VIIRS" };
-  const passKey = (date: string, satellite: string | null) => `${Date.parse(date)}:${satellite ?? ""}`;
-  const hotspots = new Map((detail?.passes?.rows ?? []).map(row => [passKey(row.observed_at, row.satellite), row]));
-  const rows = (detail?.frp?.rows ?? []).filter(row => Object.hasOwn(names, row.instrument)).map(row => {
-    const key = passKey(row.observed_at, row.satellite);
-    const pass = row.instrument === "VIIRS" ? hotspots.get(key) : undefined;
-    if (pass) hotspots.delete(key);
-    const count = pass?.viirs_count ?? (row.instrument === "VIIRS" && event.pass_count_by_sensor.VIIRS === 1 &&
-      Date.parse(row.observed_at) === Date.parse(event.first_seen) ? event.viirs_count : null);
-    const satellite = element("span", `${row.satellite} ${names[row.instrument]}`);
-    satellite.append(element("small", row.product, "dossier-pass-product mono"));
-    return { date: row.observed_at, satellite,
-      count: count == null ? "—" : formatCount(count), median: row.median_mw, max: row.max_mw };
+  const rows = passRows(event).map(row => {
+    const satellite = element("span", row.satellite);
+    if (row.product) satellite.append(element("small", row.product, "dossier-pass-product mono"));
+    return { ...row, satellite, count: row.count == null ? "—" : formatCount(row.count) };
   });
-  for (const pass of hotspots.values()) rows.push({
-    date: pass.observed_at, satellite: element("span", pass.satellite ? `${pass.satellite} VIIRS` : "VIIRS"),
-    count: formatCount(pass.viirs_count), median: null, max: null,
-  });
-  rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   const measurement = (number: number | null) => number == null ? "—" : value(number);
   if (rows.length) {
     const view = table("Heat detections by satellite pass", ["Pass (IST)", c.satellite, "Hotspots", c.median, c.max],
@@ -165,15 +154,8 @@ function satellitePasses(event: EventSummary, path: string) {
   notes.append(element("p", "A satellite pass is one overflight. VIIRS passes over India a few times a day. Heat output (fire radiative power) measures how much heat a pixel gave off.", "dossier-muted"),
     element("p", c.frpLimit, "dossier-muted"));
   if (detail?.passes?.partial || detail?.frp?.partial) notes.append(element("p", c.recentPasses, "dossier-muted"));
-  const coverage = detail?.coverage;
-  const sky = coverage?.sky_counts;
-  const notSeen = sky?.unknown ?? coverage?.delivered_no_detection ?? 0;
-  const noData = coverage?.missed_or_not_delivered ?? 0;
-  if (sky?.clear) notes.append(element("p", c.notSeenClear(formatCount(sky.clear), sky.clear === 1)));
-  if (sky?.cloudy) notes.append(element("p", c.notSeenCloudy(formatCount(sky.cloudy), sky.cloudy === 1)));
-  if (notSeen) notes.append(element("p", c.notSeen(formatCount(notSeen), notSeen === 1)));
-  if (noData) notes.append(element("p", c.noData(formatCount(noData), noData === 1)));
-  notes.append(element("p", sky ? c.skyCoverageLimit : c.coverageLimit, "dossier-muted"));
+  notes.append(...missedPasses(detail?.coverage).map(text => element("p", text)));
+  notes.append(element("p", detail?.coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit, "dossier-muted"));
 
   const local = (detail?.credits ?? []).filter(credit => credit.credit !== firmsAcknowledgement &&
     !["lsasaf", "ghsl", "era5_land", "noaa_gfs"].includes(credit.id ?? "") &&
@@ -244,7 +226,7 @@ function limits(event: EventSummary) {
     : section(c.context, element("p", "A pass cannot show who started it or whether it kept burning between passes. Ground teams confirm fires; we do not."));
 }
 
-function settingEvidence(event: EventSummary) {
+export function settingEvidence(event: EventSummary) {
   const nearby = event.dossier?.fixed_heat;
   const band = event.dossier?.context?.settlement_band;
   const rows: [string, string][] = [];
@@ -258,7 +240,7 @@ function settingEvidence(event: EventSummary) {
   return section("Setting near the hotspots", element("p", c.contextLimit), facts(rows), ...(credit ? [creditNote(credit)] : []));
 }
 
-function progression(event: EventSummary) {
+export function progression(event: EventSummary) {
   const movement = event.dossier?.progression;
   const panel = section(c.progression);
   if (movement?.steps?.length) {
@@ -275,7 +257,7 @@ function progression(event: EventSummary) {
   return panel;
 }
 
-function meteosat(series: Meteosat, credit?: Credit) {
+export function meteosat(series: Meteosat, credit?: Credit) {
   const m = c.meteosat;
   const readings = element("details", "", "dossier-meteosat");
   const rows = series.rows.map(row => [when(row.observed_at), formatCount(row.pixel_count),
@@ -308,7 +290,7 @@ const verificationDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
 
-function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
+export function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
   if (!reports.length) return;
   const slot = section(c.groundReport);
   slot.classList.add("dossier-ground");
@@ -324,7 +306,7 @@ function showGroundReports(panel: HTMLElement, reports: GroundReport[]) {
   panel.prepend(slot);
 }
 
-function history(event: EventSummary) {
+export function history(event: EventSummary) {
   const panel = section(c.history, facts([[c.tracking, event.tracking_version]]));
   panel.id = "revision-history";
   const rows = event.dossier?.history?.map(row =>

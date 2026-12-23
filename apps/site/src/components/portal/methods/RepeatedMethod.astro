@@ -1,0 +1,8 @@
+---
+import Link from "../../ui/Link.astro";
+import { pageHref } from "../../../lib/pages";
+---
+<p>We use completed fire seasons with successful NOAA-20 and NOAA-21 VIIRS archive receipts covering every IST day from November through June. At least two such seasons are needed. The ranking lists the seasons used.</p>
+<p>Districts and 5 km recurrence cells qualify when they have at least one eligible archived VIIRS detection in tree cover in each of at least two of those seasons. We use all VIIRS satellites in the loaded recurrence archive, the map’s tree-cover threshold, and exclude confirmed fixed heat and persistent stationary heat. Districts are ordered by the number of qualifying seasons with detections, highest first. Ties use ascending district LGD code. Cells show the same count on the existing recurrence grid.</p>
+<p>These are historical satellite observations. Cloud, gaps between passes and differences in satellite coverage affect which detections are recorded.</p>
+<p><Link href={pageHref("briefs") + "repeated-detections/"}>See the seasons used and district rankings</Link></p>

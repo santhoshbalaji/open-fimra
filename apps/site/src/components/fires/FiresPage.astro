@@ -1,0 +1,31 @@
+---
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import PublicationHead from "../PublicationHead.astro";
+import FireDirectory from "./FireDirectory.astro";
+import Dossier from "./Dossier.astro";
+import { dossierPublication } from "../../lib/fire-map/config";
+import { dossierCopy as copy } from "../../lib/dossier/copy";
+import "../../lib/dossier/dossier.css";
+---
+<AtlasPage page="dossier" title="Fire pages" description={copy.description} mainClass="wrap fires" noindex>
+  <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
+  <FireDirectory />
+  <Dossier />
+</AtlasPage>
+
+<script is:inline>
+  if (new URLSearchParams(location.search).has("id")) {
+    document.querySelector("[data-fire-directory]").hidden = true;
+    document.querySelector("[data-dossier]").hidden = false;
+  }
+</script>
+<script>
+  const requested = new URLSearchParams(location.search).get("id");
+  const directory = document.querySelector<HTMLElement>("[data-fire-directory]")!;
+  const dossier = document.querySelector<HTMLElement>("[data-dossier]")!;
+  if (requested === null) {
+    void import("../../lib/dossier/directory").then(({ showDirectory }) => showDirectory(directory));
+  } else {
+    void import("../../lib/dossier/render").then(({ showDossier }) => showDossier(dossier, requested));
+  }
+</script>

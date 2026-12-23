@@ -28,7 +28,8 @@ function stageTime(panel: HTMLElement, stage: string, date?: string) {
   time.nextElementSibling!.setAttribute("hidden", "");
 }
 
-function showAges(panel: HTMLElement, freshness: Freshness) {
+/** The last check and the newest detection of each source. */
+export function feedAges(freshness: Freshness) {
   const polls = freshness.feeds.filter(feed => feed.kind === "poll" && freshness.enabled_sources?.[feed.source] !== false);
   const now = Date.now();
   const feeds = (Object.keys(publicSources) as Source[]).map(source => {
@@ -40,6 +41,11 @@ function showAges(panel: HTMLElement, freshness: Freshness) {
       state: feedState(freshness.feeds.filter(feed => feed.source === source), freshness.enabled_sources?.[source]),
     };
   });
+  return { polls, feeds };
+}
+
+function showAges(panel: HTMLElement, freshness: Freshness) {
+  const { polls, feeds } = feedAges(freshness);
   for (const feed of feeds) {
     const row = panel.querySelector<HTMLElement>(`[data-timing-source=${feed.source}]`)!;
     row.dataset.feedState = feed.state;

@@ -11,8 +11,8 @@ import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref, pages, type Page } from "../lib/pages";
 import { asset } from "../lib/paths";
 
-interface Props { page: Page; title: string; description: string }
-const { page, title, description } = Astro.props;
+interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string }
+const { page, title, description, noindex, mainClass } = Astro.props;
 const links: { label: string; page: Page }[] = [
   { label: "Map", page: "map" }, { label: "States", page: "places" },
   ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }] : []),
@@ -27,7 +27,8 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <title>{`${title} | Open FIMRA`}</title>
+    {noindex && <meta name="robots" content="noindex" />}
+    <title>{page === "home" ? title : `${title} | Open FIMRA`}</title>
     <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin="anonymous" />
     <link rel="icon" href={asset("media/icon.svg")} type="image/svg+xml" />
     <script is:inline>
@@ -36,6 +37,7 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch {}
     </script>
+    <slot name="head" />
   </head>
   <body>
     <SkipLink />
@@ -56,7 +58,7 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
         </details>
       </div>
     </header>
-    <main id="main" tabindex="-1"><slot /></main>
+    <main id="main" class={mainClass} tabindex="-1"><slot /></main>
     <footer>
       <div>
         <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>

@@ -14,6 +14,8 @@
   --primitive-palette-petrol: #1b4d7a;
   --primitive-palette-petrol-hover: #1b4d7a;
   --primitive-palette-focus-ink: #1b4d7a;
+  --primitive-palette-petrol-solid: #10181f;
+  --primitive-palette-on-petrol-solid: #ffffff;
   --look-button: #10181f;
   --look-button-ink: #ffffff;
   --look-bar: #d3dbe1;
@@ -42,6 +44,8 @@
   --primitive-palette-petrol: #8fc3ee;
   --primitive-palette-petrol-hover: #8fc3ee;
   --primitive-palette-focus-ink: #8fc3ee;
+  --primitive-palette-petrol-solid: #eef3f7;
+  --primitive-palette-on-petrol-solid: #0d1318;
   --look-button: #eef3f7;
   --look-button-ink: #0d1318;
   --look-bar: #33424f;
@@ -64,6 +68,8 @@
     --primitive-palette-petrol: #8fc3ee;
     --primitive-palette-petrol-hover: #8fc3ee;
     --primitive-palette-focus-ink: #8fc3ee;
+    --primitive-palette-petrol-solid: #eef3f7;
+    --primitive-palette-on-petrol-solid: #0d1318;
     --look-button: #eef3f7;
     --look-button-ink: #0d1318;
     --look-bar: #33424f;

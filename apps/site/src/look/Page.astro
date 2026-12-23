@@ -1,0 +1,25 @@
+---
+import "../tokens.css";
+import "../site.css";
+import Look from "./Look.astro";
+import { pages, pageHref, type Page } from "../lib/pages";
+
+// The remaining pages keep their content and parts, and take the new header, footer, type and colours.
+interface Props { page: Page; title: string; description: string; mainClass?: string; noindex?: boolean }
+const { page, mainClass = "wrap", ...rest } = Astro.props;
+const guide = page === "deploy" || page === "integrate";
+---
+<Look {page} {...rest} mainClass={`page ${mainClass}`}>
+  <slot name="head" slot="head" />
+  {guide && <a class="back" href={pageHref("agency")}><b aria-hidden="true">←</b><span>{pages.agency.label}</span></a>}
+  <slot />
+</Look>
+
+<style is:global>
+  main.page.wrap { width: 100%; }
+  main.page.fire-main { max-inline-size: none; padding: 0; }
+  main.page .page-heading { padding-block: 0 40px; }
+  main.page:not(.fire-main) .surface-card { padding: 20px 0; border-width: 1px 0 0; border-radius: 0; }
+  main.page section { margin-block-start: 0; }
+  main.page section > header { border-color: var(--site-divider); }
+</style>

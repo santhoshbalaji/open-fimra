@@ -1,0 +1,269 @@
+---
+import SurfaceCard from "../ui/SurfaceCard.astro";
+import AsyncState from "../ui/AsyncState.astro";
+import GlossaryNote from "./GlossaryNote.astro";
+import Cutoff from "./Cutoff.astro";
+import RecurrenceMethod from "./methods/RecurrenceMethod.astro";
+import BriefMethod from "./methods/BriefMethod.astro";
+import RepeatedMethod from "./methods/RepeatedMethod.astro";
+import OutlookMethod from "./methods/OutlookMethod.astro";
+import AtlasPage from "../../layouts/AtlasPage.astro";
+import AtlasSection from "../ui/AtlasSection.astro";
+import Link from "../ui/Link.astro";
+import PageHeader from "../ui/PageHeader.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import ChartTable from "../data/ChartTable.astro";
+import SensorMark from "../data/SensorMark.astro";
+import UncertaintyBadge from "../data/UncertaintyBadge.astro";
+import SatellitePass from "../illustration/SatellitePass.astro";
+import FireSourceCredits from "../FireSourceCredits.astro";
+import PublishedCounts from "../PublishedCounts.astro";
+import { blankMapNotice, wc } from "../../lib/credits";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled } from "../../lib/fire-map/config";
+import { publicSources, type Source } from "../../lib/fire-map/publication";
+import { sourceLabels } from "../../lib/map-symbols";
+import { pageHref } from "../../lib/pages";
+import { sensorColour, type Sensor } from "../../lib/sensors";
+import "../../lib/portal/publication-pages.css";
+
+const title = "How the Fire Map works";
+const description = "Follow a satellite hotspot from observation to publication, and learn what the map can tell you.";
+const stages = [
+  ["satellite", "Satellite", "Newest observation", "Sensors detect unusual heat in a ground pixel."],
+  ["feed", "Feed", "Feed report as of", "Data providers make detections available in files or catalogues."],
+  ["poll", "Our poller", "Last successful poll", "The poller checks feeds for new records."],
+  ["enrichment", "Enrichment", "Classified snapshot cutoff", "We link duplicate records and check tree cover and fixed heat."],
+  ["publish", "Publish", "Snapshot generated", "The map and downloads use the same version."],
+];
+const footprints: { sensor: Sensor; label: string; size: string; x: number; width: number; height: number }[] = [
+  { sensor: "viirs", label: "VIIRS", size: "375 × 375 m", x: 45, width: 9.75, height: 9.75 },
+  { sensor: "modis", label: "MODIS", size: "1 × 1 km", x: 134, width: 26, height: 26 },
+  { sensor: "sentinel3", label: "SLSTR", size: "1 × 1 km", x: 223, width: 26, height: 26 },
+  { sensor: "meteosat", label: "Meteosat", size: "About 4 × 3 km", x: 344, width: 104, height: 78 },
+];
+---
+<AtlasPage page="methods" {title} {description}>
+  <PageHeader {title} {description}>
+    <Cutoff slot="metadata" />
+    <nav slot="actions" class="page-actions" aria-label="Data and methods">
+      <Link href={pageHref("data")}>Download the data</Link>
+      <Link href="#limits">What satellites can miss</Link>
+    </nav>
+  </PageHeader>
+
+  <div data-methods={publication}>
+    <AtlasSection id="pass" title="How a satellite pass works">
+      <SurfaceCard>
+        <SatellitePass id="methods-pass">
+          <GlossaryNote terms={["pass", "hotspot"]} />
+        </SatellitePass>
+      </SurfaceCard>
+    </AtlasSection>
+
+    {publication && <AsyncState state="loading" description="Loading publication timestamps…" data-methods-loading />}
+    <AsyncState state="error" description="Couldn’t load publication timestamps." data-methods-error hidden />
+    <AtlasSection id="pipeline" title="From satellite to snapshot">
+      <ol class="pipeline" role="list">
+        {stages.map(([id, name, metric, explanation]) => <SurfaceCard as="li" data-stage={id}>
+          <h3>{name}</h3>
+          <dl><dt>{metric}</dt><dd><time hidden></time><span>—</span></dd></dl>
+          <p>{explanation}</p>
+        </SurfaceCard>)}
+      </ol>
+    </AtlasSection>
+
+    <div class="reference-columns" id="weekly">
+      <AtlasSection id="fire-feed-methods" title="How recent are the feeds?">
+        <SurfaceCard as="div">
+          <p class="reference-note">Poll age is time since we last fetched a feed successfully. Observation age is time since its newest detection. A successful poll may bring no new detections.</p>
+          <ul class="feed-timing" data-timing-feeds role="list" hidden>
+            {(Object.keys(publicSources) as Source[]).map(source =>
+              <li data-timing-source={source}>
+                <div class="feed-name">
+                  <strong>{sourceLabels[publicSources[source]]}</strong>
+                  <StatusPill label="Checking feed" />
+                </div>
+                <dl hidden>
+                  <div data-age="poll"><dt>Last successful poll</dt><dd><span data-age-value></span></dd></div>
+                  <div data-age="observation"><dt>Newest observation</dt><dd><span data-age-value></span></dd></div>
+                </dl>
+              </li>
+            )}
+          </ul>
+          <p class="reference-meta" data-timing-note role="status"></p>
+          <div data-timing-table></div>
+          <details class="reading-note">
+            <summary>Feed source credits</summary>
+            <FireSourceCredits />
+          </details>
+        </SurfaceCard>
+      </AtlasSection>
+
+      <AtlasSection id="footprints" title="How much ground does a pixel cover?">
+        <SurfaceCard as="div">
+          <p class="reference-note">Nominal ground footprints, drawn at one scale. Polar pixels grow towards the edge of the scan. Meteosat’s footprint here is approximate over India.</p>
+          <svg class="footprints" viewBox="0 0 420 136" aria-hidden="true">
+            <path d="M22 18v-4h26v4" fill="none" stroke="currentColor" />
+            <text class="chart-axis" x="52" y="18" fill="currentColor">1 km</text>
+            {footprints.map(({ sensor, x, width, height }) =>
+              <rect data-footprint={sensor} x={x - width / 2} y={72 - height / 2} {width} {height}
+                fill={sensorColour(sensor)} fill-opacity=".15" stroke={sensorColour(sensor)} stroke-width="1.5"
+                stroke-dasharray={sensor === "meteosat" ? "4 3" : undefined} />
+            )}
+          </svg>
+          <div class="footprint-key">
+            {footprints.map(({ sensor, label, size }) => <div>
+              <strong><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><SensorMark {sensor} /></svg>{label}</strong>
+              <span class="numeric">{size}</span>
+            </div>)}
+          </div>
+          <ChartTable caption="Nominal ground pixel footprints" columns={["Sensor", "Footprint"]}
+            rows={footprints.map(({ label, size }) => [label, size])} />
+        </SurfaceCard>
+      </AtlasSection>
+    </div>
+
+    <AtlasSection id="tree-cover" title="Which hotspots appear as points?">
+      <div class="reference-columns">
+        <SurfaceCard as="div" class="rule-card">
+          <h3>At least 50% tree cover</h3>
+          <figure class="tree-rule">
+            <div class="tree-cells" aria-hidden="true">{[true, true, false, false, true, true, true, false, true, true, false, false, true, false, false, false].map(tree =>
+              <span class:list={{ trees: tree }}></span>)}</div>
+            <figcaption><strong class="numeric">50%</strong><span>8 of 16 equal cells show tree cover in this example.</span></figcaption>
+          </figure>
+          <p>We measure the share of the footprint covered by the 10 m tree-cover class in <Link data-prose-link href={wc}>ESA WorldCover 2021</Link>. Below 50%, or where tree cover is unknown, observations appear in H3 cell counts only.</p>
+          <GlossaryNote terms={["tree"]} />
+        </SurfaceCard>
+        <SurfaceCard as="div" class="rule-card">
+          <h3>Confirmed fixed heat sites are masked</h3>
+          <p>Heat that repeats at the same location across months can flag a candidate, such as a kiln. A confirmed, active site masks the point when any linked observation falls in its grid cell.</p>
+          <p>These observations stay in the general H3 counts. Place and season summaries exclude them.</p>
+          <PublishedCounts masked />
+        </SurfaceCard>
+      </div>
+    </AtlasSection>
+
+    <AtlasSection id="limits" title="Limits of satellite observations">
+      <p class="reference-note">{blankMapNotice}</p>
+      <dl class="limits">
+        <SurfaceCard as="div"><dt>Cloud</dt><dd>Satellites cannot see the surface through cloud.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Overpass timing</dt><dd>Polar satellites only see a place during a pass. Fires can start and end between passes.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Hotspot location</dt><dd>A hotspot marks the centre of a warm pixel. The fire can be smaller or offset within it. Its perimeter is unknown.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt><UncertaintyBadge /></dt><dd>The feed does not show whether the view was clear when a hotspot went unseen.</dd></SurfaceCard>
+        <SurfaceCard as="div"><dt>Cause</dt><dd>Satellite observations cannot establish what started a fire.</dd></SurfaceCard>
+      </dl>
+    </AtlasSection>
+
+    <AtlasSection id="glossary" title="Glossary">
+      <GlossaryNote expanded />
+    </AtlasSection>
+
+    {recurrenceEnabled && <AtlasSection id="detection-recurrence" title="Detection recurrence">
+      <SurfaceCard as="div" class="rule-card">
+        <RecurrenceMethod />
+      </SurfaceCard>
+    </AtlasSection>}
+    <AtlasSection id="fire-events" title="Fire event pages">
+      <SurfaceCard as="div" class="rule-card">
+        <p>Fire pages cover large fires of any age and other eligible fires last seen since the start of the current fire season. Detections from fires without pages still appear on the map and in place and season totals.</p>
+        <GlossaryNote terms={["tracked", "large"]} />
+      </SurfaceCard>
+    </AtlasSection>
+    {briefsEnabled && <AtlasSection id="fire-briefs" title="Weekly and seasonal fire briefs">
+      <SurfaceCard as="div" class="rule-card">
+        <BriefMethod />
+      </SurfaceCard>
+    </AtlasSection>}
+    {briefsEnabled && recurrenceEnabled && <AtlasSection id="repeated-detections" title="Areas with repeated fire detections in past seasons">
+      <SurfaceCard as="div" class="rule-card">
+        <RepeatedMethod />
+      </SurfaceCard>
+    </AtlasSection>}
+    {outlookEnabled && <AtlasSection id="fire-weather-outlook" title="Fire weather outlook">
+      <SurfaceCard as="div" class="rule-card">
+        <OutlookMethod />
+      </SurfaceCard>
+    </AtlasSection>}
+  </div>
+</AtlasPage>
+
+<script>
+  import { keepAxisTextSize } from "../ui/chart-axis";
+  document.querySelectorAll<SVGSVGElement>(".footprints").forEach(keepAxisTextSize);
+  import { loadMethods } from "../../lib/portal/methods";
+  const panel = document.querySelector<HTMLElement>("[data-methods]");
+  if (panel?.dataset.methods) void loadMethods(panel, panel.dataset.methods);
+</script>
+
+<style>
+  .pipeline, .feed-timing { margin: 0; padding: 0; list-style: none; }
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-24);
+  }
+  .pipeline li { position: relative; }
+  .pipeline li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inline-size: var(--space-8);
+    block-size: var(--space-8);
+    border-block-start: 2px solid var(--site-accent);
+    border-inline-end: 2px solid var(--site-accent);
+    rotate: 45deg;
+    inset: var(--space-24) calc(-1 * var(--space-16)) auto auto;
+  }
+  .pipeline dl { margin: var(--space-8) 0; }
+  .pipeline dt, .pipeline p, .rule-card > :global(p), .limits dd { font-size: var(--type-control-size); color: var(--site-secondary); }
+  .pipeline dd { margin: 0; color: var(--site-accent); font-size: var(--type-control-size); font-weight: 650; }
+  .pipeline time { display: block; }
+  .feed-timing li { padding-block: var(--space-8); border-block-end: var(--site-rule) solid var(--site-divider); }
+  .feed-name { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-8); }
+  .feed-timing dl { margin: var(--space-4) 0 0; }
+  [data-age] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-8);
+    color: var(--site-secondary);
+    font-size: var(--type-control-size);
+    padding-block: var(--space-4);
+  }
+  [data-age] dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .footprints {
+    display: block;
+    inline-size: 100%;
+    background: var(--site-subtle);
+    border-radius: var(--site-radius-control);
+    color: var(--site-secondary);
+    font: var(--type-meta-size) var(--type-family);
+  }
+  .footprint-key { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.7fr); margin-block: var(--space-8); text-align: center; }
+  .footprint-key strong { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-4); overflow-wrap: anywhere; font-size: var(--type-control-size); }
+  .footprint-key span { display: block; }
+  .tree-rule { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+  .tree-rule figcaption { display: grid; flex: 1 1 12rem; font-size: var(--type-control-size); }
+  .tree-rule strong { color: var(--site-accent); font-size: var(--type-heading-size); }
+  .tree-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+  .tree-cells span { inline-size: 1rem; block-size: 1rem; border: 1px solid var(--site-boundary); background: var(--site-subtle); }
+  .tree-cells .trees { background: var(--role-tree-cover); }
+  .tree-rule span, .rule-card > :global(p) { color: var(--site-secondary); }
+  .rule-card { display: grid; align-content: start; gap: var(--space-8); }
+  .limits { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-12); }
+  .limits dt { font-weight: 650; margin-block-end: var(--space-4); }
+  .limits dd { margin: 0; }
+  .footprints text { font-size: calc(12px / var(--chart-scale, 1)); }
+  .rule-card > :global(p), .reference-note { max-inline-size: 62ch; }
+  [data-methods-loading], [data-methods-error] { margin-block-end: var(--space-16); max-inline-size: 62ch; }
+  @media (width < 900px) {
+    .pipeline { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+    .pipeline li:not(:last-child)::after {
+      inset: auto auto calc(-1 * var(--space-12)) calc(50% - var(--space-4));
+      rotate: 135deg;
+    }
+  }
+  @media (width < 370px) {
+    .footprint-key { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
+  }
+</style>

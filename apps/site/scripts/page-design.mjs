@@ -3,6 +3,9 @@ import { fileURLToPath } from "node:url";
 // Each page has a current and a new design. The build bundles only the one in use.
 const designs = {
   "@page/places": ["components/portal/PlacePage.astro", "look/Places.astro"],
+  "@page/fires": ["components/fires/FiresPage.astro", "look/Fires.astro"],
+  "@page/layout": ["layouts/AtlasPage.astro", "look/Page.astro"],
+  "@page/methods": ["components/portal/MethodsPage.astro", "look/About.astro"],
   "@page/season": ["components/portal/SeasonPage.astro", "look/Season.astro"],
 };
 

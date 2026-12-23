@@ -5,13 +5,18 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildDossiers } from "./dossier-fixture.mjs";
+import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const state = "places/?place=demo-state-999";
 const district = state + "/demo-district-9999";
-const routes = { states: "places/", state, district, season: "season/" };
+const fire = name => "fires/?id=" + dossierIds[name];
+const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", fire: fire("large"), heat: fire("heat"),
+  about: "methods/#fire-feed-methods" };
+// These pages keep their parts and take the new header, footer, type and colours.
+const kept = { home: "", map: "map/", data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
+  privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
 
 /** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
 export async function checkLook({ browser, axe, sizes }) {
@@ -23,7 +28,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -31,16 +36,16 @@ export async function checkLook({ browser, axe, sizes }) {
     site = await serveDist({ base: "/", directory: dist, published: () => published });
     const { url } = site;
 
-    async function open(path, options = {}) {
+    async function open(path, options = {}, ready = "[data-panel-content]") {
       const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-      page.on("request", request => { if (!request.url().startsWith(url)) errors.push(request.url()); });
+      page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("blob:")) errors.push(request.url()); });
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.goto(url + path);
-      await page.locator("[data-panel-content]").first().waitFor();
+      await page.locator(ready).filter({ visible: true }).first().waitFor();
       return { page, errors, close: () => context.close() };
     }
 
@@ -54,12 +59,28 @@ export async function checkLook({ browser, axe, sizes }) {
         assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/i);
         const numbers = page.getByText("See the numbers", { exact: true });
         if (await numbers.count()) await numbers.press("Enter");
+        // Closed rows hold links and tables too.
+        await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
+        await page.waitForLoadState("networkidle");
         await axe(page, `new ${name} ${size} ${colorScheme}`);
         if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
         assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
         await close();
       }
     })));
+
+    await Promise.all([[sizes.desktop, "light"], [sizes.phone, "dark"]].map(async ([viewport, colorScheme]) => {
+      for (const [name, path] of Object.entries(kept)) {
+        const { page, errors, close } = await open(path, { viewport, colorScheme }, "h1");
+        await page.waitForLoadState("networkidle");
+        assert.equal(await page.locator("html").getAttribute("data-look"), "", `${name} has the new design`);
+        assert.equal(await page.locator("footer [data-public-notice]").count(), 1);
+        await axe(page, `new ${name} ${colorScheme}`);
+        if (captures) await page.screenshot({ path: join(captures, `${name}-${colorScheme}.png`), fullPage: true });
+        assert.deepEqual(errors, [], `${name} ${colorScheme}`);
+        await close();
+      }
+    }));
 
     {
       const { page, errors, close } = await open(routes.states);
@@ -122,6 +143,72 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open("fires/");
+      const count = page.locator("[data-count]");
+      assert.equal(await count.innerText(), "0");
+      assert.ok(await page.getByText("No tracked fires in this time. A low number never means there is no fire.").isVisible());
+      await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
+      assert.equal(await count.innerText(), "2");
+      assert.equal(await page.locator("[data-large]").innerText(), "1 is large, in Example, Demo State.");
+      const large = page.locator("[data-large-fires]");
+      const rows = large.getByRole("listitem");
+      assert.equal(await rows.count(), 2);
+      await large.getByRole("combobox", { name: "State" }).selectOption("Sample State");
+      assert.match(await rows.innerText(), /^Example\s+Sample State · 8 Jan 2025\s+\d+$/);
+      await large.getByRole("combobox", { name: "State" }).selectOption("");
+      const find = large.getByRole("searchbox", { name: "District or fire ID" });
+      await find.fill("no such place");
+      assert.ok(await page.getByText("No large fire matches.").isVisible());
+      await find.fill(dossierIds.large.toLowerCase());
+      assert.equal(await rows.count(), 1);
+      await rows.getByRole("link").press("Enter");
+      await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
+      await page.locator("[data-observations]").waitFor();
+      const passes = page.locator("[data-passes]").getByRole("button");
+      const outline = page.locator(".dossier-locator");
+      assert.equal(await passes.count(), 4);
+      const everyPass = await outline.innerHTML();
+      await passes.first().press("Enter");
+      assert.equal(await passes.first().getAttribute("aria-pressed"), "true");
+      assert.match(await outline.getAttribute("aria-label"), /^Outline from 10 Nov 2026/);
+      assert.notEqual(await outline.innerHTML(), everyPass);
+      await passes.first().press("Enter");
+      assert.equal(await outline.innerHTML(), everyPass, "Choosing a pass again shows every pass");
+      await page.locator("[data-weather]").getByText("north-east").waitFor();
+      const record = page.locator("[data-record]");
+      assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
+      await record.getByText("Download", { exact: true }).press("Enter");
+      assert.ok(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible());
+      await page.goto(url + fire("alias"));
+      await page.getByText("The record you requested was merged into this one.").waitFor();
+      assert.ok(page.url().endsWith(dossierIds.large), "A merged fire opens at its new address");
+      await page.goto(url + fire("olderLarge"));
+      await page.locator("[data-passes]").waitFor({ state: "attached" });
+      await page.locator("[data-observations]").waitFor();
+      assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
+      await outline.waitFor();
+      for (const id of [dossierIds.absent, "not-an-id"]) {
+        await page.goto(url + "fires/?id=" + id);
+        await page.getByText("No public fire page is available for this ID.").waitFor();
+      }
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, errors, close } = await open("methods/", {}, "main");
+      const feeds = page.locator("#fire-feed-methods");
+      assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");
+      await feeds.locator("summary").press("Enter");
+      await feeds.getByRole("table").waitFor();
+      await page.goto(url + "methods/#limits");
+      await page.goto(url + "methods/#detection-recurrence");
+      assert.equal(await page.locator("#detection-recurrence").getAttribute("open"), "", "A link opens its row");
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
       const { page, close } = await open("places/?place=missing-1");
       await page.getByText("We could not find this place.").waitFor();
       await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
@@ -151,15 +238,15 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
-    for (const path of Object.values(routes)) {
-      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } });
+    for (const path of [...Object.values(routes), "data/", "privacy/"]) {
+      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: places, season, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: places, season, fires, one fire, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });
