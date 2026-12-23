@@ -54,7 +54,10 @@ EXPORT_CHECK_DIR := $(CURDIR)/.geo-exports-check
 REPORT_CHECK_DIR := $(CURDIR)/.situation-reports-check
 
 GOOSE_VERSION := v3.30.1
-GOOSE := go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(DATABASE_URL)"
+# Continuous integration sets this to the released binary, which saves compiling it in every job.
+GOOSE_CMD ?= go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION)
+export GOOSE_CMD
+GOOSE := $(GOOSE_CMD) -dir db/migrations postgres "$(DATABASE_URL)"
 DB_COMPOSE ?= $(COMPOSE)
 GEO_COMPOSE ?= $(COMPOSE)
 # The dev container may have been created with a different .env. Preserve
@@ -285,7 +288,7 @@ PUBLIC_PROFILE_DB := fimra_public_profile_test
 public-profile-test-integration: export FIMRA_DATABASE_URL := $(call database-url,$(PUBLIC_PROFILE_DB))
 public-profile-test-integration: ## Boot the public profile against a fresh database and test ingestion isolation
 	@$(call recreate-db,$(PUBLIC_PROFILE_DB))
-	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$$FIMRA_DATABASE_URL" up
+	@$(GOOSE_CMD) -dir db/migrations postgres "$$FIMRA_DATABASE_URL" up
 	cd services/api && FIMRA_PUBLIC_INTEGRATION=1 go test -run '^(TestPublicProfileIntegration|TestPeriodicJobsIntegration)$$' -count=1 -v .
 
 noaa-nodd-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
@@ -351,7 +354,7 @@ wizard-test-integration: mail-up ## Take an empty, migrated database to a workin
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
 	$(GEO_COMPOSE) build geo-worker
 	$(call recreate-db,$(WIZARD_DB))
-	go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(WIZARD_DATABASE_URL)" up
+	$(GOOSE_CMD) -dir db/migrations postgres "$(WIZARD_DATABASE_URL)" up
 	@set -e; worker=$$($(GEO_COMPOSE) run -d --rm -e PGDATABASE=$(WIZARD_DB) geo-worker); \
 		trap 'docker stop "$$worker" > /dev/null' EXIT; \
 		cd services/api && FIMRA_DATABASE_URL="$(WIZARD_DATABASE_URL)" FIMRA_WIZARD_INTEGRATION=1 go test -run '^TestWizardIntegration$$' -count=1 -v .
@@ -366,7 +369,7 @@ wizard-walkthrough: mail-up web-build ## Drive the wizard in headless Chromium o
 	WALK_DATABASE_URL="$(call database-url,$(WALK_DB))" \
 	SHOTS="$(WALKTHROUGH_SHOTS)" ISSUER="$(FIMRA_OIDC_ISSUER)" API_ADDR="$(FIMRA_HTTP_ADDR)" \
 	MAIL_SMTP=127.0.0.1:$(FIMRA_MAILPIT_SMTP_PORT) MAIL_HTTP=127.0.0.1:$(FIMRA_MAILPIT_HTTP_PORT) \
-	GOOSE_VERSION=$(GOOSE_VERSION) PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble \
+	PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble \
 	COMPOSE_CMD="$(GEO_COMPOSE)" FIMRA_OIDC_ISSUER="$(FIMRA_OIDC_ISSUER)" FIMRA_OIDC_AUDIENCE="$(FIMRA_OIDC_AUDIENCE)" \
 	scripts/wizard-walkthrough.sh
 
@@ -377,7 +380,7 @@ form-designer-walkthrough: web-build ## Extend a national template in the form d
 	$(call recreate-db,$(FORMS_WALK_DB))
 	WEB_PORT=$(WEB_PORT) WALK_DATABASE_URL="$(call database-url,$(FORMS_WALK_DB))" \
 	SHOTS="$(FORMS_WALKTHROUGH_SHOTS)" ISSUER="$(FIMRA_OIDC_ISSUER)" API_ADDR="$(FIMRA_HTTP_ADDR)" \
-	GOOSE_VERSION=$(GOOSE_VERSION) PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble \
+	PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble \
 	FIMRA_OIDC_ISSUER="$(FIMRA_OIDC_ISSUER)" FIMRA_OIDC_AUDIENCE="$(FIMRA_OIDC_AUDIENCE)" \
 	scripts/form-designer-walkthrough.sh
 
@@ -526,11 +529,14 @@ reference-admin-test:
 	@exit 2
 endif
 
-.PHONY: geo-worker-up geo-worker-down geo-test geo-test-integration export-test-integration submission-export-test-integration situation-report-test-integration
+.PHONY: geo-worker-image geo-worker-up geo-worker-down geo-test geo-test-integration export-test-integration submission-export-test-integration situation-report-test-integration
 # The XLSForm tests round-trip the example forms from packages/form-schema.
 FORM_EXAMPLES_MOUNT = -v "$(CURDIR)/packages/form-schema/examples:/form-examples:ro"
 # The situation report test checks the PDF colours against the design tokens.
 DESIGN_TOKENS_MOUNT = -v "$(CURDIR)/docs/design-system/tokens.json:/design-tokens.json:ro"
+
+geo-worker-image: ## Build the geo worker image
+	$(GEO_COMPOSE) build geo-worker
 
 geo-worker-up: ## Build and start the geo worker for layer imports, exports and situation report PDFs
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
@@ -653,7 +659,7 @@ publisher-benchmark: ## Benchmark publication with 7 million synthetic detection
 ifeq ($(FIMRA_SHARED),1)
 publisher-test publisher-benchmark: | worktree-db-owned
 	@$(call recreate-db,$(PUBLISHER_DB))
-	@go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(call database-url,$(PUBLISHER_DB))" up
+	@$(GOOSE_CMD) -dir db/migrations postgres "$(call database-url,$(PUBLISHER_DB))" up
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
 	$(GEO_COMPOSE) build geo-worker
 	$(GEO_COMPOSE) run --rm --no-deps -e PGDATABASE=$(PUBLISHER_DB) -e FIMRA_PUBLISHER_TEST=$@ \
@@ -693,7 +699,7 @@ submission-export-test-integration: ## A division officer approves a first repor
 	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)" "$(EXPORT_CHECK_DIR)"
 	$(GEO_COMPOSE) build geo-worker
 	$(call recreate-db,$(SUBMISSION_EXPORT_DB))
-	go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION) -dir db/migrations postgres "$(SUBMISSION_EXPORT_DATABASE_URL)" up
+	$(GOOSE_CMD) -dir db/migrations postgres "$(SUBMISSION_EXPORT_DATABASE_URL)" up
 	@set -e; worker=$$($(GEO_COMPOSE) run -d --rm -e PGDATABASE=$(SUBMISSION_EXPORT_DB) geo-worker); \
 		trap 'docker stop "$$worker" > /dev/null' EXIT; \
 		cd services/api && FIMRA_DATABASE_URL="$(SUBMISSION_EXPORT_DATABASE_URL)" FIMRA_SUBMISSION_EXPORT_INTEGRATION=1 FIMRA_EXPORT_CHECK_DIR="$(EXPORT_CHECK_DIR)" \
@@ -798,7 +804,7 @@ MOBILE_SCRIPT_ENV = MOBILE_DB=$(MOBILE_DB) \
 	MOBILE_DATABASE_URL="$(call database-url,$(MOBILE_DB))" \
 	MOBILE_API_ADDR=$(MOBILE_TEST_API_ADDR) MOBILE_WEB_PORT=$(MOBILE_WEB_PORT) \
 	FIMRA_OIDC_ISSUER="$(FIMRA_OIDC_ISSUER)" FIMRA_OIDC_AUDIENCE="$(FIMRA_OIDC_AUDIENCE)" \
-	GOOSE_VERSION=$(GOOSE_VERSION) COMPOSE_CMD="$(DB_COMPOSE)" SHOTS="$(MOBILE_SHOTS)" \
+	COMPOSE_CMD="$(DB_COMPOSE)" SHOTS="$(MOBILE_SHOTS)" \
 	PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.63.0-noble FLUTTER_IMAGE=$(FLUTTER_IMAGE) \
 	MOBILE_MEMORY=$(MOBILE_MEMORY) MOBILE_CPUS=$(MOBILE_CPUS) MOBILE_DOCKER_FLAGS="$(MOBILE_DOCKER_FLAGS)"
 

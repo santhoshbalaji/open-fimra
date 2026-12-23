@@ -143,7 +143,7 @@ export async function checkPagesNotice(browser) {
   }
 }
 
-export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDossier }) {
+export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDossier, checkMap }) {
   const root = await mkdtemp(join(tmpdir(), "fire-map-browser-"));
   const captures = process.env.SITE_FIRE_MAP_CAPTURES;
   const dist = join(root, "dist");
@@ -165,9 +165,10 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
     data = await serveDist({ base: "/", published: () => join(root, mode), origin: new URL(url).origin });
     const dataUrl = data.url + "published/";
     await buildRootSite(dist, dataUrl, "", "1", "1", "1", "1", "1", "1");
+    if (checkDossier) await checkDossier({ browser, axe, sizes, url, checkPublicNotice });
+    if (checkPortal) await checkPortal({ url, dataUrl });
+    if (!checkMap) return;
     await checkDelivery(browser, url, dataUrl);
-    await checkDossier?.({ browser, axe, sizes, url, checkPublicNotice });
-    await checkPortal?.({ url, dataUrl });
     const mapUrl = url + "map/";
     const staticMap = await browser.newPage({ javaScriptEnabled: false });
     try {

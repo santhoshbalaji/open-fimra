@@ -207,6 +207,7 @@ The standalone project `open-fimra-dev` remains separate on port 15432.
 1. Branch from `main`.
 2. Keep each pull request to one slice or one clear change.
 3. Run `make check` before pushing, and `make db-test` if you changed the database. Use a disposable database for `make db-test` because it rolls back every migration. Continuous integration runs the same checks.
+   A job is skipped when the files it depends on have already passed it, so a merge does not repeat the checks from its pull request. The files are listed for each job in [.github/ci.py](.github/ci.py). A job sees only the files on its list, so if a test needs a new folder, add it there. Every job runs once a week, or when you start the workflow by hand.
 4. Describe what changed and how you tested it in the pull request.
 
 Write documentation and interface text in plain English: short sentences, everyday words, and no unexplained abbreviations.

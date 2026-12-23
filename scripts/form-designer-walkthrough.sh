@@ -10,7 +10,8 @@
 # outside the repository.
 
 set -euo pipefail
-: "${WALK_DATABASE_URL:?}" "${SHOTS:?}" "${ISSUER:?}" "${API_ADDR:?}" "${GOOSE_VERSION:?}" "${PLAYWRIGHT_IMAGE:?}"
+: "${WALK_DATABASE_URL:?}" "${SHOTS:?}" "${ISSUER:?}" "${API_ADDR:?}" "${GOOSE_CMD:?}" "${PLAYWRIGHT_IMAGE:?}"
+read -ra goose <<< "$GOOSE_CMD"
 web_port=${WEB_PORT:-4200}
 cd "$(git rev-parse --show-toplevel)"
 
@@ -27,7 +28,7 @@ if ss -ltn | grep -q "127.0.0.1:$web_port "; then
   exit 1
 fi
 
-go run "github.com/pressly/goose/v3/cmd/goose@$GOOSE_VERSION" -dir db/migrations postgres "$WALK_DATABASE_URL" up > /dev/null
+"${goose[@]}" -dir db/migrations postgres "$WALK_DATABASE_URL" up > /dev/null
 
 # The built app with a runtime config for this stack. Nothing in the
 # repository changes.

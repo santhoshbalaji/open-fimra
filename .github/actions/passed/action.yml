@@ -1,0 +1,15 @@
+name: Mark a job as passed
+description: Leave the marker that lets later runs skip this job while its files stay the same.
+inputs:
+  marker:
+    description: The marker name from the plan job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.marker }}
+        path: .github/actions/passed/action.yml
+        retention-days: 30
+        overwrite: true
