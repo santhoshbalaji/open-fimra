@@ -11,7 +11,7 @@ export function rgb(name: string): Rgb {
 }
 
 export const mapColours = (): MapColours => ({
-  sea: rgb("map-sea"), land: rgb("map-land"), india: rgb("map-india"), tree: rgb("map-tree"), line: rgb("map-line"),
+  sea: rgb("map-sea"), land: rgb("map-land"), india: rgb("map-india"), tree: rgb("map-tree"), line: rgb("map-line"), edge: rgb("map-edge"),
 });
 
 export const nameFont = (size: number) => `500 ${size}px "IBM Plex Sans Variable", system-ui, sans-serif`;

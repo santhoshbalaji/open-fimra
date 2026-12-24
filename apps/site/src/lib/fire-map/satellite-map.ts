@@ -298,7 +298,8 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   }
 
   function render() {
-    const shown = detailed ?? top().shown();
+    // Far out, the pictures make way for the drawn map with its own lines and credit.
+    const shown = wide.near() ? detailed ?? top().shown() : undefined;
     if (!same(shown, told)) changed?.(told = shown);
     steps.hidden = limit.hidden = !shown;
     older.hidden = newer.hidden = Boolean(detailed);
@@ -395,6 +396,7 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
       return;
     }
     if (near) void busy(background === "detailed" ? showDetailed : follows);
+    else render();
   }
 
   const move = (step: 1 | -1) => void busy(async stopped => {

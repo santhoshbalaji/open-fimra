@@ -88,24 +88,24 @@ export function openPicture(host: HTMLElement, options: {
   async function drawGround(target: CanvasRenderingContext2D, ratio: number) {
     const { zoom } = frame;
     const z = Math.min(12, Math.max(2, Math.round(zoom + Math.log2(ratio / 2))));
+    const view = { trees: true, districts, colours: mapColours() };
     if (satellite) {
       await satellite(target, frame);
-      return drawTiles(target, frame, z, tileSize, (x, y) => india.drawLines(z, x, y, districts));
+      return drawTiles(target, frame, z, tileSize, (x, y) => india.drawLines(z, x, y, view));
     }
     if (states) {
       const chosen = states(), strong = rgb("button"), quiet = rgb("bar"), line = rgb("map-edge");
       const wide = Math.min(placeZoom, Math.max(2, Math.round(zoom + 1 + Math.log2(ratio))));
       return drawTiles(target, frame, wide, placeSize, (x, y) => india.drawPlaces(wide, x, y, state => chosen.has(state) ? strong : quiet, 255, line));
     }
-    const colours = mapColours();
     target.fillStyle = css("map-sea");
     target.fillRect(0, 0, frame.width, frame.height);
-    await drawTiles(target, frame, z, tileSize, (x, y) => india.drawBase(z, x, y, { trees: true, districts, colours }, true));
+    await drawTiles(target, frame, z, tileSize, (x, y) => india.drawBase(z, x, y, view, true));
     const strength = Math.min(1, (10.5 - zoom) / 1.5);
     if (!focus || strength <= 0) return;
     target.globalAlpha = strength;
     const wide = Math.min(placeZoom, Math.max(2, Math.round(zoom + 1)));
-    await drawTiles(target, frame, wide, placeSize, (x, y) => india.drawFocus(wide, x, y, focus, colours.india));
+    await drawTiles(target, frame, wide, placeSize, (x, y) => india.drawFocus(wide, x, y, focus, view.colours.india));
     target.globalAlpha = 1;
   }
 

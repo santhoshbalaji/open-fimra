@@ -2,7 +2,7 @@ import type { PMTiles } from "pmtiles";
 import type { IndiaMap } from "../../lib/fire-map/publication";
 
 export type Rgb = readonly [number, number, number];
-export interface MapColours { sea: Rgb; land: Rgb; india: Rgb; tree: Rgb; line: Rgb }
+export interface MapColours { sea: Rgb; land: Rgb; india: Rgb; tree: Rgb; line: Rgb; edge: Rgb }
 export interface TileView { trees: boolean; districts: boolean; colours: MapColours }
 
 export const size = 1024;
@@ -119,20 +119,24 @@ export function openIndiaMap(files: IndiaMap, trouble: () => void, keepPlaces = 
     return ctx.canvas.transferToImageBitmap();
   }
 
-  /** Only the lines, to lie over a satellite picture. */
-  async function drawLines(z: number, x: number, y: number, districts: boolean) {
+  /** Only the lines, to lie over a satellite picture. They keep their colour and get an edge, so they read on any ground. */
+  async function drawLines(z: number, x: number, y: number, { districts, colours }: TileView) {
     const land = await tile(base, z, x, y);
     if (!land) return null;
-    const ctx = canvas(size);
-    ctx.drawImage(land, 0, 0);
-    const image = ctx.getImageData(0, 0, size, size);
+    const line = canvas(size), ctx = canvas(size);
+    line.drawImage(land, 0, 0);
+    const image = line.getImageData(0, 0, size, size);
     const { data } = image;
-    for (let i = 0; i < data.length; i += 4) {
-      const line = Math.max(data[i + 1] * .9, districts ? data[i + 2] * .6 : 0);
-      data[i] = data[i + 1] = data[i + 2] = 255;
-      data[i + 3] = line;
-    }
-    ctx.putImageData(image, 0, 0);
+    for (let i = 0; i < data.length; i += 4) data[i + 3] = Math.max(data[i + 1], districts ? data[i + 2] * .8 : 0);
+    const draw = (colour: Rgb, places: readonly (readonly [number, number])[]) => {
+      for (let i = 0; i < data.length; i += 4) [data[i], data[i + 1], data[i + 2]] = colour;
+      line.putImageData(image, 0, 0);
+      for (const [right, under] of places) ctx.drawImage(line.canvas, right, under);
+    };
+    ctx.globalAlpha = .24;
+    draw(colours.edge, [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, -3], [-3, 3], [3, 3]]);
+    ctx.globalAlpha = 1;
+    draw(colours.line, [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]);
     return ctx.canvas.transferToImageBitmap();
   }
 
