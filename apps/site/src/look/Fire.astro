@@ -82,6 +82,11 @@ import Picture from "./Picture.astro";
           <h2>The land</h2>
           <dl class="facts" data-land></dl>
           <p class="note">Tree cover can include plantations and orchards.</p>
+          <div data-forest hidden>
+            <h3>Forest names</h3>
+            <dl class="facts" data-forest-names></dl>
+            <p class="note" data-forest-source></p>
+          </div>
         </div>
         <div>
           <h2>Weather when it was seen</h2>
@@ -90,6 +95,12 @@ import Picture from "./Picture.astro";
         </div>
       </section>
       <Forecast intro="A forecast of the weather here. It does not say where a fire will spread." />
+      <section data-hospitals hidden>
+        <h2>Public hospitals nearby</h2>
+        <p>In an emergency, call 112 first. This list is not complete, and a nearer hospital can be missing.</p>
+        <ul class="places is-single" data-hospital-rows></ul>
+        <p class="note" data-hospital-source></p>
+      </section>
       <section>
         <h2>Full record</h2>
         <div class="folds" data-record></div>
@@ -104,6 +115,8 @@ import Picture from "./Picture.astro";
 </div>
 
 <style is:global>
+  [data-hospitals] b { text-align: end; }
+  [data-forest] { margin-block-start: 24px; }
   .position .links { margin-block-start: 4px; }
   .position [data-copied] { margin-block-start: 0; }
   .position [data-copied]:empty { display: none; }

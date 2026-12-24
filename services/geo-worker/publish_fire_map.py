@@ -21,6 +21,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 import official_alerts
+import publication_forest
 import weather_forecast
 from admin_assignment import admin_archive_version
 from fire_weather_outlook import CPC_ID, source_id
@@ -349,7 +350,7 @@ def write_agency_observations(db, path, cutoff, threshold, sites, mask):
 def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, month_count=36,
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
-            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None,
+            outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
             publish_briefs=False, publish_priority=False, steady_heat=False):
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
@@ -472,6 +473,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 outside["official_alerts"] = official_alerts.SACHET_SOURCE
             if forecast:
                 outside["weather_forecast"] = GFS_SOURCE
+        forest = None
+        if forest_file and publish_events:
+            forest = publication_forest.forest_units(root, work, state_data["event_catalogue"], forest_file)
+            state_data["forest"] = digest(forest)
+            outside["forest_units"] = publication_forest.SOURCE
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year,
                                  outlook_source=outlook_status.get("attribution") if outlook_status else None,
@@ -558,6 +564,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     output.put(official_alerts.ALERTS, 100_000, alerts)
                 if "weather_forecast" in outside:
                     weather_forecast.write_forecast(output, forecast)
+                if forest is not None:
+                    publication_forest.write_forest(output, forest)
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -610,6 +618,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["official_alerts"] = files[official_alerts.ALERTS]["path"]
         if weather_forecast.INDEX in files:
             pointer["weather_forecast"] = files[weather_forecast.INDEX]["path"]
+        if publication_forest.INDEX in files:
+            pointer["forest_units"] = files[publication_forest.INDEX]["path"]
         if BRIEFS_INDEX in files:
             pointer["briefs"] = files[BRIEFS_INDEX]["path"]
         if RECURRENCE_TILES in files:
@@ -731,6 +741,7 @@ def main():
         outlook_source = source_id(os.environ.get("FIMRA_OUTLOOK_SOURCE", "cpc"))
         outlook_cache = Path(os.environ["FIMRA_OUTLOOK_CACHE"])
     outside_cache = Path(os.environ["FIMRA_OUTSIDE_CACHE"]) if os.environ.get("FIMRA_OUTSIDE_FEEDS") else None
+    forest_file = Path(os.environ["FIMRA_FOREST_UNITS"]) if os.environ.get("FIMRA_FOREST_UNITS") else None
     crop_options = None
     if publish_events and os.environ.get("FIMRA_FIRE_IMAGERY_CROPS", "0") == "1":
         crop_options = (
@@ -757,7 +768,7 @@ def main():
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
                                   steady_heat=steady_heat,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
-                                  outside_cache=outside_cache,
+                                  outside_cache=outside_cache, forest_file=forest_file,
                                   ground_registry=Path(ground_registry) if ground_registry else None)
                 if marker_roots and publish_events:
                     try:

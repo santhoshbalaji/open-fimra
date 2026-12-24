@@ -8,6 +8,7 @@ import { buildAreas } from "./area-fixture.mjs";
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
 export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from February, partial) to 2025-26 (in progress). 2 complete seasons.";
 const firePage = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE";
+const largeFire = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAI";
 const hour = 3_600_000;
 const ages = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"];
 const sources = ["firms", "noaa_nodd", "cdse"];
@@ -218,16 +219,17 @@ export async function buildPublication(dir, mode = "live") {
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
       fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
-      weather_forecast: prefix + "forecast/index.json" }),
+      weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
   });
   await writeFile(join(dir, "latest.json"), pointer);
+  if (mode === "live") await writeHospitals(dir);
   await mkdir(join(dir, "areas"), { recursive: true });
   await writeFile(join(dir, "areas/latest.json"), pointer);
 }
 
-/** Official alerts and the weather forecast, which come from other agencies. */
+/** Official alerts, the weather forecast and forest names, which come from other agencies. */
 async function writeOutside(maps, prefix) {
   const official = (id, text, expires, districts = []) => ({
     id, sender: "Demo Forest Agency", event: "Pre Fire Alert", headline: text, instruction: "Keep vigilant.", area: "Demo State",
@@ -246,4 +248,23 @@ async function writeOutside(maps, prefix) {
     ["78.25", "78.50"].map(lon => [`22.50,${lon}`, [[30, 40, 5, 0, 9, 3], [36, 14, 18, 271, 31, 0], [34, 22, 12, 90, 11, 1.4]]])) }));
   await writeFile(join(maps, "forecast/index.json"), JSON.stringify({ ...shared, step: .25, tile_degrees: 4,
     tiles: { "20-76": `${prefix}forecast/20-76.json` } }));
+  await mkdir(join(maps, "forest"), { recursive: true });
+  await writeFile(join(maps, "forest/A.json"), JSON.stringify({ schema_version: 1, fires: {
+    [largeFire]: { beat: "Demo South", range: "Lake", division: "Demo Hills", recorded: true } } }));
+  await writeFile(join(maps, "forest/index.json"), JSON.stringify({ schema_version: 1, credit: "Forest names: demo register.",
+    fires: { A: `${prefix}forest/A.json` } }));
+}
+
+/** A made-up list of public hospitals. */
+async function writeHospitals(dir) {
+  const release = "v/hospitals-demo-v1";
+  await mkdir(join(dir, release), { recursive: true });
+  await mkdir(join(dir, "hospitals"), { recursive: true });
+  await writeFile(join(dir, release, "20-76.json"), JSON.stringify({ schema_version: 1, hospitals: [
+    ["Demo Bazar", 1, 78.6, 22.5], ["Demo Far Town", 1, 79.6, 22.5], ["Demo Hill", 1, 78.4, 22.8], ["Demo Lake", 1, 78.1, 22.2], ["Demo Nagar", 0, 78.4, 22.4],
+  ] }));
+  await writeFile(join(dir, "hospitals/latest.json"), JSON.stringify({
+    schema_version: 1, updated: "2025", credit: "Demo health register", licence: "https://www.data.gov.in/Godl",
+    kinds: ["District hospital", "Community health centre"], tile_degrees: 4, states: ["9001"], tiles: { "20-76": `${release}/20-76.json` },
+  }));
 }

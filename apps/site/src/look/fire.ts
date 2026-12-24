@@ -15,6 +15,7 @@ import { loadPanel } from "../lib/portal/panels";
 import { dayAndTime, timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
 import { showForecast } from "./forecast";
+import { nearestHospitals } from "./hospitals";
 import { copyText } from "./copy";
 import { showPictures } from "./pictures";
 import { mapsAppHref, middleOf, positionText } from "./position";
@@ -188,6 +189,44 @@ function landFacts(event: EventSummary) {
   return rows;
 }
 
+/** Name the beat, range and division. Hosts without permission for these names have none. */
+async function showForest(part: HTMLElement, event: string) {
+  const { version } = await pageAreas(dossierPublication);
+  const found = await version.forestOf(event);
+  part.hidden = !found;
+  if (!found) return;
+  const { beat, range: name, division, forest, recorded } = found;
+  fillFacts(part.querySelector<HTMLElement>("dl")!, ([["Beat", beat], ["Range", name], ["Division", division], ["Forest", forest],
+    ["Recorded forest area", recorded ? "Yes" : undefined]] satisfies [string, string | undefined][])
+    .flatMap(([label, value]) => value ? [[label, value]] : []));
+  part.querySelector("[data-forest-source]")!.textContent = `At the position on this page. The fire can be in the next beat. ${found.credit}`;
+}
+
+/** List the nearest public hospitals, each with a link to a maps app. */
+async function showHospitals(section: HTMLElement, position: readonly [number, number], state: number | null) {
+  const { version } = await pageAreas(dossierPublication);
+  const found = await version.hospitalsAround(position, state);
+  const near = found ? nearestHospitals(position, found.hospitals) : [];
+  section.hidden = !near.length;
+  if (!found || !near.length) return;
+  section.querySelector("ul")!.replaceChildren(...near.map(hospital => {
+    const row = link("", mapsAppHref(hospital.at, navigator.userAgent));
+    row.rel = "noreferrer";
+    const name = element("span", hospital.name);
+    name.append(element("small", hospital.kind));
+    const distance = element("b", hospital.km < 1 ? "Under 1 km" : `${Math.round(hospital.km)} km`);
+    distance.append(element("small", hospital.direction));
+    row.append(name, distance);
+    const item = element("li");
+    item.append(row);
+    return item;
+  }));
+  const licence = inline("Government Open Data License - India", found.licence);
+  section.querySelector("[data-hospital-source]")!.replaceChildren(
+    "Distances are in a straight line from the fire, and roads are longer. Choose a hospital to open it in a maps app. "
+    + `Source: ${found.credit}, ${found.updated}, `, licence, ".");
+}
+
 /** The record keeps metres per second. The page shows one unit for wind. */
 const kmh = (speed: number) => Math.round(speed * 3.6);
 
@@ -281,6 +320,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
       if (Date.now() - Date.parse(event.last_seen) < 7 * 86_400_000 && !isHeat(event)) {
         void pageAreas(dossierPublication).then(({ version }) => version.forecastAt(...position))
           .then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });
+        void showHospitals(part("hospitals"), position, event.state_lgd_code).catch(() => { /* The section stays hidden. */ });
       }
     }
     rows.push(["Fire ID", element("code", event.id)]);
@@ -311,6 +351,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   showNotSeen(part("not-seen"), event.dossier?.coverage?.not_seen_passes);
 
   fillFacts(part("land"), landFacts(event));
+  void showForest(part("forest"), event.id).catch(() => { /* The part stays hidden. */ });
   const weather = event.dossier?.weather;
   if (weather) showWeather(board, weather);
   else void Promise.resolve(found.weather ?? readWeather(path, event.dossier))

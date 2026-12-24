@@ -281,6 +281,51 @@ The last command copies the archives to `v/basemap-<version>/` and switches
 new version. Credit "Boundaries: Survey of India" wherever the pictures show. Delete
 the exported units afterwards. `make boundaries-test` checks the tools on made-up places.
 
+## Public hospitals for fire pages
+
+`hospitals.py` makes the list behind "Public hospitals nearby". The input is the
+[NIN health facility register](https://www.data.gov.in/resource/nin-health-faclities-geo-code-and-additional-parameters-updated-till-last-month)
+of the Ministry of Health and Family Welfare, under the
+[Government Open Data License - India](https://www.data.gov.in/Godl). The tool reads it as Parquet, with the columns
+`health_facility_name`, `facility_type`, `taluka_name`, `district_name`, `state_name`, `xmin` and `ymin`.
+
+Many positions in the register are wrong. The tool keeps a hospital only when its position is inside its state and
+within about 11 km of its district. It drops rounded positions, positions that many records share, and hospitals for
+one speciality. A state with fewer than two hospitals for each district is left out, because the nearest one listed
+would often not be the nearest one. The register has no reliable telephone numbers, so the list has none.
+
+Use the units export of the section above. Keep the register and the build outside Git.
+
+```sh
+run() { docker run --rm --network none -v "$PWD/tools/reference-data:/tool:ro" -v "$out:/out" \
+  --entrypoint python open-fimra-reference-tools /tool/hospitals.py "$@"; }
+run build --facilities /out/work/register.parquet --units /out/work/units.csv --updated 2025 --output /out/nin-2025-v1
+run publish /out/nin-2025-v1 <mounted publish root>
+```
+
+The last command copies the list to `v/hospitals-<version>/` and switches `hospitals/latest.json`. A new build needs a
+new version. Fire pages hide the section when the pointer is missing, so removing it turns the section off.
+`make hospitals-test` checks the tool on made-up places.
+
+## Private forest names for fire pages
+
+`forest_units.py` joins the forest beats and the recorded forest areas of the Forest Survey of India (FSI) into one
+indexed FlatGeobuf file. The publisher then names the beat, range and division at the position of each fire.
+
+**FSI has not given permission to put these layers on the internet.** This part is off, and no public host may turn it
+on until FSI agrees in writing. The project never publishes the boundaries themselves.
+
+```sh
+docker run --rm --network none -v "$PWD/tools/reference-data:/tool:ro" -v "$private:/data" --entrypoint python \
+  open-fimra-reference-tools /tool/forest_units.py --beats /data/beats.parquet --recorded /data/recorded.parquet \
+  --output /data/forest-units.fgb
+```
+
+To use it on a private stack, mount the file read-only into `public-publisher` with a Compose override and set
+`FIMRA_FOREST_UNITS` to its path in the container. The snapshot then has `forest_units`, and fire pages show the names.
+Without the setting, the snapshot has no forest names and the pages show no empty part. `make hospitals-test` also
+tests this tool.
+
 ## Private administrative reference for the public stack
 
 The deployment owner must supply the following files on a private host outside

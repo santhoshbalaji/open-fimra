@@ -494,7 +494,7 @@ reference-test: ## Test synthetic reference rasters and public output validation
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_reference.py
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_context_reference.py
 
-.PHONY: terrain-image terrain-build terrain-test boundaries-test
+.PHONY: terrain-image terrain-build terrain-test boundaries-test hospitals-test
 terrain-image: ## Add PMTiles tools to the reference image
 	docker build --build-arg REFERENCE_IMAGE="$(REFERENCE_IMAGE)" -f tools/reference-data/terrain.Dockerfile \
 		-t "$(TERRAIN_IMAGE)" tools/reference-data
@@ -513,6 +513,10 @@ terrain-test: ## Test terrain tiling and publication on synthetic data
 
 boundaries-test: ## Test the boundary picture tiles on made-up places
 	$(REFERENCE_CONTAINER) --network none "$(TERRAIN_IMAGE)" /tool/test_boundaries.py
+
+hospitals-test: ## Test the public hospital list and the private forest file on made-up places
+	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_hospitals.py
+	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_forest_units.py
 
 reference-admin-test: ## Test the private administrative loader on synthetic polygons in an owned worktree database
 ifeq ($(FIMRA_SHARED),1)
@@ -667,7 +671,7 @@ publisher-test publisher-benchmark: | worktree-db-owned
 		-v "$(CURDIR)/deploy/compose/public/admin-runtime-grants.sql:/admin-runtime-grants.sql:ro" \
 		-v "$(CURDIR)/deploy/compose/public/event-publisher-grants.sql:/event-publisher-grants.sql:ro" \
 		-v "$(CURDIR)/deploy/compose/public/outlook-publisher-grants.sql:/outlook-publisher-grants.sql:ro" \
-		geo-worker python -m unittest -v test_publish_fire_map test_publication_areas test_publication_briefs test_publication_events test_publication_feed test_fire_weather_outlook test_publication_ogc test_steady_heat test_outside_feeds
+		geo-worker python -m unittest -v test_publish_fire_map test_publication_areas test_publication_briefs test_publication_events test_publication_feed test_fire_weather_outlook test_publication_ogc test_steady_heat test_outside_feeds test_publication_forest
 else
 publisher-test publisher-benchmark:
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2

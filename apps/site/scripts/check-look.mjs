@@ -585,6 +585,16 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await tomorrow.innerText(), "Tomorrow: 34 °C, humidity 22%, wind 12 km/h, rain 1.4 mm");
       await tomorrow.press("Enter");
       assert.equal(await page.evaluate(() => document.activeElement.textContent), "Weather in the next days");
+      const forest = page.locator("[data-forest]");
+      await forest.getByText("Demo South").waitFor();
+      assert.match((await forest.innerText()).replace(/\s+/g, " "),
+        /Beat Demo South Range Lake Division Demo Hills Recorded forest area Yes .*can be in the next beat\. Forest names: demo register\./);
+      const hospitals = page.locator("[data-hospitals]");
+      await hospitals.locator("li").first().waitFor();
+      assert.deepEqual((await hospitals.locator("li").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
+        "Demo Nagar District hospital 6 km south", "Demo Bazar Community health centre 21 km east", "Demo Hill Community health centre 38 km north"]);
+      assert.match(await hospitals.innerText(), /call 112 first\..*a nearer hospital can be missing.*straight line/s);
+      assert.match(await hospitals.getByRole("link", { name: /Demo Nagar/ }).getAttribute("href"), /22\.4000(,|%2C)78\.4000/);
       const pictures = page.locator("[data-pictures]");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
         .then(() => images.map(image => image.src)));
