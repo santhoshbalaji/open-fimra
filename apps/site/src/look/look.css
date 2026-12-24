@@ -30,6 +30,12 @@ button { cursor: pointer; }
 .skip { min-inline-size: 44px; min-block-size: 44px; }
 .skip:focus { position: fixed; z-index: 20; inset: 8px auto auto 8px; padding: 12px 16px; background: var(--site-canvas); }
 
+/* A quiet ring beside a line that says what is on its way. */
+[data-working] { display: flex; align-items: center; gap: 8px; }
+[data-working]::before { content: ""; flex: none; box-sizing: border-box; inline-size: 13px; block-size: 13px; border: 2px solid var(--look-bar); border-block-start-color: var(--site-ink); border-radius: 50%; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { [data-working]::before { animation: none; } }
+
 .brand { display: inline-flex; align-items: center; min-block-size: 44px; flex: none; }
 .brand img { block-size: 28px; inline-size: auto; }
 .logo-dark, :root[data-theme=dark] .logo-light { display: none; }

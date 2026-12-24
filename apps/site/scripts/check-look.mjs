@@ -67,7 +67,7 @@ export async function checkLook({ browser, axe, sizes }) {
         return ctx.canvas.toDataURL().split(",")[1];
       })).then(images => images.map(image => Buffer.from(image, "base64")));
       const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
-      const seen = { microsoft: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
+      const seen = { microsoft: 0, lists: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
       await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry:
         days.nasa.map(day => ({ title: "HLS.S30.T43PEQ", time_start: `${day}T05:00:00Z` })) } } }));
       await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: ground }));
@@ -76,6 +76,8 @@ export async function checkLook({ browser, axe, sizes }) {
         seen.microsoft++;
         if (days.down) return route.fulfill({ status: 400, headers });
         if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        // The first list is refused once too.
+        if (address.includes("/stac/") && !seen.lists++) return route.fulfill({ status: 503, headers });
         if (address.includes("/stac/")) return route.fulfill({ headers, json: { features:
           days.microsoft.map(day => ({ properties: { datetime: `${day}T05:00:00.024Z` } })) } });
         if (address.endsWith("/register")) return route.fulfill({ headers,
@@ -743,6 +745,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.reload();
       await satellite.press("Enter");
       await picture.getByText("9 Nov 2026. Not live. It cannot prove what burned.").waitFor();
+      await picture.getByText("No clear sharper picture here.").waitFor();
       assert.match(await picture.innerText(), /Picture: NASA GIBS/);
       assert.notEqual(await pixels(page), map);
       days.microsoft = ["2026-11-10"];
@@ -750,6 +753,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await satellite.press("Enter");
       await picture.getByText("10 Nov 2026. Not live. It cannot prove what burned.").waitFor();
       assert.match(await picture.innerText(), /Picture: Copernicus Sentinel data 2026 \(10 m\), through Microsoft/);
+      assert.equal(await picture.locator("[data-working]").count(), 0);
       await axe(page, "new fire with a satellite picture", "[data-picture-side]");
       await picture.getByRole("button", { name: "Map", exact: true }).press("Enter");
       await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
@@ -833,7 +837,9 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.doesNotMatch(await credit.innerText(), /Microsoft/);
       await view(12);
       await day("12 Apr 2026");
-      await control.getByText("Getting a sharper picture.").waitFor();
+      assert.ok(seen.lists > 1, "A refused list is asked for again");
+      await control.locator("[data-working]").getByText("Loading a sharper picture.").waitFor();
+      if (captures) await page.screenshot({ path: join(captures, "map-sharp-loading.png") });
       await still();
       assert.ok(seen.busy > 1, "A refused tile is asked for again");
       assert.ok(seen.most <= 6, `${seen.most} tiles at once`);
@@ -856,7 +862,8 @@ export async function checkLook({ browser, axe, sizes }) {
       days.down = true;
       await view(12);
       await day("13 Apr 2026");
-      await still();
+      await control.getByText("Sharper picture not available now.").waitFor();
+      assert.equal(await control.locator("[data-working]").count(), 0, "Nothing is on its way any more");
       assert.doesNotMatch(await credit.innerText(), /Microsoft/, "The picture from NASA stays when Microsoft is down");
       const map = await page.locator("[data-canvas]").boundingBox();
       await page.mouse.click(map.x + map.width / 2 - 10, map.y + map.height / 2);

@@ -21,8 +21,23 @@ function remember<T>(load: (url: string) => Promise<T>) {
 
 const unavailable = () => new Error("Satellite picture unavailable");
 
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Ask again when a service is busy or the connection breaks. A stop or a timeout ends it. */
+async function persist(ask: () => Promise<Response>, waits = [1_500, 5_000]) {
+  for (const wait of [...waits, 0]) {
+    const response = await ask().catch(error => {
+      if (error instanceof TypeError) return null;
+      throw error;
+    });
+    if (response && response.status !== 429 && response.status < 500) return response;
+    if (wait) await pause(wait);
+  }
+  throw unavailable();
+}
+
 async function fetchOk(url: string) {
-  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(12_000) });
+  const response = await persist(() => fetch(url, { ...request, signal: AbortSignal.timeout(12_000) }));
   if (!response.ok) throw unavailable();
   return response;
 }
@@ -32,8 +47,8 @@ export const listSharpPictures = remember(async url => readSharpPictures(await (
 
 const nameOf = remember(async date => {
   const { url, body } = sharpDay(date);
-  const response = await fetch(url, { ...request, method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(12_000) });
+  const response = await persist(() => fetch(url, { ...request, method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(12_000) }));
   const name = response.ok && (await response.json() as { searchid?: unknown }).searchid;
   if (typeof name !== "string") throw unavailable();
   return name;
@@ -54,31 +69,20 @@ async function inTurn<T>(work: () => Promise<T>) {
     else running--;
   }
 }
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
 /** One tile of a day, or null where the satellite did not look. */
 async function sharpTile(date: string, z: number, x: number, y: number, size: 1 | 2, stop?: AbortSignal) {
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const name = await nameOf(date);
-    const response = await inTurn(async () => {
+    const response = await persist(() => inTurn(async () => {
       stop?.throwIfAborted();
       return fetch(sharpTileUrl(name, z, x, y, size),
         { ...request, signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(stop ? [stop] : [])]) });
-    }).catch(error => {
-      // A broken connection is worth another try. A stop or a timeout is not.
-      if (error instanceof TypeError) return null;
-      throw error;
-    });
-    if (!response) {
-      await pause(2_000);
-      continue;
-    }
+    }), [5_000, 5_000, 5_000]);
     if (response.ok) return createImageBitmap(await response.blob());
-    if (response.status === 404) {
-      if (!/search id/i.test(await response.text())) return null;
-      nameOf.forget(date);
-    } else if (response.status >= 500 || response.status === 429) await pause(5_000);
-    else break;
+    if (response.status !== 404) break;
+    if (!/search id/i.test(await response.text())) return null;
+    // The service has forgotten the name of this day.
+    nameOf.forget(date);
   }
   throw unavailable();
 }
@@ -175,13 +179,16 @@ function follow(map: MapLibreMap, id: string, options: {
     shown: () => shown,
     count: () => pictures.length,
     near: () => map.getZoom() >= options.from,
-    /** Find the newest clear picture for this view. */
-    async update(stopped: () => boolean) {
+    /** Whether tiles of this picture are still on their way. */
+    loading: () => Boolean(shown) && map.getZoom() >= options.from && !map.isSourceLoaded(id),
+    /** Find the newest clear picture for this view. Say so when the one on the map does not do. */
+    async update(stopped: () => boolean, searching: () => void) {
       if (shown) {
         const result = await quality(shown);
         if (stopped()) return;
         if (stillFits(result, shownQuality)) return show({ picture: shown, result });
       }
+      searching();
       const { lng, lat } = map.getCenter();
       const next = await options.list(options.search(lng, lat));
       if (stopped()) return;
@@ -218,7 +225,10 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   let enabled = false;
   let token = 0;
   let told: Picture | undefined;
-  let settle: ReturnType<typeof setTimeout>;
+  let settle: ReturnType<typeof setTimeout>, soon: ReturnType<typeof setTimeout> | undefined;
+  /** What each search is after, and what the last one came to. */
+  const searches = new Map<string, string>();
+  let result = "";
 
   // The boundaries are drawn again over a picture. Nothing may cover them.
   const lines = () => protocol && map.getLayer("lines") ? "lines" : below;
@@ -233,12 +243,27 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   });
   const top = () => sharp?.shown() ? sharp : wide;
 
-  function render(message = "") {
+  /** A ring turns beside the line while something is on its way. Quick work passes without a word. */
+  function say(now = false) {
+    // The first picture matters most. After that, the last search still open is the news.
+    const working = (top().shown() ? undefined : searches.get(wide.id)) ?? [...searches.values()].at(-1)
+      ?? (sharp?.loading() ? "Loading a sharper picture." : wide.loading() ? "Loading the picture." : "");
+    if (working && !now && !status.hasAttribute("data-working")) {
+      soon ??= setTimeout(say, 300, true);
+      return;
+    }
+    clearTimeout(soon);
+    soon = undefined;
+    status.textContent = working || result;
+    status.hidden = !status.textContent;
+    status.toggleAttribute("data-working", Boolean(working));
+  }
+
+  function render() {
     const shown = top().shown();
     if (!same(shown, told)) changed?.(told = shown);
-    status.textContent = message;
-    status.hidden = !message;
     steps.hidden = limit.hidden = !shown;
+    say();
     if (!shown) return;
     date.dateTime = shown.date;
     date.textContent = pictureDays.format(new Date(shown.date));
@@ -248,39 +273,43 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     newer.setAttribute("aria-disabled", String(position <= 0));
   }
 
+  /** Work for the view of now. A newer view takes over. */
   async function busy(work: (stopped: () => boolean) => Promise<string>) {
     const current = ++token;
     const stopped = () => current !== token;
+    searches.clear();
+    result = "";
     details.setAttribute("aria-busy", "true");
-    try {
-      const message = await work(stopped);
-      if (!stopped()) render(message);
-    } finally {
-      if (!stopped()) details.removeAttribute("aria-busy");
-    }
+    const outcome = await work(stopped);
+    if (stopped()) return;
+    searches.clear();
+    result = outcome;
+    details.removeAttribute("aria-busy");
+    render();
   }
 
-  const loading = "Getting a sharper picture.";
-  /** The sharp tiles are slow to come. Say so while the wider picture shows through. */
-  const sharpState = () => sharp?.shown() && !map.isSourceLoaded(sharp.id) ? loading : "";
-
   async function follows(stopped: () => boolean) {
-    if (!top().shown()) render("Looking for a clear picture.");
-    const parts = sharp?.near() ? [wide, sharp] : [wide];
-    if (parts.length === 1) sharp?.clear();
-    let failed = 0, left = parts.length;
-    await Promise.all(parts.map(async part => {
+    const close = sharp?.near() ? sharp : undefined;
+    if (!close) sharp?.clear();
+    const failed = new Set<string>();
+    await Promise.all([wide, ...(close ? [close] : [])].map(async part => {
       try {
-        await part.update(stopped);
+        await part.update(stopped, () => {
+          searches.set(part.id, part === wide ? "Looking for a clear picture." : "Looking for a sharper picture.");
+          render();
+        });
       } catch {
         if (stopped()) return;
-        failed++;
+        failed.add(part.id);
         part.clear();
       }
-      if (!stopped() && --left && top().shown()) render(part === wide ? loading : "");
+      if (stopped()) return;
+      searches.delete(part.id);
+      render();
     }));
-    return top().shown() ? sharpState()
-      : failed ? "Satellite picture not available now." : "No clear picture found for this area.";
+    if (!top().shown()) return failed.size ? "Satellite picture not available now." : "No clear picture found for this area.";
+    if (!close || close.shown()) return "";
+    return failed.has(close.id) ? "Sharper picture not available now." : "No clear sharper picture here.";
   }
 
   function update() {
@@ -291,6 +320,9 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     for (const choice of choices) choice.checked = (choice.value === "satellite") === enabled;
     if (!enabled) {
       token++;
+      searches.clear();
+      result = "";
+      details.removeAttribute("aria-busy");
       wide.clear();
       sharp?.clear();
       render();
@@ -300,8 +332,10 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   }
 
   const move = (step: 1 | -1) => void busy(async stopped => {
+    searches.set("step", step > 0 ? "Looking for an older picture." : "Looking for a newer picture.");
+    say();
     try {
-      if (await top().move(step, stopped)) return sharpState();
+      if (await top().move(step, stopped)) return "";
       return step > 0 ? "No older clear picture found." : "No newer clear picture found.";
     } catch {
       return "This picture is not available now.";
@@ -317,11 +351,13 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     clearTimeout(settle);
     settle = setTimeout(update, 250);
   });
-  map.on("idle", () => { if (status.textContent === loading && !details.hasAttribute("aria-busy")) render(); });
+  map.on("idle", () => { if (enabled) say(); });
   map.on("error", event => {
     const { sourceId } = event as { sourceId?: string };
-    if (sourceId === sharp?.id && sharp) render("Part of the sharper picture could not load.");
-    else if (sourceId === wide.id && !sharp?.shown()) render("Part of this picture could not be loaded.");
+    if (sharp && sourceId === sharp.id) result = "Part of the sharper picture could not load.";
+    else if (sourceId === wide.id && !sharp?.shown()) result = "Part of this picture could not be loaded.";
+    else return;
+    say();
   });
   return {
     set(next: boolean) {
