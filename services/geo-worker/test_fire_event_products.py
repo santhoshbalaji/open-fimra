@@ -143,15 +143,17 @@ class FireEventProductRulesTest(unittest.TestCase):
         end, due = start + timedelta(minutes=2), start + timedelta(hours=4)
         missed = PassEvidence("missed", "NOAA-20", "VIIRS", start, end, "fresh", "data_not_received", due, ())
         as_of = later.observed_at + timedelta(days=1)
-        self.assertTrue(progression_gap([missed], set(), earlier, later, as_of))
-        self.assertFalse(progression_gap([missed], {"missed"}, earlier, later, as_of))
+        self.assertTrue(progression_gap([missed], [], earlier, later, as_of))
+        seen = {"satellite": "NOAA-20", "link_at": start}
+        self.assertFalse(progression_gap([missed], [seen], earlier, later, as_of))
+        self.assertTrue(progression_gap([missed], [{**seen, "satellite": "NOAA-21"}], earlier, later, as_of))
         other_passes = [
             replace(missed, status="observed_with_no_fire_detected"),
             replace(missed, confidence="stale"),
             replace(missed, due_at=as_of + timedelta(hours=1)),
             replace(missed, starts_at=start + timedelta(hours=12), ends_at=end + timedelta(hours=12)),
         ]
-        self.assertFalse(progression_gap(other_passes, set(), earlier, later, as_of))
+        self.assertFalse(progression_gap(other_passes, [], earlier, later, as_of))
 
     def test_progression_and_status_preload_share_a_batch(self):
         first, second = observed(0), observed(1)
