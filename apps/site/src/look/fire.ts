@@ -24,6 +24,7 @@ import { openPicture, scaleBar } from "./map/picture";
 import { roomAround } from "./map/view";
 import { fold, foldSection } from "./fold";
 import { directions } from "./numbers";
+import { showTimeline } from "./timeline";
 
 const timeOf = (date: string) => Object.assign(element("time", timeLabel(date)), { dateTime: date });
 
@@ -63,7 +64,7 @@ function showPosition(part: HTMLElement, position: readonly [number, number], ti
   part.hidden = false;
 }
 
-/** Draw every outline at first, and one pass when it is chosen. */
+/** Draw every outline at first. For one pass, draw its outline over the quieter outlines of the passes before it. */
 function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combined?: Outline | null) {
   const single = passes.flatMap(pass => pass.outline ?? []);
   const shapes = combined ? [combined] : single;
@@ -80,12 +81,17 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
   frame.replaceChildren();
   frame.href = fireMapHref((west + east) / 2, (south + north) / 2, Math.max(.1, (east - west) * 1.7));
   let chosen: PassRow | undefined;
+  const drawing = () => {
+    if (!chosen) return { outline: shapes.flatMap(polygons) };
+    const before = passes.filter(pass => Date.parse(pass.date) < Date.parse(chosen!.date)).flatMap(pass => pass.outline ?? []);
+    return { outline: chosen.outline && polygons(chosen.outline), earlier: before.flatMap(polygons) };
+  };
   let draw = () => {};
 
   async function start() {
     const areas = await pageAreas(dossierPublication);
     const picture = openPicture(frame, { files: await areas.version.indiaMap(), bounds: roomAround([[west, south], [east, north]]) });
-    draw = () => picture.show({ outline: (chosen?.outline ? [chosen.outline] : shapes).flatMap(polygons), steady: heat });
+    draw = () => picture.show({ ...drawing(), steady: heat });
     draw();
     await picture.ready;
     const { label, width } = scaleBar(picture.frame());
@@ -109,47 +115,6 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
     credit.textContent = "Terrain and water: NOAA ETOPO, Natural Earth";
   });
   return { map: frame.href, show(pass?: PassRow) { chosen = pass; draw(); } };
-}
-
-function showPasses(section: HTMLElement, passes: PassRow[], show?: (pass?: PassRow) => void) {
-  const list = section.querySelector("ul")!;
-  const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
-  const rows = passes.map(pass => {
-    const name = element("span");
-    const strongest = pass.max == null ? "" : ` · up to ${units(pass.max, "MW")}`;
-    name.append(timeOf(pass.date), element("small", pass.satellite + strongest));
-    const canShow = Boolean(show && pass.outline);
-    const row = element(canShow ? "button" : "div");
-    row.append(name);
-    if (pass.count != null) {
-      const count = element("b", formatCount(pass.count));
-      count.append(element("span", pass.count === 1 ? " hotspot" : " hotspots", "sr-only"));
-      row.append(count);
-    }
-    if (canShow) {
-      (row as HTMLButtonElement).type = "button";
-      row.setAttribute("aria-pressed", "false");
-      row.addEventListener("click", () => {
-        const chosen = row.getAttribute("aria-pressed") !== "true";
-        for (const button of list.querySelectorAll("button")) button.setAttribute("aria-pressed", "false");
-        row.setAttribute("aria-pressed", String(chosen));
-        show!(chosen ? pass : undefined);
-      });
-    }
-    const item = element("li");
-    item.append(row);
-    return item;
-  });
-  const first = 8;
-  list.replaceChildren(...rows.slice(0, first));
-  more.textContent = `See all ${formatCount(rows.length)} passes`;
-  more.hidden = rows.length <= first;
-  more.onclick = () => {
-    list.append(...rows.slice(first));
-    more.hidden = true;
-    rows[first].querySelector("button")?.focus();
-  };
-  section.hidden = !rows.length;
 }
 
 /** List the passes since the last sighting that did not see the fire, newest first. */
@@ -326,7 +291,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     const picture = showPicture(part("picture-side"), passes, isHeat(event), outline);
     if (picture) board.querySelector<HTMLAnchorElement>("[data-map]")!.href = picture.map;
     showFacts(outline);
-    showPasses(part("passes"), passes, picture?.show);
+    showTimeline(part("passes"), event, passes, picture?.show);
   }
   const combined = event.dossier?.overview;
   showOutline(combined);

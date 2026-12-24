@@ -558,15 +558,31 @@ export async function checkLook({ browser, axe, sizes }) {
       const shared = await page.evaluate(() => window.shared);
       assert.ok(shared.url.endsWith(dossierIds.large));
       assert.match(shared.text, /Not confirmed\. Position \d/);
-      const passes = page.locator("[data-passes]").getByRole("button");
-      assert.equal(await passes.count(), 4);
+      const timeline = page.locator("[data-passes]"), chosen = timeline.locator("[data-chosen]");
+      const button = name => timeline.getByRole("button", { name });
       await page.locator("[data-drawn]").waitFor();
+      const words = async part => (await part.innerText()).replace(/\s+/g, " ").trim();
+      assert.equal(await words(timeline.locator("[data-summary]")), "Seen 4 times in 3 days, by 2 satellites.");
+      assert.deepEqual((await timeline.locator(".names p").allInnerTexts()).map(name => name.replace(/\s+/g, " ").trim()),
+        ["NOAA-20 NOAA and NASA", "NOAA-21 NOAA and NASA", "Meteosat-9 EUMETSAT"]);
+      assert.deepEqual(await Promise.all([".track .seen", ".track .unseen"].map(kind => timeline.locator(kind).count())), [4, 4]);
       const everyPass = await pixels(page);
-      await passes.first().press("Enter");
-      assert.equal(await passes.first().getAttribute("aria-pressed"), "true");
-      assert.notEqual(await pixels(page), everyPass);
-      await passes.first().press("Enter");
-      assert.equal(await pixels(page), everyPass, "Choosing a pass again shows every pass");
+      assert.ok(await button("Earlier pass").isDisabled());
+      await button("Later pass").press("Enter");
+      assert.equal(await words(chosen), "7 Nov 2026, 13:53 IST NOAA-20 VIIRS · 3 hotspots · up to 4.8 MW");
+      const firstPass = await pixels(page);
+      assert.notEqual(firstPass, everyPass);
+      await timeline.locator("[data-chart]").scrollIntoViewIfNeeded();
+      const third = await timeline.locator(".track .seen").nth(1).boundingBox();
+      await page.mouse.click(third.x + third.width / 2 + 5, third.y + third.height / 2);
+      assert.match(await words(chosen), /^9 Nov 2026/, "A click beside a dot takes the nearest pass");
+      await button("Show every pass").press("Enter");
+      assert.equal(await pixels(page), everyPass);
+      await button("Play every pass").press("Enter");
+      assert.match(await words(chosen), /^7 Nov 2026/);
+      await button("Pause").press("Enter");
+      await timeline.getByText("See the passes as a list").press("Enter");
+      assert.equal(await timeline.locator("[data-rows] li").count(), 4);
       const notSeen = page.locator("[data-not-seen]");
       await notSeen.getByText("Passes that did not see it").press("Enter");
       assert.deepEqual((await notSeen.locator("dl > div").allInnerTexts()).map(row => row.replace(/\s+/g, " ")),

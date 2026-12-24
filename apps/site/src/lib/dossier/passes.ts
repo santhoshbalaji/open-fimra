@@ -1,6 +1,7 @@
 import { formatCount } from "../numbers";
 import { dossierCopy as c } from "./copy";
 import type { Detail, EventSummary, Outline } from "./data";
+import { onePerPass } from "./one-pass";
 
 export interface PassRow {
   date: string;
@@ -30,7 +31,7 @@ export function passRows(event: EventSummary): PassRow[] {
     date: pass.observed_at, satellite: pass.satellite ? `${pass.satellite} VIIRS` : "VIIRS",
     count: pass.viirs_count, median: null, max: null, outline: pass.outline,
   });
-  return rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  return onePerPass(rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)));
 }
 
 /** Passes that could have seen this fire and did not. */

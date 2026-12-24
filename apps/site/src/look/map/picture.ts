@@ -14,7 +14,7 @@ const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 18
 
 export type Outlines = readonly Position[][][];
 /** What lies on the ground. */
-export interface Drawing { marks?: readonly Mark[]; day?: boolean; outline?: Outlines; steady?: boolean }
+export interface Drawing { marks?: readonly Mark[]; day?: boolean; outline?: Outlines; earlier?: Outlines; steady?: boolean }
 export interface Frame { zoom: number; left: number; top: number; width: number; height: number }
 export type Ground = (ctx: CanvasRenderingContext2D, frame: Frame) => Promise<void>;
 
@@ -145,7 +145,7 @@ export function openPicture(host: HTMLElement, options: {
     }
   }
 
-  function drawMarks({ marks = [], day = false, outline, steady: still }: Drawing) {
+  function drawMarks({ marks = [], day = false, outline, earlier, steady: still }: Drawing) {
     const colours = [css("fire"), css("fire-days"), css("fire-week")];
     const steady = css("steady"), edge = css("map-edge");
     const near = Math.min(1, Math.max(0, (frame.zoom - 5) / 4));
@@ -167,6 +167,11 @@ export function openPicture(host: HTMLElement, options: {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    if (earlier?.length) {
+      ctx.globalAlpha = .4;
+      drawOutline(earlier, still ? steady : colours[0]);
+      ctx.globalAlpha = 1;
+    }
     if (outline) drawOutline(outline, still ? steady : colours[0]);
   }
 
