@@ -50,6 +50,19 @@ for (const [path, source] of files) {
   }
 }
 
+// A global style in one page part must not change a class that every page shares.
+const shared = files.find(([path]) => path === join("look", "look.css"))?.[1] ?? "";
+const plainClasses = source => [...source.matchAll(/^\s*\.([\w-]+)(?=\s*\{)/gm)];
+const sharedClasses = new Set(plainClasses(shared).map(match => match[1]));
+if (!sharedClasses.size) problems.push("look/look.css has no shared classes to check");
+for (const [path, source] of files) {
+  for (const block of source.matchAll(/<style is:global>([\s\S]*?)<\/style>/g)) {
+    for (const match of plainClasses(block[1])) {
+      if (sharedClasses.has(match[1])) problems.push(`${path} global style changes the shared class .${match[1]}`);
+    }
+  }
+}
+
 // Inline links must not leave a space before the punctuation that follows them.
 const link = files.find(([path]) => path === join("components", "ui", "Link.astro"))?.[1] ?? "";
 if (/\s$/.test(link)) problems.push("components/ui/Link.astro must end at </a> with no trailing whitespace");
