@@ -43,7 +43,7 @@ export function sharpSearch(lng: number, lat: number) {
   const [x, y] = [Number(lng.toFixed(1)), Number(lat.toFixed(1))];
   const box = [x - .05, y - .05, x + .05, y + .05].map(value => value.toFixed(2)).join(",");
   return `${planetary}stac/v1/search?${new URLSearchParams({ collections: sharpCollection, bbox: box, limit: "40",
-    sortby: "-datetime", "filter-lang": "cql2-text", filter: "eo:cloud_cover<30",
+    sortby: "-datetime", "filter-lang": "cql2-text", filter: "eo:cloud_cover<40",
     fields: "id,properties.datetime,-assets,-links,-geometry,-bbox" })}`;
 }
 
