@@ -26,6 +26,13 @@ PLACES = {
 }
 
 
+def outline(*squares):
+    """Write shapes like SACHET: latitude first, one degree wide."""
+    corners = lambda lat, lon: ((lat, lon), (lat, lon + 1), (lat + 1, lon + 1), (lat + 1, lon), (lat, lon))  # noqa: E731
+    return ("<alert>" + "".join(f"<polygon>{' '.join(f'{a},{b}' for a, b in corners(*square))}</polygon>"
+                                for square in squares) + "</alert>").encode()
+
+
 def cap(event="Pre Fire Alert", headline="Agency has issued an alert on likelihood of forest fire till 30th December.&amp;nbsp; Keep vigilant.",
         area="Demo State", expires="2026-12-30T16:43:00+05:30", kind="Alert", references="", status="Actual", extra=""):
     return f"""<?xml version="1.0"?><cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
@@ -55,14 +62,16 @@ class Response(io.BytesIO):
 class Site:
     """Answer like SACHET, with an ETag on each message."""
 
-    def __init__(self, items, messages):
-        self.listing, self.messages, self.requests = listing(*items), messages, []
+    def __init__(self, items, messages, shapes=b"<alert></alert>"):
+        self.listing, self.messages, self.shapes, self.requests = listing(*items), messages, shapes, []
 
     def __call__(self, request, timeout):
         etag = request.get_header("If-none-match")
         self.requests.append((request.full_url.rsplit("/", 1)[1], etag))
         if request.full_url == official_alerts.LISTING:
             return Response(self.listing)
+        if "FetchPolygonXMLFile" in request.full_url:
+            return Response(self.shapes)
         body = self.messages[request.full_url.rsplit("=", 1)[1]]
         if isinstance(body, Exception):
             raise body
@@ -80,12 +89,13 @@ class OfficialAlertTests(unittest.TestCase):
     def refresh(self, site, now=NOW):
         record = official_alerts.refresh(self.cache, now, site)
         outside_feeds.store(self.cache, official_alerts.CACHE_FILE, record)
-        return official_alerts.current_alerts(self.cache, now, PLACES)["items"]
+        return official_alerts.current_alerts(self.cache, now, PLACES)[0]["items"]
 
     def test_only_fire_messages_are_read_and_quoted(self):
         site = Site([("100000001", "Heavy rain is likely"), ("100000002", "Likelihood of forest fire")], {"100000002": cap()})
         alert, = self.refresh(site)
-        self.assertEqual([name for name, _ in site.requests], ["rss_india.xml", "FetchXMLFile?identifier=100000002"])
+        self.assertEqual([name for name, _ in site.requests], [
+            "rss_india.xml", "FetchXMLFile?identifier=100000002", "FetchPolygonXMLFile?identifier=100000002"])
         self.assertEqual((alert["sender"], alert["states"], alert["expires"]), ("Agency", ["901"], "2026-12-30T11:13:00Z"))
         self.assertEqual(alert["headline"],
                          "Agency has issued an alert on likelihood of forest fire till 30th December. Keep vigilant.")
@@ -93,8 +103,8 @@ class OfficialAlertTests(unittest.TestCase):
 
     def test_kept_alerts_are_not_shown_when_the_feed_is_silent_for_a_day(self):
         self.refresh(Site([("100000002", "forest fire")], {"100000002": cap()}))
-        self.assertTrue(official_alerts.current_alerts(self.cache, NOW + timedelta(hours=24), PLACES)["items"])
-        self.assertIsNone(official_alerts.current_alerts(self.cache, NOW + timedelta(hours=25), PLACES))
+        self.assertTrue(official_alerts.current_alerts(self.cache, NOW + timedelta(hours=24), PLACES)[0]["items"])
+        self.assertEqual(official_alerts.current_alerts(self.cache, NOW + timedelta(hours=25), PLACES), (None, None))
 
     def test_a_kept_message_is_checked_with_its_etag_and_leaves_when_it_expires(self):
         site = Site([("100000002", "forest fire")], {"100000002": cap()})
@@ -112,6 +122,39 @@ class OfficialAlertTests(unittest.TestCase):
         cancel = cap(kind="Cancel", references="Agency,IN-100000003,2026-12-23T16:41:30+05:30")
         self.assertEqual(self.refresh(Site([("100000004", "forest fire"), old], {
             "100000002": cap(), "100000003": update, "100000004": cancel})), [])
+
+    def test_an_update_with_the_same_identifier_stays(self):
+        update = cap(kind="Update", references="FSI,IN-100000002_103,2026-12-23T16:41:30+05:30")
+        self.assertEqual([item["id"] for item in self.refresh(Site([("100000002", "forest fire")], {"100000002": update}))],
+                         ["100000002"])
+
+    def test_shapes_are_kept_as_sent_and_name_the_districts(self):
+        site = Site([("100000002", "forest fire")], {"100000002": cap()}, outline((20, 78), (21, 78)))
+        self.refresh(site)
+        touched = lambda areas: {key: {"9001", "9002", "404"} for key in areas}  # noqa: E731
+        places = {**PLACES, "district/9002": {"name": "Next District", "lgd_code": "9002", "state_lgd_code": "902"}}
+        alerts, areas = official_alerts.current_alerts(self.cache, NOW, places, touched)
+        alert, = alerts["items"]
+        self.assertEqual((alert["states"], alert["districts"], alert["shapes"]), (["901"], ["9001"], 2),
+                         "A district outside the named state is left out")
+        shape, = areas["features"]
+        self.assertEqual((shape["properties"], shape["geometry"]["type"]), ({"id": "100000002"}, "MultiPolygon"))
+        self.assertEqual(shape["geometry"]["coordinates"][1], [[[78, 21], [79, 21], [79, 22], [78, 22], [78, 21]]])
+        before = len(site.requests)
+        self.refresh(site)
+        self.assertEqual(len(site.requests), before + 2, "Shapes are read once for each message")
+        with patch.object(official_alerts, "MAX_CORNERS", 9):
+            alerts, areas = official_alerts.current_alerts(self.cache, NOW, places, touched)
+        self.assertEqual((areas["features"], alerts["items"][0]["shapes"], alerts["items"][0]["states"]), ([], 0, ["901"]))
+
+    def test_an_alert_stays_when_its_shapes_are_broken_and_they_are_read_later(self):
+        site = Site([("100000002", "forest fire")], {"100000002": cap()})
+        for broken in (b"<html>", outline((50, 78)), b"<alert><polygon>20,78 21,78</polygon></alert>",
+                       b"<alert><polygon>north</polygon></alert>"):
+            site.shapes = broken
+            self.assertEqual([item["shapes"] for item in self.refresh(site)], [0])
+        site.shapes = outline((20, 78))
+        self.assertEqual([item["shapes"] for item in self.refresh(site)], [1])
 
     def test_districts_come_from_government_codes(self):
         code = ("<cap:geocode><cap:valueName>LGD District Code</cap:valueName><cap:value>{}</cap:value></cap:geocode>")
