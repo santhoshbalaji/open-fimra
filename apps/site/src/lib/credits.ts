@@ -17,6 +17,11 @@ export const gibsAcknowledgement = "We acknowledge the use of imagery provided b
 export const planetaryComputer = "https://planetarycomputer.microsoft.com/";
 export const sharpPictureCredit = "Copernicus Sentinel-2 data, shown through the Microsoft Planetary Computer.";
 export const sharpPictureSource = (date: string) => `Copernicus Sentinel data ${date.slice(0, 4)} (10 m), through Microsoft`;
+
+export const esri = "https://www.esri.com/";
+/** The short line fits under a map. The full list is on the pages about the data. */
+export const detailedPictureSource = "Powered by Esri · Picture: Esri, Vantor, Earthstar Geographics and the GIS User Community";
+export const detailedPictureCredit = "Esri World Imagery, powered by Esri. Sources: Esri, Vantor, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN and the GIS User Community.";
 export const noaaProcessing = "Source: NOAA/NESDIS. Open FIMRA filters and processes these observations.";
 export const ccBy = "https://creativecommons.org/licenses/by/4.0/";
 export const noaa = "https://registry.opendata.aws/noaa-jpss/";

@@ -135,7 +135,7 @@ The software is open source and self-hostable. The following defaults apply to t
 | Maps and charts | MapLibre GL JS; deck.gl for large point sets and time animation; Apache ECharts | No map licence keys; handles hundreds of thousands of points. |
 | Mobile app | Flutter, Android first; SQLite on the device; offline map packages | Works offline with GPS and camera, which browser apps do poorly in the field. |
 | Vector tiles | Generated from PostGIS by the core API, with the caller's permissions applied, then cached | Map tiles cannot leak data outside a user's jurisdiction. |
-| Basemap | Self-hosted PMTiles with compliant India boundaries; optional Bhuvan WMS | No calls to outside map services. The public site can show satellite pictures from NASA GIBS and the Microsoft Planetary Computer when a visitor asks for them. |
+| Basemap | Self-hosted PMTiles with compliant India boundaries; optional Bhuvan WMS | No calls to outside map services. The public site can show satellite pictures from NASA GIBS, the Microsoft Planetary Computer and Esri when a visitor asks for them. |
 | Raster tiles (add-on) | TiTiler serving Cloud Optimized GeoTIFFs | Needed only when terrain, vegetation or imagery analysis is switched on. |
 | GIS links | File exports through GDAL; live read-only **OGC API – Features** from the core API | QGIS and ArcGIS Pro both read OGC API – Features. No separate map server is included; WMS/WFS can be added later if an agency needs them. |
 | Identity | Keycloak (OpenID Connect, LDAP/Active Directory, multi-factor) or the agency's own OpenID Connect provider | Agencies can plug in their existing sign-on. |

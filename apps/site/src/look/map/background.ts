@@ -1,14 +1,18 @@
-import { sharpPictureSource } from "../../lib/credits";
+import { detailedPictureSource, sharpPictureSource } from "../../lib/credits";
 import { sharpEnabled } from "../../lib/fire-map/config";
+import { detailedFrom, detailedTileZoom } from "../../lib/fire-map/detailed";
 import { isFull, pictureSearch, satelliteTileZoom, sharpSearch, sharpTileZoom, type Picture } from "../../lib/fire-map/satellite";
-import { findPicture, listPictures, listSharpPictures, loadPictureTile, pictureDays, qualityIn } from "../../lib/fire-map/satellite-map";
+import { detailedPicture, detailedReady, findPicture, listPictures, listSharpPictures, loadPictureTile, pictureDate, pictureDays, qualityIn } from "../../lib/fire-map/satellite-map";
 import { choice } from "../draw";
-import { drawTiles, viewOf, type Ground, type openPicture } from "./picture";
+import { drawTiles, viewOf, type Frame, type Ground, type openPicture } from "./picture";
+
+/** A wide frame takes smaller tiles, so the detail is there too. A whole region would need too many of them. */
+const detailedLevel = ({ zoom }: Frame) => Math.min(detailedTileZoom, Math.max(zoom >= 9 ? detailedFrom : 0, Math.round(zoom + 1)));
 
 const ground = (picture: Picture): Ground => (ctx, frame) => {
   const load = (z: number) => (x: number, y: number) => loadPictureTile(picture, z, x, y);
   if (picture.product !== "S2") {
-    const z = Math.min(satelliteTileZoom, Math.round(frame.zoom + 1));
+    const z = picture.product === "Esri" ? detailedLevel(frame) : Math.min(satelliteTileZoom, Math.round(frame.zoom + 1));
     return drawTiles(ctx, frame, z, 256, load(z));
   }
   const z = Math.min(sharpTileZoom, Math.max(9, Math.round(frame.zoom + Math.log2(Math.min(devicePixelRatio, 2)))));
@@ -35,6 +39,26 @@ export function bindBackground(control: HTMLElement, map: ReturnType<typeof open
     say("");
     credit.textContent = mapCredit;
     if (value === "map") return map.ground();
+    if (value === "detailed") {
+      say("Loading the picture.", true);
+      try {
+        await detailedReady();
+        const frame = map.frame(), view = viewOf(frame);
+        const picture = await detailedPicture((view.west + view.east) / 2, (view.south + view.north) / 2, detailedLevel(frame));
+        if (stopped()) return;
+        await map.ground(ground(picture));
+        if (stopped()) return;
+        status.textContent = `${pictureDate(picture.date)}. Not a recent picture. It does not show new fires.`;
+        credit.textContent = `Boundaries: Survey of India. ${detailedPictureSource}`;
+        say("");
+      } catch {
+        if (stopped()) return;
+        await map.ground().catch(() => {});
+        show("map");
+        say("Detailed picture not available now.");
+      }
+      return;
+    }
     say("Looking for a clear picture.", true);
 
     let shown: Ground | undefined;

@@ -1,5 +1,6 @@
-import { sharpPictureSource } from "../../lib/credits";
-import { dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
+import { detailedPictureSource, sharpPictureSource } from "../../lib/credits";
+import { detailedEnabled, dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
+import { detailedZoom } from "../../lib/fire-map/detailed";
 import type { CellRow, FireGroup, HotspotFeature, OfficialAlert } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
@@ -53,7 +54,14 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let everything = false;
   recall();
   let filters: Filters = readFilters(new URLSearchParams(location.search));
-  let satelliteOn = new URLSearchParams(location.search).get("background") === "satellite";
+  /** "satellite" is the newest clear picture, "detailed" the older one from Esri. */
+  let background = "";
+  const readBackground = () => {
+    const value = new URLSearchParams(location.search).get("background");
+    background = satelliteEnabled && value === "satellite" || detailedEnabled && value === "detailed" ? value! : "";
+  };
+  readBackground();
+  const closest = () => background && detailedEnabled ? detailedZoom : undefined;
   let pictureShown = false;
   let turn = 0;
   let ownMove = false;
@@ -86,7 +94,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const set = (key: string, value: string | false | undefined) => { if (value) query.set(key, value); else query.delete(key); };
     set("window", time.key !== "24h" && time.key);
     set("land", land === "other" && "other");
-    set("background", satelliteOn && "satellite");
+    set("background", background);
     set("large", filters.large && "1");
     set("again", filters.again && "1");
     set("satellite", filters.satellite);
@@ -96,7 +104,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     set("hotspot", group?.id);
     set("alert", alert?.id);
     const center = canvas?.map.getCenter();
-    set("view", !place && !group && !alert && center && canvas!.map.getZoom() > 6 &&
+    // Until the map is there, the view in the address is still to come.
+    if (center || place || group || alert) set("view", !place && !group && !alert && center && canvas!.map.getZoom() > 6 &&
       [center.lng.toFixed(4), center.lat.toFixed(4), canvas!.map.getZoom().toFixed(2)].join(","));
     set("tv", tv.on() && "1");
     set("tour", tv.on() && tour);
@@ -587,7 +596,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const hidden = query.get("hide")?.split(",") ?? [];
     for (const name of layerNames) layer(name).checked = !hidden.includes(name);
     layer(land === "other" ? "land][value=other" : "land][value=tree").checked = true;
-    satelliteOn = query.get("background") === "satellite";
+    readBackground();
     const code = new URLSearchParams(location.hash.slice(1)).get("place");
     const id = query.get("hotspot");
     group = id ? groupOf.get(id) : undefined;
@@ -601,7 +610,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function startingView() {
     const values = (new URLSearchParams(location.search).get("view") ?? "").split(",").map(Number);
     return values.length === 3 && values.every(Number.isFinite) && Math.abs(values[1]) < 85 && !group && !place
-      ? { lng: values[0], lat: values[1], zoom: Math.min(13, Math.max(2.5, values[2])) } : undefined;
+      ? { lng: values[0], lat: values[1], zoom: Math.min(closest() ?? 13, Math.max(2.5, values[2])) } : undefined;
   }
 
   async function startCanvas(view: ReturnType<typeof startingView>, box: ReturnType<typeof boundsFromHash>) {
@@ -614,6 +623,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const made = await makeMap(part("canvas"), files, {
       bounds: group ? groupBounds(group) : place?.map_bounds ?? (box ? [...box[0], ...box[1]] as Bounds : india),
       view,
+      closest: closest(),
       mark: id => { const found = groupOf.get(id); if (found) chooseGroup(found); },
       alert: order => void chooseAlert(alerts[order]),
       place: (state, district) => void chooseAt(state, district).catch(() => failed(true)),
@@ -648,22 +658,27 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     onTheme(() => made.setTheme());
     if (satelliteEnabled) {
       const control = part("satellite");
-      const [{ bindSatellite }, { addProtocol }] = await Promise.all([import("../../lib/fire-map/satellite-map"), import("maplibre-gl")]);
+      const [{ bindSatellite, readBackground: pictureFor }, { addProtocol }] = await Promise.all([import("../../lib/fire-map/satellite-map"), import("maplibre-gl")]);
       const picture = bindSatellite(made.map, control, { below: "cells", protocol: sharpEnabled ? addProtocol : undefined, changed: shown => {
         made.setSatellite(Boolean(shown));
         pictureShown = Boolean(shown);
         drawMarks();
         // The picture from NASA lies below the sharp one and shows until each part has come.
-        part("credit").textContent = (shown ? root.dataset.satelliteCredit! : root.dataset.credit!)
-          + (shown?.product === "S2" ? ` · ${sharpPictureSource(shown.date)}` : "");
+        part("credit").textContent = shown?.product === "Esri" ? `Boundaries: Survey of India · ${detailedPictureSource}`
+          : (shown ? root.dataset.satelliteCredit! : root.dataset.credit!) + (shown?.product === "S2" ? ` · ${sharpPictureSource(shown.date)}` : "");
       } });
-      picture.set(satelliteOn);
+      const showBackground = () => {
+        made.setClosest(closest());
+        picture.set(pictureFor(background));
+      };
+      showBackground();
       control.addEventListener("change", event => {
-        satelliteOn = (event.target as HTMLInputElement).value === "satellite";
+        const { value } = event.target as HTMLInputElement;
+        background = value === "map" ? "" : value;
         address(false);
-        picture.set(satelliteOn);
+        showBackground();
       });
-      addEventListener("popstate", () => picture.set(satelliteOn));
+      addEventListener("popstate", showBackground);
     }
   }
 

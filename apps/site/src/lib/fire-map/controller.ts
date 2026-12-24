@@ -261,7 +261,7 @@ export function startFireMap(root: HTMLElement) {
     try {
       const { bindSatellite } = await import("./satellite-map");
       satellite = bindSatellite(cartography!.map, satelliteControl);
-      satellite.set(satelliteOn);
+      satellite.set(satelliteOn ? "latest" : "map");
     } catch {
       renderStatus("Satellite pictures are unavailable.");
     }
@@ -977,14 +977,14 @@ export function startFireMap(root: HTMLElement) {
       else cartography.map.fitBounds(bounds ?? nationalBounds, { padding: fitPadding(), duration: 0 });
       settingView = false;
     }
-    satellite?.set(satelliteOn);
+    satellite?.set(satelliteOn ? "latest" : "map");
     syncControls();
     void refresh();
   });
   satelliteControl?.addEventListener("change", event => {
     satelliteOn = (event.target as HTMLInputElement).value === "satellite";
     writeState(true);
-    satellite?.set(satelliteOn);
+    satellite?.set(satelliteOn ? "latest" : "map");
   });
   if (recurrenceToggle) {
     recurrenceToggle.checked = new URLSearchParams(location.search).get("recurrence") === "1";

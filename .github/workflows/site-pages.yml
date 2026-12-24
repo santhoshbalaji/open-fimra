@@ -31,6 +31,8 @@ env:
   PUBLIC_FIRE_WEATHER_OUTLOOK: ${{ vars.FIRE_WEATHER_OUTLOOK }}
   PUBLIC_SATELLITE_PICTURES: ${{ vars.SATELLITE_PICTURES }}
   PUBLIC_SHARP_SATELLITE: ${{ vars.SHARP_SATELLITE }}
+  # Every reader can see this key. Esri accepts it from our address only.
+  PUBLIC_DETAILED_SATELLITE_KEY: ${{ secrets.DETAILED_SATELLITE_KEY }}
   PUBLIC_NEW_LOOK: ${{ vars.NEW_LOOK }}
   PUBLIC_RECURRENCE: ${{ vars.RECURRENCE }}
   PUBLIC_FIRE_BRIEFS: ${{ vars.FIRE_BRIEFS }}

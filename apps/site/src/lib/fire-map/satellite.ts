@@ -1,5 +1,6 @@
-/** S30 and L30 come from NASA at 30 m. S2 comes from Microsoft at 10 m. */
-export type Picture = { product: "S30" | "L30" | "S2"; date: string };
+/** S30 and L30 come from NASA at 30 m. S2 comes from Microsoft at 10 m.
+ *  Esri has one detailed picture. Its date can be a day, a year or empty. */
+export type Picture = { product: "S30" | "L30" | "S2" | "Esri"; date: string };
 export type View = { west: number; south: number; east: number; north: number };
 export type Quality = { covered: number; bright: number };
 

@@ -217,6 +217,17 @@ refuses requests when it is busy, so the site asks for six tiles at a time, trie
 again and keeps the picture from NASA below. Clear the variable and run the Public
 site workflow to go back to NASA alone. This applies to the new design only.
 
+With the repository secret `DETAILED_SATELLITE_KEY` as well
+(`PUBLIC_DETAILED_SATELLITE_KEY` for a local build), the reader can also choose
+Esri World Imagery, an older picture with far more detail, and zoom in further.
+The key belongs to a free ArcGIS Location Platform account. Give it the basemap
+styles privilege only and lock it to the address of the site, because every reader
+can see it. Keep pay-as-you-go off, so that access stops at the free monthly limit
+and costs nothing. A key lasts one year at most. The site asks Esri once per visit
+whether the key still works. If it does not, the newest picture shows instead.
+Esri's credit must stay on the map. Delete the secret and run the Public site
+workflow to remove the choice.
+
 The fire weather outlook is off by default. After wording review and validation
 of the publisher output, set the GitHub repository variable
 `FIRE_WEATHER_OUTLOOK=1` and run the Public site workflow on `main`. For a local

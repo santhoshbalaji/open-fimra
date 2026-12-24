@@ -35,6 +35,11 @@ const far: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], close
 // A mark that has an outline gives way to it close in. A coarse pixel stays a mark.
 const markOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
   closeZoom - .4, 1, closeZoom, ["case", ["get", "outlined"], 0, 1]];
+// A dot is only the middle of a wide pixel. Over single houses it would point at one of them, so the outline stands alone.
+const pointOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
+  closeZoom - .4, 0, closeZoom, 1, 13, 1, 14, ["case", ["get", "outlined"], 0, 1]];
+// The same holds for boundaries, which are drawn for a far wider view.
+const lineOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 13, 1, 14, 0];
 const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"],
   3, ["*", scale, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]]],
   5, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]],
@@ -43,6 +48,8 @@ const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linea
 export async function makeMap(container: HTMLElement, files: IndiaMap, options: {
   bounds: Bounds;
   view?: { lng: number; lat: number; zoom: number };
+  /** How far in the map may go. Without it, as far as the drawn land has detail. */
+  closest?: number;
   mark: (group: string) => void;
   /** An official alert, by its place in the list. */
   alert?: (order: number) => void;
@@ -63,7 +70,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   const { view, bounds: [west, south, east, north] } = options;
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
-    maxPitch: 0, minZoom: 2.5, maxZoom, maxBounds: cameraBounds, renderWorldCopies: false, cooperativeGestures: false,
+    maxPitch: 0, minZoom: 2.5, maxZoom: options.closest ?? maxZoom, maxBounds: cameraBounds, renderWorldCopies: false, cooperativeGestures: false,
     pixelRatio: Math.min(devicePixelRatio, 2), fadeDuration: 0,
     ...(view ? { center: [view.lng, view.lat] as [number, number], zoom: view.zoom }
       : { bounds: [[west, south], [east, north]] as [[number, number], [number, number]], fitBoundsOptions: { padding: padding() } }),
@@ -102,7 +109,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         { id: "outline-line", type: "line", source: "outlines", minzoom: closeZoom - .4, layout: { "line-join": "round" },
           paint: { "line-width": 2.2, "line-opacity": near } },
         { id: "points", type: "circle", source: "points", minzoom: closeZoom - .4, paint: { "circle-radius": 5,
-          "circle-stroke-width": 1.2, "circle-opacity": near, "circle-stroke-opacity": near } },
+          "circle-stroke-width": 1.2, "circle-opacity": pointOpacity, "circle-stroke-opacity": pointOpacity } },
         { id: "chosen", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""], paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], "circle-color": css("map-line"), "circle-opacity": 0,
           "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
@@ -309,10 +316,12 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       if (map.getSource("lines")) map.removeSource("lines");
       if (shown) {
         map.addSource("lines", raster("lines", 12));
-        map.addLayer({ id: "lines", type: "raster", source: "lines", paint: { "raster-fade-duration": 0 } }, "cells");
+        map.addLayer({ id: "lines", type: "raster", source: "lines", paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
       }
       showFocus();
     },
+    /** Let the reader go further in while a picture shows more there. */
+    setClosest(zoom = maxZoom) { map.setMaxZoom(zoom); },
     setMarks(marks: readonly Mark[], day: boolean) {
       const facts = ({ group, count, age }: Mark) => ({ id: group.id, count, age, steady: Boolean(group.steady),
         lon: group.lon, lat: group.lat, outlined: Boolean(outlineFor(group, day)) });
@@ -329,7 +338,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     setPoints(points: readonly HotspotFeature[], groupOf: (id: string) => FireGroup | undefined, age: (date: string) => 0 | 1 | 2) {
       (map.getSource("points") as GeoJSONSource).setData(collection(points.map(({ geometry, properties }) => {
         const group = groupOf(properties.hotspot_id);
-        return shape(geometry, { id: group?.id ?? "", age: age(properties.observed_at), steady: Boolean(group?.steady) });
+        return shape(geometry, { id: group?.id ?? "", age: age(properties.observed_at), steady: Boolean(group?.steady), outlined: Boolean(group?.outline) });
       })));
     },
     /** Show one day on its own, with the day before it faded. Without a day, the usual marks come back. */

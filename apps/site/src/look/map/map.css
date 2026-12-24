@@ -66,7 +66,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 .zoom button + button { border-block-start: 1px solid var(--site-divider); }
 .zoom button:hover, .corner button:hover, .near-button:hover { background: var(--site-subtle); }
 .look { inset: 20px auto auto 20px; display: flex; flex-wrap: wrap; align-items: center; max-inline-size: 23rem; padding: 4px; }
-.look fieldset { display: flex; }
+.look fieldset { display: flex; flex-wrap: wrap; }
 .look label { position: relative; display: block; cursor: pointer; }
 .look input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .look label span { display: flex; align-items: center; min-block-size: 44px; padding-inline: 16px; border-radius: 7px; font-size: .9375rem; font-weight: 500; }

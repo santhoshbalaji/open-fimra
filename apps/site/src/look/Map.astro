@@ -1,6 +1,6 @@
 ---
 import PublicationHead from "../components/PublicationHead.astro";
-import { satelliteEnabled, publication } from "../lib/fire-map/config";
+import { detailedEnabled, satelliteEnabled, publication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import { shortIndependence, source } from "../lib/credits";
@@ -35,7 +35,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         {satelliteEnabled && <div class="float look" data-satellite hidden>
           <fieldset><legend class="sr-only">Background</legend>
             <label><input type="radio" name="background" value="map" checked /><span>Map</span></label>
-            <label><input type="radio" name="background" value="satellite" /><span>Satellite</span></label>
+            <label><input type="radio" name="background" value="satellite" /><span>{detailedEnabled ? "Latest" : "Satellite"}</span></label>
+            {detailedEnabled && <label><input type="radio" name="background" value="detailed" /><span>Detailed</span></label>}
           </fieldset>
           <div data-satellite-details hidden>
             <div class="dates" role="group" aria-label="Picture date" data-satellite-steps hidden>
