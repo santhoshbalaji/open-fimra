@@ -13,26 +13,48 @@ export const placeZoom = 7;
 export const placeSize = 256;
 const worldSize = (zoom: number) => 2 ** zoom * placeSize;
 
-type Source = { archive: Promise<PMTiles>; recent: Map<string, Promise<ImageBitmap | null>>; keep: number };
+type Kept<T> = Map<string, Promise<T>>;
+type Source = { archive: Promise<PMTiles>; packed: Kept<ArrayBuffer | undefined>; recent: Kept<ImageBitmap | null>; keep: number };
 const plain: ImageBitmapOptions = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
 
+/** The data host refuses an address that asks too often, for about ten seconds. Many people can share one address. */
+const waits = [1_500, 11_000];
+const packedTiles = 250;
+
 function source(url: string, keep: number): Source {
-  return { archive: import("pmtiles").then(({ PMTiles }) => new PMTiles(url)), recent: new Map(), keep };
+  const archive = import("pmtiles").then(({ FetchSource, PMTiles }) => {
+    const file = new FetchSource(url);
+    return new PMTiles({
+      getKey: () => url,
+      async getBytes(...range) {
+        for (const wait of waits) {
+          try { return await file.getBytes(...range); } catch { await new Promise(resolve => setTimeout(resolve, wait)); }
+        }
+        return file.getBytes(...range);
+      },
+    });
+  });
+  return { archive, packed: new Map(), recent: new Map(), keep };
 }
 
-/** Keep only a few decoded tiles, because each large one takes 4 MB. */
-function tile({ archive, recent, keep }: Source, z: number, x: number, y: number) {
-  const key = [z, x, y].join("/");
-  const known = recent.get(key);
+/** Load something once and keep the newest few. */
+function once<T>(kept: Kept<T>, key: string, keep: number, load: () => Promise<T>) {
+  const known = kept.get(key);
   if (known) return known;
-  const task = archive.then(async file => {
-    const found = await file.getZxy(z, x, y);
-    return found ? createImageBitmap(new Blob([found.data], { type: "image/webp" }), plain) : null;
-  });
-  recent.set(key, task);
-  task.catch(() => recent.delete(key));
-  if (recent.size > keep) recent.delete(recent.keys().next().value!);
+  const task = load();
+  kept.set(key, task);
+  task.catch(() => kept.delete(key));
+  if (kept.size > keep) kept.delete(kept.keys().next().value!);
   return task;
+}
+
+/** Keep only a few decoded tiles, because each large one takes 4 MB. The files they come from are small, so keep more of those. */
+function tile({ archive, packed, recent, keep }: Source, z: number, x: number, y: number) {
+  const key = [z, x, y].join("/");
+  return once(recent, key, keep, async () => {
+    const data = await once(packed, key, packedTiles, async () => (await (await archive).getZxy(z, x, y))?.data);
+    return data ? createImageBitmap(new Blob([data], { type: "image/webp" }), plain) : null;
+  });
 }
 
 function canvas(width: number, height = width) {

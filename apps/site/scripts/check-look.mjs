@@ -404,6 +404,30 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      // The data host can refuse a few requests. The map asks again, and keeps what it has.
+      const { page, close } = await open("", {}, mapReady);
+      await page.waitForLoadState("networkidle");
+      const asked = [];
+      await page.route("**/*.pmtiles", route => {
+        asked.push(route.request().url() + route.request().headers().range);
+        return asked.length > 4 ? route.continue() : route.abort();
+      });
+      const zoom = async name => {
+        await page.getByRole("button", { name, exact: true }).press("Enter");
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        await page.waitForLoadState("networkidle");
+      };
+      await zoom("Zoom in");
+      assert.ok(asked.length > 4 && new Set(asked).size < asked.length, "Refused parts are asked for again");
+      assert.equal(await page.locator("[data-trouble]").isVisible(), false);
+      const before = asked.length;
+      await zoom("Zoom out");
+      await zoom("Zoom in");
+      assert.equal(asked.length, before, "Parts of the map are loaded once");
+      await close();
+    }
+
+    {
       const { page, errors, close } = await open(routes.states);
       const rows = page.locator("[data-states-board] [data-rows] li");
       const time = name => page.getByRole("button", { name, exact: true });
