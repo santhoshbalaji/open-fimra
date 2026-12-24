@@ -209,6 +209,14 @@ NASA CMR for recent dates, checks one coarse tile per date for cloud and gaps,
 and loads 30 m Harmonized Landsat and Sentinel-2 tiles from NASA GIBS. No picture
 is stored or served by the publisher.
 
+With the repository variable `SHARP_SATELLITE=1` as well (`PUBLIC_SHARP_SATELLITE=1`
+for a local build), the browser also asks the Microsoft Planetary Computer for the
+newest clear Sentinel-2 day from zoom 11 and lays its 10 m tiles over the picture
+from NASA. The service is free, needs no key and gives no uptime promise. It
+refuses tiles when it is busy, so the site asks for six at a time, tries again
+and keeps the picture from NASA below. Clear the variable and run the Public
+site workflow to go back to NASA alone. This applies to the new design only.
+
 The fire weather outlook is off by default. After wording review and validation
 of the publisher output, set the GitHub repository variable
 `FIRE_WEATHER_OUTLOOK=1` and run the Public site workflow on `main`. For a local

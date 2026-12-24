@@ -1,15 +1,14 @@
-import type { Map as MapLibreMap, RasterTileSource } from "maplibre-gl";
-import { isClear, isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, satelliteTileZoom, satelliteZoom,
-  stillFits, viewTiles, type Picture, type Quality, type View } from "./satellite";
+import type { addProtocol, Map as MapLibreMap, RasterTileSource } from "maplibre-gl";
+import { isClear, isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, satelliteTileZoom, satelliteZoom,
+  sharpDay, sharpSearch, sharpTileUrl, sharpTileZoom, sharpZoom, stillFits, viewTiles, type Picture, type Quality, type View } from "./satellite";
 
 export const pictureDays = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 type Found = { picture: Picture; result: Quality };
-const layer = "satellite";
 const request = { credentials: "omit", referrerPolicy: "no-referrer" } as const;
 
 function remember<T>(load: (url: string) => Promise<T>) {
   const results = new Map<string, Promise<T>>();
-  return (url: string) => {
+  return Object.assign((url: string) => {
     let result = results.get(url);
     if (!result) {
       result = load(url);
@@ -17,33 +16,97 @@ function remember<T>(load: (url: string) => Promise<T>) {
       result.catch(() => results.delete(url));
     }
     return result;
-  };
+  }, { forget: (url: string) => results.delete(url) });
 }
+
+const unavailable = () => new Error("Satellite picture unavailable");
 
 async function fetchOk(url: string) {
   const response = await fetch(url, { ...request, signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) throw new Error("Satellite picture unavailable");
+  if (!response.ok) throw unavailable();
   return response;
 }
 
 export const listPictures = remember(async url => readPictures(await (await fetchOk(url)).json()));
-const loadPixels = remember(async url => {
-  const image = await createImageBitmap(await (await fetchOk(url)).blob());
-  const context = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true })!;
-  context.drawImage(image, 0, 0);
-  image.close();
+export const listSharpPictures = remember(async url => readSharpPictures(await (await fetchOk(url)).json()));
+
+const nameOf = remember(async date => {
+  const { url, body } = sharpDay(date);
+  const response = await fetch(url, { ...request, method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(12_000) });
+  const name = response.ok && (await response.json() as { searchid?: unknown }).searchid;
+  if (typeof name !== "string") throw unavailable();
+  return name;
+});
+
+/** The free service refuses tiles when many are asked for at once. */
+const atOnce = 6;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(work: () => Promise<T>) {
+  if (running < atOnce) running++;
+  else await new Promise<void>(resolve => waiting.push(resolve));
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** One tile of a day, or null where the satellite did not look. */
+async function sharpTile(date: string, z: number, x: number, y: number, size: 1 | 2, stop?: AbortSignal) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const name = await nameOf(date);
+    const response = await inTurn(async () => {
+      stop?.throwIfAborted();
+      return fetch(sharpTileUrl(name, z, x, y, size),
+        { ...request, signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(stop ? [stop] : [])]) });
+    }).catch(error => {
+      // A broken connection is worth another try. A stop or a timeout is not.
+      if (error instanceof TypeError) return null;
+      throw error;
+    });
+    if (!response) {
+      await pause(2_000);
+      continue;
+    }
+    if (response.ok) return createImageBitmap(await response.blob());
+    if (response.status === 404) {
+      if (!/search id/i.test(await response.text())) return null;
+      nameOf.forget(date);
+    } else if (response.status >= 500 || response.status === 429) await pause(5_000);
+    else break;
+  }
+  throw unavailable();
+}
+
+const pixels = (image: ImageBitmap | null, size: number) => {
+  const context = new OffscreenCanvas(image?.width ?? size, image?.height ?? size).getContext("2d", { willReadFrequently: true })!;
+  if (image) context.drawImage(image, 0, 0);
+  image?.close();
   return context;
+};
+const loadPixels = remember(async url => pixels(await createImageBitmap(await (await fetchOk(url)).blob()), 256));
+const loadSharpPixels = remember(async key => {
+  const [date, z, x, y, size] = key.split("/");
+  return pixels(await sharpTile(date, Number(z), Number(x), Number(y), size === "2" ? 2 : 1), 256 * Number(size));
 });
 
 const tileUrl = (picture: Picture, z: number, x: number, y: number) =>
   pictureTiles(picture).replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
 
-export const loadPictureTile = async (picture: Picture, z: number, x: number, y: number) =>
-  (await loadPixels(tileUrl(picture, z, x, y))).canvas;
+const load = (picture: Picture, z: number, x: number, y: number, size = 1) =>
+  picture.product === "S2" ? loadSharpPixels([picture.date, z, x, y, size].join("/")) : loadPixels(tileUrl(picture, z, x, y));
+
+/** A NASA tile is 256 pixels wide, a sharp one 512. */
+export const loadPictureTile = async (picture: Picture, z: number, x: number, y: number) => (await load(picture, z, x, y, 2)).canvas;
 
 export async function qualityIn(picture: Picture, view: View, zoom: number) {
-  return pictureQuality(await Promise.all(viewTiles(view, zoom).map(async tile =>
-    (await loadPixels(tileUrl(picture, tile.z, tile.x, tile.y))).getImageData(tile.left, tile.top, tile.width, tile.height).data)));
+  return pictureQuality(await Promise.all(viewTiles(view, zoom, picture.product).map(async tile =>
+    (await load(picture, tile.z, tile.x, tile.y)).getImageData(tile.left, tile.top, tile.width, tile.height).data)));
 }
 
 /** Move through the list until a picture is clear and fills the view. */
@@ -60,7 +123,90 @@ export async function findPicture(pictures: readonly Picture[], from: number, st
   return partial;
 }
 
-export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "density", changed?: (shown: boolean) => void) {
+const same = (a: Picture | undefined, b: Picture | undefined) => a?.product === b?.product && a?.date === b?.date;
+
+/** One picture on the map. It follows the view and keeps its date while that still fits. */
+function follow(map: MapLibreMap, id: string, options: {
+  from: number;
+  search: (lng: number, lat: number) => string;
+  list: (url: string) => Promise<Picture[]>;
+  tiles: (picture: Picture) => { tiles: string[]; tileSize: number; maxzoom: number };
+  below: () => string;
+  /** Leave a picture that does not fill the view to the one below it. */
+  full?: boolean;
+}) {
+  let pictures: Picture[] = [];
+  let shown: Picture | undefined;
+  let shownQuality: Quality = { covered: 0, bright: 0 };
+
+  function quality(picture: Picture) {
+    const bounds = map.getBounds();
+    return qualityIn(picture, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, map.getZoom());
+  }
+
+  function clear() {
+    if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(id)) map.removeSource(id);
+    shown = undefined;
+  }
+
+  function show({ picture, result }: Found) {
+    shownQuality = result;
+    if (same(picture, shown)) return;
+    const next = options.tiles(picture);
+    const source = map.getSource<RasterTileSource>(id);
+    if (source) source.setTiles(next.tiles);
+    else {
+      map.addSource(id, { type: "raster", ...next });
+      // Keep the picture above the drawn land and below every observation.
+      map.addLayer({ id, type: "raster", source: id, minzoom: options.from, paint: { "raster-fade-duration": 0 } }, options.below());
+    }
+    shown = picture;
+  }
+
+  async function find(from: number, step: 1 | -1, stopped: () => boolean) {
+    const found = await findPicture(pictures, from, step, quality, stopped);
+    return found && (!options.full || isFull(found.result)) ? found : undefined;
+  }
+
+  const place = () => pictures.findIndex(item => same(item, shown));
+  return {
+    id, clear, place,
+    shown: () => shown,
+    count: () => pictures.length,
+    near: () => map.getZoom() >= options.from,
+    /** Find the newest clear picture for this view. */
+    async update(stopped: () => boolean) {
+      if (shown) {
+        const result = await quality(shown);
+        if (stopped()) return;
+        if (stillFits(result, shownQuality)) return show({ picture: shown, result });
+      }
+      const { lng, lat } = map.getCenter();
+      const next = await options.list(options.search(lng, lat));
+      if (stopped()) return;
+      pictures = next;
+      const found = await find(0, 1, stopped);
+      if (stopped()) return;
+      if (found) show(found);
+      else clear();
+    },
+    /** Go to the next clear picture on one side. */
+    async move(step: 1 | -1, stopped: () => boolean) {
+      const found = await find(place() + step, step, stopped);
+      if (found && !stopped()) show(found);
+      return Boolean(found);
+    },
+  };
+}
+
+export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = "density", changed, protocol }: {
+  below?: string;
+  /** Called with the picture on top, or nothing when the drawn map is back. */
+  changed?: (shown?: Picture) => void;
+  /** With this, a 10 m picture lies over the one from NASA close in. */
+  protocol?: typeof addProtocol;
+} = {}) {
   const choices = Array.from(control.querySelectorAll<HTMLInputElement>("input"));
   const details = control.querySelector<HTMLElement>("[data-satellite-details]")!;
   const [older, newer] = ["older", "newer"].map(name =>
@@ -70,41 +216,26 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "d
   const status = control.querySelector<HTMLElement>("[data-satellite-status]")!;
   const limit = control.querySelector<HTMLElement>("[data-satellite-limit]")!;
   let enabled = false;
-  let pictures: Picture[] = [];
-  let shown: Picture | undefined;
-  let shownQuality: Quality = { covered: 0, bright: 0 };
   let token = 0;
+  let told: Picture | undefined;
   let settle: ReturnType<typeof setTimeout>;
 
-  function quality(picture: Picture) {
-    const bounds = map.getBounds();
-    return qualityIn(picture, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, map.getZoom());
-  }
-
-  function clear() {
-    if (map.getLayer(layer)) map.removeLayer(layer);
-    if (map.getSource(layer)) map.removeSource(layer);
-    shown = undefined;
-    changed?.(false);
-  }
-
-  function show(picture: Picture, result: Quality) {
-    const tiles = [pictureTiles(picture)];
-    const source = map.getSource<RasterTileSource>(layer);
-    if (source) source.setTiles(tiles);
-    else {
-      map.addSource(layer, { type: "raster", tiles, tileSize: 256, maxzoom: satelliteTileZoom });
-      // Keep the picture above the drawn land and below every observation.
-      map.addLayer({ id: layer, type: "raster", source: layer, minzoom: satelliteZoom,
-        paint: { "raster-fade-duration": 0 } }, below);
-    }
-    shown = picture;
-    shownQuality = result;
-    changed?.(true);
-  }
+  // The boundaries are drawn again over a picture. Nothing may cover them.
+  const lines = () => protocol && map.getLayer("lines") ? "lines" : below;
+  const wide = follow(map, "satellite", { from: satelliteZoom, search: pictureSearch, list: listPictures,
+    tiles: picture => ({ tiles: [pictureTiles(picture)], tileSize: 256, maxzoom: satelliteTileZoom }),
+    below: () => map.getLayer("satellite-sharp") ? "satellite-sharp" : lines() });
+  const sharp = protocol && follow(map, "satellite-sharp", { from: sharpZoom, search: sharpSearch, list: listSharpPictures, full: true,
+    tiles: ({ date: day }) => ({ tiles: [`sentinel://${day}/{z}/{x}/{y}`], tileSize: 512, maxzoom: sharpTileZoom }), below: lines });
+  protocol?.("sentinel", async ({ url }, { signal }) => {
+    const [day, z, x, y] = url.slice("sentinel://".length).split("/");
+    return { data: await sharpTile(day, Number(z), Number(x), Number(y), 2, signal) ?? await createImageBitmap(new ImageData(1, 1)) };
+  });
+  const top = () => sharp?.shown() ? sharp : wide;
 
   function render(message = "") {
-    const position = shown ? pictures.findIndex(item => item.product === shown!.product && item.date === shown!.date) : -1;
+    const shown = top().shown();
+    if (!same(shown, told)) changed?.(told = shown);
     status.textContent = message;
     status.hidden = !message;
     steps.hidden = limit.hidden = !shown;
@@ -112,66 +243,70 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "d
     date.dateTime = shown.date;
     date.textContent = pictureDays.format(new Date(shown.date));
     // Focus stays on the button when the end of the list is reached.
-    older.setAttribute("aria-disabled", String(position < 0 || position === pictures.length - 1));
+    const position = top().place();
+    older.setAttribute("aria-disabled", String(position < 0 || position === top().count() - 1));
     newer.setAttribute("aria-disabled", String(position <= 0));
   }
 
-  const find = (from: number, step: 1 | -1, current: number) => findPicture(pictures, from, step, quality, () => current !== token);
-
-  async function run(work: (current: number) => Promise<Found | undefined>, none: string) {
+  async function busy(work: (stopped: () => boolean) => Promise<string>) {
     const current = ++token;
+    const stopped = () => current !== token;
     details.setAttribute("aria-busy", "true");
-    if (!shown) render("Looking for a clear picture.");
     try {
-      const found = await work(current);
-      if (current !== token) return;
-      if (found) {
-        if (found.picture !== shown) show(found.picture, found.result);
-        render();
-      } else render(none);
-    } catch {
-      if (current !== token) return;
-      clear();
-      render("Satellite picture not available now.");
+      const message = await work(stopped);
+      if (!stopped()) render(message);
     } finally {
-      if (current === token) details.removeAttribute("aria-busy");
+      if (!stopped()) details.removeAttribute("aria-busy");
     }
+  }
+
+  const loading = "Getting a sharper picture.";
+  /** The sharp tiles are slow to come. Say so while the wider picture shows through. */
+  const sharpState = () => sharp?.shown() && !map.isSourceLoaded(sharp.id) ? loading : "";
+
+  async function follows(stopped: () => boolean) {
+    if (!top().shown()) render("Looking for a clear picture.");
+    const parts = sharp?.near() ? [wide, sharp] : [wide];
+    if (parts.length === 1) sharp?.clear();
+    let failed = 0, left = parts.length;
+    await Promise.all(parts.map(async part => {
+      try {
+        await part.update(stopped);
+      } catch {
+        if (stopped()) return;
+        failed++;
+        part.clear();
+      }
+      if (!stopped() && --left && top().shown()) render(part === wide ? loading : "");
+    }));
+    return top().shown() ? sharpState()
+      : failed ? "Satellite picture not available now." : "No clear picture found for this area.";
   }
 
   function update() {
     clearTimeout(settle);
-    const near = map.getZoom() >= satelliteZoom;
+    const near = wide.near();
     control.hidden = !near;
     details.hidden = !enabled;
-    for (const choice of choices) choice.checked = (choice.value === layer) === enabled;
+    for (const choice of choices) choice.checked = (choice.value === "satellite") === enabled;
     if (!enabled) {
       token++;
-      clear();
+      wide.clear();
+      sharp?.clear();
+      render();
       return;
     }
-    if (!near) return;
-    void run(async current => {
-      if (shown) {
-        const result = await quality(shown);
-        if (current !== token) return;
-        if (stillFits(result, shownQuality)) return { picture: shown, result };
-      }
-      const { lng, lat } = map.getCenter();
-      const next = await listPictures(pictureSearch(lng, lat));
-      if (current !== token) return;
-      pictures = next;
-      const found = await find(0, 1, current);
-      if (!found && current === token) clear();
-      return found;
-    }, "No clear picture found for this area.");
+    if (near) void busy(follows);
   }
 
-  function move(step: 1 | -1) {
-    const position = pictures.findIndex(item => item.product === shown?.product && item.date === shown?.date);
-    if (position < 0) return;
-    const none = step > 0 ? "No older clear picture found." : "No newer clear picture found.";
-    void run(current => find(position + step, step, current), none);
-  }
+  const move = (step: 1 | -1) => void busy(async stopped => {
+    try {
+      if (await top().move(step, stopped)) return sharpState();
+      return step > 0 ? "No older clear picture found." : "No newer clear picture found.";
+    } catch {
+      return "This picture is not available now.";
+    }
+  });
 
   for (const [button, step] of [[older, 1], [newer, -1]] as const) {
     button.addEventListener("click", () => {
@@ -182,8 +317,11 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, below = "d
     clearTimeout(settle);
     settle = setTimeout(update, 250);
   });
+  map.on("idle", () => { if (status.textContent === loading && !details.hasAttribute("aria-busy")) render(); });
   map.on("error", event => {
-    if ((event as { sourceId?: string }).sourceId === layer) render("Part of this picture could not be loaded.");
+    const { sourceId } = event as { sourceId?: string };
+    if (sourceId === sharp?.id && sharp) render("Part of the sharper picture could not load.");
+    else if (sourceId === wide.id && !sharp?.shown()) render("Part of this picture could not be loaded.");
   });
   return {
     set(next: boolean) {

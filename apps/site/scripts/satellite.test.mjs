@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, stillFits, viewTiles }
+import { isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, sharpDay, sharpSearch, sharpTileUrl, stillFits, viewTiles }
   from "../src/lib/fire-map/satellite.ts";
 
 const entry = (title, time_start) => ({ title, time_start });
@@ -32,6 +32,25 @@ test("a close view needs one coarse tile, and a tile edge needs its neighbours",
   const across = viewTiles({ west: -.2, east: .2, south: -.2, north: .2 }, 11);
   assert.equal(across.length, 4);
   assert.ok(across.every(tile => tile.left + tile.width <= 256 && tile.top + tile.height <= 256));
+});
+
+test("a sharp picture is one day, asked for around a rounded position", () => {
+  const url = new URL(sharpSearch(83.8432, 21.7614));
+  assert.equal(url.searchParams.get("bbox"), "83.75,21.75,83.85,21.85");
+  assert.equal(url.searchParams.get("sortby"), "-datetime");
+  const scene = datetime => ({ properties: { datetime } });
+  assert.deepEqual(readSharpPictures({ features: [scene("2026-12-10T05:02:11.024Z"), scene("2026-12-12T05:02:11.024Z"),
+    scene("2026-12-10T05:02:25.024Z"), scene("../../bad"), {}] }), [{ product: "S2", date: "2026-12-12" }, { product: "S2", date: "2026-12-10" }]);
+  assert.throws(() => readSharpPictures({ code: "error" }));
+  assert.match(JSON.stringify(sharpDay("2026-12-12").body), /2026-12-12T00:00:00Z","2026-12-12T23:59:59Z/);
+  assert.match(sharpTileUrl("a/b", 13, 5757, 3676, 2), /mosaic\/a%2Fb\/tiles\/WebMercatorQuad\/13\/5757\/3676@2x\.webp\?/);
+});
+
+test("the check of a sharp picture stays within the zooms it has", () => {
+  const view = { west: 83.7, east: 83.95, south: 21.7, north: 21.83 };
+  for (const [zoom, z] of [[9.5, 9], [11, 9], [12, 10], [13, 11], [16, 11]]) {
+    assert.ok(viewTiles(view, zoom, "S2").every(tile => tile.z === z));
+  }
 });
 
 test("quality separates gaps, cloud and clear ground", () => {

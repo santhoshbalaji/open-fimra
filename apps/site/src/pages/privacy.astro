@@ -5,7 +5,7 @@ import LegalContents from "../components/ui/LegalContents.astro";
 import Link from "../components/ui/Link.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
-import { satelliteEnabled } from "../lib/fire-map/config";
+import { satelliteEnabled, sharpEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 
 const title = "Privacy notice";
@@ -43,7 +43,8 @@ const sections = [
     <AtlasSection {...sections[2]}>
       <Prose>
         <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
-        {satelliteEnabled && <p>If you turn on satellite pictures on the Fire Map or on a fire’s page, your browser asks NASA for them. NASA then receives your IP address and the area you are viewing. The pictures are off until you choose them.</p>}
+        {sharpEnabled && <p>If you turn on satellite pictures on the Fire Map or on a fire’s page, your browser asks NASA for them and, close in, Microsoft. They then receive your IP address and the area you are viewing. The pictures are off until you choose them.</p>}
+        {satelliteEnabled && !sharpEnabled && <p>If you turn on satellite pictures on the Fire Map or on a fire’s page, your browser asks NASA for them. NASA then receives your IP address and the area you are viewing. The pictures are off until you choose them.</p>}
         <p>GitHub and Cloudflare may process request logs outside India. Our own data server does not keep access logs.</p>
         <p>See the <Link data-prose-link href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</Link> and the <Link data-prose-link href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</Link>.</p>
       </Prose>
