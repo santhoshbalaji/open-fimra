@@ -300,4 +300,14 @@ class PassClusterDatabaseTest(unittest.TestCase):
         self.assertEqual(fire_links.recount_day(self.db, VERSION, MIDNIGHT.date(), parameters), 1)
         self.assertEqual(self.db.execute(counts, (VERSION,)).fetchall(), relinked)
         self.assertEqual(len(links()), len(positions))
+
+        # A place that is hot all year does not count, even in tree cover. A
+        # recount and a new link agree.
+        self.db.execute("INSERT INTO detection_steady_heat VALUES (%s, %s, 'synthetic')", self.inferred)
+        self.assertEqual(fire_links.recount_day(self.db, VERSION, MIDNIGHT.date(), parameters), 1)
+        self.assertEqual(self.db.execute(counts, (VERSION,)).fetchall(), lost)
+        self.enrich(self.inferred, 80, 90)
+        self.refresh()
+        link()
+        self.assertEqual(self.db.execute(counts, (VERSION,)).fetchall(), lost)
         self.assertIs(fire_links.process_day(self.db, VERSION, MIDNIGHT.date(), parameters), False)

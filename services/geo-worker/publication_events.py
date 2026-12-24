@@ -524,8 +524,10 @@ def member_keys(db, ids):
         JOIN fire_map_thresholds t ON t.version = s.version
             AND (t.reference_version,t.share_method_version) = (e.reference_version,e.share_method_version)
         LEFT JOIN detection_recorded_forest forest ON (forest.detection_id,forest.observed_at) = (d.id,d.observed_at)
+        LEFT JOIN detection_steady_heat steady ON (steady.detection_id,steady.observed_at) = (d.id,d.observed_at)
         WHERE m.event_id = ANY(%s) AND d.workspace_id IS NULL AND d.source = ANY(%s)
           AND e.in_tree_cover IS NOT NULL AND (e.in_tree_cover OR forest.detection_id IS NOT NULL)
+          AND steady.detection_id IS NULL
     """, (ids, list(POINT_SOURCES)))
     members = defaultdict(list)
     for row in rows:

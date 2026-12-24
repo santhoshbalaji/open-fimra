@@ -20,7 +20,8 @@ FIRMS_ACKNOWLEDGEMENT = (
 TREE_COVER_LABEL = "Tree cover (ESA WorldCover 2021)"
 SELECTION = (
     "A hotspot is published as a point, and counted as in_tree_cover, when at least half of its pixel is tree cover "
-    "or lies on recorded forest. The recorded forest areas are not part of these files."
+    "or lies on recorded forest. Hotspots at places that are hot all year, such as mines and factories, are counted as "
+    "outside_tree_cover instead. The recorded forest areas and the list of places are not part of these files."
 )
 MASK_VERSION = "natural-earth-5.1.2-india-pov"
 MASK_SHA256 = "3e67a5a6ddeff3247ca8400cd2514fd4a5ac6e5432823b25d610a7028597d45f"

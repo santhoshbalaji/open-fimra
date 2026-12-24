@@ -65,7 +65,7 @@ reference and sampling version and a covered footprint. Agency point matching
 and routing still use their existing rules and can use this view as extra
 evidence.
 
-### Recorded forest
+### Recorded forest and places that are hot all year
 
 A host can also count pixels that lie on recorded forest, which can have few
 trees. `tools/reference-data/recorded_forest.py` draws a private forest file on
@@ -74,9 +74,21 @@ the tree-cover grid, without the places that are hot all year. Keep the result u
 `/reference/forest/recorded-forest-v1.tif`. The worker then writes each pixel
 with at least half its area on recorded forest to `detection_recorded_forest`.
 A hotspot counts when `in_tree_cover` is true or its pixel is in that table.
+
+Mines, factories and kilns can stand among trees. To leave their heat out, copy
+the publisher's `.publisher/steady-heat.json` under the reference folder with
+its month in the name, and set `FIMRA_STEADY_PLACES` to its path in the
+container, for example `/reference/forest/steady-heat-2026-12-01.json`. The
+worker writes each pixel with at least half its area on these places to
+`detection_steady_heat`. Such a hotspot never counts, even in tree cover. It is
+published as `outside_tree_cover`, so the totals for all land stay the same. The
+copy does not change each month as the publisher's own list does, so every
+season is counted with one list. For a new list, save a new file and mark the
+past again.
+
 Unknown tree cover stays unknown. The map, totals, seasons and fires all use
-this rule. The file and the marks stay on the host, and nothing published says
-which part of the rule a hotspot met.
+these rules. The files and the marks stay on the host, and nothing published says
+which rule a hotspot met.
 
 Mark the past, newest day first, then count the past fires again and let the
 event worker catch up. The live
@@ -84,15 +96,16 @@ workers redo the last three days themselves, and the publisher rebuilds each
 day that changed. Run both commands in steps and watch the publisher.
 
 ```sh
-enrich recorded-forest --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL"
+enrich place-marks --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL"
 public_compose run --rm --no-deps public-fire-links \
   python fire_links.py recount --from "$BACKFILL_FROM" --to "$BACKFILL_UNTIL"
 public_compose run --rm --no-deps public-fire-events \
   python fire_events.py backfill --from "$BACKFILL_FROM" --to "$BACKFILL_UNTIL"
 ```
 
-To go back to tree cover alone, unset the variable, delete the rows of
-`detection_recorded_forest` and run the recount again.
+To drop a rule, unset its variable, recreate the enrichment service, delete the
+rows of `detection_recorded_forest` or `detection_steady_heat`, and run the
+recount and the event backfill again.
 
 ### Run after the archive backfill
 
@@ -1309,7 +1322,8 @@ order (OGC:CRS84). Geometry refers to the preferred source's point.
 
 Aggregate tables have `resolution`, `h3_cell` (hexadecimal H3 ID),
 `tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`,
-where `in_tree_cover` also holds hotspots on recorded forest),
+where `in_tree_cover` also holds hotspots on recorded forest, and
+`outside_tree_cover` holds those at places that are hot all year),
 `source` and integer `count`. Monthly summaries add up the daily counts. The
 aggregate Parquet contains H3 identifiers, which readers can expand into
 their hexagon geometry.
@@ -1926,8 +1940,9 @@ An event is steady heat when steady cells cover at least half of its public
 footprint. It is then published with the `persistent_stationary_heat` tier. Its
 page keeps working, but it leaves the directory, the lists, the OGC events, the
 Atom feed and the count of large fires. On the map its group is drawn as steady
-heat. Hotspot counts do not change. The ledger is not changed either, so setting
-the variable back to `0` restores the earlier tiers at the next publication.
+heat. This setting does not change hotspot counts. `FIMRA_STEADY_PLACES` does,
+as [described above](#recorded-forest-and-places-that-are-hot-all-year). The
+ledger is not changed either, so setting the variable back to `0` restores the earlier tiers at the next publication.
 
 The publisher keeps the cells in `.publisher/steady-heat.json`. It rebuilds the
 file from complete months when a new UTC month starts. A changed file renders

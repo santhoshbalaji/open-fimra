@@ -62,16 +62,16 @@ import Look from "./Look.astro";
       <details id="tree-cover">
         <summary>Forest, tree cover and other land</summary>
         <div>
-          <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest.</p>
-          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots, and leave out its places that are hot all year, such as mines. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
-          <p>Everything else is other land: crop fires, industry and more. We publish it as totals and small map cells only.</p>
+          <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. We leave out places that are hot all year, such as mines and factories.</p>
+          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
+          <p>Everything else counts as other land: crop fires, industry and more. We publish it as totals and small map cells only.</p>
         </div>
       </details>
       <details id="fixed-heat">
         <summary>Steady heat</summary>
-        <div><p>Some places are hot in most months of the year, such as a mine, a kiln, a factory or a gas flare. We mark them with a hollow ring and do not list them as fires. Hotspot totals still include them.</p>
+        <div><p>Some places are hot in most months of the year, such as a mine, a kiln, a factory or a gas flare. Their heat is not a forest fire. We do not show it as points or fires, and count it as other land, even among trees. A real fire at such a place is left out too.</p>
           <p>A place counts as steady when satellites saw heat there on at least 30 days, in at least 12 different months, including one from July to October.</p>
-          <p>On the map we also mark heat that satellites saw again and again in one small spot during the week. A line below the hotspot number says how many hotspots both kinds hold.</p></div>
+          <p>Some steady places are not on our list yet. On the map, a hollow ring marks heat that satellites saw again and again in one small spot during the week. These hotspots still count, and a line below the hotspot number says how many there are.</p></div>
       </details>
       {dossierEnabled && <details id="fire-events">
         <summary>Fire pages</summary>
