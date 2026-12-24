@@ -14,7 +14,7 @@ from shapely import box
 
 from fire_clusters import VERSION, geometry_hex
 from fire_event_products import ordered_outlines, product_digest
-from fire_event_state import event_status, identity_claims, sensor_metrics
+from fire_event_state import event_status, identity_claims, passes_with_fire, sensor_metrics, subsequent_passes
 from fire_events import backfill, drain_batch, enqueue_day, enqueue_products_day, load_evidence
 from fire_link_geometry import group_attributes
 from fire_links import parameters_for, process_coarse, save_groups
@@ -48,6 +48,20 @@ class FireEventRulesTest(unittest.TestCase):
         self.assertEqual(status([seen, delivered], 6), "Not seen in 1 expected pass · cloud unknown")
         self.assertEqual(status([other_heat, delivered], 7), "Not seen in 2 expected passes · cloud unknown")
         self.assertEqual(status([pending, coarse, missed, stale, other_heat], 10), "No data received for 1 pass")
+
+    def test_the_pass_that_saw_the_fire_is_never_counted_as_a_later_pass(self):
+        def opportunity(key, satellite, minutes):
+            starts = ZERO + timedelta(minutes=minutes)
+            return PassEvidence(key, satellite, "VIIRS", starts, starts + timedelta(seconds=2), "fresh",
+                                "observed_with_fire", starts + timedelta(hours=4), ())
+
+        # The source cut the time to the minute and the key names no orbit.
+        clusters = [{"pass_key": "NOAA-20|VIIRS|time|x", "satellite": "NOAA-20", "link_at": ZERO}]
+        passes = [opportunity("same", "NOAA-20", 0.4), opportunity("other-satellite", "NOAA-21", 5),
+                  opportunity("next-orbit", "NOAA-20", 101)]
+        self.assertEqual(passes_with_fire(passes, clusters), {"same"})
+        later = subsequent_passes(passes, passes_with_fire(passes, clusters), ZERO, ZERO + timedelta(days=1))
+        self.assertEqual([p.pass_id for p in later], ["other-satellite", "next-orbit"])
 
     def test_ambiguous_claims_use_mass_then_stable_keys(self):
         old = {

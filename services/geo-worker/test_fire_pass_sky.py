@@ -151,7 +151,7 @@ class SkyEvidenceStorageTest(unittest.TestCase):
         delivery = Delivery(PRODUCTS["NOAA-20"][-1], due, "received_no_fire", receipt, receipt.received_at, (FIRE_KEY,))
         p = PassEvidence(pass_id, "NOAA-20", "VIIRS", start, end, "fresh",
                          "observed_with_no_fire_detected", due, (delivery,))
-        groups, clusters = {"group": {"tier": "tracked"}}, {"group": [{"pass_key": "seen"}]}
+        groups, clusters = {"group": {"tier": "tracked"}}, {"group": [{"satellite": "NOAA-20", "link_at": last_seen}]}
         windows, passes = {"group": (last_seen, NOW, Point(*SITE))}, {"group": [p]}
         with patch.dict(os.environ, {"FIMRA_FIRE_SKY_COLLECT": "1", "FIMRA_FIRE_SKY_APPROVED_METHOD": ""}):
             self.assertIsNone(apply_sky_evidence(db, groups, clusters, windows, passes, NOW))

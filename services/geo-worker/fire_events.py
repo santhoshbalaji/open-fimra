@@ -20,7 +20,7 @@ from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSI
 from fire_event_products import (adjacent_progression_days, afternoon, coverage_metrics, daily_progression_passes,
                                  derive_products, ordered_outlines, save_products, update_coverage)
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
-                              identity_claims, revision_fields, subsequent_passes)
+                              identity_claims, passes_with_fire, revision_fields, subsequent_passes)
 from fire_links import parameters_for
 from fire_pass_evidence import expected_passes_batch, nodd_window, point_inventory
 from fire_pass_sky import FIRE_KEY, METHOD as SKY_METHOD, SATELLITES as SKY_SATELLITES
@@ -287,7 +287,7 @@ def apply_sky_evidence(db, groups, clusters, windows, passes, as_of):
         if group["tier"] not in {"tracked", "large"} or key not in passes:
             continue
         last_seen, _, point = windows[key]
-        opportunities = subsequent_passes(passes[key], {row["pass_key"] for row in clusters[key]}, last_seen, as_of)
+        opportunities = subsequent_passes(passes[key], passes_with_fire(passes[key], clusters[key]), last_seen, as_of)
         for p in opportunities:
             if p.satellite not in SKY_SATELLITES or p.status == "data_not_received":
                 continue
@@ -307,7 +307,7 @@ def apply_sky_evidence(db, groups, clusters, windows, passes, as_of):
 
 def coverage(clusters, window, passes, as_of, sky_method=None):
     last_seen, cutoff, _ = window
-    known_passes = {row["pass_key"] for row in clusters}
+    known_passes = passes_with_fire(passes, clusters)
     status = event_status(passes, known_passes, last_seen, as_of)
     counts = coverage_metrics(subsequent_passes(passes, known_passes, last_seen, as_of), cutoff)
     watermark = [{"pass_id": p.pass_id, "due_at": p.due_at.isoformat(), "confidence": p.confidence,
@@ -327,10 +327,11 @@ def coverage(clusters, window, passes, as_of, sky_method=None):
     return status, next_status, watermark, counts
 
 
-def progression_gap(passes, known_passes, earlier, later, as_of):
+def progression_gap(passes, clusters, earlier, later, as_of):
     location = earlier.shape.representative_point()
     if not INDIA.covers(location):
         return True
+    known_passes = passes_with_fire(passes, clusters)
     return any(p.pass_id not in known_passes and p.confidence == "fresh" and p.status == "data_not_received"
                and p.due_at <= as_of and earlier.observed_at < p.starts_at <= p.ends_at < later.observed_at
                and afternoon(p.starts_at, location.x) for p in passes)
@@ -468,11 +469,10 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
             if groups[key]["tier"] == "large":
                 meteosat = [row for row in coarse[key] if row["instrument"] == "SEVIRI"]
             summary, footprint = event_attributes(groups[key], clusters[key], members[key], polar, status)
-            known_passes = {row["pass_key"] for row in clusters[key]}
             products, coverage_only = derive_products(
                 summary["tier"], clusters[key], members[key], polar, counts,
                 lambda earlier, later: progression_gap(
-                    passes.get((key, earlier.pass_key, later.pass_key), ()), known_passes, earlier, later, as_of,
+                    passes.get((key, earlier.pass_key, later.pass_key), ()), clusters[key], earlier, later, as_of,
                 ),
                 meteosat=meteosat, passes=pass_outlines.get(key),
                 previous={"digest": old["products_digest"], "coverage": old["coverage"]}

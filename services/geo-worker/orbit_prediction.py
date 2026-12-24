@@ -17,6 +17,7 @@ EARTH_ROTATION = 7.292115e-5  # rad/s
 INDIA_BOUNDS = (66, 5, 100, 39)  # matches the public ingestion envelope
 INDIA = box(*INDIA_BOUNDS)
 STEP = timedelta(seconds=20)
+NODE_TOLERANCE = timedelta(seconds=1)
 MODEL = "sgp4-swath-v1"
 
 
@@ -142,7 +143,11 @@ def orbits(elements, start, end):
         phase = (record.mo + record.argpo) % (2 * math.pi) / (2 * math.pi)
         node = ascending_node(element, epoch - phase * period, period)
         rev = element.revolution_at_epoch
-        if node > epoch:
+        # Providers often place an epoch exactly on the ascending node, which is
+        # then counted in the revolution that starts there. Rounding can put
+        # our node just after such an epoch, so allow a small difference.
+        # Otherwise two element sets number the same physical orbit differently.
+        if node > epoch + NODE_TOLERANCE:
             node = ascending_node(element, node - period, period)
         first, last = math.floor((left - node) / period) - 1, math.ceil((right - node) / period)
         for offset in range(first, last):

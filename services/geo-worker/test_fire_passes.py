@@ -18,7 +18,8 @@ from fire_pass_inventory import inventory_lock, poll_elements, refresh_inventory
 from fire_pass_validation import MATCH_MARGIN, validate
 from fire_passes import predict
 from orbit_elements import BY_NAME, availability, parse_element, parse_gp, utc
-from orbit_prediction import INDIA_BOUNDS, ground_point, local_scan, offset_point, orbits, regional_pass
+from orbit_prediction import (INDIA_BOUNDS, ascending_node, ground_point, local_scan, offset_point, orbits,
+                              regional_pass)
 
 # Public NOAA-20 GP data in OMM fields, from the existing CelesTrak TLE
 # in apps/site/data/noaa20.tle. The detection/granule fixtures are synthetic.
@@ -81,6 +82,32 @@ class PredictionTest(unittest.TestCase):
         intervals = availability(self.element.satellite, [self.element], start, end)
         self.assertEqual([row["confidence"] for row in intervals], ["stale", "missing"])
         self.assertEqual(availability(BY_NAME["Suomi NPP"], [], DAY, end)[0]["confidence"], "retired")
+
+    def test_epochs_on_either_side_of_a_node_number_orbits_the_same(self):
+        # Providers place many epochs exactly on the ascending node. Rounding
+        # then puts the node just before or just after the epoch.
+        first, second = self.orbits[3], self.orbits[9]
+
+        def at_node(orbit, milliseconds):
+            """Elements whose own node falls this long after their epoch."""
+            epoch, anomaly = orbit.node, -GP["ARG_OF_PERICENTER"]
+            days = (epoch - self.element.epoch) / timedelta(days=1)
+            for _ in range(5):
+                element = parse_element({**GP, "EPOCH": epoch.isoformat(), "REV_AT_EPOCH": orbit.number,
+                                         "MEAN_ANOMALY": anomaly % 360,
+                                         "RA_OF_ASC_NODE": GP["RA_OF_ASC_NODE"] + 0.9856 * days})
+                node = ascending_node(element, epoch, timedelta(days=1 / GP["MEAN_MOTION"]))
+                error = (node - epoch).total_seconds() - milliseconds / 1000
+                anomaly += error * 360 * GP["MEAN_MOTION"] / 86400
+            return element
+
+        for before, after in ((-20, 20), (20, -20), (-20, -20)):
+            with self.subTest(before=before, after=after):
+                found = list(orbits([at_node(first, before), at_node(second, after)], DAY, DAY + timedelta(days=1)))
+                gaps = [(b.node - a.node).total_seconds() / 60 for a, b in zip(found, found[1:])]
+                self.assertTrue(all(95 < gap < 110 for gap in gaps), gaps)
+                nodes = {o.number: o.node for o in found}
+                self.assertLess(abs(nodes[first.number] - first.node), timedelta(seconds=30))
 
     def test_midnight_keeps_one_inventory_key(self):
         # Translate the public elements in time and rotate the orbital plane.

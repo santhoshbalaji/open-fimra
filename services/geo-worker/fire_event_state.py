@@ -15,6 +15,8 @@ from fire_pass_evidence import coverage_wording, sky_counts, sky_wording
 
 STATUS_HORIZON = timedelta(days=7)
 STATUS_INTERVAL = timedelta(hours=3)
+# One polar satellite takes about 100 minutes to come round again.
+SAME_PASS = timedelta(minutes=10)
 
 
 def digest(value):
@@ -47,6 +49,18 @@ def identity_claims(prior, groups, overlaps):
         for key, ids in claims.items()
     }
     return chosen, parts
+
+
+def passes_with_fire(passes, clusters):
+    """IDs of the expected passes in which this fire was seen.
+
+    Match on satellite and time. A sighting can have a key without an orbit,
+    or one from before its orbit was renumbered, and source times can be cut
+    to the minute, which puts them just before the predicted scan.
+    """
+    return {p.pass_id for p in passes
+            if any(row["satellite"] == p.satellite and abs(p.starts_at - row["link_at"]) < SAME_PASS
+                   for row in clusters)}
 
 
 def subsequent_passes(passes, known_passes, last_seen, as_of):
