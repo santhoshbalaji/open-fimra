@@ -64,6 +64,7 @@ SELECT m.root_id, m.root_time, d.id, d.observed_at, d.source, d.source_key, d.pr
                  = (%(version)s, %(reference_version)s, %(share_method_version)s)
             THEN e.in_tree_cover END AS in_tree_cover,
        forest.detection_id IS NOT NULL AS recorded_forest,
+       steady.detection_id IS NOT NULL AS steady_heat,
        CASE WHEN %(fixed)s THEN fixed_heat_cell(d.geom) END AS heat_cell,
        a.state_lgd_code, a.district_lgd_code, a.state_name, a.district_name
 FROM members m
@@ -76,6 +77,7 @@ JOIN LATERAL (
 ) d ON true
 LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.id, m.observed_at)
 LEFT JOIN detection_recorded_forest forest ON (forest.detection_id, forest.observed_at) = (m.id, m.observed_at)
+LEFT JOIN detection_steady_heat steady ON (steady.detection_id, steady.observed_at) = (m.id, m.observed_at)
 {native_join}
 LEFT JOIN fire_map_admin_assignments a ON (a.detection_id, a.observed_at, a.source_version)
     = (m.root_id, m.root_time, %(admin)s)

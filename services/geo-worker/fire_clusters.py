@@ -251,9 +251,10 @@ def cluster_record(ctx, members, shape, span, sealed):
     frp = [row["frp_mw"] for row in members if row["frp_mw"] is not None]
     shares = [row["tree_cover_share"] for row in members if row["tree_cover_share"] is not None]
     # The count also holds pixels on recorded forest, whatever their tree cover.
+    # It leaves out places that are hot all year.
     tree_cover = dict(statistics(shares), at_or_above_threshold=sum(
         row["recorded_forest"] or row["tree_cover_share"] >= ctx.threshold["tree_cover_threshold"]
-        for row in members if row["tree_cover_share"] is not None
+        for row in members if row["tree_cover_share"] is not None and not row["steady_heat"]
     ))
     x, y = shape.centroid.coords[0]
     centroid = Point(*inverse(x, y))

@@ -61,6 +61,7 @@ class SteadyHeatTests(unittest.TestCase):
         self.assertTrue(places.holds_points([(78.0, 22.0), (79.0, 22.0)]))
         self.assertFalse(places.holds_points([(78.0, 22.0), (79.0, 22.0), (80.0, 22.0)]))
         self.assertFalse(SteadyPlaces([]).holds(outline(500)))
+        self.assertEqual(places.holds_each([outline(500), outline(5000)]).tolist(), [True, False])
 
 
 @unittest.skipUnless(os.environ.get("FIMRA_PUBLISHER_TEST"), "requires the disposable publisher database")

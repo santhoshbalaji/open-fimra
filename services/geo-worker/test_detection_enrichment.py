@@ -27,7 +27,8 @@ from detection_enrichment import (
 from fixed_heat import find_sites
 from footprint_raster import TREE, tree_cover_share
 from pixel_footprints import pixel_footprint
-from recorded_forest import RecordedForest, backfill
+from place_marks import RecordedForest, SteadyHeat, backfill
+from steady_heat import CELL_METRES, GRID
 
 
 def make_raster(path, values, transform):
@@ -237,13 +238,13 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 inside = self.add(conn, date(2080, 12, 8), 80.010, "new-in-forest")
                 outside = self.add(conn, date(2080, 12, 8), 80.050, "new-outside")
                 self.assertEqual(footprint_batch(conn, 5), 2)
-                self.assertEqual(share_batch(conn, raster, version, threshold, 5, forest), 2)
+                self.assertEqual(share_batch(conn, raster, version, threshold, 5, [forest]), 2)
                 self.assertEqual(marked(), {inside: "forest-v1"})
                 self.assertFalse(conn.execute("SELECT in_tree_cover FROM detection_enrichment WHERE detection_id = %s",
                                               (inside,)).fetchone()["in_tree_cover"])
 
                 def replay(layer):
-                    backfill(conn, layer, date(2080, 1, 1), date(2081, 1, 1), 0, lambda *_, **__: nullcontext())
+                    backfill(conn, [layer], date(2080, 1, 1), date(2081, 1, 1), 0, lambda *_, **__: nullcontext())
                     return marked()
 
                 past = replay(forest)
@@ -255,7 +256,28 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 moved = replay(RecordedForest(root / "forest-v2.tif"))
                 self.assertTrue(moved.keys().isdisjoint(past))
                 self.assertEqual({moved[added], moved[outside]}, {"forest-v2"})
-                conn.execute("DELETE FROM detections WHERE id = ANY(%s)", ([inside, outside],))
+
+                # A steady place around the new pixel marks it in both ways too.
+                x, y = (int(value // CELL_METRES) for value in GRID.transform(80.050, 20.015))
+                (root / "steady-v1.json").write_text(json.dumps({"cells": [
+                    [x + dx, y + dy] for dx in range(-2, 3) for dy in range(-4, 5)]}))
+                steady = SteadyHeat(root / "steady-v1.json")
+
+                def hot():
+                    return {r["detection_id"]: r["layer_version"] for r in conn.execute(
+                        "SELECT detection_id, layer_version FROM detection_steady_heat")}
+
+                newest = self.add(conn, date(2080, 12, 9), 80.050, "new-steady")
+                self.assertEqual(footprint_batch(conn, 5), 1)
+                self.assertEqual(share_batch(conn, raster, version, threshold, 5, [forest, steady]), 1)
+                self.assertEqual(hot(), {newest: "steady-v1"})
+                replay(steady)
+                self.assertEqual(hot()[outside], "steady-v1")
+                self.assertTrue(hot().keys().isdisjoint({kiln, inside, missing}))
+                (root / "steady-v2.json").write_text('{"cells": []}')
+                replay(SteadyHeat(root / "steady-v2.json"))
+                self.assertEqual(hot(), {})
+                conn.execute("DELETE FROM detections WHERE id = ANY(%s)", ([inside, outside, newest],))
                 self.assertNotIn(outside, marked())
 
             (root / "current").write_text("fixture-v2\n")

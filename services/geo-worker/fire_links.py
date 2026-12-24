@@ -197,12 +197,14 @@ COUNT_CLUSTERS = """
         SELECT l.cluster_key, count(*) FILTER (
             WHERE (e.tree_cover_share >= %(tree_cover_threshold)s
                    OR e.tree_cover_share IS NOT NULL AND forest.detection_id IS NOT NULL)
+              AND steady.detection_id IS NULL
               AND (e.reference_version, e.share_method_version) = (%(reference_version)s, %(share_method_version)s)
         ) AS counted
         FROM fire_provisional_cluster_links l
         JOIN fire_cluster_members m USING (parameter_version, cluster_key)
         LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.detection_id, m.observed_at)
         LEFT JOIN detection_recorded_forest forest ON (forest.detection_id, forest.observed_at) = (m.detection_id, m.observed_at)
+        LEFT JOIN detection_steady_heat steady ON (steady.detection_id, steady.observed_at) = (m.detection_id, m.observed_at)
         WHERE l.parameter_version = %(tracking)s AND l.day = %(day)s
         GROUP BY l.cluster_key
     ) n
@@ -223,7 +225,7 @@ COUNT_LINKS = """
 def recount_day(db, version, day, parameters):
     """Count again which hotspots of a past day count, without linking its fires again.
 
-    Use it after the recorded forest marks change. Only fires with a new count
+    Use it after the marks of recorded forest or steady heat change. Only fires with a new count
     go back to the event worker.
     """
     with db.transaction():

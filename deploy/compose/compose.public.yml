@@ -132,8 +132,9 @@ services:
       FIMRA_CONTEXT_REFERENCE_VERSION: ${FIMRA_CONTEXT_REFERENCE_VERSION:-}
       FIMRA_CONTEXT_RATE: ${FIMRA_CONTEXT_RATE:-250}
       FIMRA_REFERENCE_DIR: /reference
-      # An optional private grid under /reference. It only chooses which hotspots count.
+      # Optional private files under /reference. They only choose which hotspots count.
       FIMRA_RECORDED_FOREST: ${FIMRA_RECORDED_FOREST:-}
+      FIMRA_STEADY_PLACES: ${FIMRA_STEADY_PLACES:-}
       FIMRA_PUBLISH_EVENT_SCOPE: ${FIMRA_PUBLISH_EVENT_SCOPE:-season-large}
     volumes:
       - type: bind

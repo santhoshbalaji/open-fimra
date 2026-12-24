@@ -791,8 +791,14 @@ class PublicationIntegration(unittest.TestCase):
                               for item in changes(forest)], [("added", str(low), 20)])
             self.assertNotIn(str(missing), json.dumps(changes(forest)))
             self.assertNotIn("recorded_forest", json.dumps(changes(forest)))
-            db.execute("DELETE FROM detection_recorded_forest")
+            # A place that is hot all year never counts, and only its class says so.
+            db.execute("INSERT INTO detection_steady_heat VALUES (%s, %s, 'synthetic')", (low, other))
             self.assertEqual(changes(run(NOW + timedelta(hours=12, minutes=8))),
+                             [{"op": "removed", "hotspot_id": str(low)}])
+            db.execute("DELETE FROM detection_steady_heat")
+            self.assertEqual([item["op"] for item in changes(run(NOW + timedelta(hours=12, minutes=9)))], ["added"])
+            db.execute("DELETE FROM detection_recorded_forest")
+            self.assertEqual(changes(run(NOW + timedelta(hours=12, minutes=10))),
                              [{"op": "removed", "hotspot_id": str(low)}])
 
             december = NOW.replace(year=2025, month=12, day=31)

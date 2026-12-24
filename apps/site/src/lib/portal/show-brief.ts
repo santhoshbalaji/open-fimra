@@ -222,7 +222,7 @@ async function priorityView(content: HTMLElement, briefs: OpenBriefs) {
     ? `The ranking uses ${seasons.length} completed seasons (${seasons.join(", ")}).`
     : "The ranking uses 0 seasons. No completed fire seasons meet the archive coverage rule."));
   content.append(element("p", "The rankings describe repeated satellite detections in the available archive."));
-  content.append(element("p", `Eligible detections have at least ${priority.tree_cover_share_min_percent}% tree cover in the pixel, or lie on recorded forest.`));
+  content.append(element("p", `Eligible detections have at least ${priority.tree_cover_share_min_percent}% tree cover in the pixel, or lie on recorded forest. Places that are hot all year are left out.`));
   if (seasons.length < priority.minimum_seasons) {
     content.append(element("p", `At least ${priority.minimum_seasons} fully covered, completed seasons are needed to list areas.`));
   } else {

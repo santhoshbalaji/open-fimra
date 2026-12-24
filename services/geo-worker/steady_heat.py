@@ -109,9 +109,14 @@ class SteadyPlaces:
 
     def holds(self, shape):
         """Report whether steady cells cover at least half of a WGS 84 outline."""
-        metric = transform(shape, GRID.transform, interleaved=False)
-        near = self.cells.geometries[self.cells.query(metric, predicate="intersects")]
-        return metric.area > 0 and float(area(intersection(near, metric)).sum()) >= MIN_SHARE * metric.area
+        return bool(self.holds_each([shape])[0])
+
+    def holds_each(self, shapes):
+        metric = transform(np.asarray(shapes, dtype=object), GRID.transform, interleaved=False)
+        shape, cell = self.cells.query(metric, predicate="intersects")
+        covered = np.bincount(shape, area(intersection(metric[shape], self.cells.geometries[cell])), len(metric))
+        size = area(metric)
+        return (size > 0) & (covered >= MIN_SHARE * size)
 
     def holds_points(self, lonlat):
         x, y = GRID.transform(*map(list, zip(*lonlat)))

@@ -99,7 +99,7 @@ def fixture():
             key=f"{index:064x}", id=index, root_id=index, anchor_at=observed, observed_at=observed,
             pass_key=pass_key, pass_method="time", satellite="NOAA-20", longitude=point.x, latitude=point.y,
             footprint=to_wkb(footprint), footprint_method="synthetic", confidence=confidence, fixed_heat=fixed,
-            frp_mw=5.0, tree_cover_share=75.0, recorded_forest=False, state_lgd_code=1, state_name="Fixture State",
+            frp_mw=5.0, tree_cover_share=75.0, recorded_forest=False, steady_heat=False, state_lgd_code=1, state_name="Fixture State",
             district_lgd_code=2, district_name="Fixture District",
         ))
 
