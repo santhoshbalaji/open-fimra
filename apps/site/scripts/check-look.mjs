@@ -377,6 +377,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await mine.getByRole("button", { name: "Add a place" }).press("Enter");
       await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
       await page.keyboard.press("Escape");
+      // Closing gives the focus back a moment later, and would take the next key press.
+      await page.waitForFunction(() => document.activeElement?.textContent.includes("Add a place"));
       await saved.press("Enter");
       await page.getByRole("button", { name: "Remove from My places: Demo District" }).press("Enter");
       await page.goto(url + routes.states);
