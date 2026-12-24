@@ -33,7 +33,7 @@ class RecordedForestTests(unittest.TestCase):
                 layer.CreateFeature(feature)
             layer = units = None
             result = recorded_forest.build(root / "units.fgb", root / "like.tif", root / "forest.tif")
-            self.assertEqual(result, {"cells": size * 50, "recorded_forest": 200})
+            self.assertEqual(result, {"cells": size * 50, "recorded_forest": 200, "steady_places": 0})
             with gdal.Open(str(root / "forest.tif")) as raster:
                 values = raster.ReadAsArray()
                 self.assertEqual(raster.GetRasterBand(1).GetNoDataValue(), 255)
@@ -41,6 +41,19 @@ class RecordedForestTests(unittest.TestCase):
                              {(y, x) for y in range(10, 20)
                               for x in range(recorded_forest.TILE - 10, recorded_forest.TILE + 10)})
             self.assertEqual(values.max(), 100)
+
+            # A place that is hot all year is taken out on both sides of the tile edge.
+            x, y = recorded_forest.TO_WGS84.transform(edge, 19.985, direction="INVERSE")
+            cell = [int(x // 500), int(y // 500)]
+            result = recorded_forest.build(root / "units.fgb", root / "like.tif", root / "quiet.tif", [cell, [0, 0]])
+            self.assertEqual(result["steady_places"], 1)
+            with gdal.Open(str(root / "quiet.tif")) as raster:
+                quiet = raster.ReadAsArray()
+            taken = values != quiet
+            self.assertEqual(quiet[15, recorded_forest.TILE], 0)
+            self.assertEqual(int(taken.sum()), int(values.sum() - quiet.sum()) // 100)
+            self.assertTrue(20 <= taken.sum() <= 49, taken.sum())
+            self.assertTrue(taken[:, recorded_forest.TILE:].any())
             with self.assertRaisesRegex(ValueError, "exists"):
                 recorded_forest.build(root / "units.fgb", root / "like.tif", root / "forest.tif")
 

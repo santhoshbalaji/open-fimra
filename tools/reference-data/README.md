@@ -329,14 +329,16 @@ tests this tool.
 ### A grid that only chooses hotspots
 
 `recorded_forest.py` draws the recorded forest areas of that file on the tree-cover grid. The worker uses the grid to
-count hotspots on recorded forest with few trees. No boundary, name or mark leaves the host. The areas have gaps, so
+count hotspots on recorded forest with few trees. Mines and works can stand on recorded forest, so the tool leaves out
+the places in the publisher's `steady-heat.json`, which are hot all year. Build a new version when that list changes a
+lot. No boundary, name or mark leaves the host. The areas have gaps, so
 the rule adds to the tree-cover rule and never replaces it.
 
 ```sh
 docker run --rm --network none --memory 3g -v "$PWD/tools/reference-data:/tool:ro" -v "$private:/data" \
   -v "$FIMRA_REFERENCE_ROOT/$REF_VERSION/analysis:/like:ro" --entrypoint python open-fimra-reference-tools \
   /tool/recorded_forest.py --units /data/forest-units.fgb --like /like/tree-cover.tif \
-  --output /data/recorded-forest-v1.tif
+  --steady /data/steady-heat.json --output /data/recorded-forest-v1.tif
 ```
 
 The [worker guide](../../services/geo-worker/README.md#recorded-forest) shows how to turn it on and mark past hotspots.
