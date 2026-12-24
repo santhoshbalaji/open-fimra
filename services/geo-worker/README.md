@@ -65,6 +65,32 @@ reference and sampling version and a covered footprint. Agency point matching
 and routing still use their existing rules and can use this view as extra
 evidence.
 
+### Recorded forest
+
+A host can also count pixels that lie on recorded forest, which can have few
+trees. `tools/reference-data/recorded_forest.py` draws a private forest file on
+the tree-cover grid. Keep the result under the reference folder and set
+`FIMRA_RECORDED_FOREST` to its path in the container, for example
+`/reference/forest/recorded-forest-v1.tif`. The worker then writes each pixel
+with at least half its area on recorded forest to `detection_recorded_forest`.
+A hotspot counts when `in_tree_cover` is true or its pixel is in that table.
+Unknown tree cover stays unknown. The map, totals, seasons and fires all use
+this rule. The file and the marks stay on the host, and nothing published says
+which part of the rule a hotspot met.
+
+Mark the past, newest day first, then count the past fires again. The live
+workers redo the last three days themselves, and the publisher rebuilds each
+day that changed. Run both commands in steps and watch the publisher.
+
+```sh
+enrich recorded-forest --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL"
+public_compose run --rm --no-deps public-fire-links \
+  python fire_links.py recount --from "$BACKFILL_FROM" --to "$BACKFILL_UNTIL"
+```
+
+To go back to tree cover alone, unset the variable, delete the rows of
+`detection_recorded_forest` and run the recount again.
+
 ### Run after the archive backfill
 
 From the repository root on the public host, set the existing public
@@ -1279,7 +1305,8 @@ order (OGC:CRS84). Geometry refers to the preferred source's point.
 | `state`, `state_lgd_code`, `district`, `district_lgd_code` | Nullable names and Local Government Directory codes for the first linked observation's point. |
 
 Aggregate tables have `resolution`, `h3_cell` (hexadecimal H3 ID),
-`tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`),
+`tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`,
+where `in_tree_cover` also holds hotspots on recorded forest),
 `source` and integer `count`. Monthly summaries add up the daily counts. The
 aggregate Parquet contains H3 identifiers, which readers can expand into
 their hexagon geometry.

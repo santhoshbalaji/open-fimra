@@ -270,3 +270,34 @@ class PassClusterDatabaseTest(unittest.TestCase):
         link()
         self.assertNotEqual(links(), first)
         self.assertEqual(queued(), groups)
+
+        # The inferred pixel has little tree cover. Recorded forest makes it
+        # count, and a recount gives the same result as linking it again.
+        self.enrich(self.inferred, 80, 10)
+        self.db.execute("INSERT INTO detection_recorded_forest VALUES (%s, %s, 'synthetic')", self.inferred)
+        self.refresh()
+        link()
+        queued()
+        counts = """
+            SELECT l.cluster_key, l.tree_cover_count, (c.tree_cover->>'at_or_above_threshold')::integer AS saved,
+                   g.tree_cover_count AS fire_count, g.public_eligible
+            FROM fire_provisional_cluster_links l JOIN fire_pass_clusters c USING (parameter_version, cluster_key)
+            JOIN fire_provisional_groups g USING (parameter_version, group_key)
+            WHERE l.parameter_version = %s ORDER BY l.cluster_key
+        """
+        relinked, positions = self.db.execute(counts, (VERSION,)).fetchall(), links()
+        self.assertEqual(sorted(row["saved"] for row in relinked), [1, 2])
+        self.assertTrue(all(row["public_eligible"] for row in relinked))
+        self.assertEqual(fire_links.recount_day(self.db, VERSION, MIDNIGHT.date(), parameters), 0)
+
+        self.db.execute("DELETE FROM detection_recorded_forest WHERE (detection_id, observed_at) = (%s, %s)", self.inferred)
+        self.assertEqual(fire_links.recount_day(self.db, VERSION, MIDNIGHT.date(), parameters), 1)
+        lost = self.db.execute(counts, (VERSION,)).fetchall()
+        self.assertEqual(sorted(row["saved"] for row in lost), [0, 2])
+        self.assertEqual([row["public_eligible"] for row in lost].count(False), 1)
+        self.assertEqual(len(queued()), 1)
+        self.db.execute("INSERT INTO detection_recorded_forest VALUES (%s, %s, 'synthetic')", self.inferred)
+        self.assertEqual(fire_links.recount_day(self.db, VERSION, MIDNIGHT.date(), parameters), 1)
+        self.assertEqual(self.db.execute(counts, (VERSION,)).fetchall(), relinked)
+        self.assertEqual(len(links()), len(positions))
+        self.assertIs(fire_links.process_day(self.db, VERSION, MIDNIGHT.date(), parameters), False)

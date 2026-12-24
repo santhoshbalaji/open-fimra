@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +27,7 @@ from detection_enrichment import (
 from fixed_heat import find_sites
 from footprint_raster import TREE, tree_cover_share
 from pixel_footprints import pixel_footprint
+from recorded_forest import RecordedForest, backfill
 
 
 def make_raster(path, values, transform):
@@ -221,6 +222,41 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 row = conn.execute("SELECT in_tree_cover FROM shared_detection_enrichment WHERE detection_id = %s",
                                    (added,)).fetchone()
                 self.assertTrue(row["in_tree_cover"])
+
+                # Recorded forest covers the kiln column. A new pixel there is
+                # marked with its share, and a backfill marks the past ones.
+                grid = np.zeros((30, 60), dtype=np.uint8)
+                grid[:, :15] = 100
+                make_raster(root / "forest-v1.tif", grid, (80, 0.001, 0, 20.030, 0, -0.001))
+                forest = RecordedForest(root / "forest-v1.tif")
+
+                def marked():
+                    return {r["detection_id"]: r["layer_version"] for r in conn.execute(
+                        "SELECT detection_id, layer_version FROM detection_recorded_forest")}
+
+                inside = self.add(conn, date(2080, 12, 8), 80.010, "new-in-forest")
+                outside = self.add(conn, date(2080, 12, 8), 80.050, "new-outside")
+                self.assertEqual(footprint_batch(conn, 5), 2)
+                self.assertEqual(share_batch(conn, raster, version, threshold, 5, forest), 2)
+                self.assertEqual(marked(), {inside: "forest-v1"})
+                self.assertFalse(conn.execute("SELECT in_tree_cover FROM detection_enrichment WHERE detection_id = %s",
+                                              (inside,)).fetchone()["in_tree_cover"])
+
+                def replay(layer):
+                    backfill(conn, layer, date(2080, 1, 1), date(2081, 1, 1), 0, lambda *_, **__: nullcontext())
+                    return marked()
+
+                past = replay(forest)
+                self.assertIn(kiln, past)
+                self.assertTrue(past.keys().isdisjoint({legacy, native, missing, added, outside}))
+                self.assertEqual(replay(forest), past)
+                # A new layer that moves the forest takes the old marks away.
+                make_raster(root / "forest-v2.tif", np.fliplr(grid), (80, 0.001, 0, 20.030, 0, -0.001))
+                moved = replay(RecordedForest(root / "forest-v2.tif"))
+                self.assertTrue(moved.keys().isdisjoint(past))
+                self.assertEqual({moved[added], moved[outside]}, {"forest-v2"})
+                conn.execute("DELETE FROM detections WHERE id = ANY(%s)", ([inside, outside],))
+                self.assertNotIn(outside, marked())
 
             (root / "current").write_text("fixture-v2\n")
             version, opened = open_reference(root / "current")

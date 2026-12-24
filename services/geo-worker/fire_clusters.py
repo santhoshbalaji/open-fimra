@@ -250,8 +250,10 @@ def cluster_record(ctx, members, shape, span, sealed):
     anchor = min(members, key=lambda row: (row["observed_at"], row["key"]))
     frp = [row["frp_mw"] for row in members if row["frp_mw"] is not None]
     shares = [row["tree_cover_share"] for row in members if row["tree_cover_share"] is not None]
+    # The count also holds pixels on recorded forest, whatever their tree cover.
     tree_cover = dict(statistics(shares), at_or_above_threshold=sum(
-        value >= ctx.threshold["tree_cover_threshold"] for value in shares
+        row["recorded_forest"] or row["tree_cover_share"] >= ctx.threshold["tree_cover_threshold"]
+        for row in members if row["tree_cover_share"] is not None
     ))
     x, y = shape.centroid.coords[0]
     centroid = Point(*inverse(x, y))

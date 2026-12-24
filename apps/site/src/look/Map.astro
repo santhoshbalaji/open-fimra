@@ -11,7 +11,7 @@ import "./map/map.css";
 import Times from "./Times.astro";
 
 const title = "Satellite fire map of India | Open FIMRA";
-const description = "See where satellites spotted heat in India’s tree cover in the last 24 hours, 7 days and this season. Possible fires, not confirmed.";
+const description = "See where satellites spotted heat in India’s forest and tree cover in the last 24 hours, 7 days and this season. Possible fires, not confirmed.";
 // The names are in the page, so every state can be reached before the map loads.
 const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
   .map(({ state, path }) => ({ name: displayPlace(state.name), href: asset(`places/${path}/`) }))
@@ -82,7 +82,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         </div>
         <div class="float layers" id="map-layers" role="region" aria-label="Layers" data-layers hidden>
           <fieldset><legend>Hotspots</legend>
-            <label>In tree cover<input type="radio" name="land" value="tree" checked /></label>
+            <label>Forest or tree cover<input type="radio" name="land" value="tree" checked /></label>
             <label>On other land<input type="radio" name="land" value="other" /></label>
           </fieldset>
           <fieldset><legend>Show</legend>
@@ -122,7 +122,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" class="close" data-play-close>Close</button>
           </div>
           <div class="week-days" data-play-days></div>
-          <p class="hint">Hotspots in tree cover. Possible fires, not confirmed.</p>
+          <p class="hint">Hotspots in forest or tree cover. Possible fires, not confirmed.</p>
           <p class="sr-only" role="status" data-play-said></p>
         </div>
       </div>

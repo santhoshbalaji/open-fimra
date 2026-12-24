@@ -10,7 +10,7 @@ const { state, district, path } = Astro.props;
 const place = district ?? state;
 const title = place ? displayPlace(place.name) : "States";
 const description = place ? `Satellite hotspots and the fire season in ${title}.`
-  : "Satellite hotspots in tree cover for every state and union territory of India.";
+  : "Satellite hotspots in forest or tree cover for every state and union territory of India.";
 ---
 <Look page="places" {title} {description}>
   <Place endpoint={publication} {state} {district} {path} />

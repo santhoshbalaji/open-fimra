@@ -20,7 +20,7 @@ import Look from "./Look.astro";
     <ol class="steps">
       <li><b>A satellite sees heat</b><span>One warm pixel is one hotspot.</span></li>
       <li><b>We collect it</b><span>From NASA, NOAA, Copernicus and Meteosat.</span></li>
-      <li><b>We sort it</b><span>By tree cover, district and known fixed heat.</span></li>
+      <li><b>We sort it</b><span>By forest and tree cover, district and known fixed heat.</span></li>
       <li><b>The map updates</b><span>Normally every 15 minutes.</span></li>
     </ol>
   </section>
@@ -28,7 +28,7 @@ import Look from "./Look.astro";
   <section>
     <h2>What you see</h2>
     <dl class="terms">
-      <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in tree cover. It can be a fire or other heat.</dd></div>
+      <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in forest or tree cover. It can be a fire or other heat.</dd></div>
       {dossierEnabled && <div><dt><i class="is-outline"></i>Outline</dt><dd>The satellite pixels of one tracked fire. It is not the edge of the burned area.</dd></div>}
       <div><dt><i class="is-cell"></i>Cell</dt><dd>Total heat in a small area, on any land. Crop fires appear only here and in totals, never as points.</dd></div>
     </dl>
@@ -60,9 +60,10 @@ import Look from "./Look.astro";
         </div>
       </details>
       <details id="tree-cover">
-        <summary>Tree cover and other land</summary>
+        <summary>Forest, tree cover and other land</summary>
         <div>
-          <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. At 50% or more, we show the hotspot as a point. Tree cover can include plantations and orchards. It is not the same as legal forest land.</p>
+          <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest.</p>
+          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
           <p>Everything else is other land: crop fires, industry and more. We publish it as totals and small map cells only.</p>
         </div>
       </details>
@@ -112,6 +113,7 @@ import Look from "./Look.astro";
           <FireSourceCredits />
           {satelliteEnabled && <p>{gibsAcknowledgement}</p>}
           <p>Tree cover: © ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0.</p>
+          <p>Recorded forest: areas from the Forest Survey of India and state forest departments, through Bharatmaps. We do not publish them. The choice of hotspots is ours, not theirs.</p>
           <p>Place names and codes: {lgdCredit}.</p>
           <p>Terrain on fire pages: {terrainCredit}. {terrainNotice}. <a data-prose-link href={terrainLicence}>Licence</a></p>
           <p>Weather on fire pages: NOAA GFS and ERA5-Land. The forecast is from NOAA GFS.</p>

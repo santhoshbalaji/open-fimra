@@ -41,9 +41,9 @@ const place = district ?? state;
       </section>
       <section data-districts hidden>
         <h2>Districts</h2>
-        <p>Hotspots in tree cover, <span data-window></span>.</p>
+        <p>Hotspots in forest or tree cover, <span data-window></span>.</p>
         <ul class="places" data-rows></ul>
-        <p class="note" data-none hidden>No hotspots in tree cover in this time. A low number never means there is no fire.</p>
+        <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
         <button type="button" class="more" data-more hidden></button>
       </section>
       <section data-fires hidden>
@@ -54,14 +54,14 @@ const place = district ?? state;
       <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
       <section>
         <h2>Every day this season</h2>
-        <p><span data-season-count></span> hotspots in tree cover since 1 November.</p>
+        <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
         <div class="days" data-days></div>
         <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
       </section>
       <Weeks />
       <section>
         <h2>When fires happen</h2>
-        <p>Hotspots in tree cover each month. We do not cover July to October.</p>
+        <p>Hotspots in forest or tree cover each month. We do not cover July to October.</p>
         <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
       </section>
       <section>

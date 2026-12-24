@@ -29,7 +29,7 @@ export function drawWeeks(section: HTMLElement, seasons: readonly SeasonCounts[]
   const parts = section.querySelector<HTMLElement>("[data-part]")!;
   const chart = element("div", "", "weeks"), tip = element("div", "", "tip");
   chart.setAttribute("role", "img");
-  chart.setAttribute("aria-label", "Hotspots in tree cover each week, by season. The table below has the numbers.");
+  chart.setAttribute("aria-label", "Hotspots in forest or tree cover each week, by season. The table below has the numbers.");
   let weeks = all;
 
   function draw() {
@@ -92,7 +92,7 @@ export function drawWeeks(section: HTMLElement, seasons: readonly SeasonCounts[]
     return mark;
   }));
   const numbers = element("details");
-  numbers.append(element("summary", "See the numbers", "more"), table("Hotspots in tree cover by week",
+  numbers.append(element("summary", "See the numbers", "more"), table("Hotspots in forest or tree cover by week",
     ["Week from", ...shown.map(season => season.label)],
     Array.from({ length: all }, (_, i) => [week(i), ...shown.map(({ age, counts }) => {
       const count = counts[i] ?? null;

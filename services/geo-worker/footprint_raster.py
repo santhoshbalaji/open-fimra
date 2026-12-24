@@ -4,10 +4,27 @@ import math
 
 import numpy as np
 import shapely
+from osgeo import gdal, osr
 
 TREE = "analysis/tree-cover.tif"
 NODATA = 255
 SHARE_METHOD = "worldcover-overlap-v1"
+
+
+def open_grid(path):
+    gdal.UseExceptions()
+    gdal.SetCacheMax(64 * 1024**2)
+    raster = gdal.Open(str(path))
+    wgs84 = osr.SpatialReference()
+    wgs84.ImportFromEPSG(4326)
+    wgs84.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    _, dx, x_rotation, _, y_rotation, dy = raster.GetGeoTransform()
+    if (raster.RasterCount != 1 or raster.GetRasterBand(1).GetNoDataValue() != NODATA
+            or not raster.GetSpatialRef() or not raster.GetSpatialRef().IsSame(wgs84)
+            or not (dx > 0 and dy < 0 and x_rotation == y_rotation == 0)):
+        raster.Close()
+        raise ValueError(f"Expected a north-up WGS 84 raster with NoData {NODATA}")
+    return raster
 
 
 def tree_cover_share(raster, footprint, *, native_classes=False, rectangle=False):

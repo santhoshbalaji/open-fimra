@@ -11,7 +11,6 @@ from pathlib import Path
 
 import psycopg
 import shapely
-from osgeo import gdal, osr
 from psycopg.rows import dict_row
 
 from admin_assignment import admin_available, assign_admin_day
@@ -19,7 +18,7 @@ from calibrate_tree_cover import calibrate
 from context_raster import ContextRasters
 from detection_context import DEFAULT_RATE, LIVE_BATCH_SIZE, backfill, live_batch
 from fixed_heat import find_sites
-from footprint_raster import NODATA, SHARE_METHOD, TREE, tree_cover_share
+from footprint_raster import SHARE_METHOD, TREE, open_grid, tree_cover_share
 from pixel_footprints import (
     FOOTPRINT_VERSION,
     RECTANGLE_METHODS,
@@ -27,6 +26,7 @@ from pixel_footprints import (
     pixel_footprint,
 )
 from publication_event_inputs import add_event_scope_argument, event_season_start
+import recorded_forest
 
 BOOTSTRAP = """
     WITH batch AS MATERIALIZED (
@@ -138,19 +138,7 @@ def open_reference(path):
     version = manifest["version"]
     if not isinstance(version, str) or not version.strip():
         raise ValueError("Expected a reference build version in manifest.json")
-    gdal.UseExceptions()
-    gdal.SetCacheMax(64 * 1024**2)
-    raster = gdal.Open(str(path / TREE))
-    wgs84 = osr.SpatialReference()
-    wgs84.ImportFromEPSG(4326)
-    wgs84.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-    _, dx, x_rotation, _, y_rotation, dy = raster.GetGeoTransform()
-    if (raster.RasterCount != 1 or raster.GetRasterBand(1).GetNoDataValue() != NODATA
-            or not raster.GetSpatialRef() or not raster.GetSpatialRef().IsSame(wgs84)
-            or not (dx > 0 and dy < 0 and x_rotation == y_rotation == 0)):
-        raster.Close()
-        raise ValueError("Expected a north-up WGS 84 tree-cover raster with NoData 255")
-    return version, raster
+    return version, open_grid(path / TREE)
 
 
 def bootstrap_batch(conn, limit):
@@ -187,7 +175,7 @@ def active_threshold(conn, reference_version):
     """, (reference_version, SHARE_METHOD)).fetchone()
 
 
-def share_batch(conn, raster, reference_version, threshold, limit):
+def share_batch(conn, raster, reference_version, threshold, limit, forest=None):
     target = (reference_version, SHARE_METHOD, threshold["version"] if threshold else "")
     rows = []
     # Keep the version order while giving the index an equality prefix and a
@@ -211,6 +199,9 @@ def share_batch(conn, raster, reference_version, threshold, limit):
         updates.append({"detection_id": row["detection_id"], "observed_at": row["observed_at"].isoformat(),
                         "share": share,
                         "in_cover": share >= threshold["tree_cover_threshold"] if share is not None and threshold else None})
+    if forest:
+        # Mark new pixels before their shares make them ready to publish.
+        forest.mark(conn, rows)
     if updates:
         conn.execute(WRITE_SHARES, (*target[:2], target[2] or None, json.dumps(updates)))
     return len(updates)
@@ -276,8 +267,8 @@ def run_once(conn, args):
     version, raster = open_reference(args.reference_dir)
     with raster:
         if args.command == "shares":
-            threshold = active_threshold(conn, version)
-            run_batches(lambda: share_batch(conn, raster, version, threshold, args.batch_size))
+            threshold, forest = active_threshold(conn, version), recorded_forest.open_layer()
+            run_batches(lambda: share_batch(conn, raster, version, threshold, args.batch_size, forest))
         elif args.command == "set-threshold":
             set_threshold(conn, version, args.version, args.threshold)
             print(f"Activated threshold {args.version} at {args.threshold:g}% for {version}")
@@ -301,6 +292,7 @@ def watch(conn, args):
 
 def watch_batches(conn, args, context):
     current_path, raster = None, None
+    forest = recorded_forest.open_layer()
     next_context_batch = 0
     try:
         while True:
@@ -320,7 +312,7 @@ def watch_batches(conn, args, context):
                     admin = (assign_admin_day(conn, args.admin_version)
                              if admin_available(conn, args.admin_version) else None)
                     threshold = active_threshold(conn, current)
-                    shares = share_batch(conn, raster, current, threshold, args.batch_size)
+                    shares = share_batch(conn, raster, current, threshold, args.batch_size, forest)
                     contextualized = 0
                     if context is not None and time.monotonic() >= next_context_batch:
                         started = time.monotonic()
@@ -384,7 +376,9 @@ def main():
     commands.add_parser("watch", help="process new detections and changes to reference or threshold versions")
     report = commands.add_parser("calibrate", help="report FIRMS standard-processing threshold candidates")
     fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
-    for command in (report, fixed):
+    marks = commands.add_parser("recorded-forest", help="mark past detections on the host's recorded forest layer")
+    marks.add_argument("--pause-seconds", type=float, default=2, help="wait between days")
+    for command in (report, fixed, marks):
         command.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
         command.add_argument("--until", required=True, type=date.fromisoformat, help="exclusive UTC date")
     report.add_argument("--output-dir", required=True, type=Path)
@@ -395,14 +389,16 @@ def main():
     setting.add_argument("--version", required=True)
     setting.add_argument("--threshold", required=True, type=percent)
     args = parser.parse_args()
-    if args.command not in ("footprints", "admin") and not args.reference_dir:
+    if args.command not in ("footprints", "admin", "recorded-forest") and not args.reference_dir:
         parser.error("set FIMRA_REFERENCE_DIR or pass --reference-dir")
     if args.command == "context" and not args.context_version:
         parser.error("set FIMRA_CONTEXT_REFERENCE_VERSION")
-    if args.command in ("calibrate", "fixed-heat") and args.start >= args.until:
+    if args.command in ("calibrate", "fixed-heat", "recorded-forest") and args.start >= args.until:
         parser.error("--until must be after --from")
     if args.command == "fixed-heat" and ((args.until - args.start).days < 330 or len(set(args.off_season_months)) < 3):
         parser.error("fixed-heat needs at least 330 days of coverage and three off-season months")
+    if args.command == "recorded-forest" and not os.environ.get("FIMRA_RECORDED_FOREST"):
+        parser.error("set FIMRA_RECORDED_FOREST")
     if args.command == "set-threshold" and (not args.version.strip() or not args.threshold):
         parser.error("use a nonempty threshold version and a threshold greater than 0")
     try:
@@ -415,6 +411,10 @@ def main():
                     backfill(conn, rasters, args.context_version, args.batch_size, args.context_rate,
                              refresh_fixed_heat=args.refresh_fixed_heat, max_rows=args.max_rows,
                              season_start=event_season_start(datetime.now(UTC), args.event_scope))
+            elif args.command == "recorded-forest":
+                # Take the lock one day at a time, so new detections keep moving.
+                recorded_forest.backfill(conn, recorded_forest.open_layer(), args.start, args.until,
+                                         args.pause_seconds, job_lock)
             else:
                 with job_lock(conn, wait=True):
                     run_once(conn, args)

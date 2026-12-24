@@ -84,12 +84,12 @@ def point_buckets(days, cutoff):
         start = cutoff - timedelta(hours=hours)
         available = chain.from_iterable(groups.values())
         selected = heapq.nlargest(POINT_CAP + 1, (r for r in available if start < r["observed_at"]), key=key)
-        yield (name, f"Tree-cover hotspots · last {label}", "hotspot_points",
+        yield (name, f"Hotspots in forest or tree cover · last {label}", "hotspot_points",
                [utc_text(start), utc_text(cutoff)], POINT_CAP, list(map(point_feature, selected)))
     for day, rows in list(groups.items())[1:]:
         start = day.isoformat() + "T00:00:00Z"
         end = (day + DAY).isoformat() + "T00:00:00Z"
-        yield (f"hotspots-{day.isoformat()}", f"Tree-cover hotspots · {day.isoformat()} UTC", "hotspot_points",
+        yield (f"hotspots-{day.isoformat()}", f"Hotspots in forest or tree cover · {day.isoformat()} UTC", "hotspot_points",
                [start, end], POINT_CAP, list(map(point_feature, rows)))
 
 

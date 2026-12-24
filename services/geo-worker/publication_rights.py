@@ -18,6 +18,10 @@ FIRMS_ACKNOWLEDGEMENT = (
     "Information System (ESDIS)."
 )
 TREE_COVER_LABEL = "Tree cover (ESA WorldCover 2021)"
+SELECTION = (
+    "A hotspot is published as a point, and counted as in_tree_cover, when at least half of its pixel is tree cover "
+    "or lies on recorded forest. The recorded forest areas are not part of these files."
+)
 MASK_VERSION = "natural-earth-5.1.2-india-pov"
 MASK_SHA256 = "3e67a5a6ddeff3247ca8400cd2514fd4a5ac6e5432823b25d610a7028597d45f"
 ADMIN_ASSIGNMENT = (
@@ -203,7 +207,7 @@ def event_credits(sources, sentinel_years, publication_year):
 
 def download_readme(sentinel_years, admin_version=None):
     lines = [
-        CREDIT, "", NOTICE, "",
+        CREDIT, "", NOTICE, "", SELECTION, "",
         f"Open FIMRA's own derived data are licensed under {LICENSE} ({CC_BY}).",
         f"Credit {CREDIT}, give the snapshot date or version, link to {RIGHTS_URL} and indicate any changes.",
         "Keep the credits for any upstream data you reuse. Their terms still apply.", "",
@@ -245,7 +249,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
     if ERA5_LAND_SOURCE["id"] in (event_sources or ()):
         upstream.append(dict(ERA5_LAND_SOURCE, credit=era5_land_credit(publication_year or datetime.now(UTC).year)))
     register = {
-        "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL,
+        "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL, "selection": SELECTION,
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
         "upstream": upstream,
         "administrative_assignment": {"source_version": admin_version, "note": ADMIN_ASSIGNMENT} if admin_version else None,

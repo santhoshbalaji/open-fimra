@@ -200,10 +200,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
     const number = count(summary);
     drawBig(part("count"), formatCount(number));
-    part("unit").textContent = `${number === 1 ? "hotspot" : "hotspots"} ${land === "tree" ? "in tree cover" : "on other land"}`;
+    part("unit").textContent = `${number === 1 ? "hotspot" : "hotspots"} ${land === "tree" ? "in forest or tree cover" : "on other land"}`;
     part("status").textContent = `${name}: ${formatCount(number)} ${part("unit").textContent}, ${time.words}`;
     part("swap").hidden = filtering();
-    part("swap").textContent = land === "tree" ? `${formatCount(all - tree)} more on other land` : `${formatCount(tree)} more in tree cover`;
+    part("swap").textContent = land === "tree" ? `${formatCount(all - tree)} more on other land` : `${formatCount(tree)} more in forest or tree cover`;
     showSteady(part("steady-line"), land === "tree" ? groups : [], time, number, place);
     showFilters();
     part("tv-line").textContent = [time.key === "season" ? "This season" : `The ${time.words}`,
@@ -240,7 +240,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     filterButton.textContent = words.length ? `Filters · ${words.length}` : "Filters";
     line.hidden = !words.length;
     line.querySelector("span")!.textContent = filtering() ? `Only ${words.join(", ")}`
-      : "Your filters work with 24 hours and 7 days, in tree cover.";
+      : "Your filters work with 24 hours and 7 days, in forest or tree cover.";
     if (land === "tree" && time.key !== "season") panel.count(matching(place).length, timedGroups().filter(item => !place || inArea(item, place)).length);
     else panel.silent("");
     void panel.showPlace(place).catch(() => { part("trouble").hidden = false; });
@@ -266,7 +266,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("near-words").textContent = `You are in ${displayPlace(place!.name)}`;
     const nearest = nearestFire(spot, groups);
     const rough = within > 5 ? `, give or take ${Math.round(within)} km` : "";
-    fillRows(part("near-rows"), nearest ? [{ label: "Nearest possible fire in tree cover",
+    fillRows(part("near-rows"), nearest ? [{ label: "Nearest possible fire in forest or tree cover",
       note: `${wayTo(spot, [nearest.lon, nearest.lat])}${rough}, seen ${ago(nearest.last)}`, choose: () => chooseGroup(nearest, true) }] : []);
   }
 
@@ -480,7 +480,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       } else if (kind === "state" && land === "tree") {
         const row = states.rows.find(([item]) => item.lgd_code === code);
         const number = row?.[states.periods.indexOf(time.period) + 1];
-        if (typeof number === "number") note = `${formatCount(number)} hotspot${number === 1 ? "" : "s"} in tree cover`;
+        if (typeof number === "number") note = `${formatCount(number)} hotspot${number === 1 ? "" : "s"} in forest or tree cover`;
       }
     }
     card.replaceChildren(element("b", title), ...(note ? [element("span", note)] : []));

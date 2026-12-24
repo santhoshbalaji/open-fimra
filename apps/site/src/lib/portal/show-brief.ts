@@ -106,7 +106,7 @@ function events(brief: Brief, counts: BriefCounts) {
       if (dossier && /^IN-\d{4}-[A-Z2-7]{26}$/.test(event.id)) {
         row.append(link(event.id, pageHref("dossier") + "?" + new URLSearchParams({ id: event.id })));
       } else row.append(event.id);
-      row.append(` · ${showCounts(event.tree_cover_count)} lifetime tree-cover detections · Last observed ${shortDate(event.last_observed_day)}`);
+      row.append(` · ${showCounts(event.tree_cover_count)} lifetime detections in forest or tree cover · Last observed ${shortDate(event.last_observed_day)}`);
       items.append(row);
     }
     view.append(items);
@@ -178,7 +178,7 @@ async function showPeriod(content: HTMLElement, heading: HTMLElement, version: P
   heading.textContent = `${country} · ${label}`;
   const dates = element("p", `${shortDate(brief.start)} to ${lastDate(brief.end_exclusive)} (IST)`, "brief-date");
   const totals = element("dl", "", "brief-counts");
-  for (const [name, count] of [["Tree-cover detections", counts.detections], ["Observed fire days", counts.observed_days]] as const) {
+  for (const [name, count] of [["Detections in forest or tree cover", counts.detections], ["Observed fire days", counts.observed_days]] as const) {
     const item = element("div");
     item.append(element("dt", name), element("dd", showCounts(count)));
     totals.append(item);
@@ -222,7 +222,7 @@ async function priorityView(content: HTMLElement, briefs: OpenBriefs) {
     ? `The ranking uses ${seasons.length} completed seasons (${seasons.join(", ")}).`
     : "The ranking uses 0 seasons. No completed fire seasons meet the archive coverage rule."));
   content.append(element("p", "The rankings describe repeated satellite detections in the available archive."));
-  content.append(element("p", `Eligible detections use the map’s tree-cover threshold of ${priority.tree_cover_share_min_percent}%.`));
+  content.append(element("p", `Eligible detections have at least ${priority.tree_cover_share_min_percent}% tree cover in the pixel, or lie on recorded forest.`));
   if (seasons.length < priority.minimum_seasons) {
     content.append(element("p", `At least ${priority.minimum_seasons} fully covered, completed seasons are needed to list areas.`));
   } else {
