@@ -41,11 +41,14 @@ SELECT m.hotspot_id, m.anchor_time, m.id, m.observed_at, m.source, m.product, m.
        CASE WHEN (e.threshold_version, e.reference_version, e.share_method_version)
               = (%(version)s, %(reference_version)s, %(share_method_version)s)
             THEN e.tree_cover_share END AS tree_cover_share,
+       forest.detection_id IS NOT NULL AS recorded_forest,
        CASE WHEN %(fixed_sites)s THEN fixed_heat_cell(m.geom) END AS heat_cell,
        {admin_fields}
 FROM members m
 LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.id, m.observed_at)
     AND e.observed_at >= %(link_start)s AND e.observed_at < %(link_end)s
+LEFT JOIN detection_recorded_forest forest ON (forest.detection_id, forest.observed_at) = (m.id, m.observed_at)
+    AND forest.observed_at >= %(link_start)s AND forest.observed_at < %(link_end)s
 {admin_join}
 ORDER BY m.hotspot_id, m.id
 """
@@ -92,6 +95,17 @@ def settings(db):
     return threshold, sorted((site["grid_x"], site["grid_y"]) for site in sites)
 
 
+def counted(row):
+    """Say whether a hotspot counts: at least half its pixel is tree cover, or recorded forest.
+
+    None means that its tree cover is not known. Recorded forest waits for it too,
+    because each published point gives its tree cover.
+    """
+    if row["in_tree_cover"] is None:
+        return None
+    return row["in_tree_cover"] or row["recorded_forest"]
+
+
 def representative_rank(row):
     # A late standard product takes over when it has current enrichment.
     source, product = row["source"], row["product"]
@@ -120,9 +134,10 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
                 continue
             best = min(covered, key=representative_rank)
             fixed_heat = bool(fixed) and any(tuple(row["heat_cell"]) in fixed for row in covered)
-            flag = best["in_tree_cover"]
+            flag = counted(best)
             if area_counts is not None and not fixed_heat:
                 area_counts(best, bool(flag))
+            # The published class kept its first name. It also holds recorded forest.
             classification = {True: "in_tree_cover", False: "outside_tree_cover", None: "unclassified"}[flag]
             if sentinel_years is None:
                 continue
@@ -149,7 +164,7 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
                         {"schema_version": 1, "source_key": row["source_key"], "observed_at": utc_text(row["observed_at"]),
                          **{field: (None if isinstance(row[field], float) and not math.isfinite(row[field])
                                     else row[field]) for field in fields}}
-                        for row in covered if row["in_tree_cover"]
+                        for row in covered if counted(row)
                     ]
             yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
 

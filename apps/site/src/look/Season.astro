@@ -20,7 +20,7 @@ import Weeks from "./Weeks.astro";
         <div>
           <div class="days is-tall" data-days></div>
           <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          <p class="note">Hotspots in tree cover each day. <span data-tree></span> in all from every satellite, and <span data-other></span> more on other land.</p>
+          <p class="note">Hotspots in forest or tree cover each day. <span data-tree></span> in all from every satellite, and <span data-other></span> more on other land.</p>
         </div>
       </div>
       <section data-busiest>
@@ -44,7 +44,7 @@ import Weeks from "./Weeks.astro";
         <h2>Month by month</h2>
         <p>Hotspots each month. We do not cover July to October.</p>
         <div class="choice" role="group" aria-label="Land" data-land>
-          <button type="button" value="tree" aria-pressed="true">Tree cover</button>
+          <button type="button" value="tree" aria-pressed="true">Forest or tree cover</button>
           <button type="button" value="other" aria-pressed="false">Other land</button>
         </div>
         <div data-months></div>

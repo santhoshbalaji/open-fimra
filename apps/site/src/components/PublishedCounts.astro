@@ -6,7 +6,7 @@ interface Props { masked?: boolean }
 const { masked = false } = Astro.props;
 ---
 <div data-snapshot-counts={publication} data-count-masked={masked || undefined}>
-  {!masked && <p>Tree-cover hotspots in India, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>}
+  {!masked && <p>Hotspots in India’s forest and tree cover, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>}
   {publication && <AsyncState state="loading" description="Reading the published snapshot…" data-count-loading />}
   <AsyncState state="error" description="Snapshot counts unavailable." data-count-error hidden />
   <Button data-load-counts hidden>Load snapshot counts</Button>

@@ -143,7 +143,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       drawBig(part("count"), formatCount(tree));
       showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
       showLine();
-      part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in tree cover`;
+      part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
       part("other").textContent = formatCount(all - tree);
       map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${code}`;
       updatePicture(time, map.href);

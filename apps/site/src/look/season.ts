@@ -27,10 +27,10 @@ export function seasonBoard(board: HTMLElement, endpoint: string) {
       ? compareSeasons(comparison.viirs_map_detections, comparison.previous_viirs_map_detections) : { change: null };
     if (change) {
       drawBig(part("big"), `${Math.abs(change)}%`);
-      part("big-label").textContent = `${change < 0 ? "fewer" : "more"} hotspots in tree cover than last season`;
+      part("big-label").textContent = `${change < 0 ? "fewer" : "more"} hotspots in forest or tree cover than last season`;
     } else {
       drawBig(part("big"), formatCount(tree));
-      part("big-label").textContent = "hotspots in tree cover this season";
+      part("big-label").textContent = "hotspots in forest or tree cover this season";
     }
     if (comparison && matched.matched_days) {
       part("matched").textContent = `${formatCount(comparison.viirs_map_detections)} now and ${formatCount(comparison.previous_viirs_map_detections)} last season, on the same ${formatCount(matched.matched_days)} finished days, from ${matched.satellites.join(" and ")}.`;

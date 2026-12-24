@@ -513,8 +513,8 @@ def bounded_summary(core):
 def member_keys(db, ids):
     if not ids:
         return {}
-    # A native key can include point coordinates. Apply the point tree-cover
-    # rule before exposing keys, then check the clipped outline in event_rows.
+    # A native key can include point coordinates. Apply the rule for points
+    # before exposing keys, then check the clipped outline in event_rows.
     rows = db.execute("""
         SELECT m.event_id, d.source_key, ST_X(d.geom) AS longitude, ST_Y(d.geom) AS latitude
         FROM fire_event_members m
@@ -523,8 +523,9 @@ def member_keys(db, ids):
         JOIN fire_map_threshold_setting s ON s.version = e.threshold_version
         JOIN fire_map_thresholds t ON t.version = s.version
             AND (t.reference_version,t.share_method_version) = (e.reference_version,e.share_method_version)
+        LEFT JOIN detection_recorded_forest forest ON (forest.detection_id,forest.observed_at) = (d.id,d.observed_at)
         WHERE m.event_id = ANY(%s) AND d.workspace_id IS NULL AND d.source = ANY(%s)
-          AND e.in_tree_cover
+          AND e.in_tree_cover IS NOT NULL AND (e.in_tree_cover OR forest.detection_id IS NOT NULL)
     """, (ids, list(POINT_SOURCES)))
     members = defaultdict(list)
     for row in rows:

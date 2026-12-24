@@ -1,7 +1,7 @@
 -- Run in fimra_public as the database owner after loading the reference.
 GRANT USAGE ON SCHEMA public, ref_admin TO fimra_public_publisher, fimra_public_enrichment;
 
-GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment,
+GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment, detection_recorded_forest,
     fire_map_thresholds, fire_map_threshold_setting, fixed_heat_sites, fire_map_publish_days,
     fire_map_admin_versions, fire_map_admin_days, fire_map_admin_assignments
     TO fimra_public_publisher;
@@ -19,6 +19,7 @@ GRANT SELECT ON detections, detection_links, lsasaf_footprints TO fimra_public_e
 GRANT SELECT, INSERT, UPDATE ON detection_enrichment, fire_map_thresholds, fire_map_threshold_setting,
     fixed_heat_sites, fire_map_publish_days, fire_map_admin_versions, fire_map_admin_days
     TO fimra_public_enrichment;
+GRANT SELECT, INSERT, UPDATE, DELETE ON detection_recorded_forest TO fimra_public_enrichment;
 GRANT SELECT, UPDATE ON detection_enrichment_bootstrap TO fimra_public_enrichment;
 GRANT SELECT, INSERT ON fire_map_admin_assignments TO fimra_public_enrichment;
 GRANT SELECT, INSERT, UPDATE ON detection_footprint_context TO fimra_public_enrichment;

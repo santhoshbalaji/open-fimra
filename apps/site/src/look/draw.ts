@@ -75,7 +75,7 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
   }));
 }
 
-export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in tree cover each day") {
+export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in forest or tree cover each day") {
   const largest = Math.max(1, ...days.map(([, count]) => count));
   const busiest = days.find(([, count]) => count === largest);
   host.classList.toggle("is-long", days.length > 100);
@@ -107,7 +107,7 @@ export function drawMonths(host: HTMLElement, seasons: readonly SeasonCounts[], 
   const { top, label } = peakLabel(Math.max(0, ...shown.flatMap(season => season.counts.map(count => count ?? 0))));
   const chart = element("div", "", "months");
   chart.setAttribute("role", "img");
-  const subject = land === "tree" ? "Hotspots in tree cover" : "Hotspots on other land";
+  const subject = land === "tree" ? "Hotspots in forest or tree cover" : "Hotspots on other land";
   chart.setAttribute("aria-label", `${subject} by month. The table below has the numbers.`);
   chart.append(element("b", label), ...months.map((month, i) => {
     const bars = element("span");

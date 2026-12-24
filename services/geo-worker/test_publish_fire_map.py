@@ -776,6 +776,25 @@ class PublicationIntegration(unittest.TestCase):
             self.assertEqual(read_json(tomorrow / "manifest.json")["map_as_of"],
                              read_json(v5 / "manifest.json")["map_as_of"])
 
+            # A pixel on recorded forest counts with little tree cover, and
+            # nothing in the files says why. Unknown tree cover still waits.
+            low, missing = (db.execute("SELECT id FROM detections WHERE source_key = %s", (key,)).fetchone()["id"]
+                            for key in ("low", "missing"))
+            db.execute("""
+                INSERT INTO detection_recorded_forest
+                SELECT id, %s, 'synthetic' FROM unnest(%s::bigint[]) AS id
+            """, (other, [low, missing]))
+            classify(db, low, other, 20)
+            poll(db, NOW + timedelta(hours=12, minutes=6), other, True)
+            forest = run(NOW + timedelta(hours=12, minutes=7))
+            self.assertEqual([(item["op"], item["point"]["hotspot_id"], item["point"]["tree_cover_share"])
+                              for item in changes(forest)], [("added", str(low), 20)])
+            self.assertNotIn(str(missing), json.dumps(changes(forest)))
+            self.assertNotIn("recorded_forest", json.dumps(changes(forest)))
+            db.execute("DELETE FROM detection_recorded_forest")
+            self.assertEqual(changes(run(NOW + timedelta(hours=12, minutes=8))),
+                             [{"op": "removed", "hotspot_id": str(low)}])
+
             december = NOW.replace(year=2025, month=12, day=31)
             db.execute("SELECT ensure_detection_partition('2025-12-01')")
             insert(db, "older-sentinel", december, 78, 22, 90, source="cdse", product="SLSTR_S3A_FRP")

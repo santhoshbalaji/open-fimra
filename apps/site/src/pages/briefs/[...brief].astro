@@ -13,7 +13,7 @@ export function getStaticPaths({ site }: { site?: URL } = {}) {
 
 const { mode, title, place } = Astro.props as BriefRoute;
 ---
-<AtlasPage page="briefs" {title} description="Weekly and seasonal summaries of satellite fire detections in tree cover." mainClass="wrap portal briefs">
+<AtlasPage page="briefs" {title} description="Weekly and seasonal summaries of satellite fire detections in forest or tree cover." mainClass="wrap portal briefs">
   <div data-briefs={mode} data-publication={publication} data-place={place?.path}>
     <nav class="brief-controls" aria-label="Fire briefs">
       <a href={pageHref("briefs")}>All briefs</a>

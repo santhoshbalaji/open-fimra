@@ -517,6 +517,7 @@ boundaries-test: ## Test the boundary picture tiles on made-up places
 hospitals-test: ## Test the public hospital list and the private forest file on made-up places
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_hospitals.py
 	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_forest_units.py
+	$(REFERENCE_CONTAINER) --network none "$(REFERENCE_IMAGE)" /tool/test_recorded_forest.py
 
 reference-admin-test: ## Test the private administrative loader on synthetic polygons in an owned worktree database
 ifeq ($(FIMRA_SHARED),1)

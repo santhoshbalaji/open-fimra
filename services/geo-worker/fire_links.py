@@ -15,7 +15,7 @@ from pyproj import Transformer
 from shapely import STRtree, box, from_wkb, transform
 
 from fire_clusters import (
-    BACKFILL_PAUSE, DAY, LIVE_INTERVAL, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings,
+    BACKFILL_PAUSE, DAY, LIVE_INTERVAL, LOCK as CLUSTER_LOCK, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings,
     use_backfill_timeout, utc_days,
 )
 from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
@@ -188,6 +188,64 @@ def save_groups(db, version, keys, parameters):
                     )
                     stream.write_row((version, row["group_key"], row["first_at"], row["last_at"], row["passes"],
                                       row["viirs"], row["eligible"], extent, row["fixed"], tier, eligible))
+
+
+COUNT_CLUSTERS = """
+    UPDATE fire_pass_clusters c
+    SET tree_cover = jsonb_set(c.tree_cover, '{at_or_above_threshold}', to_jsonb(n.counted))
+    FROM (
+        SELECT l.cluster_key, count(*) FILTER (
+            WHERE (e.tree_cover_share >= %(tree_cover_threshold)s
+                   OR e.tree_cover_share IS NOT NULL AND forest.detection_id IS NOT NULL)
+              AND (e.reference_version, e.share_method_version) = (%(reference_version)s, %(share_method_version)s)
+        ) AS counted
+        FROM fire_provisional_cluster_links l
+        JOIN fire_cluster_members m USING (parameter_version, cluster_key)
+        LEFT JOIN detection_enrichment e ON (e.detection_id, e.observed_at) = (m.detection_id, m.observed_at)
+        LEFT JOIN detection_recorded_forest forest ON (forest.detection_id, forest.observed_at) = (m.detection_id, m.observed_at)
+        WHERE l.parameter_version = %(tracking)s AND l.day = %(day)s
+        GROUP BY l.cluster_key
+    ) n
+    WHERE (c.parameter_version, c.cluster_key) = (%(tracking)s, n.cluster_key)
+      AND (c.tree_cover->>'at_or_above_threshold')::integer <> n.counted
+"""
+COUNT_LINKS = """
+    UPDATE fire_provisional_cluster_links l
+    SET tree_cover_count = (c.tree_cover->>'at_or_above_threshold')::integer
+    FROM fire_pass_clusters c
+    WHERE (c.parameter_version, c.cluster_key) = (l.parameter_version, l.cluster_key)
+      AND l.parameter_version = %s AND l.day = %s
+      AND l.tree_cover_count <> (c.tree_cover->>'at_or_above_threshold')::integer
+    RETURNING l.group_key
+"""
+
+
+def recount_day(db, version, day, parameters):
+    """Count again which hotspots of a past day count, without linking its fires again.
+
+    Use it after the recorded forest marks change. Only fires with a new count
+    go back to the event worker.
+    """
+    with db.transaction():
+        transaction_settings(db)
+        # The cluster worker and the link worker both wait for the next turn.
+        for lock in (CLUSTER_LOCK, LOCK):
+            if not db.execute("SELECT pg_try_advisory_xact_lock(%s) AS ok", (lock,)).fetchone()["ok"]:
+                return None
+        threshold, _ = settings(db)
+        db.execute(COUNT_CLUSTERS, dict(threshold, tracking=version, day=day))
+        keys = sorted({row["group_key"] for row in db.execute(COUNT_LINKS, (version, day))})
+        if keys:
+            save_groups(db, version, keys, parameters)
+        return len(keys)
+
+
+def recount(db, version, days, parameters, pause):
+    for day in days:
+        while (count := recount_day(db, version, day, parameters)) is None:
+            time.sleep(pause)
+        LOGGER.info("Recounted UTC day %s (%s fires changed)", day, count)
+        time.sleep(pause)
 
 
 def process_links(db, version, day, parameters, state, meteosat):
@@ -374,10 +432,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("watch")
-    archive = commands.add_parser("backfill")
-    archive.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
-    archive.add_argument("--to", dest="end", required=True, type=date.fromisoformat)
-    archive.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
+    for name in ("backfill", "recount"):
+        archive = commands.add_parser(name)
+        archive.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
+        archive.add_argument("--to", dest="end", required=True, type=date.fromisoformat)
+        archive.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     version = os.getenv("FIMRA_FIRE_TRACKING_VERSION") or VERSION
@@ -395,6 +454,9 @@ def main():
             use_backfill_timeout()
             with connect() as db:
                 parameters = parameters_for(db, version)
+                if args.mode == "recount":
+                    recount(db, version, utc_days(args.start, args.end), parameters, args.pause_seconds)
+                    return 0
                 for coarse in (False, True):
                     run_days(db, version, utc_days(args.start, args.end), parameters, coarse=coarse,
                              meteosat=meteosat, pause=args.pause_seconds)

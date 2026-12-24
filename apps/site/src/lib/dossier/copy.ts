@@ -90,7 +90,7 @@ export const dossierCopy = {
   aspectRange: (first: string, last: string) => `${first}° to ${last}° clockwise from north`,
   landCover: "Land cover",
   landCoverSource: "Source: ESA WorldCover 2021. Shares are weighted by sampled footprint area. Repeat passes can sample the same ground. Tree cover can include plantations and orchards.",
-  treeShare: "Share of VIIRS detections that meet the tree-cover rule",
+  treeShare: "Share of VIIRS detections in forest or tree cover",
   landCoverUnavailable: "Full land-cover shares are unavailable.",
   landClasses: { 10: "Tree cover", 20: "Shrubland", 30: "Grassland", 40: "Cropland", 50: "Built-up",
     60: "Bare or sparse vegetation", 70: "Snow and ice", 80: "Permanent water", 90: "Herbaceous wetland",

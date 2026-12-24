@@ -137,7 +137,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(query().get("land"), "other");
       assert.match(await page.locator("[data-legend]").innerText(), /Many hotspots on other land/);
       await button("Season").press("Enter");
-      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
       assert.match(await page.locator("[data-legend]").innerText(), /Choose 24 hours or 7 days/, "A season has no marks");
       await button("7 days").press("Enter");
       await rows.getByRole("button", { name: /^Demo District/ }).press("Enter");
@@ -225,8 +225,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.keyboard.press("Escape");
       assert.equal(await panel.isVisible(), false);
       await button("Season").press("Enter");
-      await page.getByText("Your filters work with 24 hours and 7 days, in tree cover.").waitFor();
-      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      await page.getByText("Your filters work with 24 hours and 7 days, in forest or tree cover.").waitFor();
+      await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
       await button("7 days").press("Enter");
       await page.getByText("Only 10 MW or more, seen in the last 6 hours", { exact: true }).waitFor();
       await button("Layers").press("Enter");
@@ -243,7 +243,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goto(url);
       await heading("Demo District");
       await button("Clear filters").press("Enter");
-      await page.getByText("hotspots in tree cover", { exact: true }).waitFor();
+      await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
       await button("Filters").press("Enter");
       await panel.getByRole("button", { name: "Clear all" }).press("Enter");
       await heading("India");
@@ -348,7 +348,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const near = page.locator("[data-near]");
       await near.waitFor();
       assert.match(await near.innerText(), /You are in Synthetic Territory 99/);
-      assert.match(await near.innerText(), /Nearest possible fire in tree cover\s*\d+ km [a-z-]+, seen 2 hours ago/);
+      assert.match(await near.innerText(), /Nearest possible fire in forest or tree cover\s*\d+ km [a-z-]+, seen 2 hours ago/);
       assert.doesNotMatch(page.url(), /22\.6|78\.5/, "The address never holds the location");
       assert.match(await legend.innerText(), /You$/);
       await axe(page, "new map near me");
@@ -466,7 +466,7 @@ export async function checkLook({ browser, axe, sizes }) {
     {
       const { page, errors, close } = await open(routes.season, { deviceScaleFactor: 2 });
       assert.equal(await page.locator("[data-big]").innerText(), "35%");
-      assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in tree cover than last season");
+      assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in forest or tree cover than last season");
       const weeks = page.locator("[data-weeks-section]");
       await weeks.getByText("See the numbers", { exact: true }).click();
       const weekly = weeks.getByRole("table");
