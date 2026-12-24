@@ -118,8 +118,7 @@ export async function buildDossiers(dir, addressed = false) {
       footprint: { file: "outline.geojson", partial: false },
       dossier: {
         version: 1,
-        // Older records keep the combined outline in a file of its own.
-        overview: name === "tracked" ? undefined : outline(.06),
+        overview: outline(.06),
         passes: tier !== "sighting" ? { rows: passes, partial: false } : undefined,
         frp: { rows: readings, partial: false },
         meteosat: tier === "large" ? {
