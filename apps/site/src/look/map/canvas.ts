@@ -1,13 +1,14 @@
 import { addProtocol, Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
-import type { Feature, FeatureCollection, Geometry } from "geojson";
+import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
 import { cellToBoundary, isValidCell } from "h3-js";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
-import { closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
+import { boundsOf, closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
+const alertSign = "alert-sign";
 const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
 const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
 /** Let the map ask for each tile. Addresses change with the view, so it draws them again. */
@@ -43,6 +44,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   bounds: Bounds;
   view?: { lng: number; lat: number; zoom: number };
   mark: (group: string) => void;
+  /** An official alert, by its place in the list. */
+  alert?: (order: number) => void;
   place: (state: string, district: string | null) => void;
   moved: (byHand: boolean) => void;
   hover: (text: string | null, x: number, y: number) => void;
@@ -76,6 +79,10 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         names: { type: "geojson", data: collection() },
         day: { type: "geojson", data: collection() },
         here: { type: "geojson", data: collection() },
+        alerts: { type: "geojson", data: collection() },
+        // Alert areas are a few kilometres wide. Far out, one sign stands for those close together.
+        "alert-signs": { type: "geojson", data: collection(), cluster: true, clusterRadius: 24, clusterMaxZoom: 7,
+          clusterProperties: { order: ["min", ["get", "order"]] } },
       },
       layers: [
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
@@ -83,6 +90,9 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         { id: "base", type: "raster", source: "base", paint: { "raster-fade-duration": 0 } },
         { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": .82,
           "fill-color": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")] } },
+        { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": .2 } },
+        { id: "alert-line", type: "line", source: "alerts", minzoom: 6, layout: { "line-join": "round" },
+          paint: { "line-width": 2, "line-dasharray": [2.5, 1.5] } },
         { id: "names", type: "symbol", source: "names", layout: {
           "icon-image": ["get", "image"], "icon-padding": 3, "symbol-sort-key": ["get", "order"],
         } },
@@ -98,6 +108,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
           "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
           paint: { "circle-radius": markSize(), "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
+        { id: "alert-signs", type: "symbol", source: "alert-signs", maxzoom: 8, layout: {
+          "icon-image": alertSign, "icon-allow-overlap": true, "icon-ignore-placement": true } },
         { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2.6, 5, 3.6, 9, 6],
           "circle-opacity": ["case", ["get", "before"], .28, 1], "circle-stroke-opacity": ["case", ["get", "before"], .28, 1],
@@ -115,6 +127,23 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   function padding() {
     const { width } = container.getBoundingClientRect();
     return width < 700 ? { top: 16, right: 8, bottom: 16, left: 8 } : { top: 36, right: 72, bottom: 48, left: 36 };
+  }
+
+  /** An open diamond, so an alert never looks like a hotspot and never covers one. */
+  function drawAlertSign() {
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const size = ctx.canvas.width = ctx.canvas.height = 64, middle = size / 2;
+    ctx.lineJoin = "round";
+    for (const [x, y] of [[0, -25], [25, 0], [0, 25], [-25, 0]]) ctx.lineTo(middle + x, middle + y);
+    ctx.closePath();
+    for (const [colour, width] of [["map-edge", 9], ["alert", 4.5]] as const) {
+      ctx.strokeStyle = css(colour);
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    const picture = ctx.getImageData(0, 0, size, size);
+    if (map.hasImage(alertSign)) map.updateImage(alertSign, picture);
+    else map.addImage(alertSign, picture, { pixelRatio: 2 });
   }
 
   function colour() {
@@ -135,6 +164,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     map.setPaintProperty("here", "circle-stroke-color", edge);
     map.setPaintProperty("chosen", "circle-color", css("map-line"));
     map.setPaintProperty("chosen", "circle-stroke-color", css("map-line"));
+    for (const [id, property] of [["alert-area", "fill-color"], ["alert-line", "line-color"]]) map.setPaintProperty(id, property, css("alert"));
+    drawAlertSign();
     // Steady heat is a hollow ring, so it never looks like a new fire.
     map.setPaintProperty("marks", "circle-color", ["case", ["get", "steady"], edge, ages()]);
     map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
@@ -214,9 +245,15 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     }
     return best;
   }
+  function alertAt(x: number, y: number, distance: number): number | undefined {
+    return map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]],
+      { layers: ["alert-signs", "alert-area"] })[0]?.properties.order;
+  }
   map.on("click", event => {
     const group = markAt(event.point.x, event.point.y, reach(event));
     if (group) return options.mark(group);
+    const alert = alertAt(event.point.x, event.point.y, reach(event));
+    if (alert !== undefined) return options.alert?.(alert);
     void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
       if (place) options.place(place.state, place.district);
     }).catch(options.trouble);
@@ -229,6 +266,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       const group = markAt(x, y, 5);
       surface.style.cursor = "pointer";
       if (group) return options.hover(`group ${group}`, x, y);
+      const alert = alertAt(x, y, 3);
+      if (alert !== undefined) return options.hover(`alert ${alert}`, x, y);
       void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
         if (token !== hoverToken) return;
         surface.style.cursor = place ? "pointer" : "";
@@ -304,6 +343,16 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     setHere(spot?: readonly [lng: number, lat: number]) {
       (map.getSource("here") as GeoJSONSource).setData(collection(spot ? [shape({ type: "Point", coordinates: [...spot] })] : []));
     },
+    /** Draw the shapes of the official alerts, in the order of the list. */
+    setAlerts(areas: readonly (readonly Position[][][])[]) {
+      const drawn = areas.flatMap((shapes, order) => shapes.map(coordinates => ({ coordinates, order })));
+      (map.getSource("alerts") as GeoJSONSource).setData(collection(drawn.map(({ coordinates, order }) =>
+        shape({ type: "Polygon", coordinates }, { order }))));
+      (map.getSource("alert-signs") as GeoJSONSource).setData(collection(drawn.map(({ coordinates: [ring], order }) => {
+        const [west, south, east, north] = boundsOf(ring);
+        return shape({ type: "Point", coordinates: [(west + east) / 2, (south + north) / 2] }, { order });
+      })));
+    },
     placeAt: (lng: number, lat: number) => india.placeAt(lng, lat),
     setCells(cells: ReadonlyMap<string, number>) {
       (map.getSource("cells") as GeoJSONSource).setData(collection(Array.from(cells).filter(([id]) => isValidCell(id)).map(([id, count]) =>
@@ -314,6 +363,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       if (next === scale) return;
       scale = next;
       map.setPaintProperty("marks", "circle-radius", markSize(scale));
+      map.setLayoutProperty("alert-signs", "icon-size", scale);
       for (const id of text.keys()) if (map.hasImage(id)) map.removeImage(id);
       text.clear();
       nameKey = "";

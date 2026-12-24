@@ -7,7 +7,7 @@ import { copyText } from "../copy";
 export interface Filters { large: boolean; again: boolean; satellite: string; heat: number; seen: number }
 const kept = "fimra-map";
 /** Parts of the address that belong to one visit, not to a person’s settings. */
-const passing = ["hotspot", "view", "background", "tv", "tour"];
+const passing = ["hotspot", "alert", "view", "background", "tv", "tour"];
 
 export function readFilters(query: URLSearchParams): Filters {
   const number = (key: string) => { const value = Number(query.get(key)); return value > 0 && value < 1000 ? value : 0; };

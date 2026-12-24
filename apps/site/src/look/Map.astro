@@ -89,6 +89,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>Steady heat<input type="checkbox" name="steady" checked /></label>
             <label>Tree cover<input type="checkbox" name="trees" checked /></label>
             <label>District lines<input type="checkbox" name="districts" checked /></label>
+            <label>Official alerts<input type="checkbox" name="alerts" checked /></label>
           </fieldset>
         </div>
         <button type="button" class="float near-button" data-near-button>
@@ -193,6 +194,16 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <dl class="facts" data-facts></dl>
           <p class="note" data-outline-note></p>
           <a class="more" data-fire hidden>Open the full record of this fire</a>
+        </div>
+        <div class="official" data-alert-view data-official hidden>
+          <button type="button" class="back" data-alert-back><b aria-hidden="true">←</b><span></span></button>
+          <h1 tabindex="-1">Official pre-fire alert</h1>
+          <p class="sub" data-alert-place></p>
+          <article data-alert-words></article>
+          <dl class="facts" data-alert-facts></dl>
+          <p class="note">This is about the risk of fire, not about a fire that a satellite saw. It comes from a public agency through SACHET, NDMA, not from Open FIMRA.</p>
+          <a class="more" data-alert-source>Read the official alert</a>
+          <div data-alert-pages></div>
         </div>
       </div>
       <div class="foot">

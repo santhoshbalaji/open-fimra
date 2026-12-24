@@ -128,9 +128,9 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
     part("observations").hidden = false;
-    void areas.version.officialAlerts("alerts").then(items => {
+    void Promise.all([areas.version.officialAlerts("alerts"), areas.districts(state)]).then(([items, districts]) => {
       const section = part("official");
-      showOfficial(section, alertsFor(items, place));
+      showOfficial(section, alertsFor(items, place), districts);
       if (!section.hidden && location.hash === "#official") section.scrollIntoView();
     }, () => { /* The page has no box without them. */ });
     if (isDistrict) void districtForecast(areas, code).then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });

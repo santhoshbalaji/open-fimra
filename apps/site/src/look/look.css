@@ -131,6 +131,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .official blockquote p + p { margin-block-start: 8px; }
 .official article .sub { margin-block-start: 10px; }
 .official-line { margin-block-start: 10px; font-weight: 500; }
+.official-line button { min-inline-size: 44px; margin-inline-end: 20px; }
 
 /* Rows that open to show more. */
 .folds { margin-block-start: 12px; border-block-start: 1px solid var(--site-divider); }

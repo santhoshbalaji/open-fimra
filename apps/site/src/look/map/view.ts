@@ -17,12 +17,22 @@ export const closeZoom = 9.6;
 export const outlineFor = (group: FireGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
 export const shortName = (name: string) => displayPlace(name).replace(" and ", " & ");
 
+export function boundsOf(points: readonly Position[]): Bounds {
+  const box: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return box;
+}
+
 /** Leave ground around the points, so the picture shows where they are. */
-export function roomAround(points: readonly Position[]): Bounds {
-  const [xs, ys] = [0, 1].map(axis => points.map(point => point[axis]));
-  const [west, east] = [Math.min(...xs), Math.max(...xs)];
-  const around = Math.max(.012, (east - west) * .8);
-  return [west - around, Math.min(...ys) - around, east + around, Math.max(...ys) + around];
+export function roomAround(points: readonly Position[], least = .012): Bounds {
+  const [west, south, east, north] = boundsOf(points);
+  const around = Math.max(least, (east - west) * .8);
+  return [west - around, south - around, east + around, north + around];
 }
 
 export function ageAt(cutoff: number, date: string) {
