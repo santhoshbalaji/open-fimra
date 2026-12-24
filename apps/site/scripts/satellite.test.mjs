@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, sharpDay, sharpSearch, sharpTileUrl, stillFits, viewTiles }
   from "../src/lib/fire-map/satellite.ts";
+import { detailedCheck, detailedSource, detailedTiles, readDetailedDate } from "../src/lib/fire-map/detailed.ts";
 
 const entry = (title, time_start) => ({ title, time_start });
 
@@ -62,4 +63,22 @@ test("quality separates gaps, cloud and clear ground", () => {
   assert.ok(stillFits({ covered: .7, bright: .1 }, { covered: .6, bright: 0 }));
   assert.ok(!stillFits({ covered: .7, bright: .1 }, { covered: 1, bright: 0 }));
   assert.ok(!stillFits({ covered: 1, bright: .4 }, { covered: 1, bright: 0 }));
+});
+
+test("the detailed picture gives a day, only a year, or nothing for the tiles in use", () => {
+  const source = (SRC_DATE, from = 12) => ({ features: [
+    { attributes: { SRC_DATE, MinMapLevel: from, MaxMapLevel: 18 } },
+    { attributes: { SRC_DATE: null, MinMapLevel: 0, MaxMapLevel: from - 1 } },
+  ] });
+  assert.equal(readDetailedDate(source(20250821), 17), "2025-08-21");
+  assert.equal(readDetailedDate(source(20180101), 17), "2018");
+  assert.equal(readDetailedDate(source(20250821), 11), "");
+  assert.equal(readDetailedDate({ features: [] }, 17), "");
+  assert.throws(() => readDetailedDate({ error: { code: 400 } }, 17));
+});
+
+test("nearby views share one question about the date, and the key stays whole", () => {
+  assert.equal(detailedSource(77.91612, 11.81249), detailedSource(77.9158, 11.8121));
+  assert.equal(new URL(detailedCheck("a|b.c")).searchParams.get("token"), "a|b.c");
+  assert.equal(new URL(detailedTiles("a|b.c")).searchParams.get("token"), "a|b.c");
 });

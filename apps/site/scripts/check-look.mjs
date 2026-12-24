@@ -28,7 +28,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -58,7 +58,7 @@ export async function checkLook({ browser, axe, sizes }) {
       return text;
     };
 
-    /** Stand in for NASA and Microsoft. The lists hold days, and a cloudy day is white. */
+    /** Stand in for NASA, Microsoft and Esri. The lists hold days, and a cloudy day is white. */
     async function pictureServices(page, days) {
       const [ground, cloud] = await page.evaluate(() => ["#3a4a2a", "#f0f0f0"].map(colour => {
         const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
@@ -67,7 +67,7 @@ export async function checkLook({ browser, axe, sizes }) {
         return ctx.canvas.toDataURL().split(",")[1];
       })).then(images => images.map(image => Buffer.from(image, "base64")));
       const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
-      const seen = { microsoft: 0, lists: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
+      const seen = { esri: 0, checks: 0, microsoft: 0, lists: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
       await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry:
         days.nasa.map(day => ({ title: "HLS.S30.T43PEQ", time_start: `${day}T05:00:00Z` })) } } }));
       await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: ground }));
@@ -91,6 +91,17 @@ export async function checkLook({ browser, axe, sizes }) {
         if (address.includes("@2x") && !seen.busy++) return route.fulfill({ status: 503, headers, json: { error: { code: "ApiServiceUnavailable" } } });
         return route.fulfill({ headers, contentType: "image/png", body: day === days.cloudy ? cloud : ground });
       });
+      await page.route("https://*.arcgis.com/**", route => {
+        const address = new URL(route.request().url());
+        seen.checks++;
+        assert.equal(address.searchParams.get("token"), "test-key");
+        assert.equal(route.request().headers().referer, url, "Esri accepts the key from our address only");
+        if (address.host.startsWith("basemapstyles")) return route.fulfill({ status: days.esriDown ? 401 : 200, headers, json: {} });
+        seen.esri++;
+        return route.fulfill({ headers, contentType: "image/png", body: ground });
+      });
+      await page.route("https://services.arcgisonline.com/**", route => route.fulfill({ headers, json: { features: [
+        { attributes: { SRC_DATE: days.esri ?? null, MinMapLevel: 12, MaxMapLevel: 18 } }] } }));
       return seen;
     }
 
@@ -189,7 +200,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(await page.getByText("Not confirmed. Only people on the ground can confirm a fire.").isVisible());
       assert.equal(await page.getByRole("link", { name: "Open the full record of this fire" }).getAttribute("href"),
         "/fires/?id=IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE");
-      await page.getByRole("radio", { name: "Satellite" }).waitFor();
+      await page.getByRole("radio", { name: "Latest" }).waitFor();
       assert.equal(await button("Look closer").isVisible(), false, "A fire from the list opens close in");
       assert.equal(query().get("hotspot"), "1");
       await page.reload();
@@ -735,7 +746,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const picture = page.locator("[data-picture-side]");
       const days = { nasa: [], microsoft: [] };
       await pictureServices(page, days);
-      const satellite = picture.getByRole("button", { name: "Satellite" });
+      const satellite = picture.getByRole("button", { name: "Latest" });
       await satellite.waitFor();
       const map = await pixels(page);
       await satellite.press("Enter");
@@ -755,6 +766,20 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await picture.innerText(), /Picture: Copernicus Sentinel data 2026 \(10 m\), through Microsoft/);
       assert.equal(await picture.locator("[data-working]").count(), 0);
       await axe(page, "new fire with a satellite picture", "[data-picture-side]");
+      days.esri = 20250821;
+      const detailed = picture.getByRole("button", { name: "Detailed" });
+      await detailed.press("Enter");
+      await picture.getByText("21 Aug 2025. Not a recent picture. It does not show new fires.").waitFor();
+      assert.match(await picture.innerText(), /Powered by Esri · Picture: Esri, Vantor/);
+      assert.doesNotMatch(await picture.innerText(), /Microsoft/);
+      await axe(page, "new fire with a detailed picture", "[data-picture-side]");
+      days.esriDown = true;
+      await page.reload();
+      await detailed.press("Enter");
+      await picture.getByText("Detailed picture not available now.").waitFor();
+      assert.equal(await picture.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
+      await satellite.press("Enter");
+      await picture.getByText("10 Nov 2026. Not live.").waitFor();
       await picture.getByRole("button", { name: "Map", exact: true }).press("Enter");
       await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
       await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() === before, map);
@@ -870,6 +895,46 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-alert-view]").getByText("Demo message for another district.").waitFor();
       await control.getByRole("radio", { name: "Map" }).press("Space");
       await control.locator("[data-satellite-details]").waitFor({ state: "hidden" });
+      await close();
+    }
+
+    {
+      const { page, close } = await open("", {}, mapReady);
+      const days = { nasa: ["2026-04-13"], microsoft: ["2026-04-12"], esri: 20180101 };
+      const seen = await pictureServices(page, days);
+      const control = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
+      const view = () => page.goto(url + "?view=78.65,23.525,15&background=detailed");
+      const zoom = () => Number(new URL(page.url()).searchParams.get("view").split(",")[2]);
+      const day = text => control.locator("time").filter({ hasText: text }).waitFor();
+      await view();
+      await day(/^2018$/);
+      await control.getByText("Not a recent picture. It does not show new fires.").waitFor();
+      await control.locator("[data-satellite-status]").waitFor({ state: "hidden" });
+      assert.ok(seen.esri > 0 && !seen.microsoft, "Only the chosen picture is asked for");
+      assert.equal(zoom(), 15, "The map goes further in with a picture");
+      assert.equal(await control.getByRole("button", { name: "Older picture" }).isVisible(), false);
+      assert.match(await credit.innerText(), /Powered by Esri/);
+      const [key, line] = await Promise.all([page.locator(".legend").first().boundingBox(), credit.boundingBox()]);
+      assert.ok(line.y >= key.y + key.height || line.x >= key.x + key.width, "The credit leaves the key free");
+      await axe(page, "new map with a detailed picture");
+      if (captures) await page.screenshot({ path: join(captures, "map-detailed.png") });
+      await page.goto(url + "?view=78.65,23.525,9.5&background=detailed");
+      await control.getByText("Zoom in for more detail.").waitFor();
+      await day("Date not known");
+      await view();
+      await day(/^2018$/);
+      await control.getByRole("radio", { name: "Latest" }).press("Space");
+      await day("12 Apr 2026");
+      assert.equal(zoom(), 15, "The view stays, so both pictures can be compared");
+      assert.doesNotMatch(await credit.innerText(), /Esri/);
+      await control.getByRole("radio", { name: "Map" }).press("Space");
+      await page.waitForFunction(() => new URL(location.href).searchParams.get("view")?.endsWith(",13.00"));
+      days.esriDown = true;
+      const before = seen.esri;
+      await view();
+      await day("12 Apr 2026");
+      await control.getByText("Detailed picture not available now. This is the latest one.").waitFor();
+      assert.equal(seen.esri, before, "No picture is asked for when Esri refuses the key");
       await close();
     }
 

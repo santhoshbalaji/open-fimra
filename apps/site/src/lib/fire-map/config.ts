@@ -11,6 +11,9 @@ export const satelliteEnabled = import.meta.env.PUBLIC_SATELLITE_PICTURES === "1
 export const newLook = import.meta.env.PUBLIC_NEW_LOOK === "1";
 /** Closer in, a sharper picture from Microsoft lies over the one from NASA. */
 export const sharpEnabled = satelliteEnabled && newLook && import.meta.env.PUBLIC_SHARP_SATELLITE === "1";
+/** With a key from Esri, the reader can also choose an older but far more detailed picture. */
+export const detailedKey = satelliteEnabled && newLook ? import.meta.env.PUBLIC_DETAILED_SATELLITE_KEY?.trim() ?? "" : "";
+export const detailedEnabled = Boolean(detailedKey);
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
 export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";

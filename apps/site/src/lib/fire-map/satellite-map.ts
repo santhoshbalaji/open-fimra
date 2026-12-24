@@ -1,8 +1,12 @@
+import { detailedKey } from "./config";
+import { detailedCheck, detailedSource, detailedFrom, detailedTiles, detailedTileZoom, readDetailedDate } from "./detailed";
 import type { addProtocol, Map as MapLibreMap, RasterTileSource } from "maplibre-gl";
 import { isClear, isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, satelliteTileZoom, satelliteZoom,
   sharpDay, sharpSearch, sharpTileUrl, sharpTileZoom, sharpZoom, stillFits, viewTiles, type Picture, type Quality, type View } from "./satellite";
 
 export const pictureDays = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Esri knows only the year of some pictures, and nothing of others. */
+export const pictureDate = (date: string) => date.length === 10 ? pictureDays.format(new Date(date)) : date || "Date not known";
 type Found = { picture: Picture; result: Quality };
 const request = { credentials: "omit", referrerPolicy: "no-referrer" } as const;
 
@@ -99,13 +103,28 @@ const loadSharpPixels = remember(async key => {
   return pixels(await sharpTile(date, Number(z), Number(x), Number(y), size === "2" ? 2 : 1), 256 * Number(size));
 });
 
+/** The key works only for our own address, so these requests must say where they come from. */
+const fetchEsri = async (url: string) => {
+  const response = await persist(() => fetch(url, { credentials: "omit", referrerPolicy: "origin", signal: AbortSignal.timeout(15_000) }));
+  if (!response.ok) throw unavailable();
+  return response;
+};
+const checkKey = remember(async url => { await fetchEsri(url); });
+export const detailedReady = () => checkKey(detailedCheck(detailedKey));
+const readSource = remember(async url => (await fetchOk(url)).json() as Promise<unknown>);
+/** A picture without a known date is still worth showing. */
+export const detailedPicture = async (lng: number, lat: number, tileZoom: number): Promise<Picture> => ({ product: "Esri",
+  date: await readSource(detailedSource(lng, lat)).then(source => readDetailedDate(source, tileZoom)).catch(() => "") });
+const loadDetailed = remember(async url => pixels(await createImageBitmap(await (await fetchEsri(url)).blob()), 256));
+
 const tileUrl = (picture: Picture, z: number, x: number, y: number) =>
-  pictureTiles(picture).replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
+  (picture.product === "Esri" ? detailedTiles(detailedKey) : pictureTiles(picture)).replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
 
 const load = (picture: Picture, z: number, x: number, y: number, size = 1) =>
-  picture.product === "S2" ? loadSharpPixels([picture.date, z, x, y, size].join("/")) : loadPixels(tileUrl(picture, z, x, y));
+  picture.product === "S2" ? loadSharpPixels([picture.date, z, x, y, size].join("/"))
+    : (picture.product === "Esri" ? loadDetailed : loadPixels)(tileUrl(picture, z, x, y));
 
-/** A NASA tile is 256 pixels wide, a sharp one 512. */
+/** A tile from NASA or Esri is 256 pixels wide, a sharp one 512. */
 export const loadPictureTile = async (picture: Picture, z: number, x: number, y: number) => (await load(picture, z, x, y, 2)).canvas;
 
 export async function qualityIn(picture: Picture, view: View, zoom: number) {
@@ -207,6 +226,12 @@ function follow(map: MapLibreMap, id: string, options: {
   };
 }
 
+/** Which picture the reader wants: the newest clear one, or the detailed one from Esri. */
+export type Background = "map" | "latest" | "detailed";
+export function readBackground(value: string | null): Background {
+  return value === "satellite" ? "latest" : value === "detailed" && detailedKey ? "detailed" : "map";
+}
+
 export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = "density", changed, protocol }: {
   below?: string;
   /** Called with the picture on top, or nothing when the drawn map is back. */
@@ -222,7 +247,10 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   const date = control.querySelector<HTMLTimeElement>("time")!;
   const status = control.querySelector<HTMLElement>("[data-satellite-status]")!;
   const limit = control.querySelector<HTMLElement>("[data-satellite-limit]")!;
-  let enabled = false;
+  let background: Background = "map";
+  /** What is known of the detailed picture, while it is on the map. */
+  let detailed: Picture | undefined;
+  const usualLimit = limit.textContent;
   let token = 0;
   let told: Picture | undefined;
   let settle: ReturnType<typeof setTimeout>, soon: ReturnType<typeof setTimeout> | undefined;
@@ -241,12 +269,22 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     const [day, z, x, y] = url.slice("sentinel://".length).split("/");
     return { data: await sharpTile(day, Number(z), Number(x), Number(y), 2, signal) ?? await createImageBitmap(new ImageData(1, 1)) };
   });
+  const detailedId = "satellite-detailed";
+  function clearDetailed() {
+    if (map.getLayer(detailedId)) map.removeLayer(detailedId);
+    if (map.getSource(detailedId)) map.removeSource(detailedId);
+    detailed = undefined;
+  }
+  function clearLatest() {
+    wide.clear();
+    sharp?.clear();
+  }
   const top = () => sharp?.shown() ? sharp : wide;
 
   /** A ring turns beside the line while something is on its way. Quick work passes without a word. */
   function say(now = false) {
     // The first picture matters most. After that, the last search still open is the news.
-    const working = (top().shown() ? undefined : searches.get(wide.id)) ?? [...searches.values()].at(-1)
+    const working = detailed && !map.isSourceLoaded(detailedId) ? "Loading the picture." : (top().shown() ? undefined : searches.get(wide.id)) ?? [...searches.values()].at(-1)
       ?? (sharp?.loading() ? "Loading a sharper picture." : wide.loading() ? "Loading the picture." : "");
     if (working && !now && !status.hasAttribute("data-working")) {
       soon ??= setTimeout(say, 300, true);
@@ -260,13 +298,17 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
   }
 
   function render() {
-    const shown = top().shown();
+    const shown = detailed ?? top().shown();
     if (!same(shown, told)) changed?.(told = shown);
     steps.hidden = limit.hidden = !shown;
+    older.hidden = newer.hidden = Boolean(detailed);
+    limit.textContent = detailed ? "Not a recent picture. It does not show new fires." : usualLimit;
     say();
     if (!shown) return;
-    date.dateTime = shown.date;
-    date.textContent = pictureDays.format(new Date(shown.date));
+    if (shown.date) date.dateTime = shown.date;
+    else date.removeAttribute("datetime");
+    date.textContent = pictureDate(shown.date);
+    if (detailed) return;
     // Focus stays on the button when the end of the list is reached.
     const position = top().place();
     older.setAttribute("aria-disabled", String(position < 0 || position === top().count() - 1));
@@ -286,6 +328,30 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     result = outcome;
     details.removeAttribute("aria-busy");
     render();
+  }
+
+  /** Esri has one picture for each place. Without it, the newest one is the next best. */
+  async function showDetailed(stopped: () => boolean) {
+    try {
+      searches.set(detailedId, "Loading the picture.");
+      say();
+      await detailedReady();
+      const { lng, lat } = map.getCenter();
+      const level = Math.min(detailedTileZoom, Math.round(map.getZoom() + 1));
+      const found = await detailedPicture(lng, lat, level);
+      if (stopped()) return "";
+      if (!map.getSource(detailedId)) {
+        map.addSource(detailedId, { type: "raster", tiles: [detailedTiles(detailedKey)], tileSize: 256, maxzoom: detailedTileZoom });
+        map.addLayer({ id: detailedId, type: "raster", source: detailedId, minzoom: satelliteZoom, paint: { "raster-fade-duration": 0 } }, lines());
+      }
+      detailed = found;
+      clearLatest();
+      return level < detailedFrom ? "Zoom in for more detail." : "";
+    } catch {
+      if (stopped()) return "";
+      clearDetailed();
+      return await follows(stopped) || "Detailed picture not available now. This is the latest one.";
+    }
   }
 
   async function follows(stopped: () => boolean) {
@@ -316,19 +382,19 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     clearTimeout(settle);
     const near = wide.near();
     control.hidden = !near;
-    details.hidden = !enabled;
-    for (const choice of choices) choice.checked = (choice.value === "satellite") === enabled;
-    if (!enabled) {
+    details.hidden = background === "map";
+    for (const choice of choices) choice.checked = readBackground(choice.value) === background;
+    if (background !== "detailed") clearDetailed();
+    if (background === "map") {
       token++;
       searches.clear();
       result = "";
       details.removeAttribute("aria-busy");
-      wide.clear();
-      sharp?.clear();
+      clearLatest();
       render();
       return;
     }
-    if (near) void busy(follows);
+    if (near) void busy(background === "detailed" ? showDetailed : follows);
   }
 
   const move = (step: 1 | -1) => void busy(async stopped => {
@@ -351,17 +417,18 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     clearTimeout(settle);
     settle = setTimeout(update, 250);
   });
-  map.on("idle", () => { if (enabled) say(); });
+  map.on("idle", () => { if (background !== "map") say(); });
   map.on("error", event => {
     const { sourceId } = event as { sourceId?: string };
-    if (sharp && sourceId === sharp.id) result = "Part of the sharper picture could not load.";
+    if (sourceId === detailedId) result = "Part of this picture could not be loaded.";
+    else if (sharp && sourceId === sharp.id) result = "Part of the sharper picture could not load.";
     else if (sourceId === wide.id && !sharp?.shown()) result = "Part of this picture could not be loaded.";
     else return;
     say();
   });
   return {
-    set(next: boolean) {
-      enabled = next;
+    set(next: Background) {
+      background = next;
       update();
     },
   };
