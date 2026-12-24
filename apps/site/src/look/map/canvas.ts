@@ -281,7 +281,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   map.on("moveend", event => options.moved(Boolean((event as { originalEvent?: Event }).originalEvent)));
   map.on("error", event => {
     // The satellite control reports its own missing tiles.
-    if ((event as { sourceId?: string }).sourceId !== "satellite") options.trouble();
+    if (!(event as { sourceId?: string }).sourceId?.startsWith("satellite")) options.trouble();
   });
 
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -303,6 +303,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     setSatellite(shown: boolean) {
       if (shown === satellite) return;
       satellite = shown;
+      // The line of an official alert is enough here. A tint would hide the ground.
+      map.setPaintProperty("alert-area", "fill-opacity", shown ? 0 : .2);
       if (map.getLayer("lines")) map.removeLayer("lines");
       if (map.getSource("lines")) map.removeSource("lines");
       if (shown) {

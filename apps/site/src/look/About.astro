@@ -6,8 +6,8 @@ import BriefMethod from "../components/portal/methods/BriefMethod.astro";
 import OutlookMethod from "../components/portal/methods/OutlookMethod.astro";
 import RecurrenceMethod from "../components/portal/methods/RecurrenceMethod.astro";
 import RepeatedMethod from "../components/portal/methods/RepeatedMethod.astro";
-import { gibsAcknowledgement, independence, lgdCredit, terrainCredit, terrainLicence, terrainNotice, wc } from "../lib/credits";
-import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled } from "../lib/fire-map/config";
+import { gibsAcknowledgement, independence, lgdCredit, planetaryComputer, sentinel, sharpPictureCredit, terrainCredit, terrainLicence, terrainNotice, wc } from "../lib/credits";
+import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Look from "./Look.astro";
 ---
@@ -84,8 +84,10 @@ import Look from "./Look.astro";
       {satelliteEnabled && <details id="satellite-pictures">
         <summary>Satellite pictures</summary>
         <div>
-          <p>Close in, you can switch to a satellite picture from NASA. We show the newest clear one, with its date. It is usually a few days old and never live. In the monsoon, cloud can delay it for weeks.</p>
-          <p>Your browser asks NASA for the picture directly, so NASA receives your IP address and the area you are looking at.</p>
+          <p>Close in, you can switch to a satellite picture{!sharpEnabled && " from NASA"}. We show the newest clear one, with its date. It is usually a few days old and never live. In the monsoon, cloud can delay it for weeks.</p>
+          {sharpEnabled && <p>The first picture comes from NASA, where one pixel is 30 m. Closer in, a sharper one from the Sentinel-2 satellites lies over it, where one pixel is 10 m. It shows smoke, burnt ground and clearings, but not single trees or small houses. It reaches us about a day after the satellite passed. When there is no clear one, the picture from NASA stays.</p>}
+          {sharpEnabled ? <p>Your browser asks NASA and Microsoft for the pictures directly, so they receive your IP address and the area you are looking at.</p>
+            : <p>Your browser asks NASA for the picture directly, so NASA receives your IP address and the area you are looking at.</p>}
         </div>
       </details>}
       <details id="fire-feed-methods" data-feeds={publication}>
@@ -112,6 +114,7 @@ import Look from "./Look.astro";
         <div>
           <FireSourceCredits />
           {satelliteEnabled && <p>{gibsAcknowledgement}</p>}
+          {sharpEnabled && <p>Sharper pictures: {sharpPictureCredit} <a data-prose-link href={sentinel}>Copernicus terms</a> · <a data-prose-link href={planetaryComputer}>Planetary Computer</a></p>}
           <p>Tree cover: © ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0.</p>
           <p>Recorded forest: areas from the Forest Survey of India and state forest departments, through Bharatmaps. We do not publish them. The choice of hotspots is ours, not theirs.</p>
           <p>Place names and codes: {lgdCredit}.</p>

@@ -28,7 +28,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -57,6 +57,40 @@ export async function checkLook({ browser, axe, sizes }) {
       }
       return text;
     };
+
+    /** Stand in for NASA and Microsoft. The lists hold days, and a cloudy day is white. */
+    async function pictureServices(page, days) {
+      const [ground, cloud] = await page.evaluate(() => ["#3a4a2a", "#f0f0f0"].map(colour => {
+        const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
+        ctx.fillStyle = colour;
+        ctx.fillRect(0, 0, 256, 256);
+        return ctx.canvas.toDataURL().split(",")[1];
+      })).then(images => images.map(image => Buffer.from(image, "base64")));
+      const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+      const seen = { microsoft: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
+      await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry:
+        days.nasa.map(day => ({ title: "HLS.S30.T43PEQ", time_start: `${day}T05:00:00Z` })) } } }));
+      await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: ground }));
+      await page.route("https://planetarycomputer.microsoft.com/**", async route => {
+        const request = route.request(), address = request.url();
+        seen.microsoft++;
+        if (days.down) return route.fulfill({ status: 400, headers });
+        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        if (address.includes("/stac/")) return route.fulfill({ headers, json: { features:
+          days.microsoft.map(day => ({ properties: { datetime: `${day}T05:00:00.024Z` } })) } });
+        if (address.endsWith("/register")) return route.fulfill({ headers,
+          json: { searchid: `${/\d{4}-\d{2}-\d{2}/.exec(request.postData())[0]}-${seen.names++}` } });
+        seen.most = Math.max(seen.most, ++seen.atOnce);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        seen.atOnce--;
+        const [, name, day] = /mosaic\/((\d{4}-\d{2}-\d{2})-\d+)\//.exec(address);
+        if (name === days.forgotten) return route.fulfill({ status: 404, headers, json: { error: "Unknown search ID." } });
+        // The first full tile is refused once, as on a busy day.
+        if (address.includes("@2x") && !seen.busy++) return route.fulfill({ status: 503, headers, json: { error: { code: "ApiServiceUnavailable" } } });
+        return route.fulfill({ headers, contentType: "image/png", body: day === days.cloudy ? cloud : ground });
+      });
+      return seen;
+    }
 
     const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
 
@@ -697,28 +731,25 @@ export async function checkLook({ browser, axe, sizes }) {
     {
       const { page, close } = await open(fire("large"));
       const picture = page.locator("[data-picture-side]");
-      const tile = Buffer.from(await page.evaluate(() => {
-        const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
-        ctx.fillStyle = "#3a4a2a";
-        ctx.fillRect(0, 0, 256, 256);
-        return ctx.canvas.toDataURL().split(",")[1];
-      }), "base64");
-      const headers = { "access-control-allow-origin": "*" };
-      let pictures = [];
-      await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry: pictures } } }));
-      await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: tile }));
+      const days = { nasa: [], microsoft: [] };
+      await pictureServices(page, days);
       const satellite = picture.getByRole("button", { name: "Satellite" });
       await satellite.waitFor();
       const map = await pixels(page);
       await satellite.press("Enter");
       await picture.getByText("No clear picture found for this area.").waitFor();
       assert.equal(await satellite.getAttribute("aria-pressed"), "false");
-      pictures = [{ title: "HLS.S30.T43PEQ", time_start: "2026-11-09T05:00:00Z" }];
+      days.nasa = ["2026-11-09"];
       await page.reload();
       await satellite.press("Enter");
       await picture.getByText("9 Nov 2026. Not live. It cannot prove what burned.").waitFor();
       assert.match(await picture.innerText(), /Picture: NASA GIBS/);
       assert.notEqual(await pixels(page), map);
+      days.microsoft = ["2026-11-10"];
+      await page.reload();
+      await satellite.press("Enter");
+      await picture.getByText("10 Nov 2026. Not live. It cannot prove what burned.").waitFor();
+      assert.match(await picture.innerText(), /Picture: Copernicus Sentinel data 2026 \(10 m\), through Microsoft/);
       await axe(page, "new fire with a satellite picture", "[data-picture-side]");
       await picture.getByRole("button", { name: "Map", exact: true }).press("Enter");
       await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
@@ -784,6 +815,54 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goto(url + "methods/#detection-recurrence");
       assert.equal(await page.locator("#detection-recurrence").getAttribute("open"), "", "A link opens its row");
       assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
+      const { page, close } = await open("", {}, mapReady);
+      const days = { nasa: ["2026-04-13"], microsoft: ["2026-04-14", "2026-04-12", "2026-04-08"], cloudy: "2026-04-14" };
+      const seen = await pictureServices(page, days);
+      const view = zoom => page.goto(url + `?view=78.65,23.525,${zoom}&background=satellite`);
+      const control = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
+      const day = text => control.locator("time").filter({ hasText: text }).waitFor();
+      const still = () => control.locator("[data-satellite-status]").waitFor({ state: "hidden" });
+      await view(10);
+      await day("13 Apr 2026");
+      await still();
+      assert.equal(seen.microsoft, 0, "Microsoft is asked only close in");
+      assert.doesNotMatch(await credit.innerText(), /Microsoft/);
+      await view(12);
+      await day("12 Apr 2026");
+      await control.getByText("Getting a sharper picture.").waitFor();
+      await still();
+      assert.ok(seen.busy > 1, "A refused tile is asked for again");
+      assert.ok(seen.most <= 6, `${seen.most} tiles at once`);
+      assert.match(await credit.innerText(), /NASA GIBS.*Copernicus Sentinel data 2026 \(10 m\), through Microsoft/s);
+      assert.equal(await page.locator("[data-trouble]").isVisible(), false);
+      await axe(page, "new map with a sharp picture");
+      if (captures) await page.screenshot({ path: join(captures, "map-sharp.png") });
+      days.forgotten = `2026-04-08-${seen.names}`;
+      const older = control.getByRole("button", { name: "Older picture" });
+      await older.press("Enter");
+      await day("8 Apr 2026");
+      await still();
+      assert.equal(await older.getAttribute("aria-disabled"), "true");
+      await control.getByRole("button", { name: "Newer picture" }).press("Enter");
+      await day("12 Apr 2026");
+      await page.getByRole("button", { name: "Zoom out" }).press("Enter");
+      await page.getByRole("button", { name: "Zoom out" }).press("Enter");
+      await day("13 Apr 2026");
+      assert.doesNotMatch(await credit.innerText(), /Microsoft/, "The picture from NASA is alone again");
+      days.down = true;
+      await view(12);
+      await day("13 Apr 2026");
+      await still();
+      assert.doesNotMatch(await credit.innerText(), /Microsoft/, "The picture from NASA stays when Microsoft is down");
+      const map = await page.locator("[data-canvas]").boundingBox();
+      await page.mouse.click(map.x + map.width / 2 - 10, map.y + map.height / 2);
+      await page.locator("[data-alert-view]").getByText("Demo message for another district.").waitFor();
+      await control.getByRole("radio", { name: "Map" }).press("Space");
+      await control.locator("[data-satellite-details]").waitFor({ state: "hidden" });
       await close();
     }
 

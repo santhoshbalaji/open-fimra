@@ -1,4 +1,5 @@
-import { dossierEnabled, satelliteEnabled } from "../../lib/fire-map/config";
+import { sharpPictureSource } from "../../lib/credits";
+import { dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
 import type { CellRow, FireGroup, HotspotFeature, OfficialAlert } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
@@ -647,13 +648,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     onTheme(() => made.setTheme());
     if (satelliteEnabled) {
       const control = part("satellite");
-      const { bindSatellite } = await import("../../lib/fire-map/satellite-map");
-      const picture = bindSatellite(made.map, control, "cells", shown => {
-        made.setSatellite(shown);
-        pictureShown = shown;
+      const [{ bindSatellite }, { addProtocol }] = await Promise.all([import("../../lib/fire-map/satellite-map"), import("maplibre-gl")]);
+      const picture = bindSatellite(made.map, control, { below: "cells", protocol: sharpEnabled ? addProtocol : undefined, changed: shown => {
+        made.setSatellite(Boolean(shown));
+        pictureShown = Boolean(shown);
         drawMarks();
-        part("credit").textContent = shown ? root.dataset.satelliteCredit! : root.dataset.credit!;
-      });
+        // The picture from NASA lies below the sharp one and shows until each part has come.
+        part("credit").textContent = (shown ? root.dataset.satelliteCredit! : root.dataset.credit!)
+          + (shown?.product === "S2" ? ` · ${sharpPictureSource(shown.date)}` : "");
+      } });
       picture.set(satelliteOn);
       control.addEventListener("change", event => {
         satelliteOn = (event.target as HTMLInputElement).value === "satellite";
