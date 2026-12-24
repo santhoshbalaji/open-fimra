@@ -77,27 +77,31 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
     return null;
   }
   const [west, south, east, north] = bounds;
-  frame.replaceChildren();
+  // An older record draws again when its outline arrives. Each drawing has its own holder, so a late one never covers the newest.
+  const holder = element("div", "", "holder");
+  frame.replaceChildren(holder);
   frame.href = fireMapHref((west + east) / 2, (south + north) / 2, Math.max(.1, (east - west) * 1.7));
   let chosen: PassRow | undefined;
   let draw = () => {};
 
   async function start() {
     const areas = await pageAreas(dossierPublication);
-    const picture = openPicture(frame, { files: await areas.version.indiaMap(), bounds: roomAround([[west, south], [east, north]]) });
+    const picture = openPicture(holder, { files: await areas.version.indiaMap(), bounds: roomAround([[west, south], [east, north]]) });
     draw = () => picture.show({ outline: (chosen?.outline ? [chosen.outline] : shapes).flatMap(polygons), steady: heat });
     draw();
     await picture.ready;
+    if (!holder.isConnected) return;
     const { label, width } = scaleBar(picture.frame());
     const bar = element("span", label, "scale");
     const line = element("i");
     line.style.inlineSize = `${width}px`;
     bar.append(line);
-    frame.append(bar);
+    holder.append(bar);
     const control = side.querySelector<HTMLElement>("[data-background]");
     if (control) bindBackground(control, picture, credit);
   }
   void start().catch(() => {
+    if (!holder.isConnected) return;
     // The drawing that ships with the site still shows where the fire is.
     const { fallback, draw: drawShape } = locator(bounds, .1);
     draw = () => {
@@ -105,7 +109,7 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
       drawShape(first, others, "Outline");
     };
     draw();
-    frame.replaceChildren(fallback);
+    holder.replaceChildren(fallback);
     credit.textContent = "Terrain and water: NOAA ETOPO, Natural Earth";
   });
   return { map: frame.href, show(pass?: PassRow) { chosen = pass; draw(); } };
