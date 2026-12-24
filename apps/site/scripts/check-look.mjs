@@ -618,6 +618,11 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
       assert.equal(await page.locator("[data-pictures]").isVisible(), false, "An old fire without pictures has no empty section");
       await page.locator("[data-drawn]").waitFor();
+      await page.goto(url + fire("tracked"));
+      await page.locator("[data-drawn]").waitFor();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-picture-side] canvas").count(), 1, "A second drawing never covers the newest");
       for (const id of [dossierIds.absent, "not-an-id"]) {
         await page.goto(url + "fires/?id=" + id);
         await page.getByText("No public fire page is available for this ID.").waitFor();
