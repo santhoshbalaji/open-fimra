@@ -8,7 +8,7 @@ const { square, states } = Astro.props;
     <div class="frame square is-clear" aria-hidden="true" data-picture-frame></div>
     <figcaption><span class="key"><span><i class="strong"></i>Usually busiest</span></span> <span>Boundaries: Survey of India</span></figcaption>
   </> : <>
-    <a class:list={["frame", { square }]} tabindex="-1" aria-hidden="true" data-picture-link><slot /></a>
+    <div class="stage"><a class:list={["frame", { square }]} tabindex="-1" aria-hidden="true" data-picture-link><slot /></a><slot name="over" /></div>
     <figcaption><span class="key" data-picture-key></span> <span data-picture-credit>Boundaries: Survey of India. Tree cover: ESA WorldCover 2021</span></figcaption>
   </>}
 </figure>

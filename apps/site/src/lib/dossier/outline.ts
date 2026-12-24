@@ -14,7 +14,7 @@ const mercator = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + latitude 
 const toRadians = Math.PI / 180;
 const earthRadiusKm = 6371;
 
-function polygons(shape: Outline) {
+export function polygons(shape: Outline) {
   return shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
 }
 

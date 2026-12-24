@@ -2,7 +2,7 @@ import { firmsAcknowledgement, terrainCredit, terrainLicence, terrainNotice, wc 
 import { dossierCopy as c } from "../lib/dossier/copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Outline, type Weather } from "../lib/dossier/data";
 import { imageryContent } from "../lib/dossier/imagery";
-import { extent, fireMapHref, locator, outlineArea } from "../lib/dossier/outline";
+import { extent, fireMapHref, locator, outlineArea, polygons } from "../lib/dossier/outline";
 import { missedPasses, passRows, type PassRow } from "../lib/dossier/passes";
 import { creditNote, firePlaces, history, isHeat, meteosat, percent, progression, range, settingEvidence,
   showGroundReports, units } from "../lib/dossier/render";
@@ -12,7 +12,7 @@ import { dossierPublication } from "../lib/fire-map/config";
 import { displayPlace, pageAreas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
-import { dayAndTime, timeLabel } from "../lib/timestamps";
+import { timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
 import { showForecast } from "./forecast";
 import { nearestHospitals } from "./hospitals";
@@ -44,8 +44,6 @@ function fillFacts(list: HTMLElement, rows: [string, string | HTMLElement][]) {
     return row;
   }));
 }
-
-const polygons = (shape: Outline) => shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
 
 /** Give the position of a fire, and ways to take it to another app or person. */
 function showPosition(part: HTMLElement, position: readonly [number, number], title: string, event: EventSummary) {
@@ -119,27 +117,6 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
     credit.textContent = "Terrain and water: NOAA ETOPO, Natural Earth";
   });
   return { map: frame.href, show(pass?: PassRow) { chosen = pass; draw(); } };
-}
-
-/** List the passes since the last sighting that did not see the fire, newest first. */
-function showNotSeen(part: HTMLElement, passes: [string, string][] = []) {
-  const days = new Map<string, HTMLElement[]>();
-  for (const [date, satellite] of [...passes].sort((a, b) => Date.parse(b[0]) - Date.parse(a[0]))) {
-    const [day, time] = dayAndTime(date);
-    const pass = element("span");
-    pass.append(Object.assign(element("time", time), { dateTime: date }), ` ${satellite}`);
-    days.set(day, [...days.get(day) ?? [], pass]);
-  }
-  part.hidden = !days.size;
-  if (part.hidden) return;
-  const list = element("dl", "", "facts not-seen");
-  fillFacts(list, [...days].map(([day, seen]) => {
-    const value = element("span");
-    value.append(...seen);
-    return [day, value];
-  }));
-  part.replaceChildren(fold("Passes that did not see it",
-    element("p", "These satellites passed after the fire was last seen, and sent no hotspot here. Times are in IST."), list));
 }
 
 function landFacts(event: EventSummary) {
@@ -295,7 +272,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     const picture = showPicture(part("picture-side"), passes, isHeat(event), outline);
     if (picture) board.querySelector<HTMLAnchorElement>("[data-map]")!.href = picture.map;
     showFacts(outline);
-    showTimeline(part("passes"), event, passes, picture?.show);
+    showTimeline(part("picture-side"), event, passes, picture?.show);
   }
   const combined = event.dossier?.overview;
   showOutline(combined);
@@ -313,7 +290,6 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   const line = part("missed");
   line.textContent = missed.length ? missed.join(". ") + ". " + (event.dossier?.coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
   line.hidden = !missed.length;
-  showNotSeen(part("not-seen"), event.dossier?.coverage?.not_seen_passes);
 
   fillFacts(part("land"), landFacts(event));
   void showForest(part("forest"), event.id).catch(() => { /* The part stays hidden. */ });

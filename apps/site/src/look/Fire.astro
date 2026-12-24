@@ -35,42 +35,34 @@ import Picture from "./Picture.astro";
           <a class="more" data-district hidden></a>
         </div>
         <div class="fire-picture" data-picture-side>
-          <Picture />
-          {satelliteEnabled && <div class="background" data-background hidden>
-            <div role="group" aria-label="Background">
-              <button type="button" value="map" aria-pressed="true">Map</button>
-              <button type="button" value="satellite" aria-pressed="false">Satellite</button>
-            </div>
-            <p role="status" data-background-status></p>
-          </div>}
-          <p class="note" data-picture-note>The outline shows satellite pixels, not the burned edge.</p>
-          <section class="timeline" data-passes hidden>
-            <h2>When satellites saw it</h2>
-            <p data-summary></p>
-            <div class="player" data-controls>
-              <button type="button" class="toggle" aria-label="Play every pass" data-play-passes><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg></button>
-              <b role="status" data-chosen></b>
-              <button type="button" class="step" aria-label="Earlier pass" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-              <button type="button" class="step" aria-label="Later pass" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-            </div>
-            {/* The buttons above and the list below hold the same facts. */}
-            <div class="lines" aria-hidden="true" data-chart></div>
-            <div class="under">
-              <p class="marks"><span><i class="seen"></i>Seen. Larger means more hotspots</span> <span data-unseen-key hidden><i class="unseen"></i>Passed later, no hotspot</span> <span data-slot-key hidden><i class="slot"></i>Seen in a 15-minute scan</span></p>
-              <button type="button" class="more" data-all-passes hidden>Show every pass</button>
-            </div>
-            <p class="note">For one pass, the faint outlines on the map are earlier passes. Cloud can hide a fire from a satellite. Times are in IST.</p>
-            <div class="folds">
-              <details>
-                <summary>See the passes as a list</summary>
-                <div>
-                  <ul class="places is-single" data-rows></ul>
-                  <p class="note" data-missed hidden></p>
+          <Picture>
+            <Fragment slot="over">
+              <p class="chosen" role="status" data-chosen hidden></p>
+              <button type="button" class="show-all" data-all-passes hidden>Show all</button>
+              {satelliteEnabled && <div class="background" data-background hidden>
+                <p role="status" data-background-status></p>
+                <div role="group" aria-label="Background">
+                  <button type="button" value="map" aria-pressed="true">Map</button>
+                  <button type="button" value="satellite" aria-pressed="false">Satellite</button>
                 </div>
-              </details>
+              </div>}
+            </Fragment>
+          </Picture>
+          <section class="timeline" data-passes hidden>
+            <div class="heading">
+              <h2 data-seen></h2>
+              <div data-steps>
+                <button type="button" aria-label="Earlier sighting" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+                <button type="button" aria-label="Later sighting" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+              </div>
             </div>
-            <div class="folds" data-not-seen hidden></div>
+            <p class="sub" data-seen-by></p>
+            <div class="days" role="group" aria-label="Day" data-days></div>
+            <div class="passes" role="group" aria-label="Passes on this day" data-day-passes></div>
+            <p class="marks-key"><span><i></i>One mark is one sighting</span> <span data-later-key hidden><i class="later"></i>Passed later, no hotspot. Cloud can hide a fire.</span></p>
+            <p class="note" data-missed hidden></p>
           </section>
+          <p class="note" data-picture-note>Outlines are satellite pixels, not the burned edge. Faint lines are earlier passes. Times are in IST.</p>
         </div>
       </div>
       {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <section data-pictures hidden>
@@ -139,47 +131,49 @@ import Picture from "./Picture.astro";
   .position .links { margin-block-start: 4px; }
   .position [data-copied] { margin-block-start: 0; }
   .position [data-copied]:empty { display: none; }
-  .timeline { margin-block-start: 28px; container-type: inline-size; }
-  .timeline .player { display: flex; align-items: center; gap: 4px; margin-block-start: 12px; }
-  .timeline .player b { flex: 1; min-block-size: 3.1rem; margin-inline-start: 10px; font-weight: 600; line-height: 1.35; }
-  .timeline small { display: block; color: var(--site-secondary); font-size: .875rem; font-weight: 400; }
-  .timeline .player button { display: grid; place-items: center; flex: none; inline-size: 48px; block-size: 48px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
-  .timeline .player .toggle { background: var(--look-button); color: var(--look-button-ink); }
-  .timeline .player button:disabled { opacity: .3; cursor: default; }
-  .timeline .player.is-single button { display: none; }
-  .timeline .player.is-single b { margin-inline-start: 0; }
-  .timeline svg { inline-size: 22px; block-size: 22px; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 16px; margin-block-start: 12px; overflow-x: clip; }
-  .lines .names p { display: grid; align-content: center; block-size: 3rem; font-size: .9375rem; font-weight: 500; line-height: 1.25; }
-  .lines .names small { font-size: .75rem; }
-  .lines .plot { position: relative; padding-block-end: 1.625rem; cursor: pointer; touch-action: pan-y; user-select: none; }
-  .lines .track { position: relative; block-size: 3rem; }
-  .lines .track::before { content: ""; position: absolute; inset: 50% 0 auto; border-block-start: 1px solid var(--look-bar); }
-  .lines :is(.tick, .cursor) { position: absolute; inset-block: 0 1.375rem; border-inline-start: 1px solid var(--site-divider); }
-  .lines .tick span { position: absolute; inset-block-start: 100%; transform: translate(var(--back), 3px); color: var(--site-secondary); font-size: .75rem; font-style: normal; white-space: nowrap; }
-  .lines .cursor { border-inline-start: 2px solid var(--site-ink); margin-inline-start: -1px; }
-  .timeline :is(.seen, .unseen) { border-radius: 50%; }
-  .timeline .seen { background: var(--look-fire); }
-  .timeline .unseen { border: 1.5px solid var(--look-lead); background: var(--site-canvas); }
-  .timeline .slot { background: var(--look-fire); }
-  .timeline .marks .slot { block-size: 6px; }
-  .track :is(.seen, .unseen, .slot) { position: absolute; inset-block-start: 50%; }
-  .track .seen { inline-size: var(--size); block-size: var(--size); transform: translate(-50%, -50%); box-shadow: 0 0 0 1.5px var(--site-canvas); }
-  .track .unseen { inline-size: 9px; block-size: 9px; transform: translate(-50%, -50%); }
-  .track .slot { min-inline-size: 2px; block-size: 6px; margin-block-start: -3px; }
-  .track .is-later { opacity: .3; }
-  .track .is-chosen { z-index: 1; box-shadow: 0 0 0 2px var(--site-canvas), 0 0 0 4px var(--site-ink); }
-  .timeline .under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; min-block-size: 48px; }
-  .timeline .under .marks { margin: 0; font-size: .8125rem; }
-  .timeline .marks .unseen { inline-size: 10px; block-size: 10px; }
-  .timeline .marks .seen { border-radius: 50%; }
-  .timeline .marks i { flex: none; }
-  .timeline > .note { margin-block-start: 0; }
-  @container (width < 20rem) { .lines .tick:nth-of-type(even) span { display: none; } }
-  @container (width < 12rem) { .lines .names small, .lines .tick:nth-of-type(n + 2) span { display: none; } }
-  .not-seen { margin-block-start: 8px; }
-  .not-seen dd > span { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-  .fire-picture { position: relative; }
+  .timeline { margin-block-start: 20px; }
+  .timeline .heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+  .timeline .heading > div { display: flex; flex: none; }
+  .timeline .heading > [hidden] { display: none; }
+  .timeline .heading button { inline-size: 44px; block-size: 44px; margin-block-start: -4px; padding: 10px; border: 0; border-radius: 8px; background: none; }
+  .timeline .heading button:disabled { opacity: .3; cursor: default; }
+  .timeline .heading svg { display: block; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .timeline .sub { margin-block-start: 6px; font-size: 1rem; }
+  .timeline small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; line-height: 1.35; }
+  .days { position: relative; display: flex; margin-block-start: 14px; overflow-x: auto; border-block-end: 1px solid var(--site-divider); }
+  .days button { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: end; gap: 6px; min-inline-size: 3.75rem; min-block-size: 76px; padding: 10px 0 8px; border: 0; border-block-end: 3px solid transparent; background: none; color: var(--site-secondary); font-size: .875rem; font-weight: 500; white-space: nowrap; }
+  .days.is-long button { min-inline-size: max(2rem, 32px); }
+  .days button:hover { color: var(--site-ink); }
+  .days button[aria-pressed=true] { border-color: var(--site-ink); background: var(--site-subtle); color: var(--site-ink); font-weight: 600; }
+  .days button:focus-visible, .passes button:focus-visible { outline-offset: -3px; }
+  .marks { display: grid; justify-items: center; gap: 4px; inline-size: 100%; }
+  .marks i, .marks-key i { inline-size: min(26px, 70%); block-size: 7px; border-radius: 2px; background: var(--look-fire); }
+  .marks .bare { border: 2px solid var(--look-fire); background: none; }
+  .timeline i.later { border: 1.5px dashed var(--look-lead); background: none; }
+  .marks .is-chosen { box-shadow: 0 0 0 2px var(--site-subtle), 0 0 0 4px var(--site-ink); }
+  .passes > * { display: grid; grid-template-columns: 52px 3.6rem minmax(0, 1fr) auto; align-items: center; gap: 14px; inline-size: 100%; max-inline-size: none; min-block-size: 64px; margin: 0; padding: 6px 10px 6px 6px; border: 0; border-block-end: 1px solid var(--site-divider); background: none; text-align: start; }
+  .passes button:hover { background: var(--site-subtle); }
+  .passes button[aria-pressed=true] { padding-inline-start: 12px; background: var(--site-subtle); box-shadow: inset 4px 0 var(--site-ink); }
+  .passes time { font-weight: 600; }
+  .passes .who { font-weight: 500; line-height: 1.35; }
+  .passes .count { font-weight: 600; line-height: 1.35; text-align: end; }
+  .passes .is-later { color: var(--site-secondary); }
+  .small-outline { display: grid; place-items: center; inline-size: 52px; block-size: 52px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--look-map-tree) 22%, var(--site-canvas)); text-align: center; }
+  .small-outline:empty { border: 1.5px dashed var(--look-lead); background: none; }
+  .small-outline small { font-size: .75rem; line-height: 1.2; }
+  .small-outline path { fill: var(--look-fire); fill-opacity: .35; fill-rule: evenodd; stroke: var(--look-fire); stroke-width: 1.6; stroke-linejoin: round; }
+  .marks-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-block-start: 12px; color: var(--site-secondary); font-size: .875rem; }
+  .marks-key span:not([hidden]) { display: flex; align-items: center; gap: 7px; }
+  .marks-key i { flex: none; inline-size: 20px; }
+  .is-heat { --look-fire: var(--look-steady); }
+  .fire-picture { container-type: inline-size; }
+  .fire-picture .map-picture { display: contents; }
+  .fire-picture .stage { position: relative; }
+  .fire-picture > .note { font-size: .875rem; }
+  .chosen, .show-all { position: absolute; z-index: 1; inset-block-start: 14px; font-weight: 600; }
+  .chosen { inset-inline-start: 14px; max-inline-size: calc(100% - 11rem); padding: 7px 12px; border-radius: 8px; background: var(--site-canvas); line-height: 1.3; }
+  .chosen small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; }
+  .show-all { inset-inline-end: 14px; min-block-size: 44px; padding-inline: 14px; border: 0; border-radius: 8px; background: var(--look-button); color: var(--look-button-ink); font-size: .9375rem; }
   .fire-picture .holder { position: absolute; inset: 0; }
   .fire-picture .scale { position: absolute; inset: auto 14px 12px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
   .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }
@@ -194,12 +188,31 @@ import Picture from "./Picture.astro";
   .compare input { position: absolute; inset: 0; z-index: 2; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
   .compare:focus-within { outline: 3px solid var(--site-accent); outline-offset: 2px; }
   [data-picture-status]:empty { display: none; }
-  .background { position: absolute; z-index: 1; inset: 14px auto auto 14px; max-inline-size: calc(100% - 28px); padding: 4px; border-radius: 10px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
+  .background { position: absolute; z-index: 1; inset: auto auto 14px 14px; max-inline-size: calc(100% - 10rem); padding: 4px; border-radius: 10px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
   .background > div { display: flex; }
   .background button { min-block-size: 44px; padding-inline: 16px; border: 0; border-radius: 7px; background: none; font-size: .9375rem; font-weight: 500; }
   .background button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
-  .background p { max-inline-size: 15rem; padding: 4px 10px 6px; color: var(--site-secondary); font-size: .8125rem; }
+  .background p { max-inline-size: 15rem; padding: 6px 10px 4px; color: var(--site-secondary); font-size: .8125rem; }
   .background p:empty { display: none; }
+  @media (width < 960px) {
+    .fire-picture .frame { aspect-ratio: 4 / 3; }
+  }
+  /* On a phone the map stays in view while the list below it changes the map. */
+  @media (width < 960px) and (height >= 700px) {
+    @container (width >= 20rem) {
+      .fire-picture .stage { position: sticky; inset-block-start: 0; z-index: 2; }
+      .timeline button { scroll-margin-block-start: 80cqi; }
+    }
+  }
+  /* Very large text has no room on top of the map. */
+  @container (width < 20rem) {
+    .chosen, .show-all, .background { position: static; max-inline-size: none; margin-block-start: 8px; }
+    .chosen { padding-inline: 0; }
+    .passes > * { grid-template-columns: 1fr auto; gap: 2px 14px; }
+    .passes .small-outline { display: none; }
+    .passes .who { grid-row: 2; }
+    .passes .count { grid-row: span 2; }
+  }
   .dossier-map-fallback { position: absolute; inset: 0; display: grid; align-items: center; }
   .dossier-locator { display: block; inline-size: 100%; block-size: auto; }
   .dossier-map-overview { position: absolute; inset: 12px 12px auto auto; inline-size: clamp(3.5rem, 14%, 6rem); border-radius: 8px; background: var(--site-canvas); }

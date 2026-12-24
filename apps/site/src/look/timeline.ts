@@ -1,157 +1,126 @@
-import type { Detail, EventSummary } from "../lib/dossier/data";
+import type { EventSummary } from "../lib/dossier/data";
+import { extent, polygons } from "../lib/dossier/outline";
 import type { PassRow } from "../lib/dossier/passes";
-import { units } from "../lib/dossier/render";
 import { formatCount } from "../lib/numbers";
-import { element } from "../lib/portal/dom";
-import { dayAndTime, timeLabel } from "../lib/timestamps";
-import { lanes, spanWords, ticks, timeRange } from "./passes-time";
+import { element, graphic } from "../lib/portal/dom";
+import { clockTime, dayName, laterPasses, passDays, providerOf, satelliteOf, seenBy, spanWords, type PassDay } from "./passes-time";
 
-const hotspots = (count: number) => `${formatCount(count)} ${count === 1 ? "hotspot" : "hotspots"}`;
-const timeOf = (date: string) => Object.assign(element("time", timeLabel(date)), { dateTime: date });
-const dayTime = (date: string) => dayAndTime(date).join(", ");
+const plural = (count: number, one: string, many = one + "s") => `${formatCount(count)} ${count === 1 ? one : many}`;
+const timeOf = (date: string) => Object.assign(element("time", clockTime(date)), { dateTime: date });
 
-/** Draw every pass on a line of time below the picture. Choosing one draws its outline. */
-export function showTimeline(root: HTMLElement, event: EventSummary, newestFirst: readonly PassRow[], show?: (pass?: PassRow) => void) {
-  const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
-  const passes = [...newestFirst].reverse();
-  root.hidden = !passes.length;
-  if (!passes.length) return;
-  const detail: Detail | undefined = event.dossier;
-  const missed = detail?.coverage?.not_seen_passes ?? [];
-  const slots = detail?.meteosat?.rows ?? [];
-  const chart = part("chart"), words = part("chosen"), all = part<HTMLButtonElement>("all-passes");
-  const back = part<HTMLButtonElement>("earlier"), next = part<HTMLButtonElement>("later"), toggle = part<HTMLButtonElement>("play-passes");
-  const icon = toggle.querySelector("path")!;
-
-  const range = timeRange([...passes.map(pass => pass.date), ...missed.map(([date]) => date), ...slots.map(slot => slot.observed_at)]);
-  const across = (date: string | number) => `${100 * (new Date(date).getTime() - range.start) / (range.end - range.start)}%`;
-  const rows = lanes([...passes.map(pass => pass.satellite), ...missed.map(([, satellite]) => satellite)], slots.length > 0);
-  const satellites = new Set(passes.map(pass => pass.satellite.split(" ")[0])).size;
-  part("summary").textContent = passes.length === 1 ? `Seen once, by ${passes[0].satellite.split(" ")[0]}.`
-    : `Seen ${formatCount(passes.length)} times in ${spanWords(Date.parse(passes.at(-1)!.date) - Date.parse(passes[0].date))}, by ${formatCount(satellites)} ${satellites === 1 ? "satellite" : "satellites"}.`;
-
-  const cursor = element("i", "", "cursor");
-  const track = (...marks: HTMLElement[]) => { const line = element("div", "", "track"); line.append(...marks); return line; };
-  const dots = passes.map(pass => {
-    const dot = element("i", "", "seen");
-    dot.style.insetInlineStart = across(pass.date);
-    dot.style.setProperty("--size", `${Math.min(26, 8 + 2.4 * Math.sqrt(pass.count ?? 1))}px`);
-    dot.title = [dayTime(pass.date), pass.satellite, pass.count == null ? "" : hotspots(pass.count)].filter(Boolean).join(" · ");
-    return dot;
-  });
-  const plot = element("div", "", "plot");
-  const marks = ticks(range).map(({ at, label }) => {
-    const tick = element("i", "", "tick");
-    tick.style.insetInlineStart = across(at);
-    const text = element("span", label);
-    // Near the end, move the label back so it stays inside the page.
-    const share = (at - range.start) / (range.end - range.start);
-    text.style.setProperty("--back", `${-50 - 50 * Math.max(0, share - .88) / .12}%`);
-    tick.append(text);
-    return tick;
-  });
-  plot.append(...marks, cursor, ...rows.map(({ name }) => track(
-    ...missed.filter(([, satellite]) => satellite === name).map(([date, satellite]) => {
-      const ring = element("i", "", "unseen");
-      ring.style.insetInlineStart = across(date);
-      ring.title = `${dayTime(date)} · ${satellite} · No hotspot here`;
-      return ring;
-    }),
-    ...(name.startsWith("Meteosat") ? slots.map(slot => {
-      const bar = element("i", "", "slot");
-      bar.style.insetInlineStart = across(slot.observed_at);
-      bar.style.inlineSize = `${100 * 900_000 / (range.end - range.start)}%`;
-      return bar;
-    }) : dots.filter((_, i) => passes[i].satellite.split(" ")[0] === name)))));
-  const names = element("div", "", "names");
-  names.append(...rows.map(({ name, provider }) => { const label = element("p", name); label.append(element("small", provider)); return label; }));
-  chart.replaceChildren(names, plot);
-  part("unseen-key").hidden = !missed.length;
-  part("slot-key").hidden = !slots.length;
-
-  let at = -1;
-  let timer: number | undefined;
-  function pause() {
-    clearInterval(timer);
-    timer = undefined;
-    toggle.setAttribute("aria-label", "Play every pass");
-    icon.setAttribute("d", "M8 5l11 7-11 7z");
-    words.setAttribute("aria-live", "polite");
-  }
-  function choose(index: number) {
-    at = index;
-    const pass = passes[at];
-    dots.forEach((dot, i) => {
-      dot.classList.toggle("is-chosen", i === at);
-      dot.classList.toggle("is-later", Boolean(pass) && i > at);
-    });
-    cursor.hidden = !pass;
-    all.hidden = !pass || passes.length === 1;
-    back.disabled = at <= 0;
-    next.disabled = at === passes.length - 1;
-    if (pass) {
-      cursor.style.insetInlineStart = across(pass.date);
-      const more = [pass.satellite, pass.count == null ? "" : hotspots(pass.count),
-        pass.max == null ? "" : `up to ${units(pass.max, "MW")}`, pass.outline ? "" : "no outline from this pass"].filter(Boolean).join(" · ");
-      words.replaceChildren(timeOf(pass.date), element("small", more));
-    } else {
-      words.replaceChildren("Every pass together", element("small", "Play, or choose a dot, to see one pass on the map."));
-    }
-    show?.(pass);
-  }
-  function step(by: number) { pause(); choose(at + by); }
-  toggle.onclick = () => {
-    if (timer) return pause();
-    words.setAttribute("aria-live", "off");
-    choose(at === passes.length - 1 ? 0 : at + 1);
-    toggle.setAttribute("aria-label", "Pause");
-    icon.setAttribute("d", "M9 6v12M15 6v12");
-    timer = window.setInterval(() => {
-      if (at === passes.length - 1) pause();
-      else choose(at + 1);
-    }, passes.length > 12 ? 700 : 1100);
+/** Draw one small outline for each pass, all at the same scale. */
+function thumbnails(passes: readonly PassRow[]) {
+  const bounds = extent(passes.flatMap(pass => pass.outline ?? []));
+  if (!bounds) return () => undefined;
+  const [west, south, east, north] = bounds;
+  const wide = Math.cos((south + north) / 2 * Math.PI / 180);
+  const size = Math.max((east - west) * wide, north - south) * 1.2;
+  const x = (lng: number) => ((lng - (west + east) / 2) * wide / size + .5) * 52;
+  const y = (lat: number) => (((south + north) / 2 - lat) / size + .5) * 52;
+  return ({ outline }: PassRow) => {
+    if (!outline) return;
+    const picture = graphic("svg", { viewBox: "0 0 52 52", "aria-hidden": "true" });
+    picture.append(graphic("path", { d: polygons(outline).flat()
+      .map(ring => `M${ring.map(([lng, lat]) => `${x(lng).toFixed(1)} ${y(lat).toFixed(1)}`).join("L")}Z`).join("") }));
+    return picture;
   };
-  back.onclick = () => step(-1);
-  next.onclick = () => step(1);
-  all.onclick = () => { pause(); choose(-1); toggle.focus({ preventScroll: true }); };
-  part("controls").classList.toggle("is-single", passes.length === 1);
+}
 
-  /** A finger is wider than a dot, so take the nearest one. */
-  function nearest({ clientX, clientY }: PointerEvent) {
-    let best = 0, least = Infinity;
-    dots.forEach((dot, i) => {
-      const box = dot.getBoundingClientRect();
-      const far = Math.hypot(clientX - box.x - box.width / 2, (clientY - box.y - box.height / 2) / 2);
-      if (far < least) [best, least] = [i, far];
-    });
-    return best;
-  }
-  if (passes.length > 1) {
-    plot.onpointerdown = event => {
-      if (event.button) return;
-      pause();
-      choose(nearest(event));
-      plot.setPointerCapture(event.pointerId);
-    };
-    plot.onpointermove = event => {
-      if (!plot.hasPointerCapture(event.pointerId)) return;
-      const index = nearest(event);
-      if (index !== at) choose(index);
-    };
-  }
-  pause();
-  choose(passes.length === 1 ? 0 : -1);
+/** One column for each day and one mark for each sighting. Choosing a sighting draws its outline on the map. */
+export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst: readonly PassRow[], show?: (pass?: PassRow) => void) {
+  const part = <T extends HTMLElement = HTMLElement>(name: string) => side.querySelector<T>(`[data-${name}]`)!;
+  const root = part("passes"), label = part("chosen"), toggle = part<HTMLButtonElement>("all-passes");
+  const strip = part("days"), list = part("day-passes");
+  const back = part<HTMLButtonElement>("earlier"), next = part<HTMLButtonElement>("later");
+  const passes = [...newestFirst].reverse();
+  const canDraw = Boolean(show) && passes.some(pass => pass.outline);
+  root.hidden = !passes.length;
+  label.hidden = !canDraw;
+  toggle.hidden = !canDraw || passes.length === 1;
+  if (!passes.length) return;
 
-  part("rows").replaceChildren(...newestFirst.map(pass => {
-    const name = element("span"), row = element("div"), item = element("li");
-    name.append(timeOf(pass.date), element("small", pass.satellite + (pass.max == null ? "" : ` · up to ${units(pass.max, "MW")}`)));
-    row.append(name);
-    if (pass.count != null) {
-      const count = element("b", formatCount(pass.count));
-      count.append(element("span", pass.count === 1 ? " hotspot" : " hotspots", "sr-only"));
-      row.append(count);
-    }
-    item.append(row);
-    return item;
-  }));
+  const later = laterPasses(passes, event.dossier?.coverage?.not_seen_passes);
+  const days = passDays(passes, later, event.dossier?.meteosat?.rows.map(row => row.observed_at));
+  const span = Date.parse(passes.at(-1)!.date) - Date.parse(passes[0].date);
+  part("seen").textContent = passes.length === 1 ? "Seen once" : `Seen ${formatCount(passes.length)} times in ${spanWords(span)}`;
+  part("seen-by").textContent = seenBy(passes);
+  part("steps").hidden = passes.length === 1;
+  part("later-key").hidden = !later.length;
+
+  let at = passes.length - 1;
+  // A first look with nothing drawn would say too little.
+  let all = !passes[at].outline;
+
+  const thumbnail = thumbnails(passes);
+  const marks = new Map<number, HTMLElement>();
+  const columns = days.map(day => {
+    const button = element("button"), stack = element("span", "", "marks");
+    button.type = "button";
+    stack.setAttribute("aria-hidden", "true");
+    stack.append(...day.later.map(() => element("i", "", "later")), ...[...day.seen].reverse().map(i => {
+      const mark = element("i", "", passes[i].outline || !canDraw ? "" : "bare");
+      marks.set(i, mark);
+      return mark;
+    }));
+    button.append(stack, element("span", day.short));
+    button.setAttribute("aria-label", [day.name, day.seen.length ? `seen ${plural(day.seen.length, "time")}` : "not seen",
+      day.later.length ? `${plural(day.later.length, "later pass", "later passes")} without a hotspot` : ""].filter(Boolean).join(", "));
+    button.onclick = () => day.seen.length ? choose(day.seen.includes(at) ? at : day.seen.at(-1)!) : open(day);
+    return button;
+  });
+  strip.replaceChildren(...columns);
+  strip.classList.toggle("is-long", days.length > 8);
+
+  function row(tag: "button" | "p", picture: Element | undefined, date: string, satellite: string, count: string, unit: string, more = "") {
+    const node = element(tag), small = element("span", "", "small-outline");
+    if (picture) small.append(picture);
+    const name = element("span", satellite, "who"), found = element("span", count, "count");
+    name.append(element("small", [providerOf(satellite), more].filter(Boolean).join(" · ")));
+    found.append(" ", element("small", unit));
+    node.append(small, timeOf(date), name, found);
+    return node;
+  }
+  function open(day: PassDay) {
+    columns.forEach((column, i) => column.setAttribute("aria-pressed", String(days[i] === day)));
+    list.replaceChildren(...day.seen.map(i => {
+      const pass = passes[i];
+      const node = row(canDraw ? "button" : "p", thumbnail(pass) ?? (canDraw ? element("small", "No outline") : undefined),
+        pass.date, satelliteOf(pass), pass.count == null ? "Not known" : formatCount(pass.count), pass.count === 1 ? "hotspot" : "hotspots");
+      if (node instanceof HTMLButtonElement) {
+        node.type = "button";
+        node.setAttribute("aria-pressed", String(i === at && !all));
+        node.onclick = () => { choose(i); list.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }); };
+      }
+      return node;
+    }), ...day.later.map(({ date, satellite }) => {
+      const node = row("p", undefined, date, satellite, "None", "hotspots");
+      node.classList.add("is-later");
+      return node;
+    }), ...(day.scans.length ? [row("p", undefined, day.scans[0], "Meteosat-9", formatCount(day.scans.length),
+      day.scans.length === 1 ? "scan with heat" : "scans with heat", "every 15 minutes")] : []));
+  }
+
+  function choose(index: number) { at = index; all = false; update(); }
+  function update() {
+    const pass = passes[at], day = days.findIndex(one => one.seen.includes(at));
+    open(days[day]);
+    for (const [i, mark] of marks) mark.classList.toggle("is-chosen", i === at && !all);
+    // Scroll the days only, never the page.
+    const column = columns[day];
+    strip.scrollLeft = column.offsetLeft - strip.offsetLeft - (strip.clientWidth - column.offsetWidth) / 2;
+    back.disabled = at === 0;
+    next.disabled = at === passes.length - 1;
+    toggle.textContent = all ? "Show one pass" : "Show all";
+    const [title, more] = all && passes.length > 1
+      ? [`All ${formatCount(passes.length)} passes`, dayName(passes[0].date) === dayName(passes.at(-1)!.date) ? dayName(passes[0].date)
+        : `${dayName(passes[0].date)} to ${dayName(passes.at(-1)!.date)}`]
+      : [`${dayName(pass.date)}, ${clockTime(pass.date)}`, `${satelliteOf(pass)} · ${!pass.outline ? "no outline from this pass"
+        : pass.count == null ? "hotspots not known" : plural(pass.count, "hotspot")}`];
+    label.replaceChildren(title, element("small", more));
+    show?.(all ? undefined : pass);
+  }
+  back.onclick = () => choose(at - 1);
+  next.onclick = () => choose(at + 1);
+  toggle.onclick = () => { all = !all; update(); };
+  update();
 }
