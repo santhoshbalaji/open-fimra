@@ -80,7 +80,7 @@ import Picture from "./Picture.astro";
               <button type="button" value="after" aria-pressed="false">After</button>
             </div>
           </div>
-          <div class="compare" data-compare>
+          <div class="two-dates" data-compare>
             <input type="range" min="0" max="100" value="50" aria-label="Compare the two pictures" data-slider />
           </div>
           <p class="note" role="status" data-picture-status></p>
@@ -179,14 +179,14 @@ import Picture from "./Picture.astro";
   .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }
   .picture-choices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; max-inline-size: 800px; }
   .picture-choices .choice { display: flex; flex-wrap: wrap; }
-  .compare { --at: 50%; position: relative; overflow: hidden; max-inline-size: 800px; aspect-ratio: 10 / 7; margin-block: 12px 8px; border-radius: 10px; background: var(--site-divider); }
-  .compare img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-  .compare .is-older { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
-  .compare span { position: absolute; inset: auto 10px 10px auto; z-index: 1; max-inline-size: calc(50% - 16px); padding: 3px 9px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .8125rem; font-weight: 500; }
-  .compare .is-older + span { inset-inline: 10px auto; }
-  .compare:not(.is-single)::after { content: ""; position: absolute; inset: 0 auto 0 var(--at); inline-size: 2px; margin-inline-start: -1px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
-  .compare input { position: absolute; inset: 0; z-index: 2; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
-  .compare:focus-within { outline: 3px solid var(--site-accent); outline-offset: 2px; }
+  .two-dates { --at: 50%; position: relative; overflow: hidden; max-inline-size: 800px; aspect-ratio: 10 / 7; margin-block: 12px 8px; border-radius: 10px; background: var(--site-divider); }
+  .two-dates img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+  .two-dates .is-older { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+  .two-dates span { position: absolute; inset: auto 10px 10px auto; z-index: 1; max-inline-size: calc(50% - 16px); padding: 3px 9px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .8125rem; font-weight: 500; }
+  .two-dates .is-older + span { inset-inline: 10px auto; }
+  .two-dates:not(.is-single)::after { content: ""; position: absolute; inset: 0 auto 0 var(--at); inline-size: 2px; margin-inline-start: -1px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
+  .two-dates input { position: absolute; inset: 0; z-index: 2; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+  .two-dates:focus-within { outline: 3px solid var(--site-accent); outline-offset: 2px; }
   [data-picture-status]:empty { display: none; }
   .background { position: absolute; z-index: 1; inset: auto auto 14px 14px; max-inline-size: calc(100% - 10rem); padding: 4px; border-radius: 10px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
   .background > div { display: flex; }

@@ -526,6 +526,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
       assert.equal(await count.innerText(), "2");
       assert.equal(await page.locator("[data-large]").innerText(), "1 is large, in Example, Demo State.");
+      const line = await page.locator("[data-large]").evaluate(part => ({ height: part.offsetHeight, background: getComputedStyle(part).backgroundColor }));
+      assert.ok(line.height < 60 && line.background === "rgba(0, 0, 0, 0)", "The large fire line is plain text");
       const feed = page.locator("[data-follow]");
       const address = await feed.locator("code").innerText();
       assert.match(address, /\/published\/events\/changes\/summary\.atom$/);
