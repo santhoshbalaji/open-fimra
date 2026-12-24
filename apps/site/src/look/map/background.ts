@@ -18,7 +18,13 @@ const ground = (picture: Picture): Ground => (ctx, frame) => {
 /** Let the reader put the newest clear satellite picture under the outline. */
 export function bindBackground(control: HTMLElement, map: ReturnType<typeof openPicture>, credit: HTMLElement) {
   const status = control.querySelector<HTMLElement>("[data-background-status]")!;
+  const work = control.querySelector<HTMLElement>("[data-background-work]")!;
   const mapCredit = credit.textContent;
+  /** Say what is on its way with a ring, or what came of it. */
+  const say = (text: string, working = false) => {
+    work.textContent = text;
+    work.toggleAttribute("data-working", working);
+  };
   let turn = 0;
   const show = choice(control, value => void change(value));
 
@@ -26,31 +32,35 @@ export function bindBackground(control: HTMLElement, map: ReturnType<typeof open
     const current = ++turn;
     const stopped = () => current !== turn;
     status.textContent = "";
+    say("");
     credit.textContent = mapCredit;
     if (value === "map") return map.ground();
-    status.textContent = "Looking for a clear picture.";
+    say("Looking for a clear picture.", true);
 
     let shown: Ground | undefined;
-    let failed = false;
+    let failed = false, sharpShown = false;
     async function open(sharp: boolean) {
       const frame = map.frame();
-      if (sharp && frame.zoom < 9) return;
       const view = viewOf(frame);
       const [lng, lat] = [(view.west + view.east) / 2, (view.south + view.north) / 2];
       const pictures = await (sharp ? listSharpPictures(sharpSearch(lng, lat)) : listPictures(pictureSearch(lng, lat)));
       const found = await findPicture(pictures, 0, 1, picture => qualityIn(picture, view, frame.zoom), stopped);
       if (stopped() || !found || sharp && !isFull(found.result)) return;
       const next = ground(found.picture);
+      if (sharp) say("Loading a sharper picture.", true);
       await map.ground(next);
       if (stopped()) return;
       shown = next;
+      sharpShown = sharp;
       const { date } = found.picture;
       status.textContent = `${pictureDays.format(new Date(date))}. Not live. It cannot prove what burned.`;
       credit.textContent = `Boundaries: Survey of India. Picture: ${sharp ? sharpPictureSource(date) : "NASA GIBS (HLS, 30 m)"}`;
     }
 
     // The wide picture comes first, because the sharp one can take a while or stay away.
-    for (const sharp of sharpEnabled ? [false, true] : [false]) {
+    const close = sharpEnabled && map.frame().zoom >= 9;
+    for (const sharp of close ? [false, true] : [false]) {
+      if (sharp && shown) say("Looking for a sharper picture.", true);
       try {
         await open(sharp);
       } catch {
@@ -59,9 +69,9 @@ export function bindBackground(control: HTMLElement, map: ReturnType<typeof open
       }
       if (stopped()) return;
     }
-    if (shown) return;
+    if (shown) return say(!close || sharpShown ? "" : failed ? "Sharper picture not available now." : "No clear sharper picture here.");
     show("map");
-    status.textContent = failed ? "Satellite picture not available now." : "No clear picture found for this area.";
+    say(failed ? "Satellite picture not available now." : "No clear picture found for this area.");
   }
   control.hidden = false;
 }
