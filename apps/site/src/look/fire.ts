@@ -243,11 +243,10 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   notice.hidden = !notice.textContent;
 
   const passes = passRows(event);
-  const count = Object.values(event.pass_count_by_sensor).reduce((sum, value) => sum + (value ?? 0), 0);
+  part("picture-side").classList.toggle("is-heat", isHeat(event));
   function showFacts(outline?: Outline | null) {
     const rows: [string, string | HTMLElement][] = [
       ["First seen", timeOf(event.first_seen)], ["Last seen", timeOf(event.last_seen)],
-      ["Seen on", `${formatCount(count)} satellite ${count === 1 ? "pass" : "passes"}`],
       ["Hotspots", formatCount(event.viirs_count)],
     ];
     if (outline) {
@@ -286,9 +285,11 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     more.href = district.href;
     more.hidden = false;
   }
-  const missed = missedPasses(event.dossier?.coverage);
+  const coverage = event.dossier?.coverage;
+  // The dashed marks already show the later passes without a hotspot.
+  const missed = missedPasses(coverage?.not_seen_passes && !coverage.sky_counts ? { ...coverage, delivered_no_detection: 0 } : coverage);
   const line = part("missed");
-  line.textContent = missed.length ? missed.join(". ") + ". " + (event.dossier?.coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
+  line.textContent = missed.length ? missed.join(". ") + ". " + (coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
   line.hidden = !missed.length;
 
   fillFacts(part("land"), landFacts(event));

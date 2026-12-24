@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
-import { lanes, spanWords, ticks, timeRange } from "../src/look/passes-time.ts";
+import { laterPasses, passDays, seenBy, spanWords } from "../src/look/passes-time.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
@@ -82,15 +82,27 @@ test("two pieces of one satellite pass are one row", () => {
   assert.equal(rows[0].outline, outline);
 });
 
-test("the timeline has one line for each satellite and round times in India", () => {
-  assert.deepEqual(lanes(["Aqua MODIS", "NOAA-21 VIIRS", "NOAA-21", "NOAA-20"]).map(({ name }) => name), ["NOAA-20", "NOAA-21", "Aqua"]);
-  assert.deepEqual(lanes(["Newsat X"], true), [{ name: "Newsat", provider: "" }, { name: "Meteosat-9", provider: "EUMETSAT" }]);
-  const once = timeRange(["2026-11-07T08:23:00Z"]);
-  assert.ok(once.end - once.start > 6 * 3_600_000, "One pass still has hours around it");
-  assert.deepEqual(ticks(timeRange(["2026-11-07T08:23:00Z", "2026-11-10T08:23:00Z"])).map(({ label }) => label), ["8 Nov", "9 Nov", "10 Nov"]);
-  for (const days of [.1, .5, 1, 2, 5, 12, 20, 90, 400]) {
-    const found = ticks({ start: Date.UTC(2026, 0, 1), end: Date.UTC(2026, 0, 1) + days * 86_400_000 }).length;
-    assert.ok(found >= 1 && found <= 5, `${days} days: ${found}`);
-  }
+test("a later pass is never one that saw the fire, and never counts twice", () => {
+  const seen = [{ satellite: "NOAA-20 VIIRS", date: "2026-11-07T08:23:00Z" }];
+  assert.deepEqual(laterPasses(seen, [["2026-11-07T20:41Z", "NOAA-21"], ["2026-11-07T08:24Z", "NOAA-20"], ["2026-11-07T08:24Z", "NOAA-21"],
+    ["2026-11-07T20:42Z", "NOAA-21"]]).map(({ date, satellite }) => [date.slice(11, 16), satellite]), [["08:24", "NOAA-21"], ["20:41", "NOAA-21"]]);
+  assert.deepEqual(laterPasses(seen), []);
+});
+
+test("the timeline has every day in India, and a long record leaves out its empty days", () => {
+  const pass = date => ({ satellite: "NOAA-20 VIIRS", date });
+  // 20:00 UTC is already the next day in India.
+  const days = passDays([pass("2026-11-07T20:00:00Z"), pass("2026-11-10T08:00:00Z")], [{ satellite: "NOAA-21", date: "2026-11-11T08:00Z" }]);
+  assert.deepEqual(days.map(({ name, seen, later }) => [name, seen, later.length]), [["8 Nov", [0], 0], ["9 Nov", [], 0], ["10 Nov", [1], 0], ["11 Nov", [], 1]]);
+  assert.deepEqual(passDays([pass("2026-01-01T08:00:00Z"), pass("2026-05-01T08:00:00Z")], []).map(({ name }) => name), ["1 Jan", "1 May"]);
+  assert.deepEqual(passDays([pass("2026-01-25T08:00:00Z"), pass("2026-02-03T08:00:00Z")], []).map(({ short }) => short),
+    ["25 Jan", "26", "27", "28", "29", "30", "31", "1 Feb", "2", "3"]);
+});
+
+test("the timeline names each satellite and who runs it", () => {
+  const passes = names => names.map(satellite => ({ satellite }));
+  assert.equal(seenBy(passes(["Aqua MODIS", "NOAA-21 VIIRS", "Suomi NPP VIIRS", "NOAA-21 VIIRS"])),
+    "By NOAA-21 (2) and Suomi NPP (1), run by NOAA and NASA; and Aqua (1), run by NASA.");
+  assert.equal(seenBy(passes(["Newsat X"])), "By Newsat X.");
   assert.deepEqual([.4, 1, 25, 37, 72].map(hours => spanWords(hours * 3_600_000)), ["less than an hour", "1 hour", "25 hours", "2 days", "3 days"]);
 });

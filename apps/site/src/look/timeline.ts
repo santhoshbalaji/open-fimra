@@ -54,7 +54,7 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
   const thumbnail = thumbnails(passes);
   const marks = new Map<number, HTMLElement>();
   const columns = days.map(day => {
-    const button = element("button"), stack = element("span", "", "marks");
+    const button = element("button"), stack = element("span", "", "pass-marks");
     button.type = "button";
     stack.setAttribute("aria-hidden", "true");
     stack.append(...day.later.map(() => element("i", "", "later")), ...[...day.seen].reverse().map(i => {
@@ -82,22 +82,27 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
   }
   function open(day: PassDay) {
     columns.forEach((column, i) => column.setAttribute("aria-pressed", String(days[i] === day)));
-    list.replaceChildren(...day.seen.map(i => {
+    const none = () => element("small", "No outline");
+    const sightings = day.seen.map(i => {
       const pass = passes[i];
-      const node = row(canDraw ? "button" : "p", thumbnail(pass) ?? (canDraw ? element("small", "No outline") : undefined),
-        pass.date, satelliteOf(pass), pass.count == null ? "Not known" : formatCount(pass.count), pass.count === 1 ? "hotspot" : "hotspots");
+      const node = row(canDraw ? "button" : "p", thumbnail(pass) ?? none(), pass.date, satelliteOf(pass),
+        pass.count == null ? "Not known" : formatCount(pass.count), pass.count === 1 ? "hotspot" : "hotspots");
       if (node instanceof HTMLButtonElement) {
         node.type = "button";
         node.setAttribute("aria-pressed", String(i === at && !all));
         node.onclick = () => { choose(i); list.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }); };
       }
-      return node;
-    }), ...day.later.map(({ date, satellite }) => {
+      return { date: pass.date, node };
+    });
+    const without = day.later.map(({ date, satellite }) => {
       const node = row("p", undefined, date, satellite, "None", "hotspots");
       node.classList.add("is-later");
-      return node;
-    }), ...(day.scans.length ? [row("p", undefined, day.scans[0], "Meteosat-9", formatCount(day.scans.length),
-      day.scans.length === 1 ? "scan with heat" : "scans with heat", "every 15 minutes")] : []));
+      return { date, node };
+    });
+    const scans = day.scans.slice(0, 1).map(date => ({ date, node: row("p", none(), date, "Meteosat-9",
+      formatCount(day.scans.length), day.scans.length === 1 ? "scan with heat" : "scans with heat", "every 15 minutes") }));
+    list.replaceChildren(...[...sightings, ...without, ...scans]
+      .sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).map(({ node }) => node));
   }
 
   function choose(index: number) { at = index; all = false; update(); }
