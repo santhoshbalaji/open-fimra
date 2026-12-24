@@ -918,6 +918,12 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(line.y >= key.y + key.height || line.x >= key.x + key.width, "The credit leaves the key free");
       await axe(page, "new map with a detailed picture");
       if (captures) await page.screenshot({ path: join(captures, "map-detailed.png") });
+      await page.setViewportSize({ width: 1100, height: 700 });
+      const [choices, tools] = await Promise.all([control.boundingBox(), page.locator(".corner").first().boundingBox()]);
+      assert.ok(choices.x + choices.width <= tools.x, "The choice of picture leaves the buttons free");
+      await page.getByRole("button", { name: "Show all of India" }).press("Enter");
+      await credit.filter({ hasText: "Tree cover: ESA WorldCover 2021" }).waitFor();
+      assert.doesNotMatch(await credit.innerText(), /Esri/, "The whole country shows the drawn map with its own lines");
       await page.goto(url + "?view=78.65,23.525,9.5&background=detailed");
       await control.getByText("Zoom in for more detail.").waitFor();
       await day("Date not known");

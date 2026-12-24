@@ -65,7 +65,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 .zoom button, .dates button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border: 0; background: none; }
 .zoom button + button { border-block-start: 1px solid var(--site-divider); }
 .zoom button:hover, .corner button:hover, .near-button:hover { background: var(--site-subtle); }
-.look { inset: 20px auto auto 20px; display: flex; flex-wrap: wrap; align-items: center; max-inline-size: 23rem; padding: 4px; }
+.look { inset: 20px auto auto 20px; display: flex; flex-wrap: wrap; align-items: center; max-inline-size: clamp(13rem, calc(100% - 23.5rem), 23rem); padding: 4px; }
 .look fieldset { display: flex; flex-wrap: wrap; }
 .look label { position: relative; display: block; cursor: pointer; }
 .look input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -77,6 +77,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 .look [data-satellite-details] p { flex-basis: 100%; padding: 2px 12px 8px; color: var(--site-secondary); font-size: .8125rem; }
 .dates { display: flex; align-items: center; }
 .dates time { min-inline-size: 6.5rem; text-align: center; font-size: .9375rem; font-weight: 600; }
+.dates button[hidden] + time { padding-inline: 12px; text-align: start; }
 .dates button[aria-disabled=true] { opacity: .35; cursor: default; }
 .legend { position: absolute; z-index: 1; inset: auto auto 40px 20px; display: flex; flex-wrap: wrap; gap: 4px 18px; max-inline-size: calc(100% - 120px); padding: 9px 14px; border-radius: 10px; background: var(--site-canvas); box-shadow: var(--look-shadow); font-size: .875rem; font-weight: 500; }
 .legend:empty { display: none; }

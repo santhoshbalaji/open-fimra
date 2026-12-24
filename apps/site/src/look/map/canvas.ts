@@ -4,6 +4,7 @@ import { cellToBoundary, isValidCell } from "h3-js";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
+import { satelliteZoom } from "../../lib/fire-map/satellite";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
 import { boundsOf, closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
@@ -19,7 +20,7 @@ function serveTiles(india: IndiaTiles) {
     const [kind, , z, x, y] = url.slice("fimra://".length).split("/");
     const [zoom, column, row] = [z, x, y].map(Number);
     const picture = view && (kind === "base" ? await india.drawBase(zoom, column, row, view)
-      : kind === "lines" ? await india.drawLines(zoom, column, row, view.districts)
+      : kind === "lines" ? await india.drawLines(zoom, column, row, view)
       : await india.drawFocus(zoom, column, row, kind, view.colours.india));
     return { data: picture ?? await createImageBitmap(new ImageData(1, 1)) };
   });
@@ -316,7 +317,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       if (map.getSource("lines")) map.removeSource("lines");
       if (shown) {
         map.addSource("lines", raster("lines", 12));
-        map.addLayer({ id: "lines", type: "raster", source: "lines", paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
+        map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
       }
       showFocus();
     },
