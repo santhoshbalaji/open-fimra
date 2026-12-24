@@ -69,7 +69,7 @@ evidence.
 
 A host can also count pixels that lie on recorded forest, which can have few
 trees. `tools/reference-data/recorded_forest.py` draws a private forest file on
-the tree-cover grid. Keep the result under the reference folder and set
+the tree-cover grid, without the places that are hot all year. Keep the result under the reference folder and set
 `FIMRA_RECORDED_FOREST` to its path in the container, for example
 `/reference/forest/recorded-forest-v1.tif`. The worker then writes each pixel
 with at least half its area on recorded forest to `detection_recorded_forest`.
@@ -78,7 +78,8 @@ Unknown tree cover stays unknown. The map, totals, seasons and fires all use
 this rule. The file and the marks stay on the host, and nothing published says
 which part of the rule a hotspot met.
 
-Mark the past, newest day first, then count the past fires again. The live
+Mark the past, newest day first, then count the past fires again and let the
+event worker catch up. The live
 workers redo the last three days themselves, and the publisher rebuilds each
 day that changed. Run both commands in steps and watch the publisher.
 
@@ -86,6 +87,8 @@ day that changed. Run both commands in steps and watch the publisher.
 enrich recorded-forest --from "$BACKFILL_FROM" --until "$BACKFILL_UNTIL"
 public_compose run --rm --no-deps public-fire-links \
   python fire_links.py recount --from "$BACKFILL_FROM" --to "$BACKFILL_UNTIL"
+public_compose run --rm --no-deps public-fire-events \
+  python fire_events.py backfill --from "$BACKFILL_FROM" --to "$BACKFILL_UNTIL"
 ```
 
 To go back to tree cover alone, unset the variable, delete the rows of
