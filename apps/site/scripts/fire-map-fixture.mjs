@@ -219,6 +219,7 @@ export async function buildPublication(dir, mode = "live") {
     ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
       fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
+      official_alert_areas: prefix + "official-alert-areas.json",
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
@@ -231,16 +232,19 @@ export async function buildPublication(dir, mode = "live") {
 
 /** Official alerts, the weather forecast and forest names, which come from other agencies. */
 async function writeOutside(maps, prefix) {
-  const official = (id, text, expires, districts = []) => ({
+  const official = (id, text, expires, districts = [], shapes = 0) => ({
     id, sender: "Demo Forest Agency", event: "Pre Fire Alert", headline: text, instruction: "Keep vigilant.", area: "Demo State",
-    sent: "2026-04-13T10:00:00Z", effective: "2026-04-13T10:00:00Z", expires, states: ["999"], districts,
+    sent: "2026-04-13T10:00:00Z", effective: "2026-04-13T10:00:00Z", expires, states: ["999"], districts, shapes,
     url: `https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=${id}`,
   });
   await writeFile(join(maps, "official-alerts.json"), JSON.stringify({ schema_version: 1, items: [
     official("100000001", "Demo message about a high likelihood of forest fire.", "2026-04-20T10:00:00Z"),
-    official("100000002", "Demo message for another district.", "2026-04-20T10:00:00Z", ["9998"]),
+    official("100000002", "Demo message for another district.", "2026-04-20T10:00:00Z", ["9998"], 2),
     official("100000003", "Demo message that has ended.", "2026-04-14T09:00:00Z"),
   ] }));
+  const square = (lon, lat) => [[[lon, lat], [lon + .05, lat], [lon + .05, lat + .05], [lon, lat + .05], [lon, lat]]];
+  await writeFile(join(maps, "official-alert-areas.json"), JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature",
+    properties: { id: "100000002" }, geometry: { type: "MultiPolygon", coordinates: [square(78.6, 23.5), square(78.65, 23.5)] } }] }));
   const shared = { schema_version: 1, cycle_at: "2026-04-13T00:00:00Z", days: ["2026-04-13", "2026-04-14", "2026-04-15"],
     fields: ["temperature_max_c", "rh_min_pct", "wind_max_km_h", "wind_from_deg", "gust_max_km_h", "rain_mm"] };
   await mkdir(join(maps, "forecast"), { recursive: true });

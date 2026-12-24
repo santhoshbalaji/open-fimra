@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, Point, Position } from "geojson";
+import type { Feature, FeatureCollection, MultiPolygon, Point, Position } from "geojson";
 import type { Confidence } from "../map-symbols";
 import { csvParse } from "d3-dsv";
 import { hospitalTiles, type Hospital } from "../../look/hospitals.ts";
@@ -31,6 +31,7 @@ export interface Snapshot {
   hotspot_events?: string;
   fire_groups?: string;
   official_alerts?: string;
+  official_alert_areas?: string;
   weather_forecast?: string;
   /** Only on hosts with permission from the Forest Survey of India. */
   forest_units?: string;
@@ -60,6 +61,8 @@ export interface OfficialAlert {
   url: string;
   states: string[];
   districts: string[];
+  /** How many shapes the agency sent. Older publications do not say. */
+  shapes?: number;
 }
 const forecastFields = ["temperature_max_c", "rh_min_pct", "wind_max_km_h", "wind_from_deg", "gust_max_km_h", "rain_mm"] as const;
 export interface Forecast {
@@ -375,6 +378,13 @@ export function openPublication(setting: string, page: string, request = fetch) 
           const file = await json<{ schema_version: number; items: OfficialAlert[] }>(asset(snapshot.official_alerts, "official-alerts.json"));
           if (file.schema_version !== 1 || !Array.isArray(file.items)) throw new Error("Unsupported official alerts");
           return file.items.filter(item => item.url.startsWith("https://sachet.ndma.gov.in/"));
+        }, 1),
+        /** The exact shapes of the official alerts, by alert. */
+        officialAreas: memoize(async (_: "areas") => {
+          if (!snapshot.official_alert_areas) return new Map<string, Position[][][]>();
+          const file = await json<FeatureCollection<MultiPolygon, { id: string }>>(asset(snapshot.official_alert_areas, "official-alert-areas.json"));
+          if (file.type !== "FeatureCollection") throw new Error("Unsupported official alert areas");
+          return new Map(file.features.map(({ properties, geometry }) => [properties.id, geometry.coordinates]));
         }, 1),
         /** Read the weather of the next days in the model cell that holds a position. */
         async forecastAt(lon: number, lat: number): Promise<Forecast | null> {

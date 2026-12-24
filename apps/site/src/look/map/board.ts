@@ -1,12 +1,12 @@
 import { dossierEnabled, satelliteEnabled } from "../../lib/fire-map/config";
-import type { CellRow, FireGroup, HotspotFeature } from "../../lib/fire-map/publication";
+import type { CellRow, FireGroup, HotspotFeature, OfficialAlert } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref } from "../../lib/pages";
 import { collect, displayPlace, openAreas, pageAreas, placeHref, preparePlaceLinks, type Areas, type Period, type Place, type Summary }
   from "../../lib/portal/areas";
 import { dailySeries } from "../../lib/portal/charts";
-import { element } from "../../lib/portal/dom";
+import { element, link } from "../../lib/portal/dom";
 import { placeByCode } from "../../lib/portal/find-place";
 import { timeLabel } from "../../lib/timestamps";
 import { ago, showCutoff } from "../cutoff";
@@ -17,7 +17,7 @@ import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
 import { saveButton, myPlaces, readMine } from "../my-places";
 import { openPublication } from "../../lib/fire-map/publication";
-import { officialLine } from "../official";
+import { agency, coverage, inForce, officialLine, quoteOf } from "../official";
 import { tvView } from "./tv";
 import { filterPanel, filterWords, matches, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
@@ -34,7 +34,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const panel = filterPanel(part("filters"), {
     areas: () => areas, change: setFilters, choose: next => void choosePlace(next),
   });
-  const placeView = part("place-view"), groupView = part("group-view");
+  const placeView = part("place-view"), groupView = part("group-view"), alertView = part("alert-view");
   const phone = matchMedia("(width < 960px)");
   let areas: Areas;
   let states: StateCounts;
@@ -47,6 +47,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let land: "tree" | "other" = "tree";
   let place: Place | undefined;
   let group: FireGroup | undefined;
+  let alerts: OfficialAlert[] = [];
+  let alert: OfficialAlert | undefined;
   let everything = false;
   recall();
   let filters: Filters = readFilters(new URLSearchParams(location.search));
@@ -63,7 +65,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   const age = (date: string) => ageAt(cutoff, date);
   const layer = (name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]`)!;
-  const layerNames = ["steady", "trees", "districts"];
+  const layerNames = ["steady", "trees", "districts", "alerts"];
   const steadyShown = () => layer("steady").checked;
   const isDistrict = (item: Place) => Boolean(item.state_lgd_code);
   const stateOf = (item: Place) => isDistrict(item) ? areas.index.states.find(state => state.lgd_code === item.state_lgd_code) : item;
@@ -91,8 +93,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     set("seen", filters.seen > 0 && String(filters.seen));
     set("hide", layerNames.filter(name => !layer(name).checked).join(","));
     set("hotspot", group?.id);
+    set("alert", alert?.id);
     const center = canvas?.map.getCenter();
-    set("view", !place && !group && center && canvas!.map.getZoom() > 6 &&
+    set("view", !place && !group && !alert && center && canvas!.map.getZoom() > 6 &&
       [center.lng.toFixed(4), center.lat.toFixed(4), canvas!.map.getZoom().toFixed(2)].join(","));
     set("tv", tv.on() && "1");
     set("tour", tv.on() && tour);
@@ -187,7 +190,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   async function showPlace() {
     const current = ++turn;
     placeView.hidden = false;
-    groupView.hidden = true;
+    groupView.hidden = alertView.hidden = true;
     const summary = await (place ? areas.summary(place) : areas.india());
     if (current !== turn) return;
     const name = place ? displayPlace(place.name) : "India";
@@ -221,9 +224,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     saveButton(part<HTMLButtonElement>("save"), place);
     showNear();
     void showMine(current);
-    void areas.version.officialAlerts("alerts").then(items => {
-      if (current === turn) officialLine(part("official-line"), items, areas.index.states, place);
-    }, () => { part("official-line").hidden = true; });
+    officialLine(part("official-line"), alerts, areas.index.states, place, item => void chooseAlert(item, true));
     const comparison = part("comparison");
     comparison.hidden = true;
     await showList(current, summary);
@@ -283,7 +284,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function showGroup() {
     ++turn;
     const item = group!;
-    placeView.hidden = true;
+    placeView.hidden = alertView.hidden = true;
     groupView.hidden = false;
     const where = item.district ? displayPlace(item.district) : item.state ? displayPlace(item.state) : "India";
     part("group-title").textContent = `${item.steady ? "Steady heat" : "Possible fire"} in ${where}`;
@@ -316,14 +317,65 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showCloser();
   }
 
+  async function showAlert() {
+    const current = ++turn, item = alert!;
+    placeView.hidden = groupView.hidden = true;
+    alertView.hidden = false;
+    const covered = areas.index.states.filter(state => item.states.includes(state.lgd_code));
+    part("alert-place").textContent = item.area;
+    part("alert-back").querySelector("span")!.textContent = place ? displayPlace(place.name) : "Back to the map";
+    part("alert-words").replaceChildren(quoteOf(item));
+    const showFacts = (covers: string) => part("alert-facts").replaceChildren(...[
+      ["Issued by", agency(item)], ["Issued on", timeLabel(item.sent)], ["In force until", timeLabel(item.expires)],
+      ...(covers ? [["On the map", covers]] : []),
+    ].map(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", label), element("dd", value));
+      return row;
+    }));
+    showFacts(coverage(item, []));
+    part<HTMLAnchorElement>("alert-source").href = item.url;
+    part("alert-pages").replaceChildren(...covered.map(state => {
+      const page = link(`Open the ${displayPlace(state.name)} page`, placeHref(state) + "#official");
+      page.className = "more";
+      return page;
+    }));
+    part("status").textContent = `Official pre-fire alert, ${item.area}`;
+    document.title = `Official pre-fire alert, ${item.area} | Open FIMRA`;
+    if (!item.shapes || !item.districts.length) return;
+    const districts = (await Promise.all(covered.map(state => areas.districts(state)))).flat();
+    if (current === turn) showFacts(coverage(item, districts));
+  }
+
+  /** Go to the shapes of an alert, or to its state when the agency sent none. */
+  async function fitAlert(item: OfficialAlert) {
+    const shapes = (await areas.version.officialAreas("areas").catch(() => undefined))?.get(item.id);
+    if (alert !== item || !canvas) return;
+    ownMove = true;
+    canvas.fit(shapes ? roomAround(shapes.flat(2), .2)
+      : areas.index.states.find(state => item.states.includes(state.lgd_code))?.map_bounds ?? india);
+  }
+
+  function chooseAlert(item: OfficialAlert, fromList = false) {
+    group = undefined;
+    layer("alerts").checked = true;
+    render(true, item);
+    part("panel").scrollTop = 0;
+    if (fromList) alertView.querySelector("h1")!.focus({ preventScroll: !phone.matches });
+    return fitAlert(item);
+  }
+
   const groupBounds = (item: FireGroup) => roomAround(item.outline?.flat(2) ?? [[item.lon, item.lat]]);
   const showCloser = () => { part("closer").hidden = !canvas || canvas.map.getZoom() >= closeZoom; };
 
-  function render(push = false) {
+  /** Every change of the view closes an open alert, unless it says which one stays. */
+  function render(push = false, open?: OfficialAlert) {
+    alert = open;
     drawMarks();
     canvas?.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
     canvas?.choose(group?.id ?? "");
     if (group) showGroup();
+    else if (alert) void showAlert().catch(() => { part("trouble").hidden = false; });
     else {
       showPlace().then(() => { failed(false); }, () => failed(true));
     }
@@ -354,7 +406,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   phone.addEventListener("change", placeWeek);
 
   function drawMarks() {
-    week.offer(canvas && time.key === "7d" && land === "tree" && !group ? `${place?.lgd_code ?? "india"} ${choices()}` : "");
+    week.offer(canvas && time.key === "7d" && land === "tree" && !group && !alert ? `${place?.lgd_code ?? "india"} ${choices()}` : "");
     const key = part("legend");
     if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
@@ -362,6 +414,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     else if (land === "other") key.replaceChildren(keyItem("few", "Few"), keyItem("many", "Many hotspots on other land"));
     else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
+    const official = alertsShown();
+    if (official.some(item => item.shapes)) {
+      const sign = keyItem("alert", "Official pre-fire alert");
+      sign.dataset.official = "";
+      key.append(sign);
+    }
     if (layer("trees").checked && !pictureShown) key.append(keyItem("trees", "Tree cover"));
     if (here) key.append(keyItem("here", "You"));
     if (!canvas) return;
@@ -371,6 +429,24 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     canvas.setMarks(marks, day);
     void drawPoints();
     void drawCells();
+    void drawAlerts(official);
+  }
+
+  /** The alerts are about the coming days, so they are not part of the week that plays. */
+  const alertsShown = () => layer("alerts").checked && !playing ? alerts.filter(inForce) : [];
+  let alertsDrawn = "";
+  async function drawAlerts(items: readonly OfficialAlert[]) {
+    const wanted = items.map(item => item.id).join();
+    if (wanted === alertsDrawn) return;
+    alertsDrawn = wanted;
+    try {
+      const shapes = items.length ? await areas.version.officialAreas("areas") : undefined;
+      // The canvas knows an alert by its place in the full list, which does not change with the layers.
+      if (wanted === alertsDrawn) canvas?.setAlerts(alerts.map(item => items.includes(item) && shapes?.get(item.id) || []));
+    } catch {
+      alertsDrawn = "";
+      part("trouble").hidden = false;
+    }
   }
 
   /** Everything that decides which marks show. */
@@ -465,7 +541,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!what) return;
     const [kind, code] = what.split(" ");
     let title = "", note = "";
-    if (kind === "group") {
+    if (kind === "alert") {
+      title = "Official pre-fire alert";
+      note = `${agency(alerts[Number(code)])}, until ${timeLabel(alerts[Number(code)].expires)}`;
+    } else if (kind === "group") {
       const item = groupOf.get(code);
       if (!item) return;
       title = item.steady ? "Steady heat" : `${formatCount(hotspots(item))} hotspot${hotspots(item) === 1 ? "" : "s"}`;
@@ -490,7 +569,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function failed(show: boolean) {
     part("failed").hidden = !show;
-    if (show) part("start").hidden = placeView.hidden = groupView.hidden = true;
+    if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = true;
   }
 
   /** Read the address. Older links used the same words for the time, the place and the view. */
@@ -515,6 +594,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (group && time.key === "24h" && !group.day) { time = times[1]; showTime(time.key); }
     place = code && /^[1-9]\d{0,9}$/.test(code) ? await placeByCode(areas, code) : undefined;
     tv.set(query.get("tv") === "1");
+    return group ? undefined : alerts.find(item => item.id === query.get("alert") && inForce(item));
   }
 
   function startingView() {
@@ -534,6 +614,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       bounds: group ? groupBounds(group) : place?.map_bounds ?? (box ? [...box[0], ...box[1]] as Bounds : india),
       view,
       mark: id => { const found = groupOf.get(id); if (found) chooseGroup(found); },
+      alert: order => void chooseAlert(alerts[order]),
       place: (state, district) => void chooseAt(state, district).catch(() => failed(true)),
       moved: byHand => {
         if (byHand) ownMove = false;
@@ -588,7 +669,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!counts || counts.schema_version !== 1) throw new Error("Invalid state directory");
     return counts;
   }
-  function use(next: Areas, counts: StateCounts, found: FireGroup[]) {
+  function use(next: Areas, counts: StateCounts, found: FireGroup[], official: OfficialAlert[]) {
+    alerts = official;
+    alertsDrawn = "";
     areas = next;
     states = counts;
     groups = found;
@@ -607,13 +690,13 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const latest = await publisher.latest(true);
     if (latest.version !== areas.version.snapshot.version) {
       const next = await openAreas(publisher.version(latest));
-      const [counts, found] = await Promise.all([readCounts(next), next.version.fireGroups("groups")]);
-      const chosen = group;
-      use(next, counts, found);
+      const [counts, found, official] = await Promise.all([readCounts(next), next.version.fireGroups("groups"), next.version.officialAlerts("alerts")]);
+      const chosen = group, open = alert?.id;
+      use(next, counts, found, official);
       panel.show(filters);
       group = chosen && (groupOf.get(chosen.id) ?? found.find(item => item.members.some(id => chosen.members.includes(id))));
       part("trouble").hidden = true;
-      render();
+      render(false, alerts.find(item => item.id === open));
     } else if (group) showGroup();
     loadedAt = Date.now();
     showAge();
@@ -624,19 +707,21 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("loading").hidden = false;
     try {
       const next = await pageAreas(endpoint);
-      const [counts, found] = await Promise.all([readCounts(next),
-        next.version.fireGroups("groups").catch(() => { part("trouble").hidden = false; return []; }), preparePlaceLinks()]);
-      use(next, counts, found);
+      const missing = () => { part("trouble").hidden = false; return []; };
+      const [counts, found, official] = await Promise.all([readCounts(next),
+        next.version.fireGroups("groups").catch(missing), next.version.officialAlerts("alerts").catch(missing), preparePlaceLinks()]);
+      use(next, counts, found, official);
       showAge();
-      await readAddress();
+      const open = await readAddress();
       // The address changes on the first render, so read where to start before it.
       const view = startingView(), box = boundsFromHash(location.hash);
       part("start").hidden = true;
-      render();
+      render(false, open);
       if (!canvas) {
         await startCanvas(view, box).catch(() => {
           part("no-map").hidden = false;
         });
+        if (open && alert === open) void fitAlert(open);
       }
     } catch {
       failed(true);
@@ -667,6 +752,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     group = undefined;
     render(true);
     if (canvas && canvas.map.getZoom() >= closeZoom) fitPlace();
+    part("name").focus({ preventScroll: true });
+  });
+  part("alert-back").addEventListener("click", () => {
+    render(true);
+    fitPlace();
     part("name").focus({ preventScroll: true });
   });
   part("closer").addEventListener("click", () => {
@@ -776,23 +866,24 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (input.name === "land") setLand(input.value as "tree" | "other");
     else {
       canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
-      if (group) drawMarks(); else render();
+      if (group || alert && layer("alerts").checked) drawMarks(); else render();
       address(false);
       remember();
     }
   });
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
     if (button.dataset.zoom === "india") {
-      if (place || group) void choosePlace(undefined);
+      if (place || group || alert) void choosePlace(undefined);
       else fitPlace();
     } else canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1);
   });
   const follow = async () => {
     if (!areas) return;
-    await readAddress();
+    const open = await readAddress();
     canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
-    render();
+    render(false, open);
     if (group) canvas?.fit(groupBounds(group));
+    else if (open) await fitAlert(open);
     else fitPlace();
   };
   addEventListener("popstate", () => void follow().catch(() => failed(true)));
