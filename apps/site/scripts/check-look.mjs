@@ -618,6 +618,12 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
       assert.equal(await page.locator("[data-pictures]").isVisible(), false, "An old fire without pictures has no empty section");
       await page.locator("[data-drawn]").waitFor();
+      // Older records keep the combined outline in a file of its own, so the page draws twice.
+      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
+        const response = await route.fetch(), record = await response.json();
+        delete record.dossier.overview;
+        await route.fulfill({ response, json: record });
+      });
       await page.goto(url + fire("tracked"));
       await page.locator("[data-drawn]").waitFor();
       await page.waitForLoadState("networkidle");
