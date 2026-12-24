@@ -149,8 +149,10 @@ cycle adds the state directory, download inventory and dossier lookup hints.
    confirm `Content-Length` on a full response and `206` on a range read.
    Use the same default key on cold and warm measurements. [Cache Rule settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/), [default cache keys](https://developers.cloudflare.com/cache/how-to/cache-keys/), [range behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
 3. Add one rate-limiting rule for `http.host eq "data.fimra.cloud"` and
-   paths starting with `/published/`. Count by source IP. Start with
-   **120 requests per 10 seconds**, and **Block** for 10 seconds. Confirm
+   paths starting with `/published/`. Count by source IP. Use
+   **1,000 requests per 10 seconds**, and **Block** for 10 seconds. One
+   visitor who moves quickly around the map makes up to about 140 requests
+   in 10 seconds, and people on one network can share an address. Confirm
    ordinary map sessions stay below the limit and verify a `429` during a
    controlled staging check. [Cloudflare rate-limiting rules](https://developers.cloudflare.com/waf/rate-limiting-rules/)
 4. Keep optional analytics, injected scripts and cookie-setting challenges
