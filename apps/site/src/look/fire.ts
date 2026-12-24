@@ -2,7 +2,7 @@ import { firmsAcknowledgement, terrainCredit, terrainLicence, terrainNotice, wc 
 import { dossierCopy as c } from "../lib/dossier/copy";
 import { findEvent, readLegacyOutline, readWeather, validId, type EventSummary, type Outline, type Weather } from "../lib/dossier/data";
 import { imageryContent } from "../lib/dossier/imagery";
-import { extent, fireMapHref, locator, outlineArea } from "../lib/dossier/outline";
+import { extent, fireMapHref, locator, outlineArea, polygons } from "../lib/dossier/outline";
 import { missedPasses, passRows, type PassRow } from "../lib/dossier/passes";
 import { creditNote, firePlaces, history, isHeat, meteosat, percent, progression, range, settingEvidence,
   showGroundReports, units } from "../lib/dossier/render";
@@ -12,7 +12,7 @@ import { dossierPublication } from "../lib/fire-map/config";
 import { displayPlace, pageAreas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
-import { dayAndTime, timeLabel } from "../lib/timestamps";
+import { timeLabel } from "../lib/timestamps";
 import { ago } from "./cutoff";
 import { showForecast } from "./forecast";
 import { nearestHospitals } from "./hospitals";
@@ -24,6 +24,7 @@ import { openPicture, scaleBar } from "./map/picture";
 import { roomAround } from "./map/view";
 import { fold, foldSection } from "./fold";
 import { directions } from "./numbers";
+import { showTimeline } from "./timeline";
 
 const timeOf = (date: string) => Object.assign(element("time", timeLabel(date)), { dateTime: date });
 
@@ -44,8 +45,6 @@ function fillFacts(list: HTMLElement, rows: [string, string | HTMLElement][]) {
   }));
 }
 
-const polygons = (shape: Outline) => shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
-
 /** Give the position of a fire, and ways to take it to another app or person. */
 function showPosition(part: HTMLElement, position: readonly [number, number], title: string, event: EventSummary) {
   const status = part.querySelector<HTMLElement>("[data-copied]")!;
@@ -63,7 +62,7 @@ function showPosition(part: HTMLElement, position: readonly [number, number], ti
   part.hidden = false;
 }
 
-/** Draw every outline at first, and one pass when it is chosen. */
+/** Draw every outline at first. For one pass, draw its outline over the quieter outlines of the passes before it. */
 function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combined?: Outline | null) {
   const single = passes.flatMap(pass => pass.outline ?? []);
   const shapes = combined ? [combined] : single;
@@ -82,12 +81,17 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
   frame.replaceChildren(holder);
   frame.href = fireMapHref((west + east) / 2, (south + north) / 2, Math.max(.1, (east - west) * 1.7));
   let chosen: PassRow | undefined;
+  const drawing = () => {
+    if (!chosen) return { outline: shapes.flatMap(polygons) };
+    const before = passes.filter(pass => Date.parse(pass.date) < Date.parse(chosen!.date)).flatMap(pass => pass.outline ?? []);
+    return { outline: chosen.outline && polygons(chosen.outline), earlier: before.flatMap(polygons) };
+  };
   let draw = () => {};
 
   async function start() {
     const areas = await pageAreas(dossierPublication);
     const picture = openPicture(holder, { files: await areas.version.indiaMap(), bounds: roomAround([[west, south], [east, north]]) });
-    draw = () => picture.show({ outline: (chosen?.outline ? [chosen.outline] : shapes).flatMap(polygons), steady: heat });
+    draw = () => picture.show({ ...drawing(), steady: heat });
     draw();
     await picture.ready;
     if (!holder.isConnected) return;
@@ -113,68 +117,6 @@ function showPicture(side: HTMLElement, passes: PassRow[], heat: boolean, combin
     credit.textContent = "Terrain and water: NOAA ETOPO, Natural Earth";
   });
   return { map: frame.href, show(pass?: PassRow) { chosen = pass; draw(); } };
-}
-
-function showPasses(section: HTMLElement, passes: PassRow[], show?: (pass?: PassRow) => void) {
-  const list = section.querySelector("ul")!;
-  const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
-  const rows = passes.map(pass => {
-    const name = element("span");
-    const strongest = pass.max == null ? "" : ` · up to ${units(pass.max, "MW")}`;
-    name.append(timeOf(pass.date), element("small", pass.satellite + strongest));
-    const canShow = Boolean(show && pass.outline);
-    const row = element(canShow ? "button" : "div");
-    row.append(name);
-    if (pass.count != null) {
-      const count = element("b", formatCount(pass.count));
-      count.append(element("span", pass.count === 1 ? " hotspot" : " hotspots", "sr-only"));
-      row.append(count);
-    }
-    if (canShow) {
-      (row as HTMLButtonElement).type = "button";
-      row.setAttribute("aria-pressed", "false");
-      row.addEventListener("click", () => {
-        const chosen = row.getAttribute("aria-pressed") !== "true";
-        for (const button of list.querySelectorAll("button")) button.setAttribute("aria-pressed", "false");
-        row.setAttribute("aria-pressed", String(chosen));
-        show!(chosen ? pass : undefined);
-      });
-    }
-    const item = element("li");
-    item.append(row);
-    return item;
-  });
-  const first = 8;
-  list.replaceChildren(...rows.slice(0, first));
-  more.textContent = `See all ${formatCount(rows.length)} passes`;
-  more.hidden = rows.length <= first;
-  more.onclick = () => {
-    list.append(...rows.slice(first));
-    more.hidden = true;
-    rows[first].querySelector("button")?.focus();
-  };
-  section.hidden = !rows.length;
-}
-
-/** List the passes since the last sighting that did not see the fire, newest first. */
-function showNotSeen(part: HTMLElement, passes: [string, string][] = []) {
-  const days = new Map<string, HTMLElement[]>();
-  for (const [date, satellite] of [...passes].sort((a, b) => Date.parse(b[0]) - Date.parse(a[0]))) {
-    const [day, time] = dayAndTime(date);
-    const pass = element("span");
-    pass.append(Object.assign(element("time", time), { dateTime: date }), ` ${satellite}`);
-    days.set(day, [...days.get(day) ?? [], pass]);
-  }
-  part.hidden = !days.size;
-  if (part.hidden) return;
-  const list = element("dl", "", "facts not-seen");
-  fillFacts(list, [...days].map(([day, seen]) => {
-    const value = element("span");
-    value.append(...seen);
-    return [day, value];
-  }));
-  part.replaceChildren(fold("Passes that did not see it",
-    element("p", "These satellites passed after the fire was last seen, and sent no hotspot here. Times are in IST."), list));
 }
 
 function landFacts(event: EventSummary) {
@@ -301,11 +243,10 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   notice.hidden = !notice.textContent;
 
   const passes = passRows(event);
-  const count = Object.values(event.pass_count_by_sensor).reduce((sum, value) => sum + (value ?? 0), 0);
+  part("picture-side").classList.toggle("is-heat", isHeat(event));
   function showFacts(outline?: Outline | null) {
     const rows: [string, string | HTMLElement][] = [
       ["First seen", timeOf(event.first_seen)], ["Last seen", timeOf(event.last_seen)],
-      ["Seen on", `${formatCount(count)} satellite ${count === 1 ? "pass" : "passes"}`],
       ["Hotspots", formatCount(event.viirs_count)],
     ];
     if (outline) {
@@ -330,7 +271,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     const picture = showPicture(part("picture-side"), passes, isHeat(event), outline);
     if (picture) board.querySelector<HTMLAnchorElement>("[data-map]")!.href = picture.map;
     showFacts(outline);
-    showPasses(part("passes"), passes, picture?.show);
+    showTimeline(part("picture-side"), event, passes, picture?.show);
   }
   const combined = event.dossier?.overview;
   showOutline(combined);
@@ -344,11 +285,12 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     more.href = district.href;
     more.hidden = false;
   }
-  const missed = missedPasses(event.dossier?.coverage);
+  const coverage = event.dossier?.coverage;
+  // The dashed marks already show the later passes without a hotspot.
+  const missed = missedPasses(coverage?.not_seen_passes && !coverage.sky_counts ? { ...coverage, delivered_no_detection: 0 } : coverage);
   const line = part("missed");
-  line.textContent = missed.length ? missed.join(". ") + ". " + (event.dossier?.coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
+  line.textContent = missed.length ? missed.join(". ") + ". " + (coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
   line.hidden = !missed.length;
-  showNotSeen(part("not-seen"), event.dossier?.coverage?.not_seen_passes);
 
   fillFacts(part("land"), landFacts(event));
   void showForest(part("forest"), event.id).catch(() => { /* The part stays hidden. */ });
