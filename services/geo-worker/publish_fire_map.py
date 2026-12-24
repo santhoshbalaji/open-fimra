@@ -464,11 +464,12 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
             state_data["outlook_inputs"] = digest([outlook_status, outlook_record, admin_version, places])
-        alerts, outside = None, {}
+        alerts, alert_areas, outside = None, None, {}
         if outside_cache is not None:
-            alerts = official_alerts.current_alerts(outside_cache, cutoff, places)
+            alerts, alert_areas = official_alerts.current_alerts(
+                outside_cache, cutoff, places, partial(official_alerts.touched_districts, db, admin_version))
             forecast = weather_forecast.current_forecast(outside_cache, cutoff)
-            state_data["outside"] = digest([alerts, forecast and forecast["cycle_at"]])
+            state_data["outside"] = digest([alerts, alert_areas, forecast and forecast["cycle_at"]])
             if alerts:
                 outside["official_alerts"] = official_alerts.SACHET_SOURCE
             if forecast:
@@ -562,6 +563,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                                   db, admin_version, places, mask, outlook_status, outlook_record)
                 if alerts:
                     output.put(official_alerts.ALERTS, 100_000, alerts)
+                    output.put(official_alerts.AREAS, None, alert_areas)
                 if "weather_forecast" in outside:
                     weather_forecast.write_forecast(output, forecast)
                 if forest is not None:
@@ -616,6 +618,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["outlook"] = files[OUTLOOK_INDEX]["path"]
         if official_alerts.ALERTS in files:
             pointer["official_alerts"] = files[official_alerts.ALERTS]["path"]
+            pointer["official_alert_areas"] = files[official_alerts.AREAS]["path"]
         if weather_forecast.INDEX in files:
             pointer["weather_forecast"] = files[weather_forecast.INDEX]["path"]
         if publication_forest.INDEX in files:

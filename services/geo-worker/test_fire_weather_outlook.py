@@ -18,6 +18,7 @@ from admin_assignment import assign_admin_day
 from fire_weather_outlook import (
     CACHE_FILE, CPC_ID, GWIS_ID, MAX_AGE, Grid, Run, cpc_catalogue, fetch_latest, read_cpc, read_gwis_tiff, source_for,
 )
+from official_alerts import touched_districts
 from publication_outlook import CPC_RIGHTS, INDEX, classify, outlook_at, summarize
 from publish_fire_map import publish, read_json
 from test_publish_fire_map import database, database_role, synthetic_admin_version, threshold
@@ -189,6 +190,11 @@ class OutlookPublisherTest(unittest.TestCase):
                 db.execute(grants.replace("fimra_public_publisher", role))
                 with database_role(db, role):
                     self.check_publication(db, root, cache, mask, admin_version)
+                    square = lambda lon, lat: [[lon, lat], [lon + 1, lat], [lon + 1, lat + 1], [lon, lat + 1], [lon, lat]]  # noqa: E731
+                    self.assertEqual(
+                        touched_districts(db, admin_version, {"in": [square(75, 15), square(84, 15)], "out": [square(84, 15)]}),
+                        {"in": {"9101"}, "out": set()})
+                    self.assertEqual(touched_districts(db, None, {"in": [square(75, 15)]}), {})
             finally:
                 for name in (role, enrichment):
                     db.execute(SQL("DROP OWNED BY {}").format(Identifier(name)))

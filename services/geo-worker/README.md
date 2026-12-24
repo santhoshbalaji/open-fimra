@@ -2270,7 +2270,10 @@ recreate `public-publisher`. Leave out a name to turn that feed off.
   forest fires. `official-alerts.json` quotes the issuing agency's own words
   with its end time and a link to the message. An alert leaves when it ends,
   when the agency replaces or cancels it, or when the feed was unreachable
-  for 24 hours.
+  for 24 hours. `official-alert-areas.json` holds the exact shapes that the
+  agency sent with each alert, as GeoJSON. When a message names no district,
+  the publisher lists the districts that its shapes touch. That needs the
+  grant in `deploy/compose/public/outlook-publisher-grants.sql`.
 - `forecast` reads the midnight and noon GFS runs. `forecast/index.json`
   points to one file for each 4° square, with the daytime maximum
   temperature, lowest humidity, strongest wind and gust, and the day's rain
