@@ -263,6 +263,14 @@ export async function checkLook({ browser, axe, sizes }) {
       const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
       const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
       const later = milliseconds => page.clock.runFor(milliseconds);
+      // Small steps give a request time to finish. One long run would pass its time limit first, and the page would cancel it.
+      const until = async (locator, state = "visible") => {
+        for (let step = 0; step < 100; step++) {
+          await later(2000);
+          if (await locator.waitFor({ state, timeout: 100 }).then(() => true, () => false)) return;
+        }
+        assert.fail(`Not ${state} in time: ${locator}`);
+      };
       await page.clock.install({ time: new Date(fixtureTime) });
       await page.reload();
       const bar = page.getByRole("group", { name: "TV view" });
@@ -292,18 +300,18 @@ export async function checkLook({ browser, axe, sizes }) {
       await bar.getByRole("combobox", { name: "Places to show" }).selectOption("");
       await page.evaluate(() => { location.hash = ""; });
       await heading("India");
-      await later(181_000);
-      await states.getByText("1,234").waitFor();
+      await later(100_000);
+      await until(states.getByText("1,234"));
       assert.equal(new URL(page.url()).searchParams.get("tv"), "1");
 
       // Without a connection the last map stays, and says so.
       await page.route("**/published/latest.json", route => route.abort());
-      await later(181_000);
-      await bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./).waitFor();
+      await later(150_000);
+      const problem = bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./);
+      await until(problem);
       assert.ok(await states.getByText("1,234").isVisible());
       await page.unroute("**/published/latest.json");
-      await later(61_000);
-      await bar.getByText(/^No new data/).waitFor({ state: "hidden" });
+      await until(problem, "hidden");
       await bar.getByRole("button", { name: "Exit TV view" }).press("Enter");
       assert.equal(await size(), 16);
       assert.equal(new URL(page.url()).search, "?window=7d");
@@ -369,6 +377,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await mine.getByRole("button", { name: "Add a place" }).press("Enter");
       await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
       await page.keyboard.press("Escape");
+      // Closing gives the focus back a moment later, and would take the next key press.
+      await page.waitForFunction(() => document.activeElement?.textContent.includes("Add a place"));
       await saved.press("Enter");
       await page.getByRole("button", { name: "Remove from My places: Demo District" }).press("Enter");
       await page.goto(url + routes.states);
@@ -618,6 +628,17 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
       assert.equal(await page.locator("[data-pictures]").isVisible(), false, "An old fire without pictures has no empty section");
       await page.locator("[data-drawn]").waitFor();
+      // Older records keep the combined outline in a file of its own, so the page draws twice.
+      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
+        const response = await route.fetch(), record = await response.json();
+        delete record.dossier.overview;
+        await route.fulfill({ response, json: record });
+      });
+      await page.goto(url + fire("tracked"));
+      await page.locator("[data-drawn]").waitFor();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator("[data-picture-side] canvas").count(), 1, "A second drawing never covers the newest");
       for (const id of [dossierIds.absent, "not-an-id"]) {
         await page.goto(url + "fires/?id=" + id);
         await page.getByText("No public fire page is available for this ID.").waitFor();
