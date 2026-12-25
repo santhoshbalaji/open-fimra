@@ -93,7 +93,8 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await page.locator(mapReady).waitFor();
   await rows.nth(4).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 2]]) {
+  // On a phone the map is high enough to show tree cover and state names, so the second row starts at the edge.
+  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 1]]) {
     await page.setViewportSize({ width, height });
     const visible = await rows.evaluateAll(items => {
       const bottom = Math.min(innerHeight, document.querySelector("[data-panel]").getBoundingClientRect().bottom);

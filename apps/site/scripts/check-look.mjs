@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { checkLayout } from "./check-layout.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { serveDist } from "./serve-dist.mjs";
@@ -150,6 +151,7 @@ export async function checkLook({ browser, axe, sizes }) {
     const mapReady = "[data-stage][data-ready]";
     await checkMapPanel({ open, url, axe, mapReady });
     await checkMapFacts({ open, url, mapReady, sizes });
+    await checkLayout({ open, url, axe, mapReady, sizes });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
@@ -254,7 +256,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const { page, errors, close } = await open("#place=999", {}, mapReady);
       const button = name => page.getByRole("button", { name, exact: true });
       const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
-      const panel = page.getByRole("region", { name: "Filters" });
+      const panel = page.getByRole("dialog", { name: "Filters" });
       const count = page.locator("[data-count]");
       const query = () => Object.fromEntries(new URL(page.url()).searchParams);
       await button("Filters").press("Enter");
@@ -595,7 +597,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await busiest.getByRole("button", { name: "Apr" }).getAttribute("aria-pressed"), "true", "Opens on the current month");
       assert.match(await busiest.innerText(), /From one past season, all land\./);
       assert.match(await busiest.innerText(), /Boundaries: Survey of India/);
-      assert.equal(await busiest.locator("[data-month-count]").innerText(), "2 states and territories are usually busiest");
+      assert.equal(await busiest.locator("[data-month-count]").innerText(), "A high month for 2 states and territories");
       assert.equal(await busiest.locator("[data-month-states]").innerText(), "Demo State, Synthetic Territory 99");
       assert.match(await busiest.locator("[data-too-few]").innerText(), /^Too few hotspots to say for Quiet and Still Territory, /);
       await page.locator("[data-drawn] canvas").waitFor();
@@ -604,7 +606,7 @@ export async function checkLook({ browser, axe, sizes }) {
       page.on("request", () => { downloads += 1; });
       await busiest.getByRole("button", { name: "Nov" }).press("Enter");
       await busiest.getByRole("heading", { name: "November" }).waitFor();
-      assert.equal(await busiest.locator("[data-month-count]").innerText(), "No state is usually busiest");
+      assert.equal(await busiest.locator("[data-month-count]").innerText(), "A high month for no state");
       await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() !== before, busy);
       await busiest.getByRole("button", { name: "Mar" }).press("Enter");
       await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() === before, busy);
@@ -679,7 +681,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await button("Later sighting").press("Enter");
       assert.notEqual(await pixels(page), first);
       await button(/^15 Nov, not seen, 3 later passes without a hotspot$/).press("Enter");
-      assert.deepEqual(await passes(), ["02:11", "13:09", "13:58"].map((time, i) => `${time} NOAA-2${i === 1 ? 0 : 1} NOAA and NASA None hotspots`));
+      assert.deepEqual(await passes(), ["02:11", "13:09", "13:58"].map((time, i) => `${time} NOAA-2${i === 1 ? 0 : 1} NOAA and NASA No hotspots`));
       await axe(page, "passes of a fire", "[data-picture-side]");
       await page.locator("[data-weather]").getByText("north-east").waitFor();
       const ahead = page.locator("[data-forecast]");
@@ -731,10 +733,10 @@ export async function checkLook({ browser, axe, sizes }) {
       });
       await page.clock.setFixedTime(new Date("2027-02-01T00:00:00Z"));
       await page.reload();
-      await pictures.getByText("There is no clear picture after the fire.").waitFor();
+      await pictures.getByText("There is no clear picture after the last sighting.").waitFor();
       await page.clock.setFixedTime(new Date("2026-11-25T00:00:00Z"));
       await page.reload();
-      await pictures.getByText("No clear picture after the fire yet. A picture satellite passes every few days").waitFor();
+      await pictures.getByText("No clear picture after the last sighting yet. A picture satellite passes every few days").waitFor();
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.unroute("**/imagery/*.json");
       await page.goto(url + fire("alias"));
@@ -825,12 +827,12 @@ export async function checkLook({ browser, axe, sizes }) {
       const count = page.locator("[data-count]");
       await page.getByRole("heading", { name: "Large fires", level: 1 }).waitFor();
       assert.equal(await count.innerText(), "1");
-      assert.equal(await page.locator("[data-unit]").innerText(), "large fire this season");
+      assert.equal(await page.locator("[data-unit]").innerText(), "large possible fire this season");
       assert.equal(await page.locator("header").getByRole("link", { name: "Large fires" }).getAttribute("aria-current"), "page");
       await axe(page, "new large fires");
       if (captures) await page.screenshot({ path: join(captures, "large.png") });
       await season.selectOption({ label: "2024–25" });
-      assert.equal(await page.locator("[data-unit]").innerText(), "large fire in 2024–25");
+      assert.equal(await page.locator("[data-unit]").innerText(), "large possible fire in 2024–25");
       assert.equal(await page.locator("[data-recent-section]").isVisible(), false, "A past season has no recent fires");
       await page.getByRole("combobox", { name: "State" }).selectOption({ label: "Demo State" });
       assert.equal(await count.innerText(), "0");
@@ -840,21 +842,21 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await count.innerText(), "0", "A reload keeps the season and the state");
       await button("Show all of India").press("Enter");
       await page.locator("[data-past]").getByRole("button", { name: /^Example/ }).press("Enter");
-      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
       assert.equal(await page.locator("[data-fire-ago]").innerText(), "8 Jan 2025");
       assert.equal(await page.getByRole("link", { name: "Open the full record" }).getAttribute("href"), "/" + fire("olderLarge"));
       await axe(page, "new large fire chosen");
       await button("All large fires").press("Enter");
       await season.waitFor();
       await page.goBack();
-      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
       assert.deepEqual(errors, []);
       await page.route("**/published/events/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
       await page.getByText("Couldn’t load the fires.").waitFor();
       await page.unroute("**/published/events/latest.json");
       await button("Try again").press("Enter");
-      await page.getByRole("heading", { name: "Large fire in Example" }).waitFor();
+      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
       await close();
     }
 
