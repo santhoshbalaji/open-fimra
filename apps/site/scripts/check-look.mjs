@@ -422,7 +422,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await near.innerText(), /You are in Synthetic Territory 99/);
       assert.match(await near.innerText(), /Nearest possible fire in forest or tree cover\s*\d+ km [a-z-]+, seen 2 hours ago/);
       assert.doesNotMatch(page.url(), /22\.6|78\.5/, "The address never holds the location");
-      assert.match(await legend.innerText(), /You$/);
+      assert.match(await legend.innerText(), /^You$/m);
       await axe(page, "new map near me");
       if (captures) await page.screenshot({ path: join(captures, "near.png") });
       await near.getByRole("button").press("Enter");
