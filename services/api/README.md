@@ -389,7 +389,7 @@ public_compose run --rm --no-deps -T -v "$PWD/recount:/recount" public-api \
   recount-copies -links /recount/links.ndjson
 ```
 
-Each day is one short transaction that waits at most five seconds for a lock and then tries again. You can stop the command and run it again with the same file. The database triggers mark the changed days for the publisher and the fire tracking. The fire tracking checks only the last four days on its own, so run its backfill for the older days. See [the geo worker guide](../geo-worker/README.md#viirs-pass-clusters). Add `-undo` to remove exactly the links that the file names.
+The container runs as user 65534, so that user must be able to write to the `recount` folder. Each day is one short transaction that waits at most five seconds for a lock and then tries again. You can stop the command and run it again with the same file. The database triggers mark the changed days for the publisher and the fire tracking. The fire tracking checks only the last four days on its own, so run its backfill for the older days. See [the geo worker guide](../geo-worker/README.md#viirs-pass-clusters). Add `-undo` to remove exactly the links that the file names.
 
 ## Installation backfill
 

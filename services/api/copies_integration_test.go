@@ -220,36 +220,33 @@ func TestDetectionCopiesDoNotDependOnArrival(t *testing.T) {
 	}
 	want := []string{"f1 n1", "f2 n2", "n3"}
 	orders := 0
-	var visit func(int)
-	visit = func(at int) {
-		if at < len(rows) {
-			for i := at; i < len(rows); i++ {
-				rows[at], rows[i] = rows[i], rows[at]
-				visit(at + 1)
-				rows[at], rows[i] = rows[i], rows[at]
+	// Orders that begin with the same records share the work for them.
+	var visit func(pgx.Tx, int, string)
+	visit = func(tx pgx.Tx, at int, names string) {
+		if at == len(rows) {
+			orders++
+			if got := copyGroups(t, ctx, tx); !slices.Equal(got, want) {
+				t.Fatalf("arrival%s: got %q, want %q", names, got, want)
 			}
 			return
 		}
-		orders++
-		trial, err := tx.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		names := ""
-		for _, row := range rows {
-			names += " " + row.name
-			if _, err := storeCopyRow(ctx, trial, row); err != nil {
+		for i := at; i < len(rows); i++ {
+			rows[at], rows[i] = rows[i], rows[at]
+			trial, err := tx.Begin(ctx)
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		if got := copyGroups(t, ctx, trial); !slices.Equal(got, want) {
-			t.Fatalf("arrival%s: got %q, want %q", names, got, want)
-		}
-		if err := trial.Rollback(ctx); err != nil {
-			t.Fatal(err)
+			if _, err := storeCopyRow(ctx, trial, rows[at]); err != nil {
+				t.Fatal(err)
+			}
+			visit(trial, at+1, names+" "+rows[at].name)
+			if err := trial.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rows[at], rows[i] = rows[i], rows[at]
 		}
 	}
-	visit(0)
+	visit(tx, 0, "")
 	if orders != 120 {
 		t.Fatalf("tried %d orders", orders)
 	}

@@ -68,6 +68,10 @@ func loadCopyGraph(ctx context.Context, tx pgx.Tx, ids []int64, times []time.Tim
 	}
 	first, last := slices.MinFunc(times, time.Time.Compare), slices.MaxFunc(times, time.Time.Compare)
 	first, last = first.Add(-detectionCopyReach), last.Add(detectionCopyReach)
+	// A plan for unknown times reads the time index of a whole pass for each record.
+	if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+		return graph, err
+	}
 	rows, err := tx.Query(ctx, copyNodesSQL, ids, times, first, last)
 	if err != nil {
 		return graph, err

@@ -8,12 +8,16 @@ CROSS JOIN LATERAL (
 ) f
 CROSS JOIN LATERAL (
     SELECT o.id, o.observed_at, o.brightness_k, o.frp_mw, ST_Distance(f.geom::geography, o.geom::geography) AS distance_m
-    FROM detections o
+    FROM (
+        SELECT * FROM detections
+        WHERE observed_at >= $3::timestamptz AND observed_at <= $4::timestamptz
+          -- About 2 km, which is wider than any VIIRS pixel.
+          AND geom && ST_Expand(f.geom, 0.02)
+        OFFSET 0
+    ) o
     WHERE o.source = 'noaa_nodd'
-      AND o.observed_at >= $3::timestamptz AND o.observed_at <= $4::timestamptz
       AND o.observed_at >= f.observed_at - detection_copy_window()
       AND o.observed_at <= f.observed_at + detection_copy_window()
-      AND o.geom && ST_Expand(f.geom, 0.05)
       AND o.workspace_id IS NOT DISTINCT FROM f.workspace_id
       AND o.product = regexp_replace(f.product, '_(NRT|SP)$', '_EFIRE')
       AND detection_copy_satellite(o.satellite) = detection_copy_satellite(f.satellite)

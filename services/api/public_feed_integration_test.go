@@ -42,9 +42,9 @@ func TestPublicFeedIntegration(t *testing.T) {
 	}
 	inputs := []sourceInput{
 		{firms.Source, "VIIRS_NOAA20_NRT", firms.Observation{Latitude: 16.345, Longitude: 86.255, ObservedAt: first, Satellite: "N20", Instrument: "VIIRS"}},
-		{nodd.Source, nodd.Satellites[0].Product, firms.Observation{Latitude: 16.345, Longitude: 86.256, ObservedAt: first.Add(4 * time.Minute), Satellite: "N20", Instrument: "VIIRS", NativeID: "synthetic-before:1:1", NativeIDHasObservedAt: true}},
+		{nodd.Source, nodd.Satellites[0].Product, firms.Observation{Latitude: 16.345, Longitude: 86.256, ObservedAt: first.Add(detectionCopyWindow + time.Minute), Satellite: "N20", Instrument: "VIIRS", NativeID: "synthetic-before:1:1", NativeIDHasObservedAt: true}},
 		{firms.Source, "VIIRS_NOAA20_NRT", firms.Observation{Latitude: 16.420, Longitude: 86.295, ObservedAt: first, Satellite: "N20", Instrument: "VIIRS"}},
-		{nodd.Source, nodd.Satellites[0].Product, firms.Observation{Latitude: 16.420, Longitude: 86.296, ObservedAt: first.Add(4 * time.Minute), Satellite: "N20", Instrument: "VIIRS", NativeID: "synthetic-after:1:1", NativeIDHasObservedAt: true}},
+		{nodd.Source, nodd.Satellites[0].Product, firms.Observation{Latitude: 16.420, Longitude: 86.296, ObservedAt: first.Add(detectionCopyWindow + time.Minute), Satellite: "N20", Instrument: "VIIRS", NativeID: "synthetic-after:1:1", NativeIDHasObservedAt: true}},
 	}
 	insertDirect := func(in sourceInput, want int) {
 		t.Helper()

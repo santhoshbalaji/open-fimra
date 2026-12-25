@@ -10,14 +10,19 @@ WITH RECURSIVE reached (id, observed_at) AS (
     ) here
     CROSS JOIN LATERAL (
         (SELECT o.id, o.observed_at
-         FROM detections o
+         FROM (
+             -- Find the few points nearby first. With the other conditions here, the
+             -- planner also reads the time index of a whole pass for each record.
+             SELECT * FROM detections
+             WHERE observed_at >= $3::timestamptz AND observed_at <= $4::timestamptz
+               -- About 2 km, which is wider than any VIIRS pixel.
+               AND geom && ST_Expand(here.geom, 0.02)
+             OFFSET 0
+         ) o
          WHERE here.source IN ('firms', 'noaa_nodd')
            AND o.source = CASE here.source WHEN 'firms' THEN 'noaa_nodd' ELSE 'firms' END
-           AND o.observed_at >= $3::timestamptz AND o.observed_at <= $4::timestamptz
            AND o.observed_at >= here.observed_at - detection_copy_window()
            AND o.observed_at <= here.observed_at + detection_copy_window()
-           -- Wider than any pixel, so that the point index can help.
-           AND o.geom && ST_Expand(here.geom, 0.05)
            AND o.workspace_id IS NOT DISTINCT FROM here.workspace_id
            AND regexp_replace(o.product, '_(NRT|SP)$', '_EFIRE') = regexp_replace(here.product, '_(NRT|SP)$', '_EFIRE')
            AND detection_copy_satellite(o.satellite) = detection_copy_satellite(here.satellite)
