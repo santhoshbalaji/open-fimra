@@ -20,7 +20,6 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
 .panel .days { block-size: 72px; margin-block-start: 20px; }
 .panel button.main-button { border: 0; }
 .panel button.back { padding: 0; border: 0; background: none; }
-.swap { margin-block-start: 2px; text-decoration: underline; text-underline-offset: 3px; }
 .map section { margin: 0; }
 .stage { position: relative; grid-area: 1 / 2; min-inline-size: 0; overflow: hidden; background: var(--look-map-sea); }
 .canvas { position: absolute; inset: 0; }

@@ -8,6 +8,7 @@ import { displayPlace } from "../lib/portal/areas";
 import { placeRoutes } from "../lib/portal/build-places";
 import Look from "./Look.astro";
 import "./map/map.css";
+import "./map/panel.css";
 import Times from "./Times.astro";
 
 const title = "Satellite fire map of India | Open FIMRA";
@@ -48,6 +49,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <p data-satellite-limit hidden>Not live. It cannot prove what burned.</p>
           </div>
         </div>}
+        <button type="button" class="float" aria-label="Expand map" aria-pressed="false" data-expand>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></svg>
+          </button>
         <div class="corner">
           <button type="button" class="float wide" data-tv-open>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 5h17v11.500h-17zM8.500 20h7" /></svg>TV view
@@ -56,7 +60,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg><span>Filters</span>
           </button>
           <button type="button" class="float" aria-expanded="false" aria-controls="map-layers" data-layers-button>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8.5 4.5L12 13 3.500 8.500zM3.500 13L12 17.500 20.500 13" /></svg>Layers
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8.5 4.5L12 13 3.500 8.500zM3.500 13L12 17.500 20.500 13" /></svg><span>Layers</span>
           </button>
         </div>
         <div class="float layers filters" id="map-filters" role="region" aria-label="Filters" data-filters hidden>
@@ -94,7 +98,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           </fieldset>
         </div>
         <button type="button" class="float near-button" data-near-button>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>Near me
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg><span>Near me</span>
         </button>
         <div class="float zoom" role="group" aria-label="Zoom">
           {zooms.map(([value, label, path]) => <button type="button" data-zoom={value} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>)}
@@ -148,9 +152,23 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <a class="more" href={pageHref("places")}>See all states</a>
         </div>
         <div data-place-view hidden>
-          <button type="button" class="back" data-back hidden><b aria-hidden="true">←</b><span></span></button>
-          <h1 tabindex="-1" data-name>India</h1>
-          <p class="sub" data-cutoff></p>
+          <div class="between" data-navigation hidden>
+            <button type="button" class="back" data-back><b aria-hidden="true">←</b><span></span></button>
+            <button type="button" class="more" data-save>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg><span></span>
+            </button>
+          </div>
+          <p class="hint" role="status" data-save-status hidden></p>
+          <div class="between place-title">
+            <h1 tabindex="-1" data-name>India</h1>
+            <button type="button" class="more" data-info aria-haspopup="dialog">
+              <span data-cutoff></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8v.2" /></svg>
+              <span class="sr-only">Satellite data and feed checks</span>
+            </button>
+          </div>
+          <p class="delay" role="status" data-delay hidden></p>
+          <p class="delay" role="status" data-feed-delay hidden></p>
           <p class="tv-only" data-tv-line></p>
           <div class="near" data-near hidden>
             <p data-near-words></p>
@@ -158,31 +176,78 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <p class="hint">Your location stays on this device. We never receive it. Satellites miss small and short fires.</p>
           </div>
           <Times />
-          <p class="filter-line" data-filter-line hidden><span></span> <button type="button" class="more" data-clear>Clear filters</button></p>
-          <div class="big" data-count></div>
-          <p data-unit></p>
-          <p class="sub">Possible fires, not confirmed.</p>
-          <p class="sub" data-steady-line hidden></p>
-          <p class="official-line" data-official-line hidden></p>
-          <button type="button" class="more swap" data-swap></button>
-          <div data-days-section>
-            <div class="days" data-days></div>
-            <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          </div>
-          <p class="compare" data-comparison hidden></p>
-          <div data-list-section>
-            <h2 data-list-title></h2>
-            <ul class="places" data-rows></ul>
-            <p class="note" data-none hidden>None in this time. A low number never means there is no fire.</p>
-            <button type="button" class="more" data-more hidden></button>
+          <div class="filter-line" data-filter-line hidden><span></span><p class="hint" data-scope hidden>Filters apply to fire groups. NDMA alerts, forecasts and feed checks are unfiltered.<span data-time-scope hidden>Times include hotspots in matching groups.</span></p><button type="button" class="more" data-clear>Clear filters</button></div>
+          <p class="note" data-loading-count hidden>Loading hotspots…</p>
+          <div data-summary hidden>
+            <div class="total">
+              <div class="big" data-count></div>
+              <p data-unit></p>
+            </div>
+            <p class="sub">Possible fires, not confirmed.</p>
+            <p data-caution hidden><strong>This does not rule out fire.</strong></p>
+            <div class="between detail-line">
+              <button type="button" class="more" data-coverage aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
+                <span data-last></span>
+              </button>
+              <button type="button" class="more" data-swap></button>
+            </div>
+            <button type="button" class="notice-row" data-official-line aria-haspopup="dialog" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12zM12 8v4m0 3v.2" /></svg>
+              <span>Official pre-fire alerts</span><small>via NDMA</small><b></b>
+            </button>
+            <p class="hint" data-official-missing hidden>Official pre-fire alerts via NDMA are unavailable.</p>
+            <button type="button" class="notice-row" data-large-line aria-haspopup="dialog" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></svg>
+              <span>Large possible fires</span><b></b>
+            </button>
+            <a class="more" data-large-link href={pageHref("largeFires")} hidden>Open the large fires map</a>
+            <div data-quiet hidden>
+              <h2>Check another time</h2>
+              <p class="sub">Satellites can miss small or short fires. Clouds can hide heat, and data can arrive late.</p>
+              <button type="button" class="more" data-another>See the last 7 days</button>
+            </div>
+            <div data-days-section hidden>
+              <h2>Same dates last season</h2>
+              <div data-comparison></div>
+              <a class="more" href={pageHref("season")}>See the season ↗</a>
+              <div data-daily>
+                <h2>Hotspots by day</h2>
+                <div class="days" data-days></div>
+                <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+              </div>
+            </div>
+            <div data-weather hidden>
+              <div class="between"><h2>Forecast<span data-forecast-day></span></h2><small>Near the district centre</small></div>
+              <div data-forecast-short></div>
+            </div>
+            <div data-observations hidden>
+              <div class="between"><h2>Seen by satellite</h2><small>Hotspots</small></div>
+              <div data-observation-times id="observation-times"></div>
+              <button type="button" class="more" aria-expanded="false" aria-controls="observation-times" data-all-times hidden>See all observation times</button>
+            </div>
+            <div data-list-section hidden>
+              <div class="between list-head">
+                <div class="choice" role="tablist" aria-label="Places" data-place-tabs>
+                  {["Top districts", "States", "My places"].map((name, i) =>
+                    <button type="button" id={`map-tab-${i}`} role="tab" aria-controls="map-ranking"
+                      aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>{name}</button>)}
+                </div>
+                <h2 data-list-title hidden></h2>
+                <small data-list-unit></small>
+              </div>
+              <div id="map-ranking" data-ranking>
+                <ul class="places" data-rows></ul>
+                <p class="hint" role="status" data-none hidden></p>
+                <button type="button" class="more" data-more hidden></button>
+                <div data-mine hidden>
+                  <p class="hint"></p>
+                  <button type="button" class="more" data-mine-add>Find a place</button>
+                </div>
+              </div>
+            </div>
           </div>
           <a class="main-button" data-page hidden></a>
-          <button type="button" class="more" data-save hidden></button>
-          <div data-mine hidden>
-            <h2>My places</h2>
-            <p class="hint">Kept in this browser only. No account.</p>
-            <ul class="places" data-mine-rows></ul>
-          </div>
         </div>
         <div data-group-view hidden>
           <button type="button" class="back" data-group-back><b aria-hidden="true">←</b><span></span></button>
@@ -214,6 +279,35 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
       </div>
       <noscript><p class="note">The map and numbers need JavaScript. Every state page is listed above.</p></noscript>
     </section>
+    <dialog aria-labelledby="map-details-title" data-details>
+      <div class="between">
+        <h2 id="map-details-title"></h2>
+        <button type="button" class="more" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        </button>
+      </div>
+      <div data-info-details hidden>
+        <p>Map data as of <b data-as-of></b></p>
+        <p data-latest hidden></p>
+        <p>Data can arrive late. A successful check does not tell us if a satellite passed over a place or if cloud hid a fire.</p>
+        <p data-steady-line hidden></p>
+        <p data-steady-help>Steady heat is heat seen in the same place many times. This may be an industrial site.</p>
+        <h3>Last successful checks</h3>
+        <div data-feeds role="status"></div>
+        <a class="more" href={pageHref("methods")}>About the data ↗</a>
+      </div>
+      <div data-alert-list data-official hidden>
+        <p>Issued through NDMA’s SACHET service. These are warnings about fire risk.</p>
+        <ul class="places"></ul>
+      </div>
+      <div data-large-list hidden>
+        <p>Possible fires, not confirmed. Several groups of hotspots can belong to one record.</p>
+        <p class="sub">Each time is the latest matching map observation. The full record can use a different time or district.</p>
+        <ul class="places"></ul>
+        <p class="hint">The large category requires at least three passes and eight VIIRS hotspots.</p>
+        <a class="more" href={pageHref("largeFires")}>Open the large fires map ↗</a>
+      </div>
+    </dialog>
   </div>
 </Look>
 
