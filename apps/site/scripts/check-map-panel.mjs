@@ -185,7 +185,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
     "areas/states.json", "seasons/2025/summary.json"]) await fail(path);
   await go("#place=9999");
   await part("official-missing").waitFor();
-  await part("weather").getByText("No current forecast is available.").waitFor();
+  await part("weather").getByText("Couldn’t load the forecast.").waitFor();
   await part("observation-times").getByText("Observation times are unavailable.").waitFor();
   await part("info").click();
   await part("feeds").getByText("Feed checks are unavailable.").waitFor();
