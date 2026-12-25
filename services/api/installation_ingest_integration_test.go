@@ -52,9 +52,17 @@ func TestIngestAcrossMonthlyPartitions(t *testing.T) {
 	}
 	point.ObservedAt = point.ObservedAt.Add(30 * time.Second)
 	store(firms.Source, nrt, point, 0, 0)
-	// This candidate sees the same primary, where the existing NRT link reserves the product.
+	// This record has the same readings and place, and its time is nearer. It takes the place of the NRT record.
 	point.ObservedAt = midnight.Add(-2 * time.Minute)
-	store(firms.Source, nrt, point, 1, 0)
+	store(firms.Source, nrt, point, 1, 1)
+	var freed bool
+	err = tx.QueryRow(ctx, `
+		SELECT NOT EXISTS (SELECT FROM detection_links l WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at))
+		FROM detections d WHERE d.source = 'firms' AND d.product = $1 AND d.observed_at = $2`,
+		nrt, midnight.Add(time.Minute)).Scan(&freed)
+	if err != nil || !freed {
+		t.Fatalf("the record that lost its place still has a link: %v", err)
+	}
 
 	point.NativeID = "synthetic-id-without-a-time"
 	point.ObservedAt = midnight.Add(-24 * time.Hour)

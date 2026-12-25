@@ -10,7 +10,8 @@ from shapely import intersects_xy
 
 POINT_SOURCES = ("firms", "noaa_nodd", "cdse")
 SOURCES = (*POINT_SOURCES, "lsasaf")
-LINK_WINDOW = timedelta(minutes=2)
+# The value of detection_copy_window() in the database.
+LINK_WINDOW = timedelta(minutes=4)
 
 OBSERVATIONS = """
 WITH roots AS MATERIALIZED (
