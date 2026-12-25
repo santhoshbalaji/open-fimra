@@ -34,10 +34,11 @@ export function passRows(event: EventSummary): PassRow[] {
   return onePerPass(rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)));
 }
 
-/** Passes that could have seen this fire and did not. */
+/** Later passes that did not see this fire. */
 export function missedPasses(coverage: Detail["coverage"]) {
   const sky = coverage?.sky_counts;
   const missed: [number, (n: string, single: boolean) => string][] = [
+    [coverage?.beside_passes?.length ?? 0, c.beside],
     [sky?.clear ?? 0, c.notSeenClear], [sky?.cloudy ?? 0, c.notSeenCloudy],
     [sky?.unknown ?? coverage?.delivered_no_detection ?? 0, c.notSeen],
     [coverage?.missed_or_not_delivered ?? 0, c.noData],

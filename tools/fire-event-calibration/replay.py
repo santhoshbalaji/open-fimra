@@ -18,11 +18,12 @@ from shapely import STRtree, from_wkb, to_wkb, union_all
 from feature_export import file_hash
 from parameters import FORMAT_VERSION, canonical, digest, read_json, source_hash, validate_config
 
+from fire_link_geometry import SAME_PASS
 from tracking_geometry import projected
 
 STRONG = {"n", "h", "nominal", "high"}
 COARSE = {"MODIS", "SLSTR", "SEVIRI"}
-ALGORITHM = "reference-2"
+ALGORITHM = "reference-3"
 PASS_GRACE_SECONDS = 4 * 3600
 BUFFER_SECONDS = 72 * 3600
 ACQUISITION_DELIVERY_LAG_SECONDS = 3600
@@ -454,10 +455,13 @@ def event_metrics(db, params, label, sample, regional, *, decision=None):
         box = [first[name] for name in ("min_x", "min_y", "max_x", "max_y")]
         count, viable, passes = first["viirs"], first["eligible"], 1
         latest = first["observed"]
+        looks = {first["pass_key"].split("|")[0]: latest}
         wide = first["width"]
         for row in items:
             assignments.update(canonical([event, row["member_hash"]]))
-            passes += 1
+            satellite = row["pass_key"].split("|")[0]
+            passes += row["observed"] - looks.get(satellite, -math.inf) > SAME_PASS.total_seconds()
+            looks[satellite] = row["observed"]
             count += row["viirs"]
             viable += row["eligible"]
             latest = row["observed"]

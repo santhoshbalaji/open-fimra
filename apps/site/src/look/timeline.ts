@@ -39,13 +39,14 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
   toggle.hidden = !canDraw || passes.length === 1;
   if (!passes.length) return;
 
-  const later = laterPasses(passes, event.dossier?.coverage?.not_seen_passes);
+  const later = laterPasses(passes, event.dossier?.coverage?.not_seen_passes, event.dossier?.coverage?.beside_passes);
   const days = passDays(passes, later, event.dossier?.meteosat?.rows.map(row => row.observed_at));
   const span = Date.parse(passes.at(-1)!.date) - Date.parse(passes[0].date);
   part("seen").textContent = passes.length === 1 ? "Seen once" : `Seen ${formatCount(passes.length)} times in ${spanWords(span)}`;
   part("seen-by").textContent = seenBy(passes);
   part("steps").hidden = passes.length === 1;
-  part("later-key").hidden = !later.length;
+  part("later-key").hidden = later.every(pass => pass.beside);
+  part("beside-key").hidden = !later.some(pass => pass.beside);
 
   let at = passes.length - 1;
   // A first look with nothing drawn would say too little.
@@ -57,14 +58,16 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
     const button = element("button"), stack = element("span", "", "pass-marks");
     button.type = "button";
     stack.setAttribute("aria-hidden", "true");
-    stack.append(...day.later.map(() => element("i", "", "later")), ...[...day.seen].reverse().map(i => {
+    const beside = day.later.filter(pass => pass.beside).length, empty = day.later.length - beside;
+    stack.append(...day.later.map(pass => element("i", "", pass.beside ? "later beside" : "later")), ...[...day.seen].reverse().map(i => {
       const mark = element("i", "", passes[i].outline || !canDraw ? "" : "bare");
       marks.set(i, mark);
       return mark;
     }));
     button.append(stack, element("span", day.short));
     button.setAttribute("aria-label", [day.name, day.seen.length ? `seen ${plural(day.seen.length, "time")}` : "not seen",
-      day.later.length ? `${plural(day.later.length, "later pass", "later passes")} without a hotspot` : ""].filter(Boolean).join(", "));
+      empty ? `${plural(empty, "later pass", "later passes")} without a hotspot` : "",
+      beside ? `${plural(beside, "later pass", "later passes")} with hotspots beside it` : ""].filter(Boolean).join(", "));
     button.onclick = () => day.seen.length ? choose(day.seen.includes(at) ? at : day.seen.at(-1)!) : open(day);
     return button;
   });
@@ -94,9 +97,11 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
       }
       return { date: pass.date, node };
     });
-    const without = day.later.map(({ date, satellite }) => {
-      const node = row("p", undefined, date, satellite, "None", "hotspots");
+    const without = day.later.map(({ date, satellite, beside }) => {
+      const node = beside ? row("p", undefined, date, satellite, "Hotspots", "beside this fire")
+        : row("p", undefined, date, satellite, "None", "hotspots");
       node.classList.add("is-later");
+      node.classList.toggle("is-beside", Boolean(beside));
       return { date, node };
     });
     const scans = day.scans.slice(0, 1).map(date => ({ date, node: row("p", none(), date, "Meteosat-9",

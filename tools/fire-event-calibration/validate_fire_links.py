@@ -21,7 +21,7 @@ from parameters import Parameters, outside_repo, read_json, validate_config
 from replay import Sample, cluster, coarse_matches, database, event_metrics, import_features, link, load_manifest
 from replay import CLUSTER_TABLES, FEATURE_TABLE
 from fire_clusters import DAY, VERSION, transaction_settings, utc_days
-from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
+from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, pass_starts, temporal_links
 from fire_links import cluster_inputs, coarse_inputs, connect, large_group_keys, parameters_for
 from publication_rows import settings
 
@@ -110,7 +110,8 @@ def production_replay(items, coarse, params):
 
     attributes = {}
     for group, members in groups.items():
-        passes = len(members)
+        starts = pass_starts((item.pass_key.split("|")[0], timedelta(seconds=item.observed)) for item in members)
+        passes = len({(satellite, start) for (satellite, _), start in starts.items()})
         viirs = sum(item.viirs for item in members)
         eligible = sum(item.eligible for item in members)
         fixed = any(item.fixed for item in members)

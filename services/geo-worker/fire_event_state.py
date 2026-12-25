@@ -11,12 +11,11 @@ from datetime import timedelta
 from shapely import MultiPolygon, normalize, unary_union
 
 from fire_clusters import geometry_hex, statistics
-from fire_pass_evidence import coverage_wording, sky_counts, sky_wording
+from fire_link_geometry import SAME_PASS
+from fire_pass_evidence import BESIDE_TEXT, coverage_wording, sky_counts, sky_wording
 
 STATUS_HORIZON = timedelta(days=7)
 STATUS_INTERVAL = timedelta(hours=3)
-# One polar satellite takes about 100 minutes to come round again.
-SAME_PASS = timedelta(minutes=10)
 
 
 def digest(value):
@@ -79,6 +78,8 @@ def event_status(passes, known_passes, last_seen, as_of):
     if not opportunities:
         return {"key": "fireEvent.seenLastPass", "count": 0, "text": "Seen in the last pass"}
     latest = max(opportunities, key=lambda p: (p.ends_at, p.pass_id))
+    if latest.status == "hotspots_beside":
+        return {"key": "fireEvent.hotspotsBeside", "count": 0, "text": BESIDE_TEXT}
     if latest.status == "observed_with_no_fire_detected":
         counts = sky_counts(opportunities, as_of)
         if counts.get("clear") or counts.get("cloudy"):

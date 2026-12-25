@@ -299,6 +299,13 @@ class PublicationUnitTests(unittest.TestCase):
         with patch("publication_fire_groups.parquet_rows", return_value=[]):
             self.assertEqual(fire_groups(db, [Path("day")], NOW)["groups"], [])
 
+        # Two sources can give one pass times on both sides of a quarter of an hour.
+        one_pass = [point(1, 78.0, 50 + 1 / 60), point(2, 78.0039, 50 - 1 / 60, product="VIIRS_NOAA20_EFIRE"),
+                    point(3, 78.0039, 48.3)]
+        for points, passes in ((one_pass[:2], 1), (one_pass, 2)):
+            with patch("publication_fire_groups.parquet_rows", return_value=points):
+                self.assertEqual([group["passes"] for group in fire_groups(db, [Path("day")], NOW)["groups"]], [passes])
+
     def test_map_formats_carry_optional_point_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

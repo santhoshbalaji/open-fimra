@@ -286,8 +286,9 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     more.hidden = false;
   }
   const coverage = event.dossier?.coverage;
-  // The dashed marks already show the later passes without a hotspot.
-  const missed = missedPasses(coverage?.not_seen_passes && !coverage.sky_counts ? { ...coverage, delivered_no_detection: 0 } : coverage);
+  // The dashed marks already show the later passes.
+  const shown = { ...coverage, beside_passes: undefined };
+  const missed = missedPasses(coverage?.not_seen_passes && !coverage.sky_counts ? { ...shown, delivered_no_detection: 0 } : shown);
   const line = part("missed");
   line.textContent = missed.length ? missed.join(". ") + ". " + (coverage?.sky_counts ? c.skyCoverageLimit : c.coverageLimit) : "";
   line.hidden = !missed.length;

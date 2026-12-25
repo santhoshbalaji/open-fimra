@@ -15,12 +15,14 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from shapely import from_wkb
 
+from fire_beside import mark_beside
 from fire_clusters import (BACKFILL_PAUSE, DAY, LIVE_GRACE, LIVE_INTERVAL, VERSION, transaction_settings,
                            use_backfill_timeout, utc_days)
 from fire_event_products import (adjacent_progression_days, afternoon, coverage_metrics, daily_progression_passes,
                                  derive_products, ordered_outlines, save_products, update_coverage)
 from fire_event_state import (STATUS_HORIZON, STATUS_INTERVAL, allocation, digest, event_attributes, event_status,
                               identity_claims, passes_with_fire, revision_fields, subsequent_passes)
+from fire_link_geometry import pass_starts
 from fire_links import parameters_for
 from fire_pass_evidence import expected_passes_batch, nodd_window, point_inventory
 from fire_pass_sky import FIRE_KEY, METHOD as SKY_METHOD, SATELLITES as SKY_SATELLITES
@@ -174,6 +176,14 @@ def affected_components(keys, prior, overlaps, transfers):
         yield groups, events
 
 
+def share_pass_keys(rows, when):
+    """Give all records of one satellite pass the pass key of the first record."""
+    starts = pass_starts((row["satellite"], row[when]) for row in rows)
+    keys = {}
+    for row in sorted(rows, key=lambda row: (row[when], row["pass_key"])):
+        row["pass_key"] = keys.setdefault((row["satellite"], starts[row["satellite"], row[when]]), row["pass_key"])
+
+
 def load_evidence(db, version, groups):
     clusters, members, coarse = defaultdict(list), defaultdict(list), defaultdict(list)
     params = (version, sorted(groups))
@@ -189,8 +199,12 @@ def load_evidence(db, version, groups):
     """, params):
         row["shape"] = from_wkb(row["footprint"])
         clusters[row["group_key"]].append(row)
+    shared = {}
+    for rows in clusters.values():
+        share_pass_keys(rows, "link_at")
+        shared.update((row["cluster_key"], row["pass_key"]) for row in rows)
     for row in db.execute("""
-        SELECT l.group_key, m.root_id, m.root_observed_at AS root_at, m.detection_id, m.observed_at,
+        SELECT l.group_key, l.cluster_key, m.root_id, m.root_observed_at AS root_at, m.detection_id, m.observed_at,
                l.pass_key, 'VIIRS' AS instrument, c.satellite, d.source, d.product, d.source_key,
                d.frp_mw, d.scan_m, d.track_m, d.day_night
         FROM fire_provisional_cluster_links l
@@ -203,6 +217,7 @@ def load_evidence(db, version, groups):
         WHERE l.parameter_version = %s AND l.group_key = ANY(%s)
         ORDER BY l.group_key, m.root_observed_at, m.root_id
     """, params):
+        row["pass_key"] = shared.get(row["cluster_key"], row["pass_key"])
         members[row["group_key"]].append(row)
     attached = db.execute("""
         SELECT l.group_key, l.detection_id, l.instrument, l.observed_at,
@@ -229,6 +244,8 @@ def load_evidence(db, version, groups):
                 row["pass_key"], _, _ = pass_identity(row["satellite"], row["instrument"], row["observed_at"],
                                                       row["granule"], row["longitude"], row["latitude"], inventory)
             coarse[row["group_key"]].append(row)
+        for rows in coarse.values():
+            share_pass_keys([row for row in rows if row["instrument"] != "SEVIRI"], "observed_at")
     return clusters, members, coarse
 
 
@@ -289,7 +306,7 @@ def apply_sky_evidence(db, groups, clusters, windows, passes, as_of):
         last_seen, _, point = windows[key]
         opportunities = subsequent_passes(passes[key], passes_with_fire(passes[key], clusters[key]), last_seen, as_of)
         for p in opportunities:
-            if p.satellite not in SKY_SATELLITES or p.status == "data_not_received":
+            if p.satellite not in SKY_SATELLITES or p.status != "observed_with_no_fire_detected":
                 continue
             location = p.pass_id, point.x, point.y
             locations[key, p.pass_id] = location
@@ -422,7 +439,7 @@ def update_events(db, updates):
     """, (list(event_ids), list(group_keys), list(revisions), list(redirects), list(deadlines), list(memberships)))
 
 
-def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence, as_of):
+def reconcile(db, version, parameters, keys, prior, groups, overlaps, link_inputs, evidence, as_of):
     clusters, members, coarse = evidence
     survivors, parts = identity_claims(prior, groups, overlaps)
     chosen, allocations = allocate_groups(db, version, groups, members, survivors, prior)
@@ -431,6 +448,7 @@ def reconcile(db, version, keys, prior, groups, overlaps, link_inputs, evidence,
     pass_outlines = {key: ordered_outlines(clusters[key], members[key])
                      for key in groups if groups[key]["tier"] == "large"}
     passes = preload_passes(db, windows, as_of, pass_outlines)
+    mark_beside(db, clusters, windows, passes, parameters, as_of)
     sky_method = apply_sky_evidence(db, groups, clusters, windows, passes, as_of)
 
     edges, redirects, split_ids, merge_ids = set(), {}, set(), set()
@@ -597,6 +615,10 @@ def drain_batch(db, version, parameters, as_of, *, reverse=False):
     checkpoints = link_checkpoints(db, version, scope_days(prior, groups, parameters))
     evidence = load_evidence(db, version, groups)
     clusters, members, _ = evidence
+    linked = {row["group_key"]: row["clusters"] for row in db.execute("""
+        SELECT group_key, count(*) AS clusters FROM fire_provisional_cluster_links
+        WHERE parameter_version = %s AND group_key = ANY(%s) GROUP BY group_key
+    """, (version, sorted(groups)))}
     claimed = {key for matches in overlaps.values() for key in matches}
     ready, ready_ids, link_inputs, deferred = set(), set(), {}, defaultdict(set)
     for component, ids in affected_components(keys, prior, overlaps, transfers):
@@ -604,7 +626,7 @@ def drain_batch(db, version, parameters, as_of, *, reverse=False):
         day_rows = [checkpoints[day] for day in sorted(scope_days({i: prior[i] for i in ids}, current, parameters))]
         pending = any(row["input_revision"] != row["linked_revision"] or row["needs_link"]
                       or (row["linked"] and not row["coarse_token"]) for row in day_rows)
-        incomplete = any(len(members[key]) != g["viirs_count"] or len(clusters[key]) != g["pass_count"]
+        incomplete = any(len(members[key]) != g["viirs_count"] or len(clusters[key]) != linked.get(key)
                          for key, g in current.items())
         # A new group seals on the complete linked inputs after delivery grace.
         # Existing IDs can reconcile as soon as their linked inputs settle.
@@ -625,7 +647,7 @@ def drain_batch(db, version, parameters, as_of, *, reverse=False):
         """, (deadline, version, sorted(component)))
     if not ready:
         return 0
-    return reconcile(db, version, ready, {key: prior[key] for key in ready_ids},
+    return reconcile(db, version, parameters, ready, {key: prior[key] for key in ready_ids},
                      {key: groups[key] for key in ready & groups.keys()},
                      {key: overlaps[key] for key in ready_ids}, link_inputs, evidence, as_of)
 

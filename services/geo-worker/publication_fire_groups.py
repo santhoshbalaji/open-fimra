@@ -6,6 +6,7 @@ from datetime import timedelta
 from shapely import STRtree, get_parts, to_wkb, union_all
 from shapely.geometry import MultiPoint, Point
 
+from fire_link_geometry import pass_starts
 from pixel_footprints import pixel_footprint
 from publication_formats import parquet_rows
 from publication_rows import satellite_name, utc_text
@@ -71,11 +72,6 @@ def outline(shapes):
             for part in get_parts(geographic_union(shape))]
 
 
-def pass_key(point):
-    stamp = point["observed_at"]
-    return satellite_name((point["satellite"] or "Unknown").strip()), stamp.date(), (stamp.hour * 60 + stamp.minute) // 15
-
-
 def middle(points):
     return [round(sum(point[key] for point in points) / len(points), 5) for key in ("longitude", "latitude")]
 
@@ -123,14 +119,14 @@ def record(group, today, steady_ids, events, places=None, large=()):
     recent = [point for point in points if point["observed_at"] > today]
     latest = max(points, key=lambda point: (point["observed_at"], int(point["hotspot_id"])))
     ids = sorted((point["hotspot_id"] for point in points), key=int)
-    seen = {pass_key(point) for point in points}
-    passes = len(seen)
+    looks = pass_starts((satellite_name((point["satellite"] or "Unknown").strip()), point["observed_at"]) for point in points)
+    passes = len({(satellite, start) for (satellite, _), start in looks.items()})
     lon, lat = middle(points)
     result = {
         "id": ids[0], "lon": lon, "lat": lat, "hotspots": len(points), "passes": passes,
         "first": utc_text(min(point["observed_at"] for point in points)), "last": utc_text(latest["observed_at"]),
         "tree_cover_share": round(sum(point["tree_cover_share"] for point in points) / len(points)),
-        "members": ids, "satellites": sorted({name for name, *_ in seen}),
+        "members": ids, "satellites": sorted({name for name, _ in looks}),
         **{key: latest[key] for key in ("state", "state_lgd_code", "district", "district_lgd_code") if latest[key]},
     }
     heat = [point["frp_mw"] for point in points if point["frp_mw"] is not None]

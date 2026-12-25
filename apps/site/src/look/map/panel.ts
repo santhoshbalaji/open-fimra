@@ -10,6 +10,7 @@ import { feedAges } from "../../lib/portal/methods";
 import { dayAndTime, timeLabel } from "../../lib/timestamps";
 import { drawDays, fillRows } from "../draw";
 import { agency, alertsFor, inForce } from "../official";
+import { passStarts } from "../passes-time";
 import type { Time } from "../times";
 import { satelliteName } from "./day";
 import type { Labels } from "./view";
@@ -129,9 +130,14 @@ export function lastSeen(part: Part, time: Time, when?: string) {
 /** Group by minute AND satellite, including the day when the window crosses midnight. */
 export function observations(part: Part, points: HotspotFeature[], complete: boolean) {
   const content = part("observation-times"), more = part("all-times");
-  const bins = Map.groupBy(points, ({ properties: point }) => {
-    const [date, clock] = dayAndTime(point.observed_at);
-    return `${date}|${clock} · ${satelliteName(point.satellite || "Satellite not reported")}`;
+  // The hotspots of one satellite pass share one row, with the first time of the pass.
+  const looks = points.map(({ properties: { satellite, observed_at } }) => ({
+    satellite: satelliteName(satellite || "Satellite not reported"), date: observed_at,
+  }));
+  const starts = passStarts(looks);
+  const bins = Map.groupBy(points.map((_, i) => i), i => {
+    const [date, clock] = dayAndTime(starts[i]);
+    return `${date}|${clock} · ${looks[i].satellite}`;
   });
   const rows = [...bins];
   function show(all: boolean) {

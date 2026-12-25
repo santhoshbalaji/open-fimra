@@ -19,6 +19,7 @@ export const dossierCopy = {
   notSeenClear: (n: string, single: boolean) => `Not seen in ${n} clear-sky ${single ? "pass" : "passes"}`,
   notSeenCloudy: (n: string, single: boolean) => `Not seen in ${n} expected ${single ? "pass" : "passes"} · cloudy`,
   noData: (n: string, single: boolean) => `No data received for ${n} ${single ? "pass" : "passes"}`,
+  beside: (n: string, single: boolean) => `Hotspots beside this fire in ${n} later ${single ? "pass" : "passes"}`,
   statusUnknown: "Pass status unavailable",
   coverageLimit: "Cloud cover is unknown. Satellites can miss heat.",
   skyCoverageLimit: "Sky conditions are sampled at one point in the last VIIRS outline. Satellites can miss heat, even in clear skies.",

@@ -28,7 +28,10 @@ DETECTION_LOOKBACK = timedelta(minutes=3)
 NODD_TIMES = re.compile(r"_s(\d{15})_e(\d{15})_c\d{15}\.nc$")
 CloudState = Literal["unknown", "clear", "cloudy"]
 DeliveryState = Literal["received_with_fire", "received_no_fire", "pending", "missed"]
-LocationState = Literal["observed_with_fire", "observed_with_no_fire_detected", "data_not_received", "not_yet_due"]
+LocationState = Literal["observed_with_fire", "observed_with_no_fire_detected", "data_not_received", "not_yet_due",
+                        "hotspots_beside"]
+
+BESIDE_TEXT = "Hotspots beside this fire in the last pass"
 
 
 @dataclass(frozen=True)

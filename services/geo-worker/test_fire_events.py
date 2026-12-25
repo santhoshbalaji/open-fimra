@@ -13,11 +13,11 @@ from psycopg.types.json import Jsonb
 from shapely import box
 
 from fire_clusters import VERSION, geometry_hex
-from fire_event_products import ordered_outlines, product_digest
+from fire_event_products import coverage_metrics, ordered_outlines, product_digest
 from fire_event_state import event_status, identity_claims, passes_with_fire, sensor_metrics, subsequent_passes
 from fire_events import backfill, drain_batch, enqueue_day, enqueue_products_day, load_evidence
-from fire_link_geometry import group_attributes
-from fire_links import parameters_for, process_coarse, save_groups
+from fire_link_geometry import group_attributes, pass_starts
+from fire_links import parameters_for, process_coarse, recount_day, save_groups
 from fire_pass_evidence import PassEvidence
 from tracking_geometry import projected
 from validate_fire_events import replay
@@ -62,6 +62,36 @@ class FireEventRulesTest(unittest.TestCase):
         self.assertEqual(passes_with_fire(passes, clusters), {"same"})
         later = subsequent_passes(passes, passes_with_fire(passes, clusters), ZERO, ZERO + timedelta(days=1))
         self.assertEqual([p.pass_id for p in later], ["other-satellite", "next-orbit"])
+
+    def test_one_pass_is_one_satellite_within_ten_minutes(self):
+        def at(minutes):
+            return ZERO + timedelta(minutes=minutes)
+
+        # The third look is ten minutes after the second, so all three are one pass.
+        looks = [("NOAA-20", at(0)), ("NOAA-20", at(4)), ("NOAA-20", at(14)), ("NOAA-20", at(24.1)),
+                 ("NOAA-21", at(5)), ("NOAA-20", at(101))]
+        starts = pass_starts(reversed(looks))
+        self.assertEqual([starts[look] for look in looks], [at(0), at(0), at(0), at(24.1), at(5), at(101)])
+
+    def test_a_pass_with_hotspots_beside_the_fire_never_counts_as_not_seen(self):
+        def opportunity(key, hours, status):
+            starts = ZERO + timedelta(hours=hours)
+            return PassEvidence(key, "NOAA-20", "VIIRS", starts, starts + timedelta(minutes=2), "fresh", status,
+                                starts + timedelta(hours=2), ())
+
+        empty = opportunity("empty", 1, "observed_with_no_fire_detected")
+        near = opportunity("near", 3, "hotspots_beside")
+        later = opportunity("later", 6, "observed_with_no_fire_detected")
+        as_of = ZERO + timedelta(days=1)
+        self.assertEqual(event_status([empty, near], set(), ZERO, as_of), {
+            "key": "fireEvent.hotspotsBeside", "count": 0, "text": "Hotspots beside this fire in the last pass"})
+        self.assertEqual(event_status([empty, near, later], set(), ZERO, as_of)["text"],
+                         "Not seen in 2 expected passes · cloud unknown")
+        counts = coverage_metrics([empty, near, later], as_of)
+        self.assertEqual(counts["delivered_no_detection"], 2)
+        self.assertEqual([when for when, _ in counts["not_seen_passes"]], ["2023-05-02T01:01Z", "2023-05-02T06:01Z"])
+        self.assertEqual(counts["beside_passes"], [["2023-05-02T03:01Z", "NOAA-20"]])
+        self.assertNotIn("beside_passes", coverage_metrics([empty], as_of))
 
     def test_ambiguous_claims_use_mass_then_stable_keys(self):
         old = {
@@ -378,6 +408,79 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertEqual(enqueue_day(self.db, VERSION, later_day), 0)
         self.assertEqual(self.drain(), 1)
         self.assertEqual(self.current(later)["revision"], 2)
+
+    def test_two_pieces_of_one_satellite_pass_count_once(self):
+        key = self.cluster(1, 0, shares=(True, True))
+        piece = self.cluster(2, 9 / 60, shares=(True,) * 7)
+        self.link({key: [key, piece]})
+        self.assertEqual(self.drain(), 1)
+        event = self.current(key)
+        self.assertEqual((event["summary"]["tier"], event["summary"]["pass_count_by_sensor"]), ("sighting", {"VIIRS": 1}))
+        self.assertEqual(event["summary"]["viirs_count"], 9)
+        passes = self.db.execute("SELECT observed_at, viirs_count FROM fire_event_pass_metrics").fetchall()
+        self.assertEqual(passes, [{"observed_at": ZERO, "viirs_count": 9}])
+        frp = self.db.execute("SELECT frp_by_sensor FROM fire_event_products").fetchone()["frp_by_sensor"]
+        self.assertEqual([len(series["passes"]) for series in frp], [1])
+
+        # The next pass is a second look. A recount repairs the count that an older version stored.
+        later = self.cluster(3, 1.7)
+        self.link({key: [key, piece, later]})
+        group = "SELECT pass_count, tier FROM fire_provisional_groups WHERE group_key = %s"
+        self.assertEqual(self.db.execute(group, (key,)).fetchone(), {"pass_count": 2, "tier": "tracked"})
+        self.assertEqual(self.drain(), 1)
+        self.db.execute("UPDATE fire_provisional_groups SET pass_count = 3, tier = 'large' WHERE group_key = %s", (key,))
+        self.db.execute("DELETE FROM fire_event_dirty_groups")
+        threshold = {"tree_cover_threshold": 50, "reference_version": "fixture", "share_method_version": "fixture"}
+        with patch("fire_links.settings", return_value=(threshold, [])), patch("fire_links.transaction_settings"), \
+                patch("fire_links.COUNT_CLUSTERS", "SELECT 1"):
+            self.assertEqual(recount_day(self.db, VERSION, ZERO.date(), self.params), 1)
+            self.assertEqual(self.db.execute(group, (key,)).fetchone(), {"pass_count": 2, "tier": "tracked"})
+            self.db.execute("UPDATE fire_event_dirty_groups SET ready_at = '-infinity'")
+            self.assertEqual(self.drain(), 0)
+            self.assertEqual(recount_day(self.db, VERSION, ZERO.date(), self.params), 0)
+
+    def test_a_later_pass_with_hotspots_near_the_fire_is_beside_it(self):
+        key = self.cluster(1, 0)
+        self.link({key: [key]})
+        self.assertEqual(self.drain(as_of=ZERO + timedelta(hours=5)), 1)
+
+        def opportunity(name, hours, satellite="NOAA-20"):
+            begins = ZERO + timedelta(hours=hours)
+            return PassEvidence(name, satellite, "VIIRS", begins, begins + timedelta(minutes=2), "fresh",
+                                "observed_with_fire", begins + timedelta(hours=4), ())
+
+        def hotspot(name, hours, metres, *, satellite="N20", minutes=1):
+            # The fire covers about 200 m to the east of 78.0. Its point is the middle of a 400 m pixel.
+            self.db.execute("""
+                INSERT INTO detections (source, product, satellite, instrument, source_key, observed_at, geom, scan_m, track_m)
+                VALUES ('noaa_nodd', 'VIIRS_NOAA20_EFIRE', %s, 'VIIRS', %s, %s, ST_SetSRID(ST_MakePoint(%s, 21.001), 4326),
+                        400, 400)
+            """, (satellite, "beside-" + name, ZERO + timedelta(hours=hours, minutes=minutes),
+                  78.002 + (metres + 200) / 103_900))
+
+        # After one hour the linking distance is 700 m, and after 12 hours it is 3 km.
+        hotspot("near", 1, 650)
+        hotspot("too-far-yet", 2, 1200)
+        hotspot("near-later", 12, 2900)
+        hotspot("ten-km", 24, 10_000)
+        hotspot("other-satellite", 25, 100, satellite="N21")
+        hotspot("other-time", 26, 100, minutes=30)
+        passes = [opportunity("one", 1), opportunity("two", 2), opportunity("three", 12), opportunity("four", 24),
+                  opportunity("five", 25), opportunity("six", 26)]
+        enqueue_day(self.db, VERSION, ZERO.date(), refresh=True)
+        with patch("fire_events.expected_passes_batch", return_value={key: passes}):
+            self.assertEqual(self.drain(), 1)
+        event = self.current(key)
+        self.assertEqual(event["summary"]["status"]["text"], "Not seen in 4 expected passes · cloud unknown")
+        coverage = self.db.execute("SELECT coverage FROM fire_event_products WHERE (event_id, revision) = (%s, %s)",
+                                   (event["event_id"], event["revision"])).fetchone()["coverage"]
+        self.assertEqual(coverage["beside_passes"], [["2023-05-02T01:01Z", "NOAA-20"], ["2023-05-02T12:01Z", "NOAA-20"]])
+        self.assertEqual([when[8:13] for when, _ in coverage["not_seen_passes"]], ["02T02", "03T00", "03T01", "03T02"])
+
+        enqueue_day(self.db, VERSION, ZERO.date(), refresh=True)
+        with patch("fire_events.expected_passes_batch", return_value={key: passes[:3]}):
+            self.assertEqual(self.drain(), 1)
+        self.assertEqual(self.current(key)["summary"]["status"]["key"], "fireEvent.hotspotsBeside")
 
     def test_archive_delivery_refresh_keeps_id_and_revises_status(self):
         key = self.cluster(1, 0)

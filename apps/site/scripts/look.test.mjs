@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
-import { laterPasses, passDays, seenBy, spanWords } from "../src/look/passes-time.ts";
+import { laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
@@ -80,6 +80,14 @@ test("two pieces of one satellite pass are one row", () => {
   ]);
   assert.deepEqual(rows.map(({ date, count, max }) => [date.slice(11, 16), count, max]), [["08:23", 3, 9], ["08:22", null, null], ["06:42", null, null]]);
   assert.equal(rows[0].outline, outline);
+  // An older record can have an outline for each piece.
+  const square = at => ({ type: "Polygon", coordinates: [[[at, 0], [at + 1, 0], [at, 1], [at, 0]]] });
+  const [joined, ...more] = onePerPass([
+    row("2026-11-07T08:33:00Z", "NOAA-20 VIIRS", { count: 2, max: 5, median: 4, outline: square(1) }),
+    row("2026-11-07T08:23:00Z", "NOAA-20 VIIRS", { count: 3, max: 7, median: 6, outline: square(0) }),
+  ]);
+  assert.deepEqual([more.length, joined.date, joined.count, joined.max, joined.median], [0, "2026-11-07T08:23:00Z", 5, 7, null]);
+  assert.deepEqual(joined.outline, { type: "MultiPolygon", coordinates: [square(1).coordinates, square(0).coordinates] });
 });
 
 test("a later pass is never one that saw the fire, and never counts twice", () => {
@@ -87,6 +95,15 @@ test("a later pass is never one that saw the fire, and never counts twice", () =
   assert.deepEqual(laterPasses(seen, [["2026-11-07T20:41Z", "NOAA-21"], ["2026-11-07T08:24Z", "NOAA-20"], ["2026-11-07T08:24Z", "NOAA-21"],
     ["2026-11-07T20:42Z", "NOAA-21"]]).map(({ date, satellite }) => [date.slice(11, 16), satellite]), [["08:24", "NOAA-21"], ["20:41", "NOAA-21"]]);
   assert.deepEqual(laterPasses(seen), []);
+  // A pass with hotspots beside the fire is never one without a hotspot.
+  assert.deepEqual(laterPasses(seen, [["2026-11-08T08:04Z", "NOAA-20"], ["2026-11-07T20:41Z", "NOAA-21"]], [["2026-11-08T08:05Z", "NOAA-20"]]),
+    [{ date: "2026-11-07T20:41Z", satellite: "NOAA-21" }, { date: "2026-11-08T08:05Z", satellite: "NOAA-20", beside: true }]);
+});
+
+test("hotspots of one satellite within ten minutes are one pass", () => {
+  const look = (time, satellite = "NOAA-20") => ({ satellite, date: `2026-11-07T${time}:00Z` });
+  assert.deepEqual(passStarts([look("08:24"), look("08:16"), look("08:26", "NOAA-21"), look("08:35"), look("06:42")]).map(date => date.slice(11, 16)),
+    ["08:16", "08:16", "08:26", "08:35", "06:42"]);
 });
 
 test("the timeline has every day in India, and a long record leaves out its empty days", () => {

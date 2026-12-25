@@ -130,9 +130,10 @@ def coverage(raw):
             result["sky_counts"] = counts
             result["not_seen"] = " · ".join(sky_wording(n, state).text for state, n in counts.items() if n)
     # Records from before the list was kept have only the count.
-    if isinstance(rows := raw.get("not_seen_passes"), list) and result.get("delivered_no_detection"):
-        passes = [[timestamp(when), label(satellite)] for when, satellite in rows[-MAX_NOT_SEEN:]]
-        result["not_seen_passes"] = [row for row in passes if None not in row]
+    for field, wanted in (("not_seen_passes", result.get("delivered_no_detection")), ("beside_passes", True)):
+        if isinstance(rows := raw.get(field), list) and wanted:
+            passes = [[timestamp(when), label(satellite)] for when, satellite in rows[-MAX_NOT_SEEN:]]
+            result[field] = [row for row in passes if None not in row]
     return result
 
 

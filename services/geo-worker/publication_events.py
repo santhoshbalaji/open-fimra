@@ -18,7 +18,7 @@ from shapely import MultiPolygon, STRtree, box, from_wkb, get_parts, intersects_
 from shapely.geometry import mapping
 
 from detection_context import FixedHeatCatalog
-from fire_pass_evidence import no_data_wording, not_seen_wording, sky_wording
+from fire_pass_evidence import BESIDE_TEXT, no_data_wording, not_seen_wording, sky_wording
 from publication_dossier import (
     INSTRUMENTS, MAX_HISTORY, MAX_PASSES, PASS_BYTES, SUMMARY_BYTES, count as integer, distance_band,
     label, number, products_detail, read_context,
@@ -110,6 +110,8 @@ def public_status(status):
     key, count = status["key"], integer(status["count"])
     if key == "fireEvent.seenLastPass" and count == 0:
         return {"key": key, "count": 0, "text": "Seen in the last pass"}
+    if key == "fireEvent.hotspotsBeside" and count == 0:
+        return {"key": key, "count": 0, "text": BESIDE_TEXT}
     if count:
         for wording in (not_seen_wording(count), no_data_wording(count),
                         sky_wording(count, "clear"), sky_wording(count, "cloudy")):
