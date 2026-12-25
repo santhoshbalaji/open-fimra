@@ -10,6 +10,8 @@ import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
 import { boundsOf, closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
+/** The tree cover file starts at zoom 3. The map rounds to the nearest zoom, so tree cover shows from here on, and so do the names. */
+const landZoom = 2.5;
 const alertSign = "alert-sign";
 const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
 const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
@@ -214,12 +216,14 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     const state = kind === "state" ? Number(code) : kind === "district"
       ? labels.districts.find(([id]) => id === Number(code))?.[4] : undefined;
     const showDistricts = zoom >= 7.4 ? "all" : state !== undefined && zoom >= 5.2 ? String(state) : "";
-    const key = [showDistricts, zoom >= 7.4, zoom < 3].join();
+    // On a small map the names are smaller, so they leave room for the marks.
+    const small = zoom < 3;
+    const key = [showDistricts, zoom >= 7.4, zoom < landZoom, small].join();
     if (key === nameKey) return;
     nameKey = key;
     const features = [
-      ...(zoom < 3 || showDistricts === "all" ? [] : labels.states.filter(([id]) => String(id) !== showDistricts).map(([id, name, lng, lat], order) =>
-        ({ id: `state-${id}`, name, lng, lat, order, size: 13 }))),
+      ...(zoom < landZoom || showDistricts === "all" ? [] : labels.states.filter(([id]) => String(id) !== showDistricts).map(([id, name, lng, lat], order) =>
+        ({ id: `state-${id}${small ? "-small" : ""}`, name, lng, lat, order, size: small ? 11 : 13 }))),
       ...labels.districts.filter(([, , , , state]) => showDistricts === "all" || String(state) === showDistricts)
         .map(([id, name, lng, lat], order) => ({ id: `district-${id}`, name, lng, lat, order: 100 + order, size: 12.5 })),
     ];
@@ -337,6 +341,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       ({ trees, districts } = next);
       redraw();
     },
+    /** Is tree cover on the map at this zoom? */
+    treesShown: () => trees && map.getZoom() >= landZoom,
     /** Ask again for the parts of the drawn map that did not come. */
     redraw,
     /** Put the lines back over a satellite picture. */

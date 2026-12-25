@@ -11,7 +11,11 @@ import { element, link } from "../../lib/portal/dom";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
 import { timeLabel } from "../../lib/timestamps";
 import { ago } from "../cutoff";
-import { choice, drawBig, fillRows, type Row } from "../draw";
+import { ask } from "../again";
+import { choice, drawBig, fillRows, pages, type Row } from "../draw";
+import { positionText } from "../position";
+import { bindPosition } from "../share";
+import { firesBehind, type Behind } from "./behind";
 import { details, lastSeen, observations, possibleFires, season, weather } from "./panel";
 import { rankings, total, type StateCounts } from "./rankings";
 import { times, type Time } from "../times";
@@ -53,6 +57,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let alerts: OfficialAlert[] = [];
   let alert: OfficialAlert | undefined;
   const sheets = details(part, item => void chooseAlert(item, true));
+  const fillBehind = pages(part("behind"), 5);
   const lists = rankings(part, item => void choosePlace(item, true), item => {
     if (!group) canvas?.highlight(item);
   }, async () => states ??= await readCounts(areas).catch(() => undefined));
@@ -148,16 +153,20 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (push && !tv.on()) remember();
   }
 
+  /** Where the mark of a group lies at the chosen time. */
+  const markOf = (item: FireGroup): [number, number] => time.key === "24h" ? [item.day?.lon ?? item.lon, item.day?.lat ?? item.lat] : [item.lon, item.lat];
+  /** A link that opens this map with the mark chosen, without the filters of this reader. */
+  const mapLink = (item: FireGroup) => new URL(`?${new URLSearchParams({ ...(time.key === "24h" ? {} : { window: "7d" }), hotspot: item.id })}`, location.origin + location.pathname).href;
+
   function groupRow(item: FireGroup): Row {
     const number = hotspots(item);
     return { label: item.steady ? "Steady heat" : `${formatCount(number)} hotspot${number === 1 ? "" : "s"}`,
       note: ago(item.last), choose: () => chooseGroup(item, true) };
   }
 
-  const weekBox = (area?: Place) => {
-    const [west, south, east, north] = area?.map_bounds ?? india;
-    return [Math.floor(west), Math.floor(south), Math.ceil(east), Math.ceil(north)].join(",");
-  };
+  /** Whole degrees, so close views read the same points. */
+  const boxOf = ([west, south, east, north]: readonly number[]) => [Math.floor(west), Math.floor(south), Math.ceil(east), Math.ceil(north)].join(",");
+  const weekBox = (area?: Place) => boxOf(area?.map_bounds ?? india);
 
   /** A group can cross a border. Only individual point codes locate a local observation. */
   async function localTimes(area: Place, number: number, current: () => boolean) {
@@ -220,7 +229,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     lastSeen(part, time);
     const weatherHere = district && !seasonal;
     part("weather").hidden = !weatherHere;
-    if (weatherHere) void weather(part, areas, area, names, current);
+    if (weatherHere) void weather(part, areas, area, again => again ? names.catch(() => { void readNames(); return names; }) : names, current);
     let summary;
     try {
       summary = await (area ? areas.summary(area) : areas.india());
@@ -326,7 +335,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       ["First seen", timeLabel(item.first)],
       ["Last seen", timeLabel(item.last)],
       ["Seen on", `${item.passes} satellite pass${item.passes === 1 ? "" : "es"}`],
-      ["Hotspots", formatCount(item.hotspots)],
+      ["Hotspots", formatCount(item.hotspots) + (time.key === "24h" && hotspots(item) !== item.hotspots ? `, ${formatCount(hotspots(item))} in the last 24 hours` : "")],
       ...(item.area_km2 ? [["Area of the satellite pixels", `${item.area_km2.toFixed(item.area_km2 < 10 ? 1 : 0)} sq km`] as [string, string]] : []),
       ["Tree cover", `${item.tree_cover_share}%`],
       ...(item.frp_mw_max !== undefined ? [["Highest heat output", `${item.frp_mw_max} MW`] as [string, string]] : []),
@@ -336,14 +345,49 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       row.append(element("dt", label), element("dd", value));
       return row;
     }));
-    part("outline-note").textContent = item.outline ? "Facts cover the last 7 days. The outline shows satellite pixels, not the burned edge."
-      : "Facts cover the last 7 days. This sensor sees pixels about 1 km wide, so there is no outline.";
+    part("outline-note").textContent = `Facts cover the last 7 days. ${item.outline ? "The outline shows satellite pixels, not the burned edge."
+      : "This sensor sees pixels about 1 km wide, so there is no outline."} The position is the middle of the hotspots.`;
     const fire = part<HTMLAnchorElement>("fire");
-    fire.hidden = !(dossierEnabled && item.event);
+    fire.hidden = true;
     if (item.event) fire.href = firePageHref(item.event);
+    const at = markOf(item);
+    groupView.querySelector("[data-at]")!.textContent = positionText(at);
+    const share = (address: string) => bindPosition(part("group-position"), at, { title: part("group-title").textContent!, address,
+      message: `${part("group-title").textContent}${item.district && item.state ? ", " + displayPlace(item.state) : ""}. Last seen by satellite ${timeLabel(item.last)}.` });
+    share(mapLink(item));
     part("status").textContent = `${part("group-title").textContent}, last seen ${ago(item.last)}`;
     document.title = `${part("group-title").textContent} | Open FIMRA`;
     showCloser();
+    part("behind").hidden = root.querySelector<HTMLElement>("[data-again=behind]")!.hidden = true;
+    if (!dossierEnabled) return;
+    const current = turn;
+    void ask(root, "behind", async () => {
+      let fires: Behind[] = [];
+      try { fires = await firesBehind(item, areas.version.hotspotEvent, () => areas.version.weekPoints(boxOf(groupBounds(item)))); }
+      finally {
+        if (current === turn) fire.hidden = !item.event || fires.length > 0;
+      }
+      if (current !== turn) return;
+      if (fires.length) return showBehind(item, fires);
+      // The page of a fire stays when the mark is gone from the map.
+      if (item.event) share(new URL(firePageHref(item.event), location.href).href);
+    });
+  }
+
+  /** List every fire that the chosen mark stands for. */
+  function showBehind(item: FireGroup, fires: readonly Behind[]) {
+    const section = part("behind"), number = formatCount(fires.length);
+    const counted = fires.reduce((sum, fire) => sum + fire.hotspots, 0), others = item.hotspots - counted;
+    section.querySelector("h2")!.textContent = `${number} possible fires in this mark`;
+    fillBehind(fires.map(fire => ({ label: fire.district ? displayPlace(fire.district) : "District not known",
+      detail: fire.last && `Last seen ${ago(fire.last)}`, href: firePageHref(fire.event), count: fire.hotspots })));
+    part("behind-sum").textContent = (others > 0 ? `${formatCount(item.hotspots)} hotspots in the last 7 days: ${formatCount(counted)} in these fires and ${formatCount(others)} in no fire record.`
+      : `These are all ${formatCount(item.hotspots)} hotspots of the last 7 days.`)
+      + " A fire can reach outside this mark, so its page can show more hotspots or another district.";
+    section.hidden = false;
+    part("group-title").textContent = part("group-title").textContent!.replace("Possible fire in", "Possible fires in");
+    part("status").textContent = `${part("group-title").textContent}, last seen ${ago(item.last)}. ${number} possible fires in this mark`;
+    return section;
   }
 
   async function showAlert() {
@@ -456,8 +500,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   placeWeek();
   phone.addEventListener("change", placeWeek);
 
+  let keyTrees = false, noMap = false;
   function drawMarks() {
-    week.offer(canvas && time.key === "7d" && land === "tree" && !group && !alert ? `${place ? placeKey(place) : "india"} ${choices()}` : "");
+    week.offer(!noMap && time.key === "7d" && land === "tree" && !group && !alert ? `${place ? placeKey(place) : "india"} ${choices()}` : "", Boolean(canvas));
     const key = part("legend");
     if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
@@ -471,8 +516,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       sign.dataset.official = "";
       key.append(sign);
     }
-    if (layer("trees").checked && !pictureShown) key.append(keyItem("trees", "Tree cover"));
+    keyTrees = layer("trees").checked && !pictureShown && (canvas?.treesShown() ?? true);
+    if (keyTrees) key.append(keyItem("trees", "Tree cover"));
     if (here) key.append(keyItem("here", "You"));
+    // The number of a mark is its hotspots, not its fires.
+    if (!playing && time.key !== "season" && land === "tree") key.append(element("span", "A mark can hold several hotspots", "several"));
     if (!canvas) return;
     const day = time.key === "24h";
     const marks: Mark[] = time.key === "season" || land === "other" ? [] : timedGroups().filter(item => passes(item))
@@ -572,8 +620,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     render(true);
     resetScroll();
     if (!canvas) return;
-    const lon = time.key === "24h" ? next.day?.lon ?? next.lon : next.lon;
-    const lat = time.key === "24h" ? next.day?.lat ?? next.lat : next.lat;
+    const [lon, lat] = markOf(next);
     if (fromList) {
       ownMove = true;
       canvas.fit(groupBounds(next));
@@ -684,6 +731,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         void drawPoints();
         void drawCells();
         showCloser();
+        // Far out the map has no tree cover, and the key follows.
+        if (keyTrees !== (layer("trees").checked && !pictureShown && canvas!.treesShown())) drawMarks();
         if (!ownMove) address(false);
         ownMove = false;
       },
@@ -734,11 +783,13 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       if (!response.ok) throw new Error("Names unavailable");
       const list = await response.json() as Labels;
       // Larger states keep their names when there is no room for all of them.
-      const width = new Map(areas.index.states.map(({ lgd_code, map_bounds: [w, s, e, n] = [0, 0, 0, 0] }) => [lgd_code, (e - w) * (n - s)]));
-      list.states.sort((a, b) => (width.get(String(b[0])) ?? 0) - (width.get(String(a[0])) ?? 0));
+      const size = new Map(areas.index.states.map(({ lgd_code, map_bounds: [w, s, e, n] = [0, 0, 0, 0] }) => [lgd_code, (e - w) * (n - s)]));
+      // A territory in scattered parts has wide bounds and few districts.
+      for (const [code, area] of size) if (list.districts.filter(([, , , , state]) => String(state) === code).length < 6) size.set(code, area / 100);
+      list.states.sort((a, b) => (size.get(String(b[0])) ?? 0) - (size.get(String(a[0])) ?? 0));
       return list;
     });
-    return names.then(list => { labels = list; canvas?.setLabels(list); }, () => trouble("names", async () => {
+    return names.then(list => { labels = list; canvas?.setLabels(list); loaded("names"); }, () => trouble("names", async () => {
       if (!canvas) return load();
       await readNames();
       // The forecast of a district reads its position from the names.
@@ -820,6 +871,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const { open, view } = await readAddress();
       if (!canvas) {
         part("no-map").hidden = true;
+        noMap = false;
         mapFiles = areas.version.indiaMap();
         void readNames();
       }
@@ -829,6 +881,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       if (!canvas) {
         await startCanvas(view, box).catch(() => {
           part("no-map").hidden = false;
+          noMap = true;
+          drawMarks();
         });
         if (open && alert === open) void fitAlert(open);
       }
@@ -895,7 +949,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       nearButton.disabled = false;
     }
   });
-  part("retry").addEventListener("click", () => void load());
+  for (const name of ["retry", "start-again"]) part(name).addEventListener("click", () => void load());
   function setFilters(next: Filters) {
     filters = next;
     if (filterWords(next).length && !filtering()) {
@@ -971,7 +1025,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   };
   const layers = part("layers");
   const closeLayers = popup(layers, part("layers-button"));
-  const closeFilters = popup(part("filters"), part("filters-button"));
+  const closeFilters = popup(part("filters"), part("filters-button"), phone);
   part("filters-done").addEventListener("click", () => closeFilters(true));
   part("layers-button").addEventListener("click", () => closeFilters());
   part("filters-button").addEventListener("click", () => closeLayers());

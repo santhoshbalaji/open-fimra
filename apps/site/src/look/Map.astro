@@ -6,6 +6,7 @@ import { asset } from "../lib/paths";
 import { shortIndependence, source } from "../lib/credits";
 import { displayPlace } from "../lib/portal/areas";
 import { placeRoutes } from "../lib/portal/build-places";
+import Again from "./Again.astro";
 import Look from "./Look.astro";
 import "./map/map.css";
 import "./map/panel.css";
@@ -29,7 +30,10 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
       <div class="canvas" data-canvas></div>
-      <p class="float message" data-no-map hidden>The map could not start. The numbers and lists still work.</p>
+      <div class="float message" data-no-map hidden>
+        <p>The map could not start. The numbers and lists still work.</p>
+        <button type="button" class="more" data-start-again>Try again</button>
+      </div>
       <p class="float message" role="status" data-near-problem hidden></p>
       <div class="float message" role="status" data-trouble hidden>
         <p>Part of the map could not load. The numbers and lists still work.</p>
@@ -66,7 +70,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8.5 4.5L12 13 3.500 8.500zM3.500 13L12 17.500 20.500 13" /></svg><span>Layers</span>
           </button>
         </div>
-        <div class="float layers filters" id="map-filters" role="region" aria-label="Filters" data-filters hidden>
+        <dialog class="float layers filters" id="map-filters" aria-label="Filters" data-filters hidden>
           <fieldset><legend>Place</legend>
             <label>State<select name="state"><option value="">All of India</option></select></label>
             <label>District<select name="district" disabled><option value="">All districts</option></select></label>
@@ -87,7 +91,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               <button type="button" class="more" data-filters-done>Done</button>
             </div>
           </div>
-        </div>
+        </dialog>
         <div class="float layers" id="map-layers" role="region" aria-label="Layers" data-layers hidden>
           <fieldset><legend>Hotspots</legend>
             <label>Forest or tree cover<input type="radio" name="land" value="tree" checked /></label>
@@ -119,7 +123,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <button type="button" data-tv-exit>Exit TV view</button>
         </div>
       </div>
-      <div class="legend key" data-legend></div>
+      <div class="legend key" data-legend>{publication && <><span><i class="day"></i>Last 24 hours</span><span><i class="steady"></i>Steady heat</span>
+        <span><i class="trees"></i>Tree cover</span><span class="several">A mark can hold several hotspots</span></>}</div>
       <div class="week" data-week hidden>
         <button type="button" class="play-open" data-play-open>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg><span>Play the week</span>
@@ -260,7 +265,21 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <p>last seen by satellite</p>
           <p class="sub" data-group-note></p>
           <button type="button" class="main-button" data-closer>Look closer</button>
+          <div data-behind hidden>
+            <div class="between"><h2></h2><small>Hotspots</small></div>
+            <ul class="places" data-rows></ul>
+            <button type="button" class="more" data-more hidden>Show more</button>
+            <p class="hint" data-behind-sum></p>
+          </div>
+          <Again name="behind" words="Couldn’t check if this mark holds several fires." />
           <dl class="facts" data-facts></dl>
+          <div class="position" data-group-position hidden>
+            <span data-at></span>
+            <button type="button" class="more" data-copy-position>Copy</button>
+            <button type="button" class="more" data-share>Share</button>
+            <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
+            <p class="hint" role="status" data-copied></p>
+          </div>
           <p class="note" data-outline-note></p>
           <a class="more" data-fire hidden>Open the full record of this fire</a>
         </div>
