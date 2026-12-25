@@ -4,6 +4,7 @@ import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
 import { myPlaces, readMine } from "./my-places";
 import { fillPlaces, timeChoice } from "./draw";
+import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { times, type Time } from "./times";
 import { showCutoff } from "./cutoff";
 
@@ -20,14 +21,15 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
     const none = content.querySelector<HTMLElement>("[data-none]")!;
     let time: Time = times[0];
     let mine: Awaited<ReturnType<typeof readMine>> = [];
-    let tracked = new Map<string, number>();
+    let again: SeenAgain[] = [];
     const link = (place: Place) => placeHref(place) + (time === times[0] ? "" : "#" + time.key);
     function showMine() {
+      const seen = seenSince(again, Date.parse(areas.version.snapshot.map_as_of), time);
       fillPlaces(board.querySelector<HTMLElement>("[data-mine-rows]")!, mine.map(({ place, summary }) => {
         const state = place.state_lgd_code && areas.index.states.find(item => item.lgd_code === place.state_lgd_code);
-        const fires = tracked.get(place.lgd_code);
+        const fires = seen.filter(fire => (state ? fire.district : fire.state) === place.lgd_code).length;
         return { label: displayPlace(place.name), href: link(place), count: summary.periods[time.period].map_detections,
-          detail: [state && displayPlace(state.name), fires && `${fires} tracked fire${fires === 1 ? "" : "s"}`].filter(Boolean).join(" · ") };
+          detail: [state && displayPlace(state.name), fires && `${fires} fire${fires === 1 ? "" : "s"} seen more than once${time.key === "season" ? ` in the ${markTime(time).words}` : ""}`].filter(Boolean).join(" · ") };
       }), false);
       board.querySelector<HTMLElement>("[data-mine-none]")!.hidden = mine.length > 0;
     }
@@ -47,14 +49,22 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
     board.querySelector("[data-mine-add]")!.addEventListener("click", () =>
       document.querySelector<HTMLButtonElement>("[data-site-search] .search-field")?.click());
     if (myPlaces().length) {
-      void readMine(areas).then(async found => {
+      const trouble = board.querySelector<HTMLElement>("[data-mine-trouble]")!;
+      const readFires = async () => {
+        trouble.hidden = true;
+        try {
+          const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint, "listing")]);
+          again = seenAgain(groups, listed);
+          showMine();
+        } catch {
+          trouble.hidden = false;
+        }
+      };
+      board.querySelector("[data-mine-retry]")!.addEventListener("click", () => void readFires());
+      void readMine(areas).then(found => {
         mine = found;
         showMine();
-        if (!dossierEnabled) return;
-        for (const { state_lgd_code: state, district_lgd_code: district } of await trackedFires(endpoint, "listing")) {
-          for (const code of [state, district]) if (code) tracked.set(String(code), (tracked.get(String(code)) ?? 0) + 1);
-        }
-        showMine();
+        if (dossierEnabled) void readFires();
       }).catch(() => {
         const none = board.querySelector<HTMLElement>("[data-mine-none]")!;
         none.textContent = "Couldn’t load your places. Reload the page to try again.";

@@ -20,6 +20,7 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
     <p>Kept in this browser only. No account.</p>
     <ul class="places" data-mine-rows></ul>
     <p class="note" data-mine-none>Open a state or district and choose “Save to My places” to see it here first.</p>
+    <div data-mine-trouble hidden><p class="note">Couldn’t load the fires seen more than once.</p><button type="button" class="more" data-mine-retry>Try again</button></div>
     <button type="button" class="more" data-mine-add>Add a place</button>
   </section>
   <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state.">

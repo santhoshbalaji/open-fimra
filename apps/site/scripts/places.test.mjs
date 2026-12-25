@@ -4,9 +4,11 @@ import { commonNames } from "../src/lib/portal/district-names.ts";
 import { commonlyCalled, matchesName } from "../src/lib/portal/names.ts";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../src/lib/portal/place-key.ts";
 import { seenIn, weekDays } from "../src/look/map/day.ts";
+import { seenAgain, seenSince } from "../src/look/seen-again.ts";
 
 const hour = 3_600_000, cutoff = Date.parse("2026-04-14T10:00:00Z");
 const ago = hours => new Date(cutoff - hours * hour).toISOString();
+const [day, week, season] = ["24h", "7d", "season"].map(key => ({ key }));
 
 test("a district keeps its state when both have the same kind of code", async () => {
   const states = [{ name: "Demo State", lgd_code: "999" }, { name: "Quiet Territory", lgd_code: "98" }];
@@ -79,3 +81,21 @@ test("the week has every hour of its seven days", () => {
   assert.deepEqual([whole.length, whole[0].day, whole[0].from, whole.at(-1).day], [7, "2026-04-07", undefined, "2026-04-13"], "A cutoff at midnight in India");
 });
 
+test("a fire is seen more than once in any of its marks", () => {
+  const mark = (id, event, hours, extra) => ({ id, event, first: ago(hours), last: ago(hours), passes: 1, hotspots: 2, satellites: ["NOAA-20"], state_lgd_code: "9", ...extra });
+  const groups = [
+    mark("1", "one pass", 1), mark("2", "two passes", 3, { passes: 2, district_lgd_code: "98" }),
+    mark("3", "two marks", 30), mark("4", "two marks", 60), mark("5", "one pass in two marks", 5), mark("6", "one pass in two marks", 5),
+    mark("7", "steady", 1, { steady: true, passes: 9 }), mark("8", undefined, 1, { passes: 5 }), mark("9", "listed", 40, { large: false }),
+  ];
+  const listed = [{ id: "listed", tier: "large", last_seen: ago(40) }, { id: "only listed", tier: "tracked", last_seen: ago(2), state_lgd_code: 9, viirs_count: 3 },
+    { id: "older", tier: "tracked", last_seen: ago(200) }];
+  const fires = seenAgain(groups, listed);
+  const names = time => seenSince(fires, cutoff, time).map(({ id }) => id);
+  assert.deepEqual(names(day), ["only listed", "two passes"]);
+  assert.deepEqual(names(week), ["only listed", "two passes", "two marks", "listed"]);
+  assert.deepEqual(names(season), names(week), "The marks reach back seven days");
+  assert.equal(fires.find(({ id }) => id === "two marks").hotspots, 4);
+  assert.equal(fires.find(({ id }) => id === "listed").large, true);
+  assert.equal(fires.find(({ id }) => id === "only listed").state, "9");
+});
