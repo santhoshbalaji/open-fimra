@@ -210,6 +210,9 @@ places. States and My places share the same space. Select a row to open a
 place on the map, or use Search. Save place keeps only place codes in this
 browser. The map still opens shared links and remembers the last map settings.
 
+Search also finds districts by common and former names, from
+`src/lib/portal/district-names.ts`. Every page keeps the official name.
+
 The headline counts hotspots in forest or tree cover. The other-land total
 uses the difference between the two published counts. India's first rows
 come from `top_districts`. State rows use the period column in the state

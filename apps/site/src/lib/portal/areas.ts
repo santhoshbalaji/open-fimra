@@ -1,5 +1,6 @@
 import { pagePublication, type PublishedVersion } from "../fire-map/publication";
 import { pageHref } from "../pages";
+export { words } from "./names";
 
 export const periods = [
   ["last_24h", "Last 24 h"], ["last_7d", "Last 7 d"], ["season_to_date", "Season to date"],
@@ -102,9 +103,6 @@ export function placeHref(place: Place) {
   if (path && staticPaths?.has(path)) return pageHref("places") + path + "/";
   return path ? pageHref("places") + "?" + new URLSearchParams({ place: path }) : pageHref("places");
 }
-
-export const words = (query: string) => query.toLowerCase().normalize("NFKD")
-  .replace(/\p{Mark}/gu, "").replace(/[^\x00-\x7F]/g, "").match(/[a-z0-9]+/g) ?? [];
 
 export async function openAreas(version: PublishedVersion) {
   const { index, read, href } = await version.areas<AreaIndex>();
