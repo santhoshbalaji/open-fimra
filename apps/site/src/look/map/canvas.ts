@@ -71,6 +71,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   paint();
   const raster = (kind: string, maxzoom: number, tileSize = 512) =>
     ({ type: "raster" as const, tiles: tiles.tiles(kind), tileSize, minzoom: 2, maxzoom });
+  const baseLayer = { id: "base", type: "raster" as const, source: "base", paint: { "raster-fade-duration": 0 } };
   const { view, bounds: [west, south, east, north] } = options;
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
@@ -98,7 +99,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       layers: [
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
         { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
-        { id: "base", type: "raster", source: "base", paint: { "raster-fade-duration": 0 } },
+        baseLayer,
         { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": .82,
           "fill-color": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")] } },
         { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": .2 } },
@@ -227,10 +228,33 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       shape({ type: "Point", coordinates: [lng, lat] }, { image: id, order }))));
   }
 
+  /** A part of the drawn map did not come. */
+  let broken = false;
   function redraw() {
     paint();
+    if (broken) return startAgain();
     (map.getSource("base") as RasterTileSource).setTiles(tiles.tiles("base"));
     if (map.getSource("lines")) (map.getSource("lines") as RasterTileSource).setTiles(tiles.tiles("lines"));
+  }
+  /** MapLibre stops with an error when it reloads a tile that never had a picture. New sources have no such tiles. */
+  function startAgain() {
+    broken = false;
+    const order = map.getLayersOrder(), above = order[order.indexOf("base") + 1];
+    map.removeLayer("base");
+    map.removeSource("base");
+    map.addSource("base", raster("base", 12));
+    map.addLayer(baseLayer, above);
+    showLines();
+    showFocus();
+  }
+
+  /** The lines over a satellite picture. */
+  function showLines() {
+    if (map.getLayer("lines")) map.removeLayer("lines");
+    if (map.getSource("lines")) map.removeSource("lines");
+    if (!satellite) return;
+    map.addSource("lines", raster("lines", 12));
+    map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
   }
 
   function showFocus() {
@@ -293,7 +317,9 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   map.on("moveend", event => options.moved(Boolean((event as { originalEvent?: Event }).originalEvent)));
   map.on("error", event => {
     // The satellite control reports its own missing tiles.
-    if (!(event as { sourceId?: string }).sourceId?.startsWith("satellite")) options.trouble();
+    if ((event as { sourceId?: string }).sourceId?.startsWith("satellite")) return;
+    broken = true;
+    options.trouble();
   });
 
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -311,18 +337,15 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       ({ trees, districts } = next);
       redraw();
     },
+    /** Ask again for the parts of the drawn map that did not come. */
+    redraw,
     /** Put the lines back over a satellite picture. */
     setSatellite(shown: boolean) {
       if (shown === satellite) return;
       satellite = shown;
       // The line of an official alert is enough here. A tint would hide the ground.
       map.setPaintProperty("alert-area", "fill-opacity", shown ? 0 : .2);
-      if (map.getLayer("lines")) map.removeLayer("lines");
-      if (map.getSource("lines")) map.removeSource("lines");
-      if (shown) {
-        map.addSource("lines", raster("lines", 12));
-        map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
-      }
+      showLines();
       showFocus();
     },
     /** Let the reader go further in while a picture shows more there. */
@@ -399,6 +422,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     fit([west, south, east, north]: Bounds, instant = false) {
       map.fitBounds([[west, south], [east, north]], { padding: padding(), maxZoom: 12.5, duration: instant ? 0 : duration() });
     },
+    /** Go back to a view the reader chose by hand. */
+    jump({ lng, lat, zoom }: { lng: number; lat: number; zoom: number }) { map.jumpTo({ center: [lng, lat], zoom }); },
     zoom(step: 1 | -1) { map.zoomTo(map.getZoom() + step, { duration: duration() / 2 }); },
   };
 }

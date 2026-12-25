@@ -3,6 +3,10 @@ import test from "node:test";
 import { commonNames } from "../src/lib/portal/district-names.ts";
 import { commonlyCalled, matchesName } from "../src/lib/portal/names.ts";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../src/lib/portal/place-key.ts";
+import { seenIn, weekDays } from "../src/look/map/day.ts";
+
+const hour = 3_600_000, cutoff = Date.parse("2026-04-14T10:00:00Z");
+const ago = hours => new Date(cutoff - hours * hour).toISOString();
 
 test("a district keeps its state when both have the same kind of code", async () => {
   const states = [{ name: "Demo State", lgd_code: "999" }, { name: "Quiet Territory", lgd_code: "98" }];
@@ -52,5 +56,26 @@ test("the common names are clean", () => {
       seen.set(plain, code);
     }
   }
+});
+
+test("a filter for one day reads that day, with the rules of the publisher", () => {
+  const point = (hotspot_id, satellite, hours, frp_mw) => ({ properties: { hotspot_id, satellite, observed_at: ago(hours), frp_mw } });
+  const groupOf = new Map([["1", { id: "a" }], ["2", { id: "a" }], ["3", { id: "a" }], ["4", { id: "b" }]]);
+  const seen = seenIn([point("1", "N20", 2, 9.96), point("2", "N20", 2, 3), point("3", "S3A", 5, null), point("4", "N21", 1, null), point("9", "N21", 1, 50)], groupOf);
+  assert.deepEqual(seen.get("a"), { passes: 2, satellites: ["NOAA-20", "Sentinel-3A"], frp_mw_max: 10 });
+  assert.deepEqual(seen.get("b"), { passes: 1, satellites: ["NOAA-21"] });
+  assert.equal(seen.size, 2, "A hotspot without a group is left out");
+});
+
+test("the week has every hour of its seven days", () => {
+  const points = Array.from({ length: 168 }, (_, i) => ({ properties: { observed_at: ago(i + .5) } }));
+  const days = weekDays(points, cutoff);
+  assert.equal(days.length, 8);
+  assert.equal(days.reduce((sum, { points: found }) => sum + found.length, 0), 168);
+  assert.equal(days[0].day, "2026-04-07");
+  assert.equal(days[0].from, "15:30", "The first day starts at the hour of the cutoff");
+  assert.deepEqual(days.slice(1).map(({ from }) => from), Array(7).fill(undefined));
+  const whole = weekDays([], Date.parse("2026-04-13T18:30:00Z"));
+  assert.deepEqual([whole.length, whole[0].day, whole[0].from, whole.at(-1).day], [7, "2026-04-07", undefined, "2026-04-13"], "A cutoff at midnight in India");
 });
 

@@ -2,6 +2,7 @@ import type { FireGroup } from "../../lib/fire-map/publication";
 import { formatCount } from "../../lib/numbers";
 import { displayPlace, type Areas, type Place } from "../../lib/portal/areas";
 import { copyText } from "../copy";
+import type { Seen } from "./day";
 
 /** What to leave on the map. An empty value leaves everything. */
 export interface Filters { large: boolean; again: boolean; satellite: string; heat: number; seen: number }
@@ -20,9 +21,12 @@ export const filterWords = ({ large, again, satellite, heat, seen }: Filters) =>
   seen && `seen in the last ${seen < 72 ? `${seen} hours` : `${seen / 24} days`}`,
 ].filter(word => typeof word === "string" && word !== "");
 
-export const matches = ({ large, again, satellite, heat, seen }: Filters, group: FireGroup, cutoff: number) =>
-  (!large || Boolean(group.large)) && (!again || group.passes > 1) && (!satellite || Boolean(group.satellites?.includes(satellite)))
-  && (!heat || (group.frp_mw_max ?? 0) >= heat) && (!seen || cutoff - Date.parse(group.last) <= seen * 3_600_000);
+/** These filters ask what was seen in the chosen time. A group holds the answer for the week only. */
+export const needsDay = ({ again, satellite, heat }: Filters) => again || Boolean(satellite) || heat > 0;
+
+export const matches = ({ large, again, satellite, heat, seen }: Filters, group: FireGroup, cutoff: number, period: Seen = group) =>
+  (!large || Boolean(group.large)) && (!again || period.passes > 1) && (!satellite || Boolean(period.satellites?.includes(satellite)))
+  && (!heat || (period.frp_mw_max ?? 0) >= heat) && (!seen || cutoff - Date.parse(group.last) <= seen * 3_600_000);
 
 /** Keep the settings in this browser. The address already holds all of them. */
 export function remember() {

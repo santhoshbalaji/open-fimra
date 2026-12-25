@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -147,6 +149,7 @@ export async function checkLook({ browser, axe, sizes }) {
 
     const mapReady = "[data-stage][data-ready]";
     await checkMapPanel({ open, url, axe, mapReady });
+    await checkMapFacts({ open, url, mapReady, sizes });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
@@ -273,7 +276,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await panel.getByRole("combobox", { name: "Satellite" }).selectOption("");
       await panel.getByRole("combobox", { name: "Last seen" }).selectOption("6");
       await panel.getByRole("combobox", { name: "Heat output" }).selectOption("10");
-      await panel.getByText("Showing 1 of 3 on the map.").waitFor();
+      // Two marks have a point of 18.6 MW in the last 24 hours.
+      await panel.getByText("Showing 2 of 3 on the map.").waitFor();
       await button("Filters · 2").waitFor();
       assert.deepEqual(query(), { heat: "10", seen: "6" });
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -386,7 +390,14 @@ export async function checkLook({ browser, axe, sizes }) {
       const player = page.getByRole("group", { name: "The last 7 days" });
       await player.waitFor();
       const days = player.locator("[data-play-days] button");
-      assert.equal(await days.count(), 7);
+      assert.equal(await days.count(), 8, "Seven days from one afternoon to another touch eight dates");
+      assert.equal(await days.first().getAttribute("data-part-day"), "");
+      assert.match(await days.first().getAttribute("aria-label"), /, from 15:30, /);
+      const inBars = (await days.evaluateAll(bars => bars.map(bar => Number(/([\d,]+) hotspots$/.exec(bar.getAttribute("aria-label"))[1].replaceAll(",", "")))))
+        .reduce((sum, bar) => sum + bar, 0);
+      let inFile = 0;
+      for await (const _ of deserialize(new Uint8Array(await readFile(new URL("./fixtures/hotspots-7d.fgb", import.meta.url))))) inFile++;
+      assert.equal(inBars, inFile, "The bars add up to every hotspot of the seven days");
       await button("Pause").press("Enter");
       await days.last().press("Enter");
       assert.match(await player.locator("[data-play-words]").innerText(), /^\d[\d,]* on \d+ \w+ \d{4} so far$/);
@@ -423,7 +434,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const mine = page.locator("[data-mine]");
       await page.getByRole("tab", { name: "My places" }).press("Enter");
       await page.getByRole("tabpanel", { name: "My places" }).getByRole("button", { name: /^Demo District/ }).waitFor();
-      assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), '["9999"]', "Only the code of the place is kept");
+      assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), '["999-9999"]', "Only the codes of the place are kept");
       await page.context().setGeolocation({ longitude: 0, latitude: 51 });
       await button("Near me").press("Enter");
       await page.getByText("You seem to be outside India. This map covers India only.").waitFor();

@@ -11,6 +11,7 @@ import { dayAndTime, timeLabel } from "../../lib/timestamps";
 import { drawDays, fillRows } from "../draw";
 import { agency, alertsFor, inForce } from "../official";
 import type { Time } from "../times";
+import { satelliteName } from "./day";
 import type { Labels } from "./view";
 
 export type Part = <T extends HTMLElement = HTMLElement>(name: string) => T;
@@ -125,19 +126,12 @@ export function lastSeen(part: Part, time: Time, when?: string) {
   latest.textContent = `Last seen ${timeLabel(when)}`;
 }
 
-// The compact point files use short codes where the group filters have full names.
-const satelliteNames: Record<string, string> = {
-  "1": "NOAA-20", "2": "NOAA-21", N20: "NOAA-20", N21: "NOAA-21", N: "Suomi NPP", SNPP: "Suomi NPP",
-  A: "Aqua", T: "Terra", S3A: "Sentinel-3A", S3B: "Sentinel-3B",
-};
-
 /** Group by minute AND satellite, including the day when the window crosses midnight. */
 export function observations(part: Part, points: HotspotFeature[], complete: boolean) {
   const content = part("observation-times"), more = part("all-times");
   const bins = Map.groupBy(points, ({ properties: point }) => {
     const [date, clock] = dayAndTime(point.observed_at);
-    const satellite = point.satellite || "Satellite not reported";
-    return `${date}|${clock} · ${satelliteNames[satellite.toUpperCase()] ?? satellite}`;
+    return `${date}|${clock} · ${satelliteName(point.satellite || "Satellite not reported")}`;
   });
   const rows = [...bins];
   function show(all: boolean) {

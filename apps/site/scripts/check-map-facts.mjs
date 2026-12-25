@@ -1,0 +1,269 @@
+import assert from "node:assert/strict";
+import { fixtureTime } from "./fire-map-fixture.mjs";
+
+const hour = 3_600_000;
+const trouble = "Part of the map could not load. The numbers and lists still work.";
+
+/** The list, the map, the address and the pages of a place must say the same thing. */
+export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
+  /** Open the map with a few helpers. A test changes a published file with `change`, or takes it away with `fail`. */
+  async function start(path, options) {
+    const { page, errors, close } = await open(path, options, mapReady);
+    const part = name => page.locator(`[data-${name}]`);
+    return {
+      page, close, part, rows: part("rows").locator("li"), count: part("count"),
+      button: name => page.getByRole("button", { name, exact: true }),
+      heading: name => page.getByRole("heading", { name, level: 1, exact: true }).waitFor(),
+      /** A new document. A change of the hash alone keeps the old one and its publication. */
+      go: async path => {
+        await page.goto("about:blank");
+        await page.goto(url + path);
+        await page.locator(mapReady).waitFor();
+      },
+      address: () => { const { search, hash } = new URL(page.url()); return decodeURIComponent(search) + hash; },
+      change: (file, edit) => page.route("**/" + file, async route => {
+        const json = await (await route.fetch()).json();
+        edit(json);
+        await route.fulfill({ json });
+      }),
+      fail: file => page.route("**/" + file, route => route.fulfill({ status: 503 })),
+      /** Only the refusals that a test asks for may be in the console. */
+      done: async () => {
+        assert.deepEqual(errors.filter(message => !/Failed to load resource.*(503|404|ERR_FAILED)/.test(message)), []);
+        await close();
+      },
+    };
+  }
+
+  /** A district with the code of a state. */
+  async function sharedCode() {
+    const { page, part, rows, button, heading, address, change, go, done } = await start("#place=9002-98");
+    await heading("Still District");
+    assert.match(await part("page").getAttribute("href"), /synthetic-territory-9002%2Fstill-district-98|still-district-98/);
+    await page.reload();
+    await page.locator(mapReady).waitFor();
+    await heading("Still District");
+    assert.equal(address(), "#place=9002-98", "A reload keeps the district");
+    await button("Save place: Still District").press("Enter");
+    await button("Saved: Still District. Remove from My places").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), '["9002-98"]');
+    await go("#place=98");
+    await heading("Quiet and Still Territory");
+    await button("Save place: Quiet and Still Territory").waitFor();
+    await button("Show all of India").press("Enter");
+    await heading("India");
+    await page.getByRole("tab", { name: "My places" }).press("Enter");
+    await rows.getByRole("button", { name: /^Still District/ }).press("Enter");
+    await heading("Still District");
+    assert.equal(address(), "#place=9002-98");
+
+    // The TV view gets the kept places through the address.
+    await button("Show all of India").press("Enter");
+    await button("TV view").press("Enter");
+    await page.getByRole("combobox", { name: "Places to show" }).selectOption({ label: "Move between My places" });
+    assert.equal(new URL(page.url()).searchParams.get("tour"), "9002-98");
+    await button("Exit TV view").press("Enter");
+
+    await change("areas/india/summary.json", data => {
+      data.top_districts.last_24h.unshift([{ name: "Still District", lgd_code: "98", slug: "still-district-98", state_lgd_code: "9002",
+        state_name: "Synthetic Territory 9002", url: "/places/synthetic-territory-9002/still-district-98" }, 30]);
+    });
+    await page.evaluate(() => localStorage.removeItem("fimra-map"));
+    await go("");
+    await rows.getByRole("button", { name: /^Still District/ }).press("Enter");
+    await heading("Still District");
+
+    // The page of the district opens the same map, and My places names the district.
+    await part("page").press("Enter");
+    await heading("Still District");
+    await page.locator("[data-map]").press("Enter");
+    await heading("Still District");
+    assert.equal(address(), "#place=9002-98");
+    await page.goto(url + "places/");
+    const mine = page.locator("[data-mine]").getByRole("link");
+    await mine.waitFor();
+    assert.match(await mine.innerText(), /^Still District\s+Synthetic Territory 9002/);
+
+    // Links and saves from before have the code of the district alone.
+    await page.evaluate(() => { localStorage.setItem("fimra-my-places", '["9999"]'); });
+    await go("#place=9999");
+    await heading("Demo District");
+    await button("Saved: Demo District. Remove from My places").press("Enter");
+    await button("Save place: Demo District").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), "[]");
+    await done();
+  }
+
+  /** Heat, satellite and "seen more than once" follow the chosen time. */
+  async function filters() {
+    const { page, part, rows, count, button, change, fail, address, go, done } = await start("");
+    // In the week this fire had 60 MW, two satellites and three passes. In the last day it had 12 MW in one pass.
+    await change("fire-groups.json", data => {
+      Object.assign(data.groups[1], { passes: 3, satellites: ["NOAA-20", "NOAA-21"], frp_mw_max: 60 });
+    });
+    await change("hotspots-24h.geojson", data => {
+      for (const { properties } of data.features) if (properties.hotspot_id === "2") Object.assign(properties, { satellite: "N20", frp_mw: 12.04 });
+    });
+    const shows = async (query, ids) => {
+      await go(query + "&hide=steady#place=9999");
+      await count.waitFor();
+      assert.equal(await count.innerText(), String(ids), query);
+      assert.equal(await rows.count(), ids, `List of ${query}`);
+      await button("Filters · 1").press("Enter");
+      await page.getByText(new RegExp(`^Showing ${ids} of `)).waitFor();
+    };
+    await shows("?satellite=NOAA-21", 0);
+    await shows("?window=7d&satellite=NOAA-21", 1);
+    await shows("?again=1", 0);
+    await shows("?window=7d&again=1", 2);
+    await shows("?heat=50", 0);
+    await shows("?window=7d&heat=50", 1);
+    await go("?satellite=NOAA-20#place=9999");
+    await count.waitFor();
+    assert.equal(await count.innerText(), "1", "Short satellite codes have a full name");
+    await button("7 days").press("Enter");
+    await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "2");
+
+    await go("?satellite=NOAA-21&tv=1");
+    await count.waitFor();
+    assert.equal(await count.innerText(), "0", "The TV view counts the same fires");
+
+    // Without the points the answer is not known, so the page says so and shows everything.
+    await fail("hotspots-24h.geojson");
+    await go("?satellite=NOAA-21#place=9999");
+    await page.getByText("Filters are unavailable. Showing all hotspots.").waitFor();
+    assert.equal(await count.innerText(), "19");
+    await part("trouble").getByText(trouble).waitFor();
+    await page.unroute("**/hotspots-24h.geojson");
+    await part("trouble-retry").press("Enter");
+    await page.waitForFunction(() => document.querySelector("[data-count]").textContent !== "19");
+    assert.equal(address(), "?satellite=NOAA-21#place=999-9999");
+    assert.equal(await part("trouble").isVisible(), false);
+    await done();
+  }
+
+  /** The address names what the map shows after every move. */
+  async function addresses() {
+    const { page, button, heading, address, go, done } = await start("");
+    const settled = () => page.waitForTimeout(700);
+    await page.locator("[data-rows]").getByRole("button", { name: /^Demo District/ }).press("Enter");
+    await heading("Demo District");
+    await settled();
+    await page.goBack();
+    await heading("India");
+    await settled();
+    assert.equal(address(), "", "Back to India leaves no view of the district");
+    await page.goForward();
+    await heading("Demo District");
+    await settled();
+    await button("Show all of India").press("Enter");
+    await heading("India");
+    assert.equal(address(), "");
+    await settled();
+    assert.equal(address(), "", "India has no view");
+
+    // A view that the reader chose comes back.
+    await go("?view=78.4000,22.4500,8.50");
+    await page.locator("[data-rows]").getByRole("button", { name: /^Demo District/ }).press("Enter");
+    await heading("Demo District");
+    await settled();
+    await page.goBack();
+    await heading("India");
+    await settled();
+    assert.equal(address(), "?view=78.4000,22.4500,8.50");
+    await done();
+  }
+
+  /** Each part of the map that fails says so, and "Try again" brings it back. */
+  async function failures() {
+    const { page, part, rows, heading, fail, go, done } = await start("");
+    const again = part("trouble-retry");
+    const returns = async (file, path, prove) => {
+      await fail(file);
+      await go(path);
+      await part("trouble").getByText(trouble).waitFor();
+      await page.unroute("**/" + file);
+      await again.press("Enter");
+      await part("trouble").waitFor({ state: "hidden" });
+      await page.waitForLoadState("networkidle");
+      assert.equal(await part("trouble").isVisible(), false, `${file} loads again`);
+      await prove?.();
+    };
+    const asked = [];
+    page.on("request", request => asked.push(request.url()));
+    const loads = file => async () => assert.ok(asked.filter(address => address.endsWith(file)).length > 1, `${file} is asked for again`);
+    await returns("fire-groups.json", "?window=7d#place=9999", async () => { await heading("Demo District"); assert.equal(await rows.count(), 4); });
+    await returns("official-alerts.json", "", loads("official-alerts.json"));
+    await returns("labels.json", "", loads("labels.json"));
+    await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
+    await returns("h3-r5.json", "?land=other", loads("h3-r5.json"));
+    await returns("hotspots-24h.geojson", "?view=78.38,22.46,11", loads("hotspots-24h.geojson"));
+
+    // The drawn map comes in parts, when the reader moves.
+    await go("");
+    await page.waitForLoadState("networkidle");
+    await page.route("**/*.pmtiles", route => route.abort());
+    await page.getByRole("button", { name: "Zoom in", exact: true }).press("Enter");
+    await part("trouble").getByText(trouble).waitFor();
+    await page.unroute("**/*.pmtiles");
+    const drawn = page.waitForResponse(response => response.url().endsWith(".pmtiles"));
+    await again.press("Enter");
+    await drawn;
+    await page.waitForLoadState("networkidle");
+    assert.equal(await part("trouble").isVisible(), false, "The drawn map loads again");
+
+    // The list of states has its own message, next to the list.
+    await fail("areas/states.json");
+    await go("");
+    await page.getByRole("tab", { name: "States" }).press("Enter");
+    await part("none").getByText("Couldn’t load these places.").waitFor();
+    await page.unroute("**/areas/states.json");
+    await part("place-view").getByRole("button", { name: "Try again" }).press("Enter");
+    await rows.getByRole("button", { name: /^Demo State/ }).waitFor();
+    await done();
+  }
+
+  /** The nearest fire follows the chosen time, and falls back on the week. */
+  async function near() {
+    const { page, part, change, button, go, done } = await start("?window=7d", { viewport: sizes.phone,
+      geolocation: { longitude: 78.41, latitude: 22.46 } });
+    // The only fire close by is six days old.
+    await change("fire-groups.json", data => {
+      const old = data.groups[1];
+      delete old.day;
+      Object.assign(old, { lon: 78.415, lat: 22.465, last: new Date(+fixtureTime - 6 * 24 * hour).toISOString() });
+    });
+    await page.reload();
+    await page.locator(mapReady).waitFor();
+    await button("Near me").press("Enter");
+    const message = page.getByText("Your browser did not share your location.");
+    await message.waitFor();
+    const box = await message.boundingBox();
+    for (const tool of await page.locator("[data-tools] button:visible, [data-near-button]").all()) {
+      const other = await tool.boundingBox();
+      assert.ok(box.x + box.width <= other.x || other.x + other.width <= box.x || box.y + box.height <= other.y || other.y + other.height <= box.y,
+        `The message is clear of ${await tool.innerText()}`);
+    }
+    await page.context().grantPermissions(["geolocation"]);
+    await button("Near me").press("Enter");
+    const words = () => part("near").innerText();
+    await part("near").waitFor();
+    assert.match(await words(), /Nearest possible fire in forest or tree cover\s*\d+ km [a-z-]+, seen 6 days ago|Nearest possible fire in forest or tree cover\s*[^,]*, seen 6 days ago/);
+    await button("24 hours").press("Enter");
+    assert.doesNotMatch(await words(), /days ago/, "24 hours names a fire of the last 24 hours");
+    assert.match(await words(), /Nearest possible fire in forest or tree cover/);
+    await button("Season").press("Enter");
+    assert.match(await words(), /Nearest this week, in forest or tree cover[^]*6 days ago/);
+    // Nothing in the last 24 hours at all.
+    await change("fire-groups.json", data => { for (const group of data.groups) delete group.day; });
+    await go("?window=24h");
+    await button("Near me").press("Enter");
+    await part("near").getByText(/^None in the last 24 hours\. Nearest this week, in forest or tree cover/).waitFor();
+    await done();
+  }
+
+  // A name runs one of them alone.
+  const checks = { sharedCode, addresses, near, filters, failures };
+  // One map at a time: they share one software renderer, and a press waits for it.
+  for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
+}

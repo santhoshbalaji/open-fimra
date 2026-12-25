@@ -224,7 +224,10 @@ uses the difference between the two published counts. India's first rows
 come from `top_districts`. State rows use the period column in the state
 directory. Each state joins `top_areas` to its district registry. Fire filters
 change the unit to matching possible fires and rebuild the rankings, including
-saved places. Official pre-fire alerts via NDMA and the forecast have their
+saved places. Heat, satellite and "seen more than once" follow the chosen
+time. The groups hold these facts for the week only, so for 24 hours the map
+works them out from the 24-hour points, with the publisher's rules. If those
+points do not load, the map says so and shows everything. Official pre-fire alerts via NDMA and the forecast have their
 own scope. The app keeps official messages separate and honours district
 limits and expiry.
 
@@ -236,6 +239,10 @@ IST date, minute and satellite. The short NOAA GFS forecast uses the same map
 label position as the district page and expires with the publisher's 36-hour
 limit.
 
+The week player covers the same 168 hours as the 7-day count, so it has eight
+dates in India. The first starts at the hour of the cutoff and is marked as a
+part of a day.
+
 The panel reuses the current publication. Choosing a place loads points for
 local times when needed. If the host sends the whole weekly file in response
 to a range request, the map reuses its index for subsequent views. District
@@ -244,7 +251,8 @@ feed checks and the steady heat explanation.
 Delay warnings stay in the panel. Only Season requests the comparison and
 shows daily bars. The headline covers all satellites, while the comparison
 uses both published counts for complete matching days on NOAA-20 and NOAA-21.
-Missing data and a reported zero have different messages.
+Missing data and a reported zero have different messages. A file that does not
+load has a message with a button to ask for it again.
 
 ## Satellite pictures
 
