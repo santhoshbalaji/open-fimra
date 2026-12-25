@@ -26,7 +26,8 @@ NEARBY = """
         FROM detections d
         WHERE d.workspace_id IS NULL AND d.source IN ('firms', 'noaa_nodd') AND d.product LIKE 'VIIRS%%'
           AND d.observed_at >= %(first)s AND d.observed_at <= %(last)s
-          AND d.observed_at >= r.start_at AND d.observed_at <= r.end_at
+          -- Written so that the time index is not read once for each fire.
+          AND d.observed_at - r.start_at BETWEEN interval '0' AND r.end_at - r.start_at
           AND d.geom && ST_GeomFromWKB(r.area, 4326)
         OFFSET 0
     ) d
