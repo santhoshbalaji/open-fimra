@@ -28,7 +28,7 @@ from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_coverage
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
-from publication_rows import product_satellites, satellite_name
+from publication_rows import freshness, product_satellites, satellite_name, utc_text
 from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
 from shapely import box, from_wkb, prepare
 
@@ -532,6 +532,26 @@ class PublicationIntegration(unittest.TestCase):
             name = Identifier(role)
             db.execute(SQL("DROP OWNED BY {}").format(name))
             db.execute(SQL("DROP ROLE {}").format(name))
+
+    def test_modis_history_keeps_its_own_dates(self):
+        old, new = NOW - timedelta(days=27), NOW - timedelta(hours=1)
+        with database() as db, db.transaction(force_rollback=True):
+            db.execute("SELECT ensure_detection_partition(day) FROM unnest(%s::date[]) day", ([old.date(), new.date()],))
+            for name, stamp in (("old", old), ("new", new)):
+                db.execute("""
+                    INSERT INTO detections (source, product, source_key, satellite, instrument, observed_at, geom)
+                    VALUES ('firms', 'MODIS_NRT', %s, 'Aqua', 'MODIS', %s, ST_SetSRID(ST_Point(78, 22), 4326))
+                """, ("modis-history-" + name, stamp))
+            db.execute("""
+                INSERT INTO ingest_runs (kind, source, product, window_start, window_end, started_at, finished_at, status,
+                                         fetched_at, latest_observed_at, coverage_key)
+                VALUES ('backfill', 'firms', 'MODIS_NRT', %s, %s, %s, %s, 'succeeded', %s, %s, 'fixture')
+            """, (old, old + timedelta(days=1), new, new, new, old))
+            feed = next(feed for feed in freshness(db, NOW)["feeds"]
+                        if (feed["product"], feed["kind"]) == ("MODIS_NRT", "backfill"))
+        aqua = next(row for row in feed["satellites"] if row["satellite"] == "Aqua")
+        self.assertEqual(aqua["newest_observation_at"], utc_text(old))
+        self.assertEqual(aqua["newest_observation_at"], feed["newest_observation_at"])
 
     def test_migrates_legacy_snapshot_and_collects_unreferenced_assets(self):
         cutoff = NOW.replace(month=1, day=5)
