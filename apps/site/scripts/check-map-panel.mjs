@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { fixtureTime } from "./fire-map-fixture.mjs";
+
+/** The interactive map uses the same synthetic publication as the place pages. */
+export async function checkMapPanel({ open, url, axe, mapReady }) {
+  const { page, errors, close } = await open("", {}, mapReady);
+  const tab = name => page.getByRole("tab", { name });
+  const part = name => page.locator(`[data-${name}]`);
+  const rows = part("rows").locator("li"), count = part("count");
+  const time = name => part("times").getByRole("button", { name });
+  const requests = [];
+  const visits = path => requests.filter(url => url.endsWith(path)).length;
+  page.on("request", request => requests.push(request.url()));
+  const change = (path, edit) => page.route("**/" + path, async route => {
+    const json = await (await route.fetch()).json();
+    edit(json);
+    await route.fulfill({ json });
+  });
+  const fail = path => page.route("**/" + path, route => route.fulfill({ status: 503 }));
+  const go = async path => {
+    // A hash-only navigation keeps the old document and its cached publication.
+    await page.goto("about:blank");
+    await page.goto(url + path);
+    await count.waitFor();
+  };
+
+  await page.evaluate(() => localStorage.setItem("fimra-my-places", '["9999"]'));
+  await go("");
+  await page.waitForLoadState("networkidle");
+  assert.equal(await tab("Top districts").getAttribute("aria-selected"), "true");
+  assert.match(await rows.first().innerText(), /Demo District\s+Demo State\s+19/);
+  assert.equal(await part("days-section").isVisible(), false);
+  assert.ok(!requests.some(path => /forecast\/|freshness\.json|hotspots-24h|hotspots-7d|\/seasons\/|\/district\/|\/search\//.test(path)),
+    "No points, saved summaries, feed checks, weather or comparison on entry");
+  await tab("Top districts").press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "My places" }).getByRole("button", { name: /^Demo District/ }).waitFor();
+  assert.equal(await tab("My places").evaluate(button => button === document.activeElement), true);
+  await tab("My places").press("Home");
+  await tab("Top districts").press("ArrowRight");
+  assert.equal(await tab("States").getAttribute("aria-selected"), "true");
+  await tab("States").press("Home");
+  await rows.first().getByRole("button").press("Enter");
+  await part("forecast-short").getByText(/34 °C/).waitFor();
+  assert.equal(await count.innerText(), "19");
+  assert.match(await part("weather").innerText(), /Near the district centre.*12 km\/h.*NOAA GFS model.*13 Apr 2026, 05:30 IST/s);
+  assert.equal(await part("official-line").locator("b").innerText(), "1", "Other districts do not inherit a limited message");
+  const bins = part("observation-times").locator("dd");
+  await bins.first().waitFor();
+  assert.equal(await bins.count(), 3);
+  assert.equal(await bins.first().innerText(), "2", "Two hotspots in one minute from one satellite");
+  await part("all-times").press("Enter");
+  assert.ok(await bins.count() > 3);
+  await part("all-times").press("Enter");
+  assert.equal(await bins.count(), 3);
+  await part("info").press("Enter");
+  await part("feeds").getByText(/15:29 IST/).waitFor();
+  await axe(page, "Map time and feed checks", "[data-details]");
+  await page.keyboard.press("Escape");
+  assert.ok(await part("info").evaluate(button => button === document.activeElement));
+  await part("coverage").press("Enter");
+  await part("feeds").getByText(/15:29 IST/).waitFor();
+  await page.keyboard.press("Escape");
+  await time("Season").click();
+  await part("comparison").getByText("17", { exact: true }).waitFor();
+  assert.match(await part("comparison").innerText(), /1 Nov to 5 Nov · 5 complete days.*NOAA-20 and NOAA-21.*2025\s+11.*2024\s+17/s);
+  assert.doesNotMatch(await part("comparison").innerText(), /%/);
+  assert.ok(await part("days").isVisible());
+  assert.equal(await part("large-line").isVisible(), false);
+  await time("24 hours").click();
+  await part("forecast-short").getByText(/34 °C/).waitFor();
+  await bins.first().waitFor();
+  for (const path of ["hotspots-24h.geojson", "forecast/index.json", "forecast/20-76.json", "freshness.json", "labels.json"]) {
+    assert.equal(visits(path), 1, `Reuse ${path}`);
+  }
+
+  // Some hosts return a complete file even when the reader asks for a byte range.
+  await page.route("**/hotspots-7d.fgb", route => route.fulfill({
+    path: new URL("./fixtures/hotspots-7d.fgb", import.meta.url).pathname, status: 200,
+  }));
+  await time("7 days").click();
+  await bins.first().waitFor();
+  assert.equal(await count.innerText(), "53");
+  assert.equal(visits("hotspots-7d.fgb"), 1, "Use the full response as the weekly index");
+  await page.unroute("**/hotspots-7d.fgb");
+
+  await page.evaluate(() => localStorage.removeItem("fimra-map"));
+  await change("areas/india/summary.json", data => {
+    const top = data.top_districts.last_24h;
+    for (let n = 3; n > 0; n--) top.push([{ ...top[0][0], name: "Test " + n, lgd_code: "501" + n }, n]);
+  });
+  await change("freshness.json", data => { data.feeds[0].status = "failed"; });
+  await go("");
+  await page.locator(mapReady).waitFor();
+  await rows.nth(4).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 2]]) {
+    await page.setViewportSize({ width, height });
+    const visible = await rows.evaluateAll(items => {
+      const bottom = Math.min(innerHeight, document.querySelector("[data-panel]").getBoundingClientRect().bottom);
+      return items.filter(item => item.getBoundingClientRect().bottom <= bottom && item.querySelector("i").offsetWidth > 0).length;
+    });
+    assert.ok(visible >= minimum, `Only ${visible} complete rows with bars at ${width}px`);
+    for (const button of await part("place-view").locator("button:visible").all()) {
+      const box = await button.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, `Small target: ${await button.innerText()}`);
+    }
+  }
+  await part("expand").click();
+  assert.equal(await part("expand").getAttribute("aria-pressed"), "true");
+  await part("expand").click();
+  await part("info").click();
+  await part("feeds").getByText(/Delayed/).waitFor();
+  await page.keyboard.press("Escape");
+  await part("feed-delay").filter({ hasText: /Delayed satellite data/ }).waitFor();
+  await page.unroute("**/freshness.json");
+  await page.unroute("**/areas/india/summary.json");
+  await page.setViewportSize({ width: 1360, height: 820 });
+
+  await go("#place=98");
+  assert.equal(await count.innerText(), "0");
+  assert.match(await part("summary").innerText(), /This does not rule out fire.*Clouds can hide heat/s);
+  assert.match(await part("page").getAttribute("href"), /quiet-territory-98/);
+  await part("another").click();
+  assert.equal(new URL(page.url()).searchParams.get("window"), "7d");
+  await go("#place=10000");
+  await part("observation-times").getByText("Observation times are unavailable.").waitFor();
+  assert.equal(await count.innerText(), "6");
+  assert.doesNotMatch(await part("last").innerText(), /Last seen/);
+  await part("weather").getByText("No current forecast is available.").waitFor();
+
+  await change("fire-groups.json", data => {
+    const [first, second, third] = data.groups;
+    Object.assign(second, { large: true, event: first.event, state: "Different State" });
+    Object.assign(third, { large: true, steady: true, event: "synthetic-heat" });
+  });
+  await go("?large=1");
+  await rows.first().waitFor();
+  assert.equal(await count.innerText(), "1");
+  assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
+  assert.equal(await part("last").innerText(), "Last seen 14:30 IST");
+  assert.equal(await part("swap").isVisible(), false);
+  await part("large-line").click();
+  assert.equal(await part("large-list").locator("li").count(), 1);
+  assert.match(await part("large-list").innerText(), /Demo State\s+14 Apr 2026, 14:30 IST/);
+  await page.keyboard.press("Escape");
+  for (const name of ["States", "My places"]) {
+    await tab(name).click();
+    await rows.first().waitFor();
+    assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
+  }
+  await go("?satellite=Sentinel-3A#place=9999");
+  assert.equal(await count.innerText(), "0", "Matching steady heat is separate");
+  assert.equal(await part("large-line").isVisible(), false);
+  assert.doesNotMatch(await part("last").innerText(), /Last seen/);
+  await page.unroute("**/fire-groups.json");
+  await page.evaluate(() => localStorage.clear());
+  await go("");
+  await tab("My places").click();
+  await part("mine").getByText(/choose “Save place”/).waitFor();
+  await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new Error("Blocked"); } }));
+  await go("#place=999");
+  await part("save").click();
+  await part("save-status").filter({ hasText: /does not allow saving/ }).waitFor();
+  await part("back").click();
+  await tab("My places").click();
+  await part("mine").getByText(/does not allow saving/).waitFor();
+  assert.deepEqual(errors, []);
+
+  await page.clock.setFixedTime(new Date(+fixtureTime + 4 * 3_600_000));
+  await go("#place=9999");
+  assert.match(await part("delay").innerText(), /delayed.*4 hours old/);
+  await part("weather").getByText("No current forecast is available.").waitFor();
+  await page.clock.setFixedTime(fixtureTime);
+  await change("published/latest.json", pointer => {
+    delete pointer.official_alerts;
+    delete pointer.weather_forecast;
+  });
+  await go("#place=9999");
+  await part("official-missing").waitFor();
+  assert.ok(!await part("official-line").isVisible());
+  await part("weather").getByText("No current forecast is available.").waitFor();
+  await page.unroute("**/published/latest.json");
+  for (const path of ["official-alerts.json", "forecast/20-76.json", "hotspots-24h.geojson", "freshness.json",
+    "areas/states.json", "seasons/2025/summary.json"]) await fail(path);
+  await go("#place=9999");
+  await part("official-missing").waitFor();
+  await part("weather").getByText("No current forecast is available.").waitFor();
+  await part("observation-times").getByText("Observation times are unavailable.").waitFor();
+  await part("info").click();
+  await part("feeds").getByText("Feed checks are unavailable.").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await count.innerText(), "19");
+  await time("Season").click();
+  await part("comparison").filter({ hasText: "The comparison is unavailable." }).waitFor();
+  assert.equal(await count.innerText(), "193");
+  await part("back").click();
+  await part("back").click();
+  await tab("States").click();
+  await part("none").filter({ hasText: "Couldn’t load these places." }).waitFor();
+  assert.equal(await count.innerText(), "6,400");
+  assert.ok(!await part("failed").isVisible());
+  await change("areas/district/9999/summary.json", data => { delete data.periods.last_24h.map_detections; });
+  await page.goto(url + "#place=9999");
+  await part("loading-count").filter({ hasText: "The count for this time is unavailable." }).waitFor();
+  assert.ok(!await count.isVisible(), "Missing totals are not zero");
+  await page.unroute("**/areas/district/9999/summary.json");
+  await fail("areas/district/9999/summary.json");
+  await page.reload();
+  await part("loading-count").filter({ hasText: "Couldn’t load the numbers for this place." }).waitFor();
+  assert.ok(!await count.isVisible());
+  assert.deepEqual(errors.filter(message => !/Failed to load resource.*503/.test(message)), []);
+  await close();
+}

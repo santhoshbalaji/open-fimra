@@ -1,6 +1,7 @@
 import { addProtocol, Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
 import { cellToBoundary, isValidCell } from "h3-js";
+import type { Place } from "../../lib/portal/areas";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
@@ -41,7 +42,9 @@ const pointOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom
   closeZoom - .4, 0, closeZoom, 1, 13, 1, 14, ["case", ["get", "outlined"], 0, 1]];
 // The same holds for boundaries, which are drawn for a far wider view.
 const lineOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 13, 1, 14, 0];
+const signSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"], 2, .65 * scale, 3, scale];
 const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"],
+  2, ["*", scale, ["min", 5, ["+", 1.5, ["*", .6, ["sqrt", ["get", "count"]]]]]],
   3, ["*", scale, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]]],
   5, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]],
   9, ["*", scale, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]]];
@@ -71,7 +74,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   const { view, bounds: [west, south, east, north] } = options;
   const map = new MapLibreMap({
     container, attributionControl: false, maplibreLogo: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
-    maxPitch: 0, minZoom: 2.5, maxZoom: options.closest ?? maxZoom, maxBounds: cameraBounds, renderWorldCopies: false, cooperativeGestures: false,
+    maxPitch: 0, minZoom: container.closest("[data-fire-map]") ? 2 : 2.5, maxZoom: options.closest ?? maxZoom, maxBounds: cameraBounds, renderWorldCopies: false, cooperativeGestures: false,
     pixelRatio: Math.min(devicePixelRatio, 2), fadeDuration: 0,
     ...(view ? { center: [view.lng, view.lat] as [number, number], zoom: view.zoom }
       : { bounds: [[west, south], [east, north]] as [[number, number], [number, number]], fitBoundsOptions: { padding: padding() } }),
@@ -117,7 +120,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
           paint: { "circle-radius": markSize(), "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
         { id: "alert-signs", type: "symbol", source: "alert-signs", maxzoom: 8, layout: {
-          "icon-image": alertSign, "icon-allow-overlap": true, "icon-ignore-placement": true } },
+          "icon-image": alertSign, "icon-size": signSize(), "icon-allow-overlap": true, "icon-ignore-placement": true } },
         { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2.6, 5, 3.6, 9, 6],
           "circle-opacity": ["case", ["get", "before"], .28, 1], "circle-stroke-opacity": ["case", ["get", "before"], .28, 1],
@@ -133,7 +136,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   await new Promise<void>(resolve => map.once("style.load", () => resolve()));
 
   function padding() {
-    const { width } = container.getBoundingClientRect();
+    const { width, height } = container.getBoundingClientRect();
+    if (width < 700 && height < 390 && container.closest("[data-fire-map]")) return { top: 8, right: 42, bottom: 22, left: 8 };
     return width < 700 ? { top: 16, right: 8, bottom: 16, left: 8 } : { top: 36, right: 72, bottom: 48, left: 36 };
   }
 
@@ -209,11 +213,11 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     const state = kind === "state" ? Number(code) : kind === "district"
       ? labels.districts.find(([id]) => id === Number(code))?.[4] : undefined;
     const showDistricts = zoom >= 7.4 ? "all" : state !== undefined && zoom >= 5.2 ? String(state) : "";
-    const key = [showDistricts, zoom >= 7.4].join();
+    const key = [showDistricts, zoom >= 7.4, zoom < 3].join();
     if (key === nameKey) return;
     nameKey = key;
     const features = [
-      ...(showDistricts === "all" ? [] : labels.states.filter(([id]) => String(id) !== showDistricts).map(([id, name, lng, lat], order) =>
+      ...(zoom < 3 || showDistricts === "all" ? [] : labels.states.filter(([id]) => String(id) !== showDistricts).map(([id, name, lng, lat], order) =>
         ({ id: `state-${id}`, name, lng, lat, order, size: 13 }))),
       ...labels.districts.filter(([, , , , state]) => showDistricts === "all" || String(state) === showDistricts)
         .map(([id, name, lng, lat], order) => ({ id: `district-${id}`, name, lng, lat, order: 100 + order, size: 12.5 })),
@@ -324,7 +328,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     /** Let the reader go further in while a picture shows more there. */
     setClosest(zoom = maxZoom) { map.setMaxZoom(zoom); },
     setMarks(marks: readonly Mark[], day: boolean) {
-      const facts = ({ group, count, age }: Mark) => ({ id: group.id, count, age, steady: Boolean(group.steady),
+      const facts = ({ group, count, age }: Mark) => ({ id: group.id, state: group.state_lgd_code, district: group.district_lgd_code, count, age, steady: Boolean(group.steady),
         lon: group.lon, lat: group.lat, outlined: Boolean(outlineFor(group, day)) });
       (map.getSource("marks") as GeoJSONSource).setData(collection(marks.map(mark => {
         const { group } = mark;
@@ -375,11 +379,14 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
       if (next === scale) return;
       scale = next;
       map.setPaintProperty("marks", "circle-radius", markSize(scale));
-      map.setLayoutProperty("alert-signs", "icon-size", scale);
+      map.setLayoutProperty("alert-signs", "icon-size", signSize(scale));
       for (const id of text.keys()) if (map.hasImage(id)) map.removeImage(id);
       text.clear();
       nameKey = "";
       drawNames();
+    },
+    highlight(place?: Place) {
+      map.setFilter("chosen", ["==", ["get", place?.state_lgd_code ? "district" : "state"], place?.lgd_code ?? ""]);
     },
     choose(id: string) { map.setFilter("chosen", ["==", ["get", "id"], id]); },
     setFocus(next: string) {

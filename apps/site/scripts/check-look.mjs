@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { checkMapPanel } from "./check-map-panel.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const state = "places/?place=demo-state-999";
@@ -145,6 +146,7 @@ export async function checkLook({ browser, axe, sizes }) {
     }));
 
     const mapReady = "[data-stage][data-ready]";
+    await checkMapPanel({ open, url, axe, mapReady });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
@@ -171,15 +173,19 @@ export async function checkLook({ browser, axe, sizes }) {
       const count = page.locator("[data-count]");
       const query = () => new URL(page.url()).searchParams;
       await heading("India");
+      await page.getByRole("tab", { name: "Top districts", selected: true }).waitFor();
+      assert.equal(await rows.count(), 2);
+      await page.getByRole("tab", { name: "States" }).press("Enter");
       assert.equal(await rows.count(), 1);
       await button("See all 36 states and territories").press("Enter");
       assert.equal(await rows.count(), 36);
       await rows.getByRole("button", { name: /^Demo State/ }).press("Enter");
       await heading("Demo State");
+      await count.waitFor();
       assert.equal(await count.innerText(), "25");
       assert.equal(new URL(page.url()).hash, "#place=999");
       assert.equal(await page.getByRole("link", { name: "Open the Demo State page" }).getAttribute("href"), "/" + state);
-      await button("25 more on other land").press("Enter");
+      await button("25 on other land").press("Enter");
       await page.getByText("hotspots on other land", { exact: true }).waitFor();
       assert.equal(query().get("land"), "other");
       assert.match(await page.locator("[data-legend]").innerText(), /Many hotspots on other land/);
@@ -189,8 +195,12 @@ export async function checkLook({ browser, axe, sizes }) {
       await button("7 days").press("Enter");
       await rows.getByRole("button", { name: /^Demo District/ }).press("Enter");
       await heading("Demo District");
+      await rows.first().waitFor();
       assert.equal(await rows.count(), 4);
+      assert.ok(!await page.locator("[data-steady-line]").isVisible());
+      await page.locator("[data-info]").press("Enter");
       assert.equal(await page.locator("[data-steady-line]").innerText(), "1 of these is steady heat, which may be an industrial site.");
+      await page.keyboard.press("Escape");
       assert.match(await rows.last().innerText(), /^Steady heat/);
       await button("24 hours").press("Enter");
       await page.waitForFunction(() => document.querySelectorAll("[data-rows] li").length === 3);
@@ -223,6 +233,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goto(url + "map/?window=7d&view=75.5,29.5,6.8#place=999");
       await heading("Demo State");
       assert.equal(new URL(page.url()).pathname, "/", "Older map links open the home page");
+      await count.waitFor();
       assert.equal(await count.innerText(), "80");
       await page.goto(url + "?view=75.5,29.5,6.8");
       await page.locator(mapReady).waitFor();
@@ -299,7 +310,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goForward();
       await heading("India");
       await page.goto(url + "?window=7d&satellite=NOAA-99");
-      await page.getByText("None in this time.").waitFor();
+      await page.getByText("This does not rule out fire.", { exact: true }).waitFor();
       assert.equal(await count.innerText(), "0");
       assert.deepEqual(errors, []);
       await close();
@@ -347,8 +358,9 @@ export async function checkLook({ browser, axe, sizes }) {
       await bar.getByRole("combobox", { name: "Places to show" }).selectOption("");
       await page.evaluate(() => { location.hash = ""; });
       await heading("India");
+      await page.getByRole("tab", { name: "States" }).press("Enter");
       await later(100_000);
-      await until(states.getByText("1,234"));
+      await until(states.locator("b").filter({ hasText: /^1,234 hotspots$/ }));
       assert.equal(new URL(page.url()).searchParams.get("tv"), "1");
 
       // Without a connection the last map stays, and says so.
@@ -356,7 +368,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await later(150_000);
       const problem = bar.getByText(/^No new data since \d\d:\d\d\. This is the last map\./);
       await until(problem);
-      assert.ok(await states.getByText("1,234").isVisible());
+      assert.ok(await states.locator("b").filter({ hasText: /^1,234 hotspots$/ }).isVisible());
       await page.unroute("**/published/latest.json");
       await until(problem, "hidden");
       await bar.getByRole("button", { name: "Exit TV view" }).press("Enter");
@@ -405,11 +417,12 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goto(url + "#place=9999");
       await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
       assert.equal(await near.isVisible(), false, "Only the place the person is in names the nearest fire");
-      await button("Save to My places: Demo District").press("Enter");
-      await button("Remove from My places: Demo District").waitFor();
+      await button("Save place: Demo District").press("Enter");
+      await button("Saved: Demo District. Remove from My places").waitFor();
       await button("Show all of India").press("Enter");
       const mine = page.locator("[data-mine]");
-      await mine.getByRole("button", { name: /^Demo District/ }).waitFor();
+      await page.getByRole("tab", { name: "My places" }).press("Enter");
+      await page.getByRole("tabpanel", { name: "My places" }).getByRole("button", { name: /^Demo District/ }).waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem("fimra-my-places")), '["9999"]', "Only the code of the place is kept");
       await page.context().setGeolocation({ longitude: 0, latitude: 51 });
       await button("Near me").press("Enter");
@@ -980,7 +993,9 @@ export async function checkLook({ browser, axe, sizes }) {
       await line.getByText("Official pre-fire alerts").waitFor();
       await page.locator("[data-stage][data-ready]").waitFor();
       const opened = page.locator("[data-alert-view]");
-      await line.getByRole("button", { name: "Demo State" }).press("Enter");
+      assert.equal(await line.locator("b").innerText(), "2", "Count messages, including two for one state");
+      await line.press("Enter");
+      await page.locator("[data-alert-list] button").first().press("Enter");
       await opened.getByText("Demo message about a high likelihood of forest fire.").waitFor();
       assert.equal(await opened.getByText("On the map", { exact: true }).count(), 0, "This alert came without shapes");
       await page.goto(url + "?alert=100000002");
@@ -1027,7 +1042,8 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await line.isVisible(), false, "An old copy of the page drops an alert when it ends");
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.goto(url);
-      await line.getByRole("button", { name: "Demo State" }).click();
+      await line.click();
+      await page.locator("[data-alert-list] button").first().click();
       await opened.getByRole("link", { name: "Open the Demo State page" }).click();
       await official.waitFor();
       assert.deepEqual(errors, []);

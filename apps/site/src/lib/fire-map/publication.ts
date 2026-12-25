@@ -315,6 +315,15 @@ export function openPublication(setting: string, page: string, request = fetch) 
       }
       const dayUrl = (day: string) => addressed ? asset(snapshot.daily_points?.[day], "points.csv")
         : versionUrl(`daily/${day}/points.csv`);
+      // A host can ignore Range and send the whole FlatGeobuf. In that case
+      // read the index from those bytes, once, for all subsequent viewports.
+      const weekSource = memoize(async (href: string) => {
+        const response = await read(href, { headers: { Range: "bytes=0-7" } });
+        return response.status === 206 ? href : new Uint8Array(await response.arrayBuffer());
+      }, 1);
+      const forecastIndex = memoize((href: string) => json<ForecastIndex>(href), 1);
+      const forecastTile = memoize((href: string) => json<ForecastTile>(href), 8);
+      const checks = memoize((href: string) => json<Freshness>(href), 1);
       const rightsFile = memoize((href: string) => json<Rights>(href));
       const dayFiles = memoize(async (day: string) => {
         const response = await read(dayUrl(day));
@@ -389,12 +398,12 @@ export function openPublication(setting: string, page: string, request = fetch) 
         /** Read the weather of the next days in the model cell that holds a position. */
         async forecastAt(lon: number, lat: number): Promise<Forecast | null> {
           if (!snapshot.weather_forecast) return null;
-          const index = await json<ForecastIndex>(asset(snapshot.weather_forecast, "forecast/index.json"));
+          const index = await forecastIndex(asset(snapshot.weather_forecast, "forecast/index.json"));
           if (index.schema_version !== 1) throw new Error("Unsupported weather forecast");
           const [north, east] = [lat, lon].map(value => Math.round(value / index.step) * index.step);
           const key = [north, east].map(value => Math.floor(value / index.tile_degrees) * index.tile_degrees).join("-");
           if (!Object.hasOwn(index.tiles, key)) return null;
-          const tile = await json<ForecastTile>(asset(index.tiles[key], `forecast/${key}.json`));
+          const tile = await forecastTile(asset(index.tiles[key], `forecast/${key}.json`));
           if (tile.schema_version !== 1 || forecastFields.some((name, place) => tile.fields[place] !== name)) {
             throw new Error("Unsupported weather forecast");
           }
@@ -454,7 +463,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
           return readRecurrence(asset(path, "areas/recurrence/index.json"));
         },
         async freshness() {
-          const freshness = await json<Freshness>(url(snapshot.freshness));
+          const freshness = await checks(url(snapshot.freshness));
           if (!Array.isArray(freshness?.feeds)) throw new Error("Invalid source freshness");
           return freshness;
         },
@@ -507,7 +516,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
           const features: HotspotFeature[] = [];
           const weeklyUrl = url(snapshot.points_7d);
           try {
-            for await (const feature of deserialize(weeklyUrl, {
+            for await (const feature of deserialize(await weekSource(weeklyUrl), {
               rect: { minX, minY, maxX, maxY },
             })) {
               if (isHotspot(feature)) features.push(feature);

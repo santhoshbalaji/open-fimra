@@ -8,7 +8,8 @@ import { timeLabel } from "../lib/timestamps";
 const agencies: Record<string, string> = { FSI: "Forest Survey of India (FSI)", NDMA: "National Disaster Management Authority (NDMA)" };
 export const agency = (item: OfficialAlert) => agencies[item.sender]
   ?? item.sender.replace(/-SDMA$/, " State Disaster Management Authority (SDMA)").replaceAll("-", " ");
-export const inForce = (item: OfficialAlert) => Date.parse(item.expires) > Date.now();
+export const inForce = (item: OfficialAlert) => Date.parse(item.sent) <= Date.now()
+  && Date.parse(item.effective) <= Date.now() && Date.parse(item.expires) > Date.now();
 
 /** An alert for whole states also covers their districts. One that names districts covers only those. */
 export function alertsFor(items: readonly OfficialAlert[], place: Place) {
@@ -53,19 +54,5 @@ export function showOfficial(section: HTMLElement, items: readonly OfficialAlert
     links.append(source);
     row.append(quoteOf(item), facts, links);
     return row;
-  }));
-}
-
-/** Point to the newest alert in force in each place. */
-export function officialLine(line: HTMLElement, items: readonly OfficialAlert[], states: readonly Place[], place: Place | undefined,
-  choose: (item: OfficialAlert) => void) {
-  const places = place ? alertsFor(items, place).length ? [place] : []
-    : states.filter(state => alertsFor(items, state).length);
-  line.hidden = !places.length;
-  line.replaceChildren(...(place ? [] : [element("span", "Official pre-fire alerts"), element("br")]), ...places.map(found => {
-    const target = element("button", place ? "Official pre-fire alert in force. Read it" : displayPlace(found.name), "more");
-    target.type = "button";
-    target.addEventListener("click", () => choose(alertsFor(items, found)[0]));
-    return target;
   }));
 }

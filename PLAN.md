@@ -184,8 +184,8 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 
 | Route | Purpose |
 |---|---|
-| `/` | India situation board with a hotspot overview, recent counts, place rankings, season comparisons and feed freshness |
-| `/map` | Open FIMRA Fire Map, with an accessible list of detections |
+| `/` | Fire map of India. The side panel opens on Top districts, with States and My places one tap away. Choosing a district shows its forecast and observation times. Season compares matched complete days. |
+| `/map` | Earlier map links open the same map and accessible list, keeping the chosen view |
 | `/places` | Sort states and union territories by recent and seasonal activity |
 | `/places/<state>/<district>` | State and district activity, observations by day and season comparisons |
 | `/season` | National VIIRS season curves, monthly counts and archive coverage |

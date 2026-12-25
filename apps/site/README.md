@@ -188,6 +188,8 @@ FIRE_MAP_FIXTURE_EXPORT=/tmp/fire-map-fixture node --input-type=module -e \
 ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspots-7d.fgb /tmp/fire-map-fixture/hotspots-7d.geojson
 ```
 
+## New page design
+
 The new page design is off by default. It lives in `src/look`. The place,
 season, fire and methods pages have new layouts. The Fire Map becomes the home
 page, and `/map/` sends old links there. It needs `fire_groups` in the
@@ -200,6 +202,42 @@ a local build use `PUBLIC_NEW_LOOK=1`. `node scripts/check-look.mjs` builds and
 checks the new pages on their own. The browser suite includes it. The pages use
 the variable Latin subset of IBM Plex Sans. See the [IBM copyright and SIL Open
 Font License](public/fonts/ibmplexsans-OFL.txt).
+
+### Places on the new Fire Map
+
+The India panel starts on **Top districts** even when this browser has saved
+places. States and My places share the same space. Select a row to open a
+place on the map, or use Search. Save place keeps only place codes in this
+browser. The map still opens shared links and remembers the last map settings.
+
+The headline counts hotspots in forest or tree cover. The other-land total
+uses the difference between the two published counts. India's first rows
+come from `top_districts`. State rows use the period column in the state
+directory. Each state joins `top_areas` to its district registry. Fire filters
+change the unit to matching possible fires and rebuild the rankings, including
+saved places. Official pre-fire alerts via NDMA and the forecast have their
+own scope. The app keeps official messages separate and honours district
+limits and expiry.
+
+A map group can cross district lines. Its latest point supplies both its place
+and its time. The large-fire list uses the latest matching group for each
+linked record and excludes steady heat. The full record has its own history.
+Local observation times use point codes. District rows group observations by
+IST date, minute and satellite. The short NOAA GFS forecast uses the same map
+label position as the district page and expires with the publisher's 36-hour
+limit.
+
+The panel reuses the current publication. Choosing a place loads points for
+local times when needed. If the host sends the whole weekly file in response
+to a range request, the map reuses its index for subsequent views. District
+selection also loads the forecast index and tile. Open the map time to see
+feed checks and the steady heat explanation.
+Delay warnings stay in the panel. Only Season requests the comparison and
+shows daily bars. The headline covers all satellites, while the comparison
+uses both published counts for complete matching days on NOAA-20 and NOAA-21.
+Missing data and a reported zero have different messages.
+
+## Satellite pictures
 
 Satellite pictures on the Fire Map are off by default. After wording review, set
 the GitHub repository variable `SATELLITE_PICTURES=1` and run the Public site
