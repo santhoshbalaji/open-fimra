@@ -194,7 +194,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     const asked = [];
     page.on("request", request => asked.push(request.url()));
     const loads = file => async () => assert.ok(asked.filter(address => address.endsWith(file)).length > 1, `${file} is asked for again`);
-    await returns("fire-groups.json", "?window=7d#place=9999", async () => { await heading("Demo District"); assert.equal(await rows.count(), 4); });
+    await returns("fire-groups.json", "?window=7d#place=9999", async () => { await heading("Demo District"); await rows.nth(3).waitFor(); assert.equal(await rows.count(), 4); });
     await returns("official-alerts.json", "", loads("official-alerts.json"));
     await returns("labels.json", "", loads("labels.json"));
     await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
