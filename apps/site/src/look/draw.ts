@@ -53,6 +53,26 @@ export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share =
   }));
 }
 
+/** Show a long list a part at a time. */
+export function pages(section: HTMLElement, size: number, shown?: (count: number, all: number) => void) {
+  const list = section.querySelector<HTMLElement>("[data-rows]")!;
+  const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
+  let rows: PlaceRow[] = [];
+  let limit = size;
+  function show() {
+    fillPlaces(list, rows.slice(0, limit), false);
+    more.hidden = rows.length <= limit;
+    shown?.(Math.min(limit, rows.length), rows.length);
+  }
+  more.addEventListener("click", () => {
+    const next = limit;
+    limit += size;
+    show();
+    list.querySelectorAll("a")[next]?.focus();
+  });
+  return (next: PlaceRow[]) => { rows = next; limit = size; show(); };
+}
+
 /** A list where a row changes the page instead of opening another one. */
 export interface Row { label: string; note?: string; count?: number; choose: () => void }
 export function fillRows(list: HTMLElement, rows: readonly Row[]) {

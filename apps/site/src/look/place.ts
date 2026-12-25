@@ -7,13 +7,15 @@ import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Ar
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
+import { placeKey } from "../lib/portal/place-key";
 import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
-import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
+import { drawBig, drawDays, drawMonths, fillPlaces, pages, timeChoice, type PlaceRow } from "./draw";
 import { saveButton } from "./my-places";
 import { showSteady, type Labels } from "./map/view";
 import { marksPicture } from "./marks-picture";
 import { showForecast } from "./forecast";
+import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
@@ -70,18 +72,38 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
   return show;
 }
 
-async function showFires(section: HTMLElement, endpoint: string, place: Place) {
-  const code = Number(place.lgd_code);
-  const fires = (await trackedFires(endpoint, "listing"))
-    .filter(fire => (place.state_lgd_code ? fire.district_lgd_code : fire.state_lgd_code) === code)
-    .sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen));
-  if (!fires.length) return;
-  fillPlaces(section.querySelector<HTMLElement>("[data-rows]")!, fires.map(fire => ({
-    label: fire.district_name ?? displayPlace(place.name),
-    detail: `${fire.tier === "large" ? "Large, last" : "Last"} seen ${ago(fire.last_seen)}`,
-    href: firePageHref(fire.id), count: fire.viirs_count ?? 0,
-  })), false);
-  section.hidden = false;
+/** List the fires seen more than once. A place without one in the last seven days has no list. */
+function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: Place) {
+  const part = (name: string) => section.querySelector<HTMLElement>(`[data-${name}]`)!;
+  const fill = pages(section, 10);
+  let fires: SeenAgain[] | undefined;
+  let time: Time = times[0];
+  function show() {
+    if (!fires) return;
+    const { words } = markTime(time);
+    const seen = seenSince(fires, Date.parse(areas.version.snapshot.map_as_of), time);
+    part("total").textContent = !seen.length ? `None in the ${words}. A low number never means there is no fire.`
+      : `${formatCount(seen.length)} possible ${seen.length === 1 ? "fire" : "fires"} in forest or tree cover, last seen in the ${words}. The number is hotspots.`
+        + (time.key === "season" ? " This list does not reach back to the start of the season." : "");
+    fill(seen.map(fire => ({
+      label: displayPlace(fire.districtName ?? place.name),
+      detail: `${fire.large ? "Large, last" : "Last"} seen ${ago(new Date(fire.last).toISOString())}`,
+      href: firePageHref(fire.id), count: fire.hotspots,
+    })));
+    (part("all-fires") as HTMLAnchorElement).href = pageHref("dossier") + (time === times[0] ? "" : "#" + time.key);
+  }
+  void loadPanel(section, "again", async () => {
+    try {
+      const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint, "listing")]);
+      fires = seenAgain(groups, listed).filter(fire => (place.state_lgd_code ? fire.district : fire.state) === place.lgd_code);
+      section.hidden = !seenSince(fires, Date.parse(areas.version.snapshot.map_as_of), times[1]).length;
+      show();
+    } catch (error) {
+      section.hidden = false;
+      throw error;
+    }
+  });
+  return (next: Time) => { time = next; show(); };
 }
 
 /** Read the forecast at the point where the map writes the name of the district. */
@@ -116,7 +138,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     back.href = isDistrict ? placeHref(state) : pageHref("places");
     back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
     showCutoff(part("cutoff"), areas.index.as_of);
-    saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, place);
+    saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, areas, place);
 
     const summary = await areas.summary(place);
     const markDays = drawDays(part("days"), dailySeries(summary, areas));
@@ -138,6 +160,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
       inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
     });
+    const updateFires = dossierEnabled ? showFires(part("fires"), endpoint, areas, place) : undefined;
     timeChoice(content, time => {
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
       drawBig(part("count"), formatCount(tree));
@@ -145,10 +168,11 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       showLine();
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
       part("other").textContent = formatCount(all - tree);
-      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${code}`;
+      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${placeKey(place)}`;
       updatePicture(time, map.href);
       markDays(time);
       updateDistricts?.(time);
+      updateFires?.(time);
     });
 
     void loadPanel(content, "months", async section => {
@@ -162,6 +186,5 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
         showComparison(line, comparison.viirs_map_detections, comparison.previous_viirs_map_detections);
       }
     });
-    if (dossierEnabled) void showFires(part("fires"), endpoint, place).catch(() => { /* The rest of the page does not need the fire list. */ });
   });
 }

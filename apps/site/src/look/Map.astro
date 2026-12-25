@@ -31,7 +31,10 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
       <div class="canvas" data-canvas></div>
       <p class="float message" data-no-map hidden>The map could not start. The numbers and lists still work.</p>
       <p class="float message" role="status" data-near-problem hidden></p>
-      <p class="float message" role="status" data-trouble hidden>Part of the map could not load. The numbers and lists still work.</p>
+      <div class="float message" role="status" data-trouble hidden>
+        <p>Part of the map could not load. The numbers and lists still work.</p>
+        <button type="button" class="more" data-trouble-retry>Try again</button>
+      </div>
       <div data-tools hidden>
         {satelliteEnabled && <div class="float look" data-satellite hidden>
           <fieldset><legend class="sr-only">Background</legend>
@@ -128,7 +131,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" class="close" data-play-close>Close</button>
           </div>
           <div class="week-days" data-play-days></div>
-          <p class="hint">Hotspots in forest or tree cover. Possible fires, not confirmed.</p>
+          <p class="hint">Hotspots in forest or tree cover. Possible fires, not confirmed.<span data-play-part></span></p>
           <p class="sr-only" role="status" data-play-said></p>
         </div>
       </div>

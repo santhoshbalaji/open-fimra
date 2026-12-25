@@ -1,7 +1,7 @@
 import type { FireGroup } from "../../lib/fire-map/publication";
 import { collect, displayPlace, type Areas, type Period, type Place, type Summary } from "../../lib/portal/areas";
 import { element } from "../../lib/portal/dom";
-import { placeByCode } from "../../lib/portal/find-place";
+import { placeByCode, placeKey } from "../../lib/portal/place-key";
 import { fillRows, type Row } from "../draw";
 import { savedCodes } from "../my-places";
 import { validCount, type Part } from "./panel";
@@ -32,7 +32,8 @@ const order = (a: Row, b: Row) => b.count! - a.count! || a.label.localeCompare(b
 
 /** Use the summaries for hotspot counts. Filtered counts instead describe
  * matching possible fires, including on saved rows and outside the top five. */
-export function rankings(part: Part, choose: (place: Place) => void, highlight: (place?: Place) => void) {
+export function rankings(part: Part, choose: (place: Place) => void, highlight: (place?: Place) => void,
+  readStates: () => Promise<StateCounts | undefined>) {
   const section = part("list-section"), title = part("list-title"), selector = part("place-tabs");
   const results = part("ranking"), list = part("rows"), message = part("none"), more = part("more"), mine = part("mine");
   const tabs = [...selector.querySelectorAll("button")];
@@ -41,6 +42,7 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
   let turn = 0;
   let view: View;
   let expanded = false;
+  let failed = false;
 
   function select(next: HTMLButtonElement) {
     tab = next;
@@ -61,7 +63,17 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
     };
   }
   part("mine-add").onclick = () => document.querySelector<HTMLButtonElement>("[data-site-search] .search-field")?.click();
-  more.onclick = () => { expanded = true; void show(true); };
+  more.onclick = async () => {
+    if (!failed) expanded = true;
+    else if (!view.states) {
+      more.hidden = true;
+      message.textContent = "Loading places…";
+      const asked = view, found = await readStates();
+      if (view !== asked) return;
+      view.states = found;
+    }
+    void show(true);
+  };
 
   async function rowsFor({ areas, states: directory, place, period, other, summary, matches, groups }: View) {
     const locations = new Map<Row, Place>();
@@ -101,7 +113,8 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
         rows = directory.rows.map(([item, ...values]) => row(item, values[column])).sort(order);
       }
     } else if (matches) {
-      const byCode = Map.groupBy(matches.filter(item => item.district_lgd_code), item => item.district_lgd_code!);
+      const byCode = Map.groupBy(matches.filter(item => item.district_lgd_code),
+        item => placeKey({ lgd_code: item.district_lgd_code!, state_lgd_code: item.state_lgd_code }));
       const ranked = [...byCode].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
       size = ranked.length;
       rows = await collect(expanded ? ranked : ranked.slice(0, limit), async ([code, found]) => {
@@ -147,6 +160,7 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
     list.replaceChildren();
     message.hidden = false;
     message.textContent = "Loading places…";
+    failed = false;
     try {
       const { rows, size, locations } = await rowsFor(view);
       if (current !== turn) return;
@@ -179,7 +193,11 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
       if (focus) list.querySelector("button")?.focus();
     } catch {
       if (current !== turn) return;
+      failed = true;
       message.textContent = "Couldn’t load these places.";
+      more.textContent = "Try again";
+      more.hidden = false;
+      if (focus) more.focus();
     }
   }
   return {

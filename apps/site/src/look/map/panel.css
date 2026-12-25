@@ -160,7 +160,8 @@
   [data-fire-map] .layers label, [data-fire-map] .filters-foot .ends { flex-wrap: wrap; }
   [data-fire-map] .filters select { max-inline-size: 100%; }
   [data-fire-map] .filters-foot { position: static; }
-  [data-fire-map] .week-days { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
+  [data-fire-map] div.week { padding-inline: 14px; }
+  [data-fire-map] .week-days { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); }
 }
 @media (width >= 960px) and (height < 800px) {
   [data-fire-map] .side { overflow-y: auto; }

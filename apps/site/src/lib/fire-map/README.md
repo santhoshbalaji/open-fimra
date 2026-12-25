@@ -12,6 +12,7 @@ explicit `view` query parameter takes precedence over the bounds, so links
 from place pages should omit it. Other query parameters, such as
 `?window=7d#bbox=…`, work with a bounds link.
 
+The new design keeps the state with a district: `#place=<state>-<district>`.
 Use `#place=<lgd>` when a page does not have local bounds. The map looks up
 the exact LGD code in the publication's area index and search shards. For
 older indexes, it can frame recent points assigned to that place when the

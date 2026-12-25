@@ -3,11 +3,9 @@ import { formatCount } from "../../lib/numbers";
 import { dateLabel } from "../../lib/portal/charts";
 import { element } from "../../lib/portal/dom";
 import type { FireMapCanvas } from "./canvas";
+import { weekDays, type WeekDay } from "./day";
 
-const dayMs = 86_400_000;
-const indiaDay = (time: number) => new Date(time + 19_800_000).toISOString().slice(0, 10);
-
-/** Play the last seven days on the map, one day at a time. */
+/** Play the last seven days on the map, one day at a time. The seven days start and end during a day, so they touch eight dates. */
 export function weekPlayer(root: HTMLElement, options: {
   cutoff: () => number;
   points: () => Promise<HotspotFeature[]>;
@@ -19,13 +17,15 @@ export function weekPlayer(root: HTMLElement, options: {
   const panel = part("play-panel"), bars = part("play-days"), words = part("play-words"), said = part("play-said");
   const icon = toggle.querySelector("path")!;
   const openWords = open.querySelector("span")!;
-  let days: { day: string; points: HotspotFeature[] }[] = [];
+  let days: WeekDay[] = [];
   let at = 0;
   let timer: number | undefined;
   let turn = 0;
   let what = "";
 
-  const sentence = () => `${formatCount(days[at].points.length)} on ${dateLabel(days[at].day)}${at === days.length - 1 ? " so far" : ""}`;
+  /** Say when only a part of the day is in the seven days. */
+  const partOf = (index: number) => days[index].from ? `, from ${days[index].from}` : index === days.length - 1 ? " so far" : "";
+  const sentence = () => `${formatCount(days[at].points.length)} on ${dateLabel(days[at].day)}${partOf(at)}`;
   function pause() {
     clearInterval(timer);
     timer = undefined;
@@ -49,11 +49,13 @@ export function weekPlayer(root: HTMLElement, options: {
     }, 1000);
   }
   function drawBars() {
+    part("play-part").textContent = days[0].from ? ` The first day starts at ${days[0].from} IST.` : "";
     const largest = Math.max(1, ...days.map(({ points }) => points.length));
-    bars.replaceChildren(...days.map(({ day, points }, i) => {
+    bars.replaceChildren(...days.map(({ day, points, from }, i) => {
       const button = element("button"), bar = element("i");
       button.type = "button";
-      button.setAttribute("aria-label", `${dateLabel(day)}, ${formatCount(points.length)} hotspots`);
+      button.toggleAttribute("data-part-day", Boolean(from));
+      button.setAttribute("aria-label", `${dateLabel(day)}${partOf(i)}, ${formatCount(points.length)} hotspots`);
       bar.style.blockSize = `${100 * points.length / largest}%`;
       button.append(bar, element("span", String(Number(day.slice(8)))));
       button.addEventListener("click", () => { pause(); show(i); });
@@ -68,15 +70,13 @@ export function weekPlayer(root: HTMLElement, options: {
     try {
       const points = await options.points();
       if (current !== turn) return;
-      const byDay = Map.groupBy(points, point => indiaDay(Date.parse(point.properties.observed_at)));
-      days = Array.from({ length: 7 }, (_, i) => indiaDay(options.cutoff() - (6 - i) * dayMs))
-        .map(day => ({ day, points: byDay.get(day) ?? [] }));
+      days = weekDays(points, options.cutoff());
       drawBars();
       const first = panel.hidden;
       open.hidden = true;
       panel.hidden = false;
-      if (first) { options.playing(true); at = 6; play(); toggle.focus({ preventScroll: true }); }
-      else show(at);
+      if (first) { options.playing(true); at = days.length - 1; play(); toggle.focus({ preventScroll: true }); }
+      else show(Math.min(at, days.length - 1));
     } catch {
       if (current !== turn) return;
       close();

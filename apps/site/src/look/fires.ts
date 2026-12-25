@@ -9,7 +9,7 @@ import { loadPanel } from "../lib/portal/panels";
 import { ago, showCutoff } from "./cutoff";
 import { marksPicture } from "./marks-picture";
 import { india } from "./map/view";
-import { drawBig, drawDays, fillPlaces, timeChoice, type PlaceRow } from "./draw";
+import { drawBig, drawDays, pages, timeChoice } from "./draw";
 
 const calendar = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" });
 const month = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" });
@@ -33,26 +33,6 @@ export function newFires(fires: readonly FireRow[], cutoff: string) {
   const last = istDate(Date.parse(cutoff));
   for (let day = seasonStart(cutoff); day <= last; day = plusDays(day, 1)) days.push([day, counts.get(day) ?? 0]);
   return days;
-}
-
-/** Show a long list a part at a time. */
-function pages(section: HTMLElement, size: number, shown?: (count: number, all: number) => void) {
-  const list = section.querySelector<HTMLElement>("[data-rows]")!;
-  const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
-  let rows: PlaceRow[] = [];
-  let limit = size;
-  function show() {
-    fillPlaces(list, rows.slice(0, limit), false);
-    more.hidden = rows.length <= limit;
-    shown?.(Math.min(limit, rows.length), rows.length);
-  }
-  more.addEventListener("click", () => {
-    const next = limit;
-    limit += size;
-    show();
-    list.querySelectorAll("a")[next]?.focus();
-  });
-  return (next: PlaceRow[]) => { rows = next; limit = size; show(); };
 }
 
 function showLarge(section: HTMLElement, large: readonly FireRow[]) {

@@ -11,6 +11,14 @@ type Options = Omit<Parameters<typeof openPicture>[1], "files">;
 export function marksPicture(figure: HTMLElement, areas: Areas | Promise<Areas>, options?: Options) {
   const link = figure.querySelector<HTMLAnchorElement>("[data-picture-link]")!;
   const key = figure.querySelector<HTMLElement>("[data-picture-key]")!;
+  // The picture is hidden from screen readers and the keyboard, so the button stands beside it.
+  const again = element("button", "Try the map again", "more");
+  again.type = "button";
+  again.addEventListener("click", () => {
+    again.remove();
+    link.replaceChildren();
+    void open();
+  });
   let draw: (() => void) | undefined;
   let chosen: { time: Time; wanted?: (group: FireGroup) => boolean };
 
@@ -34,7 +42,11 @@ export function marksPicture(figure: HTMLElement, areas: Areas | Promise<Areas>,
     };
     draw();
   }
-  void start().catch(() => { link.replaceChildren(element("p", "The map could not load. The numbers and lists still work.", "note")); });
+  const open = () => start().catch(() => {
+    link.replaceChildren(element("p", "The map could not load. The numbers and lists still work.", "note"));
+    if (options) figure.append(again);
+  });
+  void open();
 
   return (time: Time, href: string, wanted?: (group: FireGroup) => boolean) => {
     chosen = { time, wanted };

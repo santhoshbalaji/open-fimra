@@ -56,9 +56,10 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 .player { display: flex; align-items: center; gap: 12px; }
 .player b { flex: 1; }
 .player .toggle { display: grid; place-items: center; flex: none; inline-size: 48px; block-size: 48px; border-radius: 50%; background: var(--look-button); color: var(--look-button-ink); }
-.week-days { margin-block-start: 8px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.week-days { margin-block-start: 8px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .week-days button { display: grid; grid-template-rows: 44px auto; align-items: end; justify-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--site-secondary); font-size: .8125rem; }
 .week-days i { inline-size: 60%; min-block-size: 2px; background: var(--look-bar); }
+.week-days [data-part-day] i { opacity: .5; }
 .week-days button[aria-pressed=true] { color: var(--site-ink); font-weight: 600; }
 .week-days button[aria-pressed=true] i { background: var(--look-fire); }
 .zoom button, .dates button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border: 0; background: none; }
@@ -110,7 +111,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 [data-tv] .foot { padding: .75rem 2rem .5rem; }
 [data-tv] .panel .tv-only { display: block !important; margin-block-start: 1.25rem; font-size: 1.125rem; font-weight: 500; }
 [data-tv] .foot .tv-only { display: block !important; font-weight: 600; }
-[data-tv] :is([data-tools], [data-week], [data-near], [data-filter-line], [data-swap], [data-back], [data-more], [data-page], [data-save], [data-mine], [data-group-back], [data-closer], [data-fire], [data-alert-back], [data-alert-source], [data-alert-pages], .foot nav) { display: none !important; }
+[data-tv] :is([data-tools], [data-week], [data-near], [data-filter-line], [data-swap], [data-back], [data-more], [data-page], [data-save], [data-mine], [data-group-back], [data-closer], [data-fire], [data-alert-back], [data-alert-source], [data-alert-pages], [data-trouble-retry], .foot nav) { display: none !important; }
 .hover { inset: 0 auto auto 0; z-index: 3; padding: 8px 12px; pointer-events: none; font-size: .875rem; }
 .hover b, .hover span { display: block; white-space: nowrap; }
 .hover b { font-weight: 600; }
@@ -140,5 +141,5 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
   div.week { margin: 0; padding: 4px 20px 0; background: var(--site-canvas); }
   .look { inset: 12px auto auto 12px; max-inline-size: calc(100% - 132px); }
   .look label span { padding-inline: 12px; }
-  .message:is([data-trouble], [data-near-problem]) { inset: 68px 12px auto; max-inline-size: none; }
+  .message:is([data-trouble], [data-near-problem]) { inset: 68px 76px auto 12px; max-inline-size: none; }
 }

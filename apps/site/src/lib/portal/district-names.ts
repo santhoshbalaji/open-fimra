@@ -1,0 +1,45 @@
+/**
+ * Common and former names of districts, by the government (LGD) code of the district.
+ * Search uses them. Every page keeps the official name.
+ * Source: Wikidata, https://www.wikidata.org, CC0 1.0. The names belong to the items with
+ * the property P12746 (LGD District Code) and to their main towns. Read on 25 December 2026.
+ */
+export const commonNames: Record<string, readonly string[]> = {
+  2: ["Badgam"], 3: ["Baramula"], 10: ["Punch"], 20: ["Kulu"], 21: ["Lahul and Spiti"], 23: ["Simla"], 28: ["Bhatinda"],
+  31: ["Firozpur", "Ferozpur"], 34: ["Jullundur"], 40: ["Shaheed Bhagat Singh Nagar", "SBS Nagar", "Nawanshahr"], 42: ["Ropar"],
+  50: ["Hardwar"], 62: ["Gurgaon"], 63: ["Hissar"],
+  77: ["Central Delhi"], 78: ["East Delhi"], 80: ["North Delhi"], 81: ["North East Delhi"], 82: ["North West Delhi"],
+  83: ["South Delhi"], 84: ["South West Delhi"], 85: ["West Delhi"], 670: ["South East Delhi"],
+  90: ["Badmer"], 95: ["Chittaurgarh"], 98: ["Dhaulpur"], 100: ["Sri Ganganagar"], 106: ["Jhunjhunun"],
+  120: ["Allahabad"], 124: ["Bagpat"], 133: ["Badaun"], 140: ["Faizabad"], 154: ["Jyotiba Phule Nagar"],
+  157: ["Cawnpore"], 159: ["Lakhimpur Kheri"], 163: ["Mahamaya Nagar"], 164: ["Maharajganj"],
+  179: ["Sant Ravidas Nagar"], 181: ["Shravasti"], 187: ["Banaras", "Benares"],
+  199: ["Jahanabad"], 207: ["Monghyr"], 211: ["West Champaran"], 213: ["East Champaran", "Purba Champaran", "Purvi Champaran"], 214: ["Purnea"],
+  230: ["Upper Dibang Valley"], 252: ["Bishenpur"], 267: ["Saiha"],
+  291: ["Kamrup Rural"], 292: ["East Karbi Anglong"], 293: ["Karimganj"], 296: ["Morigaon"], 297: ["Nowgong"],
+  299: ["North Cachar Hills"], 300: ["Sibsagar"], 306: ["East Bardhaman", "Burdwan"], 308: ["Koch Bihar"], 310: ["South Dinajpur"], 311: ["North Dinajpur"],
+  303: ["Uttar 24 Parganas"], 304: ["Dakshin 24 Parganas"], 312: ["Hugli"], 313: ["Haora"], 315: ["Calcutta"], 316: ["Maldah"],
+  317: ["East Medinipur"], 318: ["West Medinipur", "Midnapore"], 321: ["Puruliya"],
+  327: ["East Singhbhum", "Purba Singhbhum"], 334: ["Kodarma"], 338: ["Palamau"], 340: ["Sahibganj"], 341: ["Seraikela Kharsawan"],
+  344: ["Angul", "Anugul"], 345: ["Bolangir"], 346: ["Balasore", "Baleswar"], 347: ["Bargarh", "Baragarh"], 350: ["Cuttack"],
+  351: ["Deogarh", "Debagarh"], 355: ["Jagatsinghpur"], 356: ["Jajapur"], 359: ["Phulbani"], 360: ["Kendrapara"], 361: ["Keonjhar"],
+  362: ["Khurda"], 366: ["Nabarangapur", "Nawarangpur", "Nawrangpur"], 367: ["Nayagarh"], 372: ["Sonepur", "Sonapur"], 373: ["Sundargarh", "Sundergarh"],
+  376: ["Dantewara", "South Bastar"], 382: ["Kabirdham", "Kawardha"], 384: ["Koriya"], 409: ["Hoshangabad"], 411: ["Jubbulpore"],
+  418: ["Narsinghpur"], 425: ["Saugor"], 438: ["Amdavad"], 442: ["Broach"], 449: ["Kutch"], 450: ["Kaira"], 451: ["Mehsana"], 461: ["Baroda"],
+  465: ["DNH"], 466: ["Ahmednagar", "Ahmadnagar"], 469: ["Aurangabad"], 482: ["Mumbai City", "Bombay"], 487: ["Nasik"], 488: ["Osmanabad"],
+  490: ["Poona"], 496: ["Sholapur"], 502: ["Anantapur", "Anantapuram"], 504: ["YSR Kadapa", "Cuddapah"], 515: ["SPSR Nellore"],
+  518: ["Rangareddi"], 520: ["Vizag", "Vizagapatam"], 521: ["Vijayanagaram"], 522: ["Warangal Rural"],
+  525: ["Bangalore Urban"], 526: ["Bangalore Rural", "Bangalore North", "Bengaluru North"], 527: ["Belgaum"], 528: ["Bellary"], 530: ["Bijapur"],
+  532: ["Chikmagalur"], 535: ["Davangere"], 538: ["Gulbarga", "Kalaburgi"], 541: ["Coorg"], 545: ["Mysore"], 547: ["Shimoga"], 548: ["Tumkur"],
+  550: ["North Canara", "North Kanara"], 554: ["Alleppey"], 557: ["Cannanore"], 559: ["Quilon"], 561: ["Calicut"], 563: ["Palghat"],
+  565: ["Trivandrum"], 566: ["Trichur"], 567: ["Wynnad"], 568: ["Madras"], 574: ["Kanchipuram"], 575: ["Kanyakumari"], 583: ["Ramnad"],
+  586: ["Tanjore"], 587: ["Neelagiri"], 589: ["Tiruvallur"], 590: ["Tiruvarur"], 591: ["Trichy", "Tiruchirapalli", "Trichinopoly"],
+  592: ["Thirunelveli", "Tinnevelly"], 594: ["Thoothukudi", "Tuticorin"], 596: ["Villupuram"], 600: ["Pondicherry"],
+  604: ["Mewat"], 608: ["SAS Nagar", "Sahibzada Ajit Singh Nagar", "Mohali"], 618: ["Kamrup Metropolitan"],
+  623: ["Bandipore"], 625: ["Shupiyan"], 630: ["Chikballapur"], 631: ["Ramanagara"], 633: ["Kanshiram Nagar"], 634: ["Thiruppur"],
+  635: ["Yadagiri"], 640: ["Chhatrapati Shahuji Maharaj Nagar"], 645: ["Gariaband"], 653: ["Sipahijala"],
+  668: ["Chhota Udaipur"], 672: ["Aravalli"], 674: ["Devbhoomi Dwarka"], 681: ["Jagtial"], 682: ["Pedapalli"], 683: ["Rajanna Siricilla"],
+  686: ["Hanamkonda"], 687: ["Jayashankar Bhupalpally"], 689: ["Jangaon"], 699: ["Kumaram Bheem Asifabad", "Komaram Bheem Asifabad"],
+  701: ["Charki Dadri"], 704: ["West Bardhaman"], 705: ["Bishwanath"], 707: ["South Salmara Mankachar"], 721: ["Narayanapet"], 732: ["Tirupattur"],
+  745: ["ASR"], 761: ["Mohla Manpur Ambagarh Chowki"], 762: ["Shakti"],
+};
