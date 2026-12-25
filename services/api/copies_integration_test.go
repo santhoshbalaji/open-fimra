@@ -35,16 +35,23 @@ const (
 // The pass crosses a UTC midnight, so records can lie in two months.
 var copyPass = time.Date(2022, 2, 1, 0, 0, 0, 0, time.UTC)
 
-func storeCopyRow(ctx context.Context, tx pgx.Tx, row copyRow) (ingestCounts, error) {
-	source, satellite := firms.Source, "N21"
-	if row.product == copyNOA {
+func storeCopyBatch(ctx context.Context, tx pgx.Tx, rows []copyRow) (ingestCounts, error) {
+	source := firms.Source
+	if rows[0].product == copyNOA {
 		source = nodd.Source
 	}
-	point := firms.Observation{Latitude: 20, Longitude: 80 + row.eastM/104_647, Satellite: satellite, Instrument: "VIIRS",
-		ObservedAt: copyPass.Add(time.Duration(row.seconds * float64(time.Second))), Brightness: &row.brightness, FRP: &row.frp,
-		NativeID: row.name}
-	return runIngest(ctx, tx, ingestRun{Source: source, Product: row.product},
-		func(context.Context) ([]firms.Observation, error) { return []firms.Observation{point}, nil })
+	var points []firms.Observation
+	for _, row := range rows {
+		points = append(points, firms.Observation{Latitude: 20, Longitude: 80 + row.eastM/104_647, Satellite: "N21",
+			Instrument: "VIIRS", ObservedAt: copyPass.Add(time.Duration(row.seconds * float64(time.Second))),
+			Brightness: &row.brightness, FRP: &row.frp, NativeID: row.name})
+	}
+	return runIngest(ctx, tx, ingestRun{Source: source, Product: rows[0].product},
+		func(context.Context) ([]firms.Observation, error) { return points, nil })
+}
+
+func storeCopyRow(ctx context.Context, tx pgx.Tx, row copyRow) (ingestCounts, error) {
+	return storeCopyBatch(ctx, tx, []copyRow{row})
 }
 
 // copyGroups returns the names of the records of each observation.
@@ -174,6 +181,34 @@ func reversed(rows []copyRow) []copyRow {
 	rows = slices.Clone(rows)
 	slices.Reverse(rows)
 	return rows
+}
+
+// Before, two records of one batch could choose the same partner. The one that
+// lost was never tried again, although another partner was free.
+func TestDetectionCopiesInOneBatch(t *testing.T) {
+	ctx, tx := copyTestTx(t)
+	rows := []copyRow{
+		{"f1", copyNRT, 0, 60, 310, 5}, {"f2", copyNRT, 180, 60, 320, 9},
+		{"n1", copyNOA, 10, 0, 330, 20}, {"n2", copyNOA, 80, 0, 340, 30},
+	}
+	for _, order := range [][2][]copyRow{{rows[:2], rows[2:]}, {rows[2:], rows[:2]}} {
+		trial, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var counts ingestCounts
+		for _, batch := range order {
+			if counts, err = storeCopyBatch(ctx, trial, batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := copyGroups(t, ctx, trial); !slices.Equal(got, []string{"f1 n1", "f2 n2"}) || counts.Linked != 2 {
+			t.Fatalf("got %q with %+v", got, counts)
+		}
+		if err := trial.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestDetectionCopiesDoNotDependOnArrival(t *testing.T) {
