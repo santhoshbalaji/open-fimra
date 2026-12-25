@@ -658,5 +658,9 @@ class FireEventDatabaseTest(unittest.TestCase):
         self.assertTrue(stationary["public_eligible"])
         self.assertTrue(stationary["stationary_heat"])
         self.assertFalse(stationary["rank_eligible"])
+        # Only the public group is queued again when the refresh is for the public map.
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True, public_only=True), 1)
+        self.assertEqual([row["group_key"] for row in self.db.execute("SELECT group_key FROM fire_event_dirty_groups")], [half])
+        self.assertEqual(enqueue_day(self.db, VERSION, ZERO.date(), refresh=True), 2)
         _, tier, _ = group_attributes(self.params, 10, 10, 10, False, (0, 0, 10, 10))
         self.assertEqual(tier, "persistent_stationary_heat")

@@ -662,7 +662,7 @@ def process_batch(db, version, parameters, *, as_of=None):
         return drain_batch(db, version, parameters, as_of)
 
 
-def enqueue_day(db, version, day, *, refresh=False):
+def enqueue_day(db, version, day, *, refresh=False, public_only=False):
     with db.transaction():
         checkpointed = db.execute("""
             INSERT INTO fire_event_backfill_days VALUES (%s, %s) ON CONFLICT DO NOTHING
@@ -677,6 +677,7 @@ def enqueue_day(db, version, day, *, refresh=False):
             INSERT INTO fire_event_dirty_groups (parameter_version, group_key)
             SELECT g.parameter_version, g.group_key FROM fire_provisional_groups g
             WHERE g.parameter_version = %s AND g.first_observed_at >= %s AND g.first_observed_at < %s
+              AND (NOT %s OR g.public_eligible)
               AND (%s OR NOT EXISTS (
                   SELECT FROM fire_events e
                   WHERE (e.parameter_version, e.group_key) = (g.parameter_version, g.group_key)
@@ -685,7 +686,7 @@ def enqueue_day(db, version, day, *, refresh=False):
                   WHERE (q.parameter_version, q.group_key) = (g.parameter_version, g.group_key)
               ))
             ORDER BY g.group_key ON CONFLICT (parameter_version, group_key) {conflict}
-        """, (version, as_datetime(day), as_datetime(day + DAY), refresh)).rowcount
+        """, (version, as_datetime(day), as_datetime(day + DAY), public_only, refresh)).rowcount
 
 
 MISSING_PRODUCTS = """
@@ -721,10 +722,10 @@ def run_batch(db, version, parameters):
         return None
 
 
-def backfill(db, version, parameters, start, end, pause, *, refresh=False, products_only=False):
+def backfill(db, version, parameters, start, end, pause, *, refresh=False, public_only=False, products_only=False):
     for day in utc_days(start, end):
         seeded = (enqueue_products_day(db, version, day) if products_only
-                  else enqueue_day(db, version, day, refresh=refresh))
+                  else enqueue_day(db, version, day, refresh=refresh, public_only=public_only))
         changed = 0
         while True:
             result = run_batch(db, version, parameters)
@@ -789,6 +790,8 @@ def main():
             command.add_argument("--pause-seconds", type=float, default=BACKFILL_PAUSE)
             command.add_argument("--refresh", action="store_true",
                                  help="recheck already checkpointed UTC days for late pass evidence")
+            command.add_argument("--public-only", action="store_true",
+                                 help="with --refresh, recheck only groups that the public Fire Map can show")
             command.add_argument("--products-only", action="store_true",
                                  help="revisit current ledger events whose revision has no pass products")
     args = parser.parse_args()
@@ -808,8 +811,10 @@ def main():
                         parser.error(f"Allow at least {BACKFILL_PAUSE} seconds between backfill work units")
                     if args.refresh and args.products_only:
                         parser.error("Choose at most one of --refresh and --products-only")
+                    if args.public_only and not args.refresh:
+                        parser.error("Use --public-only with --refresh")
                     backfill(db, version, parameters, args.start, args.end, args.pause_seconds,
-                             refresh=args.refresh, products_only=args.products_only)
+                             refresh=args.refresh, public_only=args.public_only, products_only=args.products_only)
                 else:
                     from validate_fire_events import validate
                     print(validate(db, version, parameters, args.start, args.end))

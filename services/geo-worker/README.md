@@ -1460,8 +1460,9 @@ Repeat the backfill command after interruption. Backfill skips groups that
 already have an event, including groups processed during an earlier day's drain.
 Changes to linked inputs enter the queue when the link worker commits them.
 Add `--refresh` to recheck the UTC start dates of groups affected by a late
-delivery receipt. The queue retains pending groups if upstream corrections are
-still in flight. Validation uses
+delivery receipt. Add `--public-only` as well to recheck only the groups that the
+public Fire Map can show, which is far less work. The queue retains pending groups
+if upstream corrections are still in flight. Validation uses
 temporary tables and a single snapshot. It stages linked inputs in both
 arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
