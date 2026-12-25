@@ -1,7 +1,7 @@
 import type { FireGroup } from "../../lib/fire-map/publication";
 import { collect, displayPlace, type Areas, type Period, type Place, type Summary } from "../../lib/portal/areas";
 import { element } from "../../lib/portal/dom";
-import { placeByCode } from "../../lib/portal/find-place";
+import { placeByCode, placeKey } from "../../lib/portal/place-key";
 import { fillRows, type Row } from "../draw";
 import { savedCodes } from "../my-places";
 import { validCount, type Part } from "./panel";
@@ -101,7 +101,8 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
         rows = directory.rows.map(([item, ...values]) => row(item, values[column])).sort(order);
       }
     } else if (matches) {
-      const byCode = Map.groupBy(matches.filter(item => item.district_lgd_code), item => item.district_lgd_code!);
+      const byCode = Map.groupBy(matches.filter(item => item.district_lgd_code),
+        item => placeKey({ lgd_code: item.district_lgd_code!, state_lgd_code: item.state_lgd_code }));
       const ranked = [...byCode].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
       size = ranked.length;
       rows = await collect(expanded ? ranked : ranked.slice(0, limit), async ([code, found]) => {

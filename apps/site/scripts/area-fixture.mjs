@@ -18,6 +18,12 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     return { name, lgd_code: code, slug, url: state.url + "/" + slug, state_lgd_code: state.lgd_code, state_name: state.name,
       map_bounds: index ? [77.8, 22, 78.2, 22.3] : [78.3, 22.36, 78.52, 22.54] };
   });
+  // Two districts of another state. One has the code of a state, and the other a code with a common name in district-names.ts.
+  const [far] = otherStates.slice(1);
+  const farDistricts = [["Still District", "98"], ["Shoreline District", "449"]].map(([name, lgd_code]) => {
+    const slug = name.toLowerCase().replaceAll(" ", "-") + "-" + lgd_code;
+    return { name, lgd_code, slug, url: far.url + "/" + slug, state_lgd_code: far.lgd_code, state_name: far.name, map_bounds: [79.4, 12, 79.9, 12.4] };
+  });
   const nights = [8, 7, 3, 0, 22, 45, 10, 5, 5, 2, 0, 15];
   const daily = nights.map((count, i) => [`2026-04-${String(i + 3).padStart(2, "0")}`, [count, count * 2, count]]);
   const power = {
@@ -50,8 +56,9 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   };
   for (const place of otherStates) {
     files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, [0, 0, 0], undefined, []);
-    files[`areas/state/${place.lgd_code}/districts.json`] = { places: [] };
+    files[`areas/state/${place.lgd_code}/districts.json`] = { places: place === far ? farDistricts : [] };
   }
+  for (const place of farDistricts) files[`areas/district/${place.lgd_code}/summary.json`] = summary(place, [1, 2, 3]);
   files["areas/states.json"] = {
     schema_version: 1, as_of: cutoff, periods: ["last_24h", "last_7d", "season_to_date"],
     rows: states.map(place => [place, ...(place === state ? [25, 80, 412] : [0, 0, 0])]),
@@ -86,14 +93,15 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     const path = `seasons/${year}/summary.json`;
     seasons[year] = path;
     files[path] = { ...bins(20), coverage, area_season_template: "areas/{kind}/{lgd}/seasons/{start_year}.json" };
-    for (const place of [...states, ...districts]) {
+    for (const place of [...states, ...districts, ...farDistricts]) {
       files[`areas/${place.state_lgd_code ? "district" : "state"}/${place.lgd_code}/seasons/${year}.json`]
         = bins([state, otherStates[0], ...districts].includes(place) ? 1 : 0);
     }
   }
   const shards = {
-    de: [state, districts[0]], di: districts, se: [districts[1]], st: [state],
-    qu: [quiet], te: [quiet], "99": [state, districts[0]], "98": [quiet], "10": [districts[1]],
+    de: [state, districts[0]], di: districts, se: [districts[1]], st: [state, farDistricts[0]],
+    qu: [quiet], te: [quiet], "99": [state, districts[0]], "98": [quiet, farDistricts[0]], "10": [districts[1]],
+    sh: [farDistricts[1]], "44": [farDistricts[1]],
   };
   const search = {};
   for (const [prefix, places] of Object.entries(shards)) {

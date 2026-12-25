@@ -7,6 +7,7 @@ import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Ar
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
+import { placeKey } from "../lib/portal/place-key";
 import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { drawBig, drawDays, drawMonths, fillPlaces, timeChoice, type PlaceRow } from "./draw";
@@ -116,7 +117,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     back.href = isDistrict ? placeHref(state) : pageHref("places");
     back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
     showCutoff(part("cutoff"), areas.index.as_of);
-    saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, place);
+    saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, areas, place);
 
     const summary = await areas.summary(place);
     const markDays = drawDays(part("days"), dailySeries(summary, areas));
@@ -145,7 +146,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       showLine();
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
       part("other").textContent = formatCount(all - tree);
-      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${code}`;
+      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${placeKey(place)}`;
       updatePicture(time, map.href);
       markDays(time);
       updateDistricts?.(time);

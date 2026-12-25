@@ -8,7 +8,7 @@ import { firePageHref } from "../../lib/pages";
 import { collect, displayPlace, openAreas, pageAreas, placeHref, preparePlaceLinks, type Areas, type Place }
   from "../../lib/portal/areas";
 import { element, link } from "../../lib/portal/dom";
-import { placeByCode } from "../../lib/portal/find-place";
+import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
 import { timeLabel } from "../../lib/timestamps";
 import { ago } from "../cutoff";
 import { choice, drawBig, fillRows, type Row } from "../draw";
@@ -71,7 +71,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let here: Here | undefined;
   let herePlace = "";
   let playing = false;
-  /** Places the TV view moves between: "top", or place codes. */
+  /** Places the TV view moves between: "top", or place keys. */
   let tour = "";
   let loadedAt = 0;
 
@@ -114,7 +114,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     set("tv", tv.on() && "1");
     set("tour", tv.on() && tour);
     for (const old of ["hexagons", "age", "source", "confidence", "layers", "recurrence", "outlook", "metric"]) query.delete(old);
-    url.hash = place ? `place=${place.lgd_code}` : "";
+    url.hash = place ? `place=${placeKey(place)}` : "";
     if (url.href.replace(/#$/, "") !== location.href.replace(/#$/, "")) history[push ? "pushState" : "replaceState"](null, "", url);
     if (push && !tv.on()) remember();
   }
@@ -175,7 +175,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       page.href = placeHref(area) + (time.key === "24h" ? "" : "#" + time.key);
       page.textContent = `Open the ${name} page`;
     }
-    saveButton(part<HTMLButtonElement>("save"), area, part("save-status"));
+    saveButton(part<HTMLButtonElement>("save"), areas, area, part("save-status"));
     showFilters();
     showNear();
     const other = land === "other", seasonal = time.key === "season", filtered = filtering();
@@ -264,7 +264,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   /** Name the closest possible fire while the panel shows the place the person is in. */
   function showNear() {
     const section = part("near");
-    section.hidden = !here || place?.lgd_code !== herePlace;
+    section.hidden = !here || !place || placeKey(place) !== herePlace;
     if (section.hidden) return;
     const { spot, within } = here!;
     part("near-words").textContent = `You are in ${displayPlace(place!.name)}`;
@@ -405,7 +405,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   phone.addEventListener("change", placeWeek);
 
   function drawMarks() {
-    week.offer(canvas && time.key === "7d" && land === "tree" && !group && !alert ? `${place?.lgd_code ?? "india"} ${choices()}` : "");
+    week.offer(canvas && time.key === "7d" && land === "tree" && !group && !alert ? `${place ? placeKey(place) : "india"} ${choices()}` : "");
     const key = part("legend");
     if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
@@ -526,7 +526,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (districtCode && (current === stateCode || canvas!.map.getZoom() >= 7.4)) {
       const district = (await areas.districts(state)).find(item => item.lgd_code === districtCode);
       if (district) {
-        if (district.lgd_code !== place?.lgd_code || group) await choosePlace({ ...district, state_lgd_code: stateCode });
+        const next = { ...district, state_lgd_code: stateCode };
+        if (!place || placeKey(next) !== placeKey(place) || group) await choosePlace(next);
         return;
       }
     }
@@ -577,7 +578,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     time = times.find(item => item.key === wanted) ?? (wanted === "168" ? times[1] : times[0]);
     land = query.get("land") === "other" && time.key !== "season" ? "other" : "tree";
     showTime(time.key);
-    tour = /^(top|[1-9]\d{0,9}(,[1-9]\d{0,9}){0,19})$/.exec(query.get("tour") ?? "")?.[0] ?? "";
+    tour = query.get("tour") ?? "";
+    if (tour !== "top" && !isPlaceList(tour)) tour = "";
     showTour();
     filters = readFilters(query);
     panel.show(filters);
@@ -590,7 +592,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     group = id ? groupOf.get(id) : undefined;
     // A link to an older hotspot can point outside the last 24 hours.
     if (group && time.key === "24h" && !group.day) { time = times[1]; showTime(time.key); }
-    place = code && /^[1-9]\d{0,9}$/.test(code) ? await placeByCode(areas, code) : undefined;
+    place = isPlaceKey(code) ? await placeByCode(areas, code) : undefined;
     tv.set(query.get("tv") === "1");
     return group ? undefined : alerts.find(item => item.id === query.get("alert") && inForce(item));
   }
@@ -805,7 +807,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const district = at.district && (await areas.districts(state)).find(item => item.lgd_code === at.district);
       here = found;
       const next = district ? { ...district, state_lgd_code: at.state } : state;
-      herePlace = next.lgd_code;
+      herePlace = placeKey(next);
       canvas!.setHere(found.spot);
       await choosePlace(next, true);
     } catch (error) {
@@ -849,7 +851,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const chosen = tour === "top" ? topStates() : await collect(tour.split(","), code => placeByCode(areas, code));
     const stops = [undefined, ...chosen.filter(item => item !== undefined)];
     // A place that is not in the list leads back to India.
-    place = stops[(stops.findIndex(item => item?.lgd_code === place?.lgd_code) + 1) % stops.length];
+    place = stops[(stops.findIndex(item => (item && placeKey(item)) === (place && placeKey(place))) + 1) % stops.length];
     group = undefined;
     render();
     fitPlace();
@@ -863,7 +865,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       if (!group) fitPlace(true);
     },
   });
-  /** My places go into the address as codes, so a link carries them to the TV. */
+  /** My places go into the address as keys, so a link carries them to the TV. */
   function showTour() {
     const mine = myPlaces().join(",");
     const option = tourChoice.querySelector<HTMLOptionElement>("[data-mine-tour]")!;

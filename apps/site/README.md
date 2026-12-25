@@ -210,6 +210,12 @@ places. States and My places share the same space. Select a row to open a
 place on the map, or use Search. Save place keeps only place codes in this
 browser. The map still opens shared links and remembers the last map settings.
 
+A state is `#place=<state>` in the address and a district is
+`#place=<state>-<district>`, both with LGD codes. 36 districts have the same
+code as a state, so a district always goes with its state in links, saved
+places and the TV view. Older links and saves with one code still work. A code
+that both a state and a district have opens the state.
+
 Search also finds districts by common and former names, from
 `src/lib/portal/district-names.ts`. Every page keeps the official name.
 
