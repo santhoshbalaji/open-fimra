@@ -6,6 +6,7 @@ const periods = ["before", "during", "after"] as const;
 type Period = typeof periods[number];
 type Kind = "natural" | "heat";
 const names: Record<Period, string> = { before: "Before", during: "During", after: "After" };
+const when: Record<Period, string> = { before: "Before the first sighting", during: "While satellites saw it", after: "After the last sighting" };
 const file = /^[0-9a-f]{64}\.webp$/;
 
 interface Crop { acquired_at: string; credit: string; pictures: Record<Kind, string> }
@@ -38,8 +39,8 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
 
   if (!found.includes("after")) {
     get("no-picture").hidden = false;
-    if (waiting) get("no-picture").firstChild!.textContent = "No clear picture after the fire yet.";
-    else get("no-picture").textContent = "There is no clear picture after the fire.";
+    if (waiting) get("no-picture").firstChild!.textContent = "No clear picture after the last sighting yet.";
+    else get("no-picture").textContent = "There is no clear picture after the last sighting.";
   }
 
   const frame = get("compare");
@@ -65,7 +66,7 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
     const crop = crops[period]!;
     const date = timeLabel(crop.acquired_at);
     image.src = new URL(crop.pictures[kind], url).href;
-    image.alt = `${names[period]} the fire: satellite picture of the area, ${date}`;
+    image.alt = `${when[period]}: satellite picture of the area, ${date}`;
     tag.textContent = `${names[period]} · ${date}`;
   }
   function draw() {

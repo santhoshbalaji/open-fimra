@@ -1,4 +1,6 @@
 ---
+import Again from "./Again.astro";
+
 interface Props { intro: string }
 const { intro } = Astro.props;
 ---
@@ -8,3 +10,4 @@ const { intro } = Astro.props;
   <div data-forecast-table></div>
   <p class="note" data-forecast-source></p>
 </section>
+<Again name="forecast" words="Couldn’t load the forecast." />

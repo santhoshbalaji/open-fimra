@@ -95,7 +95,7 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
       return { date: pass.date, node };
     });
     const without = day.later.map(({ date, satellite }) => {
-      const node = row("p", undefined, date, satellite, "None", "hotspots");
+      const node = row("p", undefined, date, satellite, "No", "hotspots");
       node.classList.add("is-later");
       return { date, node };
     });

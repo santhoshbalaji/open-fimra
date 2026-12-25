@@ -13,12 +13,13 @@ import { displayPlace, pageAreas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
+import { ask } from "./again";
 import { ago } from "./cutoff";
-import { showForecast } from "./forecast";
+import { readForecast } from "./forecast";
 import { nearestHospitals } from "./hospitals";
-import { copyText } from "./copy";
 import { showPictures } from "./pictures";
 import { mapsAppHref, middleOf, positionText } from "./position";
+import { bindPosition } from "./share";
 import { bindBackground } from "./map/background";
 import { openPicture, scaleBar } from "./map/picture";
 import { roomAround } from "./map/view";
@@ -43,23 +44,6 @@ function fillFacts(list: HTMLElement, rows: [string, string | HTMLElement][]) {
     row.append(element("dt", label), data);
     return row;
   }));
-}
-
-/** Give the position of a fire, and ways to take it to another app or person. */
-function showPosition(part: HTMLElement, position: readonly [number, number], title: string, event: EventSummary) {
-  const status = part.querySelector<HTMLElement>("[data-copied]")!;
-  const text = positionText(position);
-  const address = new URL(firePageHref(event.id), location.href).href;
-  const message = `${title}${event.state_name ? ", " + displayPlace(event.state_name) : ""}. Last seen by satellite ${timeLabel(event.last_seen)}. `
-    + `Not confirmed. Position ${text}.`;
-  part.querySelector<HTMLAnchorElement>("[data-maps-app]")!.href = mapsAppHref(position, navigator.userAgent);
-  part.querySelector<HTMLButtonElement>("[data-copy-position]")!.onclick = () => void copyText(text, status, "Position copied.");
-  part.querySelector<HTMLButtonElement>("[data-share]")!.onclick = () => {
-    if (!navigator.share) return void copyText(`${message} ${address}`, status, "Details and link copied.");
-    // Closing the share sheet also rejects, and needs no message.
-    navigator.share({ title, text: message, url: address }).catch(() => {});
-  };
-  part.hidden = false;
 }
 
 /** Draw every outline at first. For one pass, draw its outline over the quieter outlines of the passes before it. */
@@ -150,7 +134,7 @@ async function showHospitals(section: HTMLElement, position: readonly [number, n
   const found = await version.hospitalsAround(position, state);
   const near = found ? nearestHospitals(position, found.hospitals) : [];
   section.hidden = !near.length;
-  if (!found || !near.length) return;
+  if (!found || !near.length) return section;
   section.querySelector("ul")!.replaceChildren(...near.map(hospital => {
     const row = link("", mapsAppHref(hospital.at, navigator.userAgent));
     row.rel = "noreferrer";
@@ -167,6 +151,7 @@ async function showHospitals(section: HTMLElement, position: readonly [number, n
   section.querySelector("[data-hospital-source]")!.replaceChildren(
     "Distances are in a straight line from the fire, and roads are longer. Choose a hospital to open it in a maps app. "
     + `Source: ${found.credit}, ${found.updated}, `, licence, ".");
+  return section;
 }
 
 /** The record keeps metres per second. The page shows one unit for wind. */
@@ -228,7 +213,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   const title = (isHeat(event) ? "Steady heat" : "Possible fire") + (event.district_name ? ` in ${event.district_name}` : "");
   part("title").textContent = title;
   document.title = `${title} | Open FIMRA`;
-  const size = { sighting: "Seen once", tracked: "Tracked fire", large: "Large fire", persistent_stationary_heat: "Heat at the same place" };
+  const size = { sighting: "Seen once", tracked: "Seen more than once", large: "Large possible fire", persistent_stationary_heat: "Heat at the same place" };
   const place = part("place");
   place.replaceChildren();
   if (state) place.append(inline(displayPlace(state.name), state.href), " · ");
@@ -244,7 +229,8 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
 
   const passes = passRows(event);
   part("picture-side").classList.toggle("is-heat", isHeat(event));
-  function showFacts(outline?: Outline | null) {
+  /** An older record gets its outline later, and its row keeps the place. */
+  function showFacts(outline?: Outline | null, coming = false) {
     const rows: [string, string | HTMLElement][] = [
       ["First seen", timeOf(event.first_seen)], ["Last seen", timeOf(event.last_seen)],
       ["Hotspots", formatCount(event.viirs_count)],
@@ -252,33 +238,33 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     if (outline) {
       const area = outlineArea(outline);
       rows.push(["Area of the satellite pixels", area > 0 && area < .1 ? "Under 0.1 sq km" : units(area, "sq km")]);
-    }
+    } else if (coming) rows.push(["Area of the satellite pixels", "Loading…"]);
     const shape = passes.find(pass => pass.outline)?.outline ?? outline;
     const position = shape && middleOf(polygons(shape));
     if (position) {
       rows.push(["Position", element("code", positionText(position))]);
-      showPosition(part("position"), position, title, event);
+      bindPosition(part("position"), position, { title, address: new URL(firePageHref(event.id), location.href).href,
+        message: `${title}${event.state_name ? ", " + displayPlace(event.state_name) : ""}. Last seen by satellite ${timeLabel(event.last_seen)}.` });
       if (Date.now() - Date.parse(event.last_seen) < 7 * 86_400_000 && !isHeat(event)) {
-        void pageAreas(dossierPublication).then(({ version }) => version.forecastAt(...position))
-          .then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });
-        void showHospitals(part("hospitals"), position, event.state_lgd_code).catch(() => { /* The section stays hidden. */ });
+        void ask(board, "forecast", () => readForecast(board, async () => (await pageAreas(dossierPublication)).version.forecastAt(...position)));
+        void ask(board, "hospitals", () => showHospitals(part("hospitals"), position, event.state_lgd_code));
       }
     }
     rows.push(["Fire ID", element("code", event.id)]);
     fillFacts(part("facts"), rows);
   }
-  function showOutline(outline?: Outline | null) {
+  function showOutline(outline?: Outline | null, coming = false) {
     const picture = showPicture(part("picture-side"), passes, isHeat(event), outline);
     if (picture) board.querySelector<HTMLAnchorElement>("[data-map]")!.href = picture.map;
-    showFacts(outline);
+    showFacts(outline, coming);
     showTimeline(part("picture-side"), event, passes, picture?.show);
   }
   const combined = event.dossier?.overview;
-  showOutline(combined);
   // Older records keep the combined outline in a file of its own.
-  if (!combined && !event.dossier?.overview_partial) {
-    void readLegacyOutline(path, event)?.then(outline => { if (outline) showOutline(outline); }).catch(() => { /* The page already says the outline is unavailable. */ });
-  }
+  const later = !combined && !event.dossier?.overview_partial ? readLegacyOutline(path, event) : null;
+  showOutline(combined, Boolean(later));
+  void later?.catch(() => null /* The page already says the outline is unavailable. */)
+    .then(outline => { if (outline) showOutline(outline); else showFacts(); });
   if (district) {
     const more = board.querySelector<HTMLAnchorElement>("[data-district]")!;
     more.textContent = `See ${displayPlace(district.name)} district`;

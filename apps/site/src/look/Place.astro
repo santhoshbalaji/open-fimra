@@ -3,6 +3,7 @@ import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
 import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
+import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
 import Picture from "./Picture.astro";
 import Times from "./Times.astro";
@@ -24,9 +25,10 @@ const place = district ?? state;
           <Times />
           <div class="big" data-count></div>
           <p data-unit></p>
+          <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
           <p class="sub">Possible fires, not confirmed. <span data-other></span> more on other land.</p>
           <p class="sub" data-steady-line hidden></p>
-          <p class="compare" data-comparison hidden>This season: </p>
+          <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
           <button type="button" class="more" data-forecast-line hidden></button>
           <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
           <button type="button" class="more" data-save hidden></button>
@@ -39,6 +41,7 @@ const place = district ?? state;
         <div data-official-rows></div>
         <p class="note">Through SACHET, National Disaster Management Authority (NDMA).</p>
       </section>
+      <Again name="official" words="Couldn’t check for official pre-fire alerts." />
       <section data-districts hidden>
         <h2>Districts</h2>
         <p>Hotspots in forest or tree cover, <span data-window></span>.</p>
@@ -47,7 +50,7 @@ const place = district ?? state;
         <button type="button" class="more" data-more hidden></button>
       </section>
       <section data-fires hidden>
-        <h2>Fires seen more than once</h2>
+        <h2>Possible fires seen more than once</h2>
         <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
           <p data-total></p>
           <ul class="places" data-rows></ul>
@@ -64,8 +67,8 @@ const place = district ?? state;
       </section>
       <Weeks />
       <section>
-        <h2>When fires happen</h2>
-        <p>Hotspots in forest or tree cover each month. We do not cover July to October.</p>
+        <h2>Month by month</h2>
+        <p>Hotspots in forest or tree cover each month. We do not cover July to October. <a data-prose-link href={pageHref("season") + "#numbers"}>Why numbers differ</a></p>
         <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
       </section>
       <section>
@@ -88,5 +91,5 @@ const place = district ?? state;
 </script>
 
 <style>
-  .place { margin-block-start: 0; }
+  .hero.place { margin-block-start: 0; }
 </style>

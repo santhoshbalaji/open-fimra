@@ -39,6 +39,7 @@ export function seasonBoard(board: HTMLElement, endpoint: string) {
     drawWeeks(part("weeks-section"), seasons, areas);
     const months = part("months");
     drawMonths(months, seasons, areas);
+    if (location.hash === "#numbers") requestAnimationFrame(() => content.querySelector("#numbers")!.scrollIntoView());
     choice(part("land"), land => drawMonths(months, seasons, areas, land as "tree" | "other"));
   });
 }

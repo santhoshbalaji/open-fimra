@@ -264,7 +264,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
   }
   async function read(href: string, options?: RequestInit) {
     const response = await request(href, { signal: AbortSignal.timeout(20_000), ...options });
-    if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`, { cause: response.status });
     return response;
   }
   async function json<T>(href: string, options?: RequestInit): Promise<T> {
@@ -423,7 +423,12 @@ export function openPublication(setting: string, page: string, request = fetch) 
         },
         /** Read the public hospitals around a position, if the list covers its state well. */
         async hospitalsAround(position: readonly [number, number], state: number | string | null) {
-          const index = await json<HospitalIndex>(url("hospitals/latest.json"));
+          // Without this file the site shows no hospitals. Any other failure is worth another try.
+          const index = await json<HospitalIndex>(url("hospitals/latest.json")).catch(error => {
+            if (error.cause === 404) return null;
+            throw error;
+          });
+          if (!index) return null;
           if (index.schema_version !== 1) throw new Error("Unsupported hospital list");
           if (!index.states.includes(String(state))) return null;
           const paths = hospitalTiles(position, index.tile_degrees).filter(key => Object.hasOwn(index.tiles, key));
