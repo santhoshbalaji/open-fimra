@@ -1,5 +1,6 @@
 import type { FireGroup } from "../lib/fire-map/publication";
 import type { TrackedFire } from "../components/fires/tracked-fires";
+import { passStarts } from "./passes-time.ts";
 import type { Time } from "./times";
 
 /** One possible fire that satellites saw in two passes or more. */
@@ -13,8 +14,11 @@ export interface SeenAgain {
   large: boolean;
 }
 
-/** The publisher counts one satellite in the same quarter of an hour as one pass. */
-const passOf = (group: FireGroup) => `${group.satellites?.join() ?? ""} ${Math.floor(Date.parse(group.first) / 900_000)}`;
+/** Marks with one pass each can show the same pass. */
+function passesOf(marks: readonly FireGroup[]) {
+  const looks = marks.map(group => ({ satellite: group.satellites?.join() ?? "", date: group.first }));
+  return new Set(passStarts(looks).map((start, i) => `${looks[i].satellite} ${start}`)).size;
+}
 
 /**
  * The fires seen more than once, from the marks of the last seven days. The short list of
@@ -32,7 +36,7 @@ export function seenAgain(groups: readonly FireGroup[], listed: readonly Tracked
   const fires: SeenAgain[] = [];
   for (const [id, marks] of records) {
     const fire = known.get(id);
-    if (!fire && !marks.some(group => group.passes > 1) && new Set(marks.map(passOf)).size < 2) continue;
+    if (!fire && !marks.some(group => group.passes > 1) && passesOf(marks) < 2) continue;
     const newest = marks.reduce((a, b) => Date.parse(b.last) > Date.parse(a.last) ? b : a);
     fires.push({
       id, state: newest.state_lgd_code, district: newest.district_lgd_code, districtName: newest.district,
