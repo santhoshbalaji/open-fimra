@@ -119,7 +119,8 @@ export function lastSeen(part: Part, time: Time, when?: string) {
   line.textContent = time.key === "season" ? "Since 1 Nov" : "Data coverage";
   if (!when || !Number.isFinite(Date.parse(when))) return;
   const [date, clock] = dayAndTime(when);
-  line.textContent = `Last seen ${time.key === "7d" ? date + ", " : ""}${clock} IST`;
+  // The title says IST and the details give the full date. This leaves room for the other count.
+  line.textContent = `Last seen ${time.key === "7d" ? `${date.replace(/ \d{4}$/, "")}, ${clock}` : `${clock} IST`}`;
   latest.hidden = false;
   latest.textContent = `Last seen ${timeLabel(when)}`;
 }

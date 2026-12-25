@@ -40,7 +40,6 @@
 .map .total .big { margin: 0; font-size: min(4rem, calc(100cqi / var(--characters, 3))); letter-spacing: -.055em; }
 .total .big + p { text-wrap: balance; flex: 1 1 10rem; max-inline-size: 12rem; margin: 0; font-size: 1.1875rem; letter-spacing: -.015em; line-height: 1.22; }
 .detail-line .more { font-size: .89rem; }
-.detail-line [data-swap] { margin-inline-start: auto; }
 .notice-row {
   display: flex;
   align-items: center;
