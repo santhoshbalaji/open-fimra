@@ -2204,6 +2204,19 @@ usage, new writes pause until space is available. Publisher logs and
 `$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and the
 number of large fires by first-seen year.
 
+### Step times
+
+The publisher logs the time of each step after every cycle, with the slowest
+first. `$FIMRA_PUBLISH_DIR/.publisher/step-times.ndjson` keeps one line for each
+cycle, and `step-times.old.ndjson` keeps the file before it. Each is about 1 MB,
+and the two hold more than a week at the default interval. The web servers never
+serve the `.publisher` directory.
+
+```sh
+tail -n 288 "$FIMRA_PUBLISH_DIR/.publisher/step-times.ndjson" |
+  jq -s 'sort_by(-.total_seconds)[:5][] | {cutoff, total_seconds, steps}'
+```
+
 ## Fire weather outlook
 
 The public outlook requires both `FIMRA_FIRE_WEATHER_OUTLOOK=1` on the public

@@ -29,6 +29,7 @@ from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_coverage
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import freshness, product_satellites, satellite_name, utc_text
+from publication_steps import StepTimes
 from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
 from shapely import box, from_wkb, prepare
 
@@ -227,6 +228,22 @@ class PublicationUnitTests(unittest.TestCase):
             self.assertEqual(configured_sources(), {"firms": True, "noaa_nodd": True, "cdse": False, "lsasaf": False})
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(configured_sources(), {})
+
+    def test_step_times_stay_private_and_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print") as output:
+            work = Path(tmp)
+            for cycle in range(3):
+                steps = StepTimes()
+                steps("days")
+                steps("fire pages")
+                steps("days")
+                with patch("publication_steps.MAX_BYTES", 100):
+                    steps.save(work, NOW + timedelta(minutes=5 * cycle), "fixture")
+            self.assertIn("Fire Map steps", output.call_args.args[0])
+            self.assertEqual({path.name for path in work.iterdir()}, {"step-times.ndjson", "step-times.old.ndjson"})
+            row = json.loads((work / "step-times.ndjson").read_text())
+            self.assertEqual((row["cutoff"], row["result"], list(row["steps"])),
+                             ("2026-01-16T12:10:00Z", "fixture", ["days", "fire pages", "other"]))
 
     def test_bucket_edges(self):
         self.assertEqual([age_bucket(timedelta(hours=n)) for n in (0, 5, 6, 23, 24, 71, 72, 167)],

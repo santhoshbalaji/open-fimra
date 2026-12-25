@@ -64,6 +64,7 @@ from publication_rows import (
     settings,
     utc_text,
 )
+from publication_steps import StepTimes
 from steady_heat import steady_places
 
 # Bump when changing cached formats or publication selection.
@@ -351,7 +352,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
-            publish_briefs=False, publish_priority=False, steady_heat=False):
+            publish_briefs=False, publish_priority=False, steady_heat=False, steps=None):
+    steps = steps or StepTimes()
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
     with publisher_lock(root), ExitStack() as stack:
@@ -394,10 +396,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         download_first = first_observation_day(db, first, last) if next(iter(inputs), last) < first else first
         days = day_builds(db, root, {day: key for day, key in inputs.items() if day >= download_first},
                           threshold, sites, mask, admin_version)
+        steps("days")
         months = month_builds(root, days, month_floor.isoformat()[:7], admin_version)
+        steps("months")
         feeds = freshness(db, cutoff)
         if enabled_sources:
             feeds["enabled_sources"] = enabled_sources
+        steps("feed status")
         data_cutoff = cutoff
         polls = [feed for feed in feeds["feeds"] if feed["kind"] == "poll"]
         retain_map = (bool(previous_path) and bool(polls) and all(feed["status"] == "failed" for feed in polls)
@@ -415,11 +420,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         if publish_briefs and publish_priority:
             priority_seasons = full_seasons(covered, cutoff.astimezone(IST).date())
             recurrence_identity.append([BRIEFS_SCHEMA, priority_seasons])
+        steps("season inputs")
         area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
         area_cache = stack.enter_context(refreshed_cache(
             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
             sites=sites, mask=mask, admin_version=admin_version,
         ))
+        steps("area counts")
         state_data = {
             "asset_layout": 1,
             "delivery_index": 1,
@@ -458,8 +465,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 steady=steady,
             )
             state_data["event_catalogue"] = catalogue
+            steps("fire pages")
             sentinel_years.update(event_years)
             feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle, steady)
+            steps("change feed")
         outlook_status, outlook_record = (outlook_at(outlook_cache, outlook_source, cutoff)
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
@@ -483,12 +492,14 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                                  publication_year=cutoff.year,
                                  outlook_source=outlook_status.get("attribution") if outlook_status else None,
                                  briefs=publish_briefs, priority=priority_seasons is not None, outside=outside)
+        steps("outside data")
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
             event_pointer_alias(root, publish_events)
             promote_ogc(root, previous, ogc_url is not None)
             promote_feed(root, feed_release)
             prune(root, previous, keep, crops)
+            steps("remove old versions")
             if publish_events:
                 print(f"Event rebuild: {event_progress[0]} of {event_progress[1]} current", flush=True)
             return previous
@@ -515,6 +526,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         add_downloads(store, path, f"daily/{stamp}", files)
                 for stamp, path in months.items():
                     add_downloads(store, path, f"monthly/{stamp}", files)
+                steps("download files")
                 output = AreaFiles(store, previous_path, previous_files)
                 output.put("downloads.json", None, {
                     name: {"bytes": info["bytes"], "sha256": info["sha256"]} for name, info in files.items()
@@ -528,9 +540,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     map_budget = map_layers(scratch, map_days, data_cutoff)
                     for file in MAP_FILES:
                         output.move(file, scratch / file)
+                steps("map layers")
                 old_downloads = download_days(old_days, state["daily_start"], state["months"]) if previous else {}
                 downloads = download_days(days, state_data["daily_start"], months)
                 changes = write_changes(scratch, previous, old_downloads, downloads)
+                steps("changes")
                 output.put("freshness.json", 100_000, feeds)
                 output.put("rights.json", 100_000, snapshot_rights)
                 if ogc_url:
@@ -538,12 +552,14 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         stage, root, ogc_url, data_cutoff, days, snapshot_rights,
                         output.files["rights.json"]["path"], state_data.get("event_catalogue"), cutoff, event_scope,
                     )
+                    steps("OGC files")
                 output.move(changes["file"], scratch / changes["file"])
                 linked_events = hotspot_events(
                     db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
                 large = large_events(root, state_data["event_catalogue"]) if publish_events else ()
                 output.put(FIRE_GROUPS, None,
                            fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large))
+                steps("map groups")
                 if publish_events:
                     output.put(HOTSPOT_EVENTS, None, linked_events)
                     if retain_map and AGENCY_POINTS in previous_files:
@@ -551,6 +567,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     else:
                         write_agency_observations(db, scratch / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
                         output.move(AGENCY_POINTS, scratch / AGENCY_POINTS)
+                    steps("agency records")
                 write_recurrence(
                     output, scratch,
                     state.get("recurrence_inputs") == state_data["recurrence_inputs"],
@@ -558,6 +575,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version, priority_seasons=priority_seasons,
                 )
+                steps("season map")
                 if outlook_status:
                     write_outlook(output, scratch, state.get("outlook_inputs") == state_data["outlook_inputs"],
                                   db, admin_version, places, mask, outlook_status, outlook_record)
@@ -568,18 +586,21 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     weather_forecast.write_forecast(output, forecast)
                 if forest is not None:
                     publication_forest.write_forest(output, forest)
+                steps("outside files")
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
                     prior = {}
                 area_state = write_areas(output, prior, area_cache, places, data_cutoff, feeds)
                 write_json(stage / ".areas.json", {**area_state, "schema_version": AREA_SCHEMA})
+                steps("area files")
                 if publish_briefs:
                     brief_state_path = previous_path / ".briefs.json" if previous else None
                     prior = read_json(brief_state_path) if brief_state_path and brief_state_path.is_file() else {}
                     brief_state = write_briefs(output, root, db, area_cache, prior, places, cutoff, covered,
                                                state_data.get("event_catalogue"))
                     write_json(stage / ".briefs.json", brief_state)
+                    steps("briefs")
                 files.update(output.files)
                 write_json(stage / "manifest.json", {
                     "asset_layout": 1, "version": version, "schema_version": SCHEMA_VERSION, "generated_at": utc_text(cutoff),
@@ -593,6 +614,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 stage.rename(published)
                 sync(version_root)
                 sync(work)
+                steps("save version")
         # Only the pointer varies at this location. The whole version is now
         # addressable even if a client reads the pointer during replacement.
         manifest = read_json(published / "manifest.json")
@@ -656,7 +678,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             event_pointer_alias(root, True)
         promote_ogc(root, version, ogc_url is not None)
         promote_feed(root, feed_release)
+        steps("pointer")
         prune(root, version, keep, crops)
+        steps("remove old versions")
         if publish_events:
             print(f"Event rebuild: {event_progress[0]} of {event_progress[1]} current", flush=True)
         return version
@@ -756,6 +780,7 @@ def main():
     while True:
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
         started = time.monotonic()
+        steps, result = StepTimes(), "failed"
         before = set()
         if warm_url and (root / "latest.json").is_file():
             try:
@@ -772,7 +797,7 @@ def main():
                                   steady_heat=steady_heat,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   outside_cache=outside_cache, forest_file=forest_file,
-                                  ground_registry=Path(ground_registry) if ground_registry else None)
+                                  ground_registry=Path(ground_registry) if ground_registry else None, steps=steps)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])
@@ -784,6 +809,7 @@ def main():
                         if counts and any(counts.values()):
                             print(f"Pruned publication markers: {counts['event_rows']} event, "
                                   f"{counts['context_rows']} context", flush=True)
+            result = version
             if crop_options:
                 imagery_health = read_json(root / ".publisher" / "imagery-health.json")
                 print(f"Fire Map imagery storage {compact(imagery_health)}", flush=True)
@@ -804,6 +830,11 @@ def main():
                     warm_publication(warm_url, root, before, version)
                 except (OSError, KeyError, ValueError, RuntimeError):
                     print("Fire Map cache warming skipped", flush=True)
+        finally:
+            try:
+                steps.save(root / ".publisher", cutoff, result)
+            except OSError as error:
+                print(f"Fire Map step times not saved ({error})", flush=True)
         if args.mode == "once":
             return 0
         time.sleep(interval - time.time() % interval)
