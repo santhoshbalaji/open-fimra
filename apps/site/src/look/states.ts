@@ -1,4 +1,4 @@
-import { pageAreas, collect, displayPlace, placeHref, preparePlaceLinks, type Period, type Place } from "../lib/portal/areas";
+import { openPage, collect, displayPlace, placeHref, preparePlaceLinks, type Period, type Place } from "../lib/portal/areas";
 import { loadPanel } from "../lib/portal/panels";
 import { matchesName } from "../lib/portal/names";
 import { formatCount } from "../lib/numbers";
@@ -40,9 +40,13 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
 
   keepMonthRoom(board);
   void loadPanel(board, "states", async () => {
-    const areas = await pageAreas(endpoint);
+    const links = preparePlaceLinks();
+    const { areas, files } = await openPage(endpoint, "states", (version, opened) =>
+      Promise.all([version.stateDirectory<StateCounts>(), opened.then(({ india }) => india())]));
+    if (!files) throw new Error("The numbers did not load");
     const past = openMonths(areas.version).catch(() => null);
-    const [counts, india] = await Promise.all([areas.version.stateDirectory<StateCounts>(), areas.india(), preparePlaceLinks()]);
+    const [counts, india] = files;
+    await links;
     if (!counts || counts.schema_version !== 1 || counts.as_of !== areas.index.as_of) throw new Error("Invalid state directory");
     showCutoff(part("cutoff"), areas.index.as_of);
     const cutoff = Date.parse(areas.version.snapshot.map_as_of);

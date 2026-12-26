@@ -11,7 +11,7 @@ const types = {
   ".webm": "video/webm", ".mp4": "video/mp4", ".woff2": "font/woff2",
 };
 
-export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/", directory = dist, published, origin } = {}) {
+export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/", directory = dist, published, origin, hold } = {}) {
   const prefix = base.endsWith("/") ? base : base + "/";
   const cache = new Map();
   const server = createServer(async (request, response) => {
@@ -23,12 +23,17 @@ export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/",
         return;
       }
       if (!isPublished && !pathname.startsWith(prefix)) throw new Error("outside site base");
+      // Like the data host: the files of a publication stay the same. The minute in which a pointer is fresh is over.
+      if (isPublished && hold) {
+        await hold(pathname);
+        response.setHeader("Cache-Control", pathname.endsWith("/latest.json") ? "public, no-cache" : "public, max-age=31536000, immutable");
+      }
       const root = isPublished ? published() : directory;
       const relative = pathname.slice(isPublished ? "/published/".length : prefix.length) +
         (pathname.endsWith("/") ? "index.html" : "");
       const file = resolve(root, relative);
       if (!file.startsWith(root + sep)) throw new Error("outside site directory");
-      if (!cache.has(file)) {
+      if (!cache.has(file) || hold && pathname.endsWith("/latest.json")) {
         const body = await readFile(file);
         const compressible = /\.(html|js|css|svg|json|geojson|csv|fgb)$/.test(file);
         cache.set(file, { body, gzip: compressible ? gzipSync(body) : null });
@@ -65,8 +70,8 @@ export async function serveDist({ port = 0, base = process.env.SITE_BASE ?? "/",
       const payload = encoded ? gzip : body;
       response.setHeader("Content-Length", payload.length);
       response.end(payload);
-    } catch {
-      response.statusCode = 404;
+    } catch (error) {
+      response.statusCode = error.status ?? 404;
       response.end("Not found");
     }
   });

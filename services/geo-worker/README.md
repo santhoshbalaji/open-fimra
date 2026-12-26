@@ -1132,7 +1132,7 @@ switching database installations or restoring a database to an earlier point.
 
 | Publication path or logical filename | Content |
 |---|---|
-| `latest.json` | Publication-root-relative URLs, version, generated time, map cutoff and compressed map sizes. The origin sends `max-age=60, stale-while-revalidate=30, stale-if-error=300`. |
+| `latest.json` | Publication-root-relative URLs, version, generated time, map cutoff and compressed map sizes. The origin sends `max-age=60, stale-while-revalidate=300, stale-if-error=300`. |
 | `v/<version>/manifest.json` | Version metadata and a `files` dictionary keyed by logical filename. Each entry has a publication-root-relative `path`, length in `bytes` and `sha256` of the original bytes. |
 | `o/<first-two-hex>/<sha256>-<basename>` | Immutable public object. The final filename preserves the extension for HTTP content types, download names and range handling. |
 | `downloads.json` | Daily and monthly logical names with byte lengths and checksums. The pointer exposes its URL as `downloads`. Resolve an archive download using its checksum and logical basename. |

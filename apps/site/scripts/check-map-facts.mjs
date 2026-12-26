@@ -356,7 +356,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     assert.equal(await rows.last().getByRole("link").count(), 0);
     await fail("fire-groups.json");
     await page.reload();
-    await rows.first().waitFor();
+    // The page asks a few more times first.
+    await rows.first().filter({ hasText: "Not available" }).waitFor();
     assert.equal(await words(rows.first()), "Demo State 22 — Not available");
     await done();
   }
