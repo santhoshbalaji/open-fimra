@@ -30,10 +30,12 @@ from test_publication_months import Observed, Publication, india
 
 DATABASE = os.getenv("FIMRA_PUBLISHER_TEST") == "publisher-test"
 if DATABASE:
+    # A test class that is imported by name would run a second time here.
+    import test_publish_fire_map as base
     from publish_fire_map import publish
     from test_publication_events import resolve, summary
     from test_publication_feed import POINTER, add_revision
-    from test_publish_fire_map import MASK, POLICY, PublicationIntegration, database, database_role, threshold
+    from test_publish_fire_map import MASK, POLICY, database, database_role, threshold
 
 FIRE = "IN-2025-" + "A" * 25
 APRIL = datetime(2024, 4, 1, 6, tzinfo=UTC)
@@ -351,14 +353,17 @@ class LargeFirePublicationTests(unittest.TestCase):
         root = root or self.root
         months = Months(root)
         store = None if rule == "0" else LargeFires(root / ".publisher", switch=rule == "1")
+        cutoff = datetime(2024, 4, 1, 12, minute, tzinfo=UTC)
         with database() as worker:
-            publish(worker, root, datetime(2024, 4, 1, 12, minute, tzinfo=UTC), MASK, POLICY, day_count=20, month_count=2,
+            publish(worker, root, cutoff, MASK, POLICY, day_count=20, month_count=2,
                     publish_events=True, event_scope="season-large", ogc_url="https://example.org/published/ogc",
-                    map_months=months, large_fires=store, **options)
+                    publish_briefs=True, map_months=months, large_fires=store, **options)
             if work:
                 if store:
                     self.assertTrue(store.fill(worker, 600, rest=0)["ready"])
-                with patch("publication_months.MAP_AGAIN", timedelta(days=-1)):
+                # The record of a month holds the time when it was built, and the next version is named after it.
+                clock = Mock(wraps=datetime, now=Mock(return_value=cutoff))
+                with patch("publication_months.MAP_AGAIN", timedelta(days=-1)), patch("publication_months.datetime", clock):
                     self.assertEqual(months.refresh(600)[1], 0)
         return read_json(root / "latest.json")
 
@@ -371,7 +376,9 @@ class LargeFirePublicationTests(unittest.TestCase):
                   for path in read_json(self.root / month["file"])["state_files"].values()
                   for row in read_json(self.root / path)["fires"]}
         pages = {event for event in mine if (path := resolve(self.root, pointer, event)) and read_json(path)["tier"] == "large"}
-        return [found & mine for found in (directory, recent, months, pages)]
+        briefs = {row["id"] for path in read_json(self.root / pointer["briefs"])["periods"].values()
+                  for row in read_json(self.root / path)["india"]["largest_events"]}
+        return [found & mine for found in (directory, recent, months, pages, briefs)]
 
     def test_the_rule_goes_on_and_off_in_one_update(self):
         three = self.fires.seen(6201, 0, APRIL, 3, tier="sighting")
@@ -379,8 +386,8 @@ class LargeFirePublicationTests(unittest.TestCase):
         spread = self.fires.seen(6203, .2, APRIL - timedelta(days=1), 2, 2, 2, 2, tier="large")
         past = self.fires.seen(6204, .3, MARCH, 3)
         past_spread = self.fires.seen(6205, .4, MARCH, 2, 2, 2, 2, tier="large")
-        old = [{both, spread, past_spread}, {both, spread}, {both, spread, past_spread}, {both, spread, past_spread}]
-        new = [{three, both}, {three, both}, {three, both, past}, {three, both}]
+        old = [{both, spread, past_spread}, {both, spread}, *[{both, spread, past_spread}] * 3]
+        new = [{three, both}, {three, both}, {three, both, past}, {three, both}, {three, both, past}]
 
         self.update(0)
         off = self.update(1)
@@ -401,7 +408,9 @@ class LargeFirePublicationTests(unittest.TestCase):
         self.assertIsNone(resolve(self.root, on, past))
         march = read_json(self.root / next(row for row in read_json(self.root / on["months"])["months"]
                                            if row["month"] == "2024-03")["file"])
-        self.assertEqual([row[0] for row in read_json(self.root / march["biggest"])["fires"]], [past])
+        # The last pass over the first one was at 23:30 on 31 March in India.
+        self.assertEqual([row[0] for row in read_json(self.root / march["biggest"])["fires"] if row[0] in self.fires.fires],
+                         [both, past])
 
         # The same data give the same pages.
         again = self.update(11, "1")
@@ -414,7 +423,7 @@ class LargeFirePublicationTests(unittest.TestCase):
             viirs_count=13, tree_cover_count=13))
         self.update(15, "1")
         grown = self.update(16, "1")
-        self.assertEqual(self.shown(grown), [new[0] | {spread}, new[1] | {spread}, new[2] | {spread}, new[3] | {spread}])
+        self.assertEqual(self.shown(grown), [ids | {spread} for ids in new])
 
         self.update(20, "0")
         back = self.update(21, "0")
@@ -454,7 +463,7 @@ class LargeFirePublicationTests(unittest.TestCase):
                     self.update(minute, "1", steady_heat=True, farmland_rule=farmland)
                     self.update(minute + 1, "1", steady_heat=True, farmland_rule=farmland)
                     pointer = self.update(minute + 2, "1", steady_heat=True, farmland_rule=farmland)
-                    self.assertEqual(self.shown(pointer), [expected] * 4)
+                    self.assertEqual(self.shown(pointer), [expected] * 5)
                     self.assertEqual(read_json(resolve(self.root, pointer, hot))["tier"], "persistent_stationary_heat")
                     self.assertEqual(resolve(self.root, pointer, field) is None, farmland)
 
@@ -462,7 +471,7 @@ class LargeFirePublicationTests(unittest.TestCase):
         fire = self.fires.seen(6231, 0, APRIL, 3)
         role = f"test_large_{uuid4().hex}"
         self.db.execute(SQL("CREATE ROLE {}").format(Identifier(role)))
-        self.addCleanup(PublicationIntegration.drop_admin_test_role, role)
+        self.addCleanup(base.PublicationIntegration.drop_admin_test_role, role)
         self.db.execute(Path("/event-publisher-grants.sql").read_text().replace("fimra_public_publisher", role))
         (self.root / ".publisher").mkdir()
         store = LargeFires(self.root / ".publisher")

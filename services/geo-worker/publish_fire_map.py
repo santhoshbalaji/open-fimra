@@ -627,9 +627,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 output.move(changes["file"], scratch / changes["file"])
                 linked_events = hotspot_events(
                     db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
-                large = large_events(root, state_data["event_catalogue"]) if publish_events else ()
+                large_marks = large_events(root, state_data["event_catalogue"]) if publish_events else ()
                 output.put(FIRE_GROUPS, None,
-                           fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large))
+                           fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large_marks))
                 steps("map groups")
                 if publish_events:
                     output.put(HOTSPOT_EVENTS, None, linked_events)
