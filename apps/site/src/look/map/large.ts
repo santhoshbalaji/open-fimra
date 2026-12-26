@@ -159,7 +159,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     let named = 0;
     return steps<ListedFire>(part(section), firesAtOnce, async items => {
       const own = ++named, { state, district } = filters.chosen;
-      const texts = await fireRows(areas, items, district ? "district" : state ? "state" : "india", item => seenWords(item, seen(item as ListedFire))).catch(() => []);
+      const texts = await fireRows(areas, items, district ? "district" : state ? "state" : "india", item => seenWords(item, isMonth(time) ? dayOf(istDate(Date.parse(item.last))) : seen(item as ListedFire))).catch(() => []);
       if (own === named) fillRows(part(rows), texts.map(({ label, detail }, i) => ({ ...rowOf(items[i]), label, detail })));
     });
   };

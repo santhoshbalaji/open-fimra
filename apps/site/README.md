@@ -337,6 +337,13 @@ the page says so. The 24 hours, the 7 days and a month go by the last sighting.
 A season goes by the first one. A past month does not load the list of every
 fire.
 
+The publication says which rule makes a fire large. With `large_rule` in
+`latest.json` the pages give the rule of the Forest Survey of India, the season
+picker of Large fires stays hidden, and a month for all of India lists its 1,000
+biggest fires. A state lists every one. A large fire without a page opens the
+same address with its month and state, and shows the facts of that month.
+`src/look/LargeRule.astro` holds the words of both rules.
+
 `node scripts/check-look.mjs` runs `scripts/check-months.mjs` on made-up months
 from `scripts/month-fixture.mjs`.
 

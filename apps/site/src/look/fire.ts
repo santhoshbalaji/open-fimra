@@ -255,8 +255,8 @@ function holdNearby(section: HTMLElement) {
   section.hidden = false;
 }
 
-function details(event: EventSummary, objectUrl: string, facts: HTMLElement, weather: HTMLElement) {
-  const rows: HTMLElement[] = [fold("Times, size and fire ID", facts), fold("All weather values", weather)];
+function details(event: EventSummary, objectUrl: string, facts: HTMLElement, weather: HTMLElement, rule: HTMLElement) {
+  const rows: HTMLElement[] = [fold("Times, size and fire ID", facts, ...event.tier === "large" ? [rule] : []), fold("All weather values", weather)];
   const detail = event.dossier;
   const setting = settingEvidence(event);
   if (setting) rows.push(foldSection(setting));
@@ -316,7 +316,6 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   part("sky").textContent = newest.sky;
   const seenAt = (date: string) => Object.assign(element("time", stamp(date, newest.ended)), { dateTime: date });
   fillFacts(part("heat"), [
-    ...(event.tier === "large" ? [["First seen", seenAt(event.first_seen)] as [string, HTMLElement]] : []),
     ...(newest.nearby ? [["Last heat nearby", seenAt(newest.nearby)] as [string, HTMLElement]] : []),
     [heat ? "Last heat here" : "Last heat in this fire", seenAt(newest.here)],
     ...(newest.coarse ? [[`Last heat seen by ${newest.coarse.satellite}`, seenAt(newest.coarse.date)] as [string, HTMLElement]] : []),
@@ -411,7 +410,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
 
   showLand(part("land"), part("terrain"), event);
   void showForest(part("forest"), event.id).catch(() => { /* The part stays hidden. */ });
-  part("record").replaceChildren(...details(event, objectUrl, facts, allWeather));
+  part("record").replaceChildren(...details(event, objectUrl, facts, allWeather, part("size-note")));
   const weather = event.dossier?.weather;
   if (weather) showWeather(board, allWeather, weather);
   else void Promise.resolve(found.weather ?? readWeather(path, event.dossier))

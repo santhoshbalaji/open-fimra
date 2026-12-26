@@ -339,7 +339,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       all ??= (await Promise.all(Object.values(states).map(async path => (await page.request.get(`${url}published/${path}`)).json()))).flatMap(file => file.fires);
       await route.fulfill({ json: { fires: all.toSorted((a, b) => b[5] - a[5]).slice(0, 3).map(row => [...row, 7]) } });
     });
-    const newer = /one satellite pass saw 3 or more VIIRS hotspots close together\. This is the rule of the Forest Survey of India\. We use it on our own data, so this is not their list\./;
+    const newer = /one satellite pass saw 3 or more VIIRS hotspots close together\. This is the rule of the Forest Survey of India, used here on our own data\./;
 
     await page.goto(url + "large-fires/");
     await page.locator(mapReady).waitFor();
@@ -358,13 +358,14 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
     assert.equal(await part("part-note").isVisible(), false);
     assert.equal(await part("order").getByRole("button", { pressed: true }).innerText(), "Biggest");
-    assert.match(await words(part("fire-rows").locator("li").first()), /^Demo District Seen over 11 days, last 31 Mar 2026 21$/);
+    assert.match(await words(part("fire-rows").locator("li").first()), /^Demo District Seen over 11 days, last 31 Mar 21$/);
     await part("order").getByRole("button", { name: "Newest" }).press("Enter");
     await part("fire-rows").locator("li button").nth(1).press("Enter");
     const link = await page.getByRole("link", { name: "Open the fire page" }).getAttribute("href");
     assert.match(link, /^\/fires\/\?id=IN-2026-\w+&month=2026-03&state=999$/);
 
     // The fire has no page, so the page shows the facts from its month.
+    await page.route("**/events/id/*.json", route => route.fulfill({ json: { ids: {} } }));
     await page.goto(new URL(link, url).href);
     await part("past").waitFor();
     assert.match(await words(page.locator("[data-fire-board] h1")), /^Possible fire in Demo District$/);
