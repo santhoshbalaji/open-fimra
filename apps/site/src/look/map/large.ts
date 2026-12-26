@@ -1,15 +1,17 @@
 import { listFires, type FireRow } from "../../lib/dossier/data";
-import type { FireGroup } from "../../lib/fire-map/publication";
+import { patientFetch } from "../../lib/fire-map/patience";
+import { openPublication, type FireGroup } from "../../lib/fire-map/publication";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref } from "../../lib/pages";
 import { displayPlace, pageAreas, words, type Areas, type Place } from "../../lib/portal/areas";
 import { dateLabel, istDate, seasonLabel } from "../../lib/portal/charts";
 import { element } from "../../lib/portal/dom";
+import { sayWhenSlow } from "../../lib/slow";
 import { ago, showCutoff } from "../cutoff";
 import { choice, drawBig, fillRows, type Row } from "../draw";
 import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
-import { india, placeCard, roomAround, type Labels, type Mark } from "./view";
+import { india, placeCard, roomAround, type Bounds, type Labels, type Mark } from "./view";
 
 type LargeFire = FireRow & { season: number };
 const dayMs = 86_400_000;
@@ -31,7 +33,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   const count = (fire: LargeFire) => `${formatCount(fire.viirs_count)} hotspot${fire.viirs_count === 1 ? "" : "s"}`;
   const where = (fire: LargeFire) => fire.district_name ? displayPlace(fire.district_name) : "a district we could not name";
   const sameState = (fire: LargeFire, place: Place) => words(fire.state_name ?? "").join() === words(place.name).join();
-  let areas: Areas;
+  let areas: Areas | undefined;
   let fires: LargeFire[] = [];
   let labels: Labels | undefined;
   let cutoff = 0, current = 0, season = 0, limit = pageSize;
@@ -58,7 +60,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     fire = fires.find(item => item.id === query.get("fire"));
     const wanted = fire?.season ?? Number(query.get("season"));
     season = [...seasonPick.options].some(option => option.value === String(wanted)) ? wanted : current;
-    state = areas.index.states.find(item => item.lgd_code === query.get("state"));
+    state = areas?.index.states.find(item => item.lgd_code === query.get("state"));
   }
 
   const row = (item: LargeFire): Row => ({ label: where(item), count: item.viirs_count, choose: () => choose(item, true),
@@ -147,11 +149,34 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     placeCard(card, part("stage"), x, y);
   }
 
+  /** Where the map went when it started. The address can name a state or a fire that comes later. */
+  let at: Bounds | undefined;
+  function follow() {
+    drawMarks();
+    const wanted = bounds();
+    if (canvas && areas && String(at) !== String(wanted)) canvas.fit(wanted, true);
+    at = wanted;
+  }
+
+  /** Asks again for the parts of the map that did not load. */
+  let mend: (() => void) | undefined;
+  /** While the list has failed as well, its own message and button are enough. */
+  function showTrouble() {
+    part("trouble").hidden = !mend || !part("failed").hidden;
+  }
+
+  let starting: Promise<void> | undefined;
   async function startCanvas() {
-    const files = await areas.version.indiaMap();
-    const trouble = () => { part("trouble").hidden = false; };
+    const { indiaMap } = openPublication(endpoint, location.href);
+    const trouble = () => {
+      mend = () => {
+        canvas!.redraw();
+        if (!labels) readNames().catch(trouble);
+      };
+      showTrouble();
+    };
     async function readNames() {
-      const response = await fetch(files.labels);
+      const response = await patientFetch((await indiaMap()).labels);
       if (!response.ok) throw new Error("Names unavailable");
       labels = await response.json() as Labels;
       canvas?.setLabels(labels);
@@ -159,39 +184,46 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     const names = readNames();
     names.catch(() => { /* Said once the map is there. */ });
     const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
-    canvas = await makeMap(part("canvas"), files, {
-      bounds: bounds(), hover, moved: () => {},
+    canvas = await makeMap(part("canvas"), indiaMap, {
+      bounds: at = bounds(), hover, moved: () => {},
       mark: id => choose(fires.find(item => item.id === id)),
       place: code => {
-        const next = areas.index.states.find(item => item.lgd_code === code);
+        const next = areas?.index.states.find(item => item.lgd_code === code);
         if (next && (next.lgd_code !== state?.lgd_code || fire)) pick(season, next);
       },
       trouble,
     });
-    part("tools").hidden = false;
+    part("tools").hidden = !areas;
     part("stage").dataset.ready = "";
     canvas.map.on("movestart", () => { card.hidden = true; });
-    drawMarks();
+    follow();
     onTheme(() => canvas!.setTheme());
     if (labels) canvas.setLabels(labels);
     names.catch(trouble);
-    part("trouble-retry").onclick = () => {
-      part("trouble").hidden = true;
-      canvas!.redraw();
-      if (!labels) readNames().catch(trouble);
-    };
   }
 
   async function openMap() {
     part("no-map").hidden = true;
-    if (!canvas) await startCanvas().catch(() => { part("no-map").hidden = false; });
+    if (canvas) return;
+    await (starting ??= startCanvas().catch(() => { part("no-map").hidden = false; }).finally(() => { starting = undefined; }));
   }
   part("start-again").addEventListener("click", () => void openMap());
+  function mendMap() {
+    const again = mend;
+    mend = undefined;
+    showTrouble();
+    again?.();
+  }
+  part("trouble-retry").addEventListener("click", mendMap);
 
   let tries = 0;
   async function load() {
     part("failed").hidden = true;
-    part("loading").hidden = false;
+    part("start").hidden = false;
+    const done = sayWhenSlow(part("loading"));
+    // The map does not wait for the fires.
+    void openMap();
+    mendMap();
     try {
       const [open, list] = await Promise.all([pageAreas(endpoint), listFires(tries++ > 0)]);
       const asOf = list.asOf ?? list.updatedAt;
@@ -203,21 +235,24 @@ export function largeFires(root: HTMLElement, endpoint: string) {
       current = seasonOf(asOf);
       const seasons = [...new Set([current, ...fires.map(item => item.season)])].sort((a, b) => b - a);
       seasonPick.replaceChildren(...seasons.map(year => new Option(year === current ? "This season" : seasonLabel(year), String(year))));
-      statePick.replaceChildren(new Option("All of India", ""), ...[...areas.index.states].sort((a, b) => a.name.localeCompare(b.name))
+      statePick.replaceChildren(new Option("All of India", ""), ...[...open.index.states].sort((a, b) => a.name.localeCompare(b.name))
         .map(item => new Option(displayPlace(item.name), item.lgd_code)));
       readAddress();
       render();
+      follow();
+      part("tools").hidden = !canvas;
     } catch {
       part("start").hidden = true;
       part("failed").hidden = false;
-      return;
+      showTrouble();
+    } finally {
+      done();
     }
-    await openMap();
   }
 
   choice(part("order"), value => { order = value; limit = pageSize; showList(); });
   seasonPick.addEventListener("change", () => pick(Number(seasonPick.value), state));
-  statePick.addEventListener("change", () => pick(season, areas.index.states.find(item => item.lgd_code === statePick.value)));
+  statePick.addEventListener("change", () => pick(season, areas?.index.states.find(item => item.lgd_code === statePick.value)));
   part("more").addEventListener("click", () => {
     const next = limit;
     limit += pageSize * 2;

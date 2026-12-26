@@ -1,6 +1,8 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import { dossierPublication, groundReportsEnabled } from "../fire-map/config";
-import { eventPointerUrl, objectFilename, takeEarlyPointer } from "../fire-map/publication";
+import { newestOrLast, type Pointer } from "../fire-map/last-publication";
+import { patientFetch, tryLimit } from "../fire-map/patience";
+import { eventPointerUrl, objectFilename } from "../fire-map/publication";
 import { collect } from "../portal/areas";
 import { dossierCopy } from "./copy";
 
@@ -144,9 +146,8 @@ export type FireRow = Pick<EventSummary, "id" | "state_name" | "district_name" |
   location?: [lng: number, lat: number];
 };
 
-interface EventPointer {
+interface EventPointer extends Pointer {
   generated_at?: string;
-  map_as_of?: string;
   events?: {
     schema_version: number;
     id_index: string;
@@ -176,12 +177,9 @@ function token(id: string) {
 
 class ImmutableObjectUnavailable extends Error {}
 
-async function read<T>(path: string, optional = false, reload = false): Promise<T | null> {
+async function read<T>(path: string, optional = false, reload = false, request = patientFetch): Promise<T | null> {
   const url = new URL(path, base);
-  const early = !reload && url.href === pointer.href ? takeEarlyPointer(url.href) : undefined;
-  const response = await (early ?? fetch(url, {
-    credentials: "omit", cache: reload ? "reload" : "default", signal: AbortSignal.timeout(12_000),
-  })).catch(error => {
+  const response = await request(url.href, { credentials: "omit", cache: reload ? "reload" : "default" }).catch(error => {
     // A pruned object can return a 404 without CORS headers, which Fetch
     // reports as a network error to a cross-origin reader.
     if (!optional && error instanceof TypeError) throw new ImmutableObjectUnavailable();
@@ -245,15 +243,15 @@ async function lookupShard(index: string, id: string, splits?: string[], allowMi
   throw new Error("Invalid ID shard");
 }
 
-async function idIndex(reload = false) {
-  const snapshot = await read<EventPointer>("events/latest.json", true, reload);
+async function idIndex(reload = false, last?: Pointer) {
+  const snapshot = last as EventPointer | undefined ?? await read<EventPointer>("events/latest.json", true, reload);
   if (!snapshot?.events) throw new Error("Catalogue unavailable");
   const { schema_version, id_index: index, id_split_prefixes: splits, directory, listing } = snapshot.events;
   if (schema_version !== 1 ||
       (objectFilename(index) !== "id-index.json" && !/^v\/[0-9a-f]{64}\/events\/id\/$/.test(index))) {
     throw new Error("Invalid catalogue");
   }
-  return { index, splits, directory, listing, asOf: snapshot.map_as_of, updatedAt: snapshot.generated_at };
+  return { pointer: snapshot as Pointer, index, splits, directory, listing, asOf: snapshot.map_as_of, updatedAt: snapshot.generated_at };
 }
 
 function isFireRow<T extends Partial<EventSummary>>(row: T): row is T & FireRow {
@@ -261,6 +259,9 @@ function isFireRow<T extends Partial<EventSummary>>(row: T): row is T & FireRow 
     Number.isFinite(Date.parse(row.first_seen ?? "")) && Number.isFinite(Date.parse(row.last_seen ?? "")) &&
     typeof row.viirs_count === "number" && Number.isSafeInteger(row.viirs_count) && row.viirs_count >= 0;
 }
+
+/** Many of the 256 files of a legacy index can be missing, so do not ask for them again. */
+const askOnce: typeof patientFetch = (href, options) => fetch(href, { ...options, signal: AbortSignal.timeout(tryLimit) });
 
 async function indexEntries(index: string, splits?: string[]) {
   const entries = new Map<string, string>();
@@ -274,7 +275,7 @@ async function indexEntries(index: string, splits?: string[]) {
     const next = new Set<string>();
     await collect(paths, async path => {
       visited.add(path);
-      const shard = await read<Shard>(path, !addressed).catch(error => {
+      const shard = await read<Shard>(path, !addressed, false, addressed ? patientFetch : askOnce).catch(error => {
         // A legacy split may omit empty prefixes. Some hosts omit CORS on 404.
         if (!addressed && error instanceof TypeError) return null;
         throw error;
@@ -297,12 +298,17 @@ async function indexEntries(index: string, splits?: string[]) {
   return entries;
 }
 
+/** Every published fire, from the newest publication or, while that is slow, from the last one. */
 export async function listFires(reload = false) {
-  const { index, splits, listing, directory, asOf, updatedAt } = await idIndex(reload);
+  return (await newestOrLast("fires", pointer.href, last => readFires(reload, last))).found;
+}
+
+async function readFires(reload: boolean, last?: Pointer) {
+  const { pointer, index, splits, listing, directory, asOf, updatedAt } = await idIndex(reload, last);
   if (directory && objectFilename(directory) === "directory.json") {
     const record = await read<{ schema_version: number; items: FireRow[] }>(directory);
     if (record?.schema_version !== 1 || !Array.isArray(record.items)) throw new Error("Invalid fire directory");
-    return { items: record.items.filter(isFireRow), asOf, updatedAt };
+    return { pointer, items: record.items.filter(isFireRow), asOf, updatedAt };
   }
 
   // Existing snapshots have a short recent listing. Use it for tier hints,
@@ -321,7 +327,7 @@ export async function listFires(reload = false) {
   const seasonStart = Date.UTC(seasonYear, 10, 1) - 19_800_000;
   const items = records.filter((row): row is EventSummary => row?.kind === "event").filter(isFireRow)
     .filter(row => row.tier === "large" || !Number.isFinite(seasonStart) || Date.parse(row.last_seen) >= seasonStart);
-  return { items, asOf, updatedAt };
+  return { pointer, items, asOf, updatedAt };
 }
 
 export async function publishedFireId(id: string) {
@@ -331,15 +337,19 @@ export async function publishedFireId(id: string) {
   return hash.test(shard?.ids?.[id] ?? "");
 }
 
-async function resolve(id: string, reload = false) {
-  const { index, splits, asOf, updatedAt } = await idIndex(reload);
+async function resolve(id: string, reload = false, last?: Pointer) {
+  const { pointer, index, splits, asOf, updatedAt } = await idIndex(reload, last);
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);
     const shard = await lookupShard(index, id, splits);
     const key = shard?.ids?.[id];
     const hasWeather = Array.isArray(shard?.weather) && shard.weather.includes(id);
-    if (key === undefined) return null;
+    if (key === undefined) {
+      // The fire can be newer than the last publication.
+      if (last) throw new Error("Not in the last publication");
+      return { pointer, fire: null };
+    }
     if (!hash.test(key)) throw new Error("Invalid event object");
     const path = `v/${key}/events/${id}/`;
     const summary = read<EventSummary | Tombstone>(path + "summary.json");
@@ -351,7 +361,7 @@ async function resolve(id: string, reload = false) {
       const reportPath = groundReportsEnabled ? shard?.ground_reports?.[id] : undefined;
       const reports = typeof reportPath === "string" && objectFilename(reportPath) === "ground-reports.json"
         ? readGroundReports(reportPath, id).catch(() => []) : undefined;
-      return { event, path, weather, reports, objectUrl: new URL(path, base).href, asOf: asOf ?? updatedAt };
+      return { pointer, fire: { event, path, weather, reports, objectUrl: new URL(path, base).href, asOf: asOf ?? updatedAt } };
     }
     if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
     id = event.survivor;
@@ -360,10 +370,14 @@ async function resolve(id: string, reload = false) {
 }
 
 export async function findEvent(id: string, reload = false) {
+  return (await newestOrLast("fire", pointer.href, last => findIn(id, reload, last))).found.fire;
+}
+
+async function findIn(id: string, reload: boolean, last?: Pointer) {
   try {
-    return await resolve(id, reload);
+    return await resolve(id, reload, last);
   } catch (error) {
-    if (reload || !(error instanceof ImmutableObjectUnavailable)) throw error;
+    if (reload || last || !(error instanceof ImmutableObjectUnavailable)) throw error;
     // A cached pointer may outlive its origin objects. Restart with a fresh
     // pointer and keep the new generation pinned throughout the lookup.
     return resolve(id, true);

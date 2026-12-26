@@ -295,12 +295,15 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.getByText("The dossier could not load. Try again in a moment.").waitFor();
     assert.ok(await page.getByRole("button", { name: "Retry" }).isVisible());
 
-    await page.route("**/events/latest.json", route => route.abort(), { times: 1 });
+    await page.route("**/events/latest.json", route => route.abort(), { times: 4 });
     await page.goto(dossier);
     await page.getByText("The fire directory could not load.").waitFor();
     await page.getByRole("button", { name: "Retry" }).click();
     await page.getByRole("table", { name: "Published fire pages" }).waitFor();
 
+    // Without a kept publication the page waits for the newest one, however slow it is.
+    const forget = () => page.evaluate(() => localStorage.clear());
+    await forget();
     await page.route("**/events/latest.json", async route => {
       const response = await route.fetch();
       const json = await response.json();
@@ -330,6 +333,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
       await delayed.close();
     }
 
+    await forget();
     let checkpoints = 0;
     await page.route("**/events/latest.json", route => {
       if (++checkpoints > 1) return route.continue();

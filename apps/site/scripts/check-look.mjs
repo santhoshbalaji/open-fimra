@@ -12,6 +12,7 @@ import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
+import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const state = "places/?place=demo-state-999";
@@ -23,21 +24,37 @@ const routes = { states: "places/", state, district, season: "season/", fires: "
 const kept = { data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
   privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
 
+/** Build the new page design with every part of it, and a publication for it. */
+async function buildLook(root) {
+  const dist = join(root, "dist"), published = join(root, "published");
+  const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
+    env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+    stdio: "inherit",
+  });
+  const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
+  assert.equal(code, 0, "New look build");
+  return { dist, published };
+}
+
+/** Check the new design with a data host that is slow, hangs or fails. */
+export async function checkSlowLook({ browser, sizes }) {
+  const root = await mkdtemp(join(tmpdir(), "slow-look-"));
+  try {
+    const { dist, published } = await buildLook(root);
+    await checkSlow({ browser, directory: dist, published, sizes, captures: process.env.SITE_LOOK_CAPTURES });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 /** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
 export async function checkLook({ browser, axe, sizes }) {
   const root = await mkdtemp(join(tmpdir(), "new-look-"));
   const captures = process.env.SITE_LOOK_CAPTURES;
-  const dist = join(root, "dist");
-  const published = join(root, "published");
   if (captures) await mkdir(captures, { recursive: true });
   let site;
   try {
-    const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
-      stdio: "inherit",
-    });
-    const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
-    assert.equal(code, 0, "New look build");
+    const { dist, published } = await buildLook(root);
     site = await serveDist({ base: "/", directory: dist, published: () => published });
     const { url } = site;
 
@@ -791,6 +808,10 @@ export async function checkLook({ browser, axe, sizes }) {
 
       await page.route("**/basemap/india/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
+      await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
+      assert.equal(await page.locator(".dossier-locator").count(), 0, "The kept list of files still draws the map");
+      await page.evaluate(() => localStorage.removeItem("fimra-india-map"));
+      await page.reload();
       await page.locator(".dossier-locator").waitFor();
       assert.match(await picture.innerText(), /Terrain and water: NOAA ETOPO/, "The plain drawing takes over");
       await page.goto(url + state);
@@ -958,6 +979,7 @@ export async function checkLook({ browser, axe, sizes }) {
     {
       const { page, close } = await open("places/?place=missing-1");
       await page.getByText("We could not find this place.").waitFor();
+      await page.evaluate(() => localStorage.clear());
       await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
       await page.goto(url + state);
       await page.getByText("Couldn’t load the hotspots for this place.").waitFor();

@@ -1,4 +1,5 @@
 import { statusPill } from "../ui/icons";
+import { patientFetch } from "../../lib/fire-map/patience";
 import { eventPointerUrl, objectFilename } from "../../lib/fire-map/publication";
 import { firePageHref, firePageTitle } from "../../lib/pages";
 import { formatCount } from "../../lib/numbers";
@@ -22,7 +23,7 @@ type Catalogue = { schema_version: number; items: TrackedFire[]; truncated: bool
 export async function trackedFires(setting: string, kind: "home" | "listing") {
   const pointer = eventPointerUrl(setting, location.href);
   async function read<T>(url: URL, cache: RequestCache = "default") {
-    const response = await fetch(url, { cache, signal: AbortSignal.timeout(12_000) });
+    const response = await patientFetch(url.href, { cache });
     if (!response.ok) throw new Error("Fire catalogue request failed");
     return await response.json() as T;
   }

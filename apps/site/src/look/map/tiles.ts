@@ -14,27 +14,35 @@ export const placeSize = 256;
 const worldSize = (zoom: number) => 2 ** zoom * placeSize;
 
 type Kept<T> = Map<string, Promise<T>>;
-type Source = { archive: Promise<PMTiles>; packed: Kept<ArrayBuffer | undefined>; recent: Kept<ImageBitmap | null>; keep: number };
+type Source = { open: () => Promise<PMTiles>; packed: Kept<ArrayBuffer | undefined>; recent: Kept<ImageBitmap | null>; keep: number };
 const plain: ImageBitmapOptions = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
 
 /** The data host refuses an address that asks too often, for about ten seconds. Many people can share one address. */
 const waits = [1_500, 11_000];
 const packedTiles = 250;
+/** A part that hangs is asked for again, like one that is refused. */
+const partLimit = 25_000;
 
-function source(url: string, keep: number): Source {
-  const archive = import("pmtiles").then(({ FetchSource, PMTiles }) => {
+function source(address: () => Promise<string>, keep: number): Source {
+  let archive: Promise<PMTiles> | undefined;
+  const open = () => archive ??= Promise.all([address(), import("pmtiles")]).then(([url, { FetchSource, PMTiles }]) => {
     const file = new FetchSource(url);
+    const read = (offset: number, length: number, signal?: AbortSignal, etag?: string) =>
+      file.getBytes(offset, length, signal ?? AbortSignal.timeout(partLimit), etag);
     return new PMTiles({
       getKey: () => url,
       async getBytes(...range) {
         for (const wait of waits) {
-          try { return await file.getBytes(...range); } catch { await new Promise(resolve => setTimeout(resolve, wait)); }
+          try { return await read(...range); } catch { await new Promise(resolve => setTimeout(resolve, wait)); }
         }
-        return file.getBytes(...range);
+        return read(...range);
       },
     });
+  }).catch(error => {
+    archive = undefined;
+    throw error;
   });
-  return { archive, packed: new Map(), recent: new Map(), keep };
+  return { open, packed: new Map(), recent: new Map(), keep };
 }
 
 /** Load something once and keep the newest few. */
@@ -49,10 +57,10 @@ function once<T>(kept: Kept<T>, key: string, keep: number, load: () => Promise<T
 }
 
 /** Keep only a few decoded tiles, because each large one takes 4 MB. The files they come from are small, so keep more of those. */
-function tile({ archive, packed, recent, keep }: Source, z: number, x: number, y: number) {
+function tile({ open, packed, recent, keep }: Source, z: number, x: number, y: number) {
   const key = [z, x, y].join("/");
   return once(recent, key, keep, async () => {
-    const data = await once(packed, key, packedTiles, async () => (await (await archive).getZxy(z, x, y))?.data);
+    const data = await once(packed, key, packedTiles, async () => (await (await open()).getZxy(z, x, y))?.data);
     return data ? createImageBitmap(new Blob([data], { type: "image/webp" }), plain) : null;
   });
 }
@@ -70,10 +78,10 @@ function drawWithin(ctx: OffscreenCanvasRenderingContext2D, image: ImageBitmap, 
 const mix = (from: number, to: number, share: number) => from + (to - from) * share;
 
 /** Draw the base map from two kinds of tile: land with its lines, and tree cover. */
-export function openIndiaMap(files: IndiaMap, trouble: () => void, keepPlaces = 24) {
-  const base = source(files.base, 4);
-  const canopy = source(files.canopy, 6);
-  const places = source(files.places, keepPlaces);
+export function openIndiaMap(files: () => Promise<IndiaMap>, trouble: () => void, keepPlaces = 24) {
+  const base = source(async () => (await files()).base, 4);
+  const canopy = source(async () => (await files()).canopy, 6);
+  const places = source(async () => (await files()).places, keepPlaces);
 
   /** Far from India there are no close tiles, so use a wider one. */
   async function land(z: number, x: number, y: number, everywhere: boolean) {

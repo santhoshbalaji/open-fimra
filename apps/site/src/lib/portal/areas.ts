@@ -1,4 +1,5 @@
-import { pagePublication, type PublishedVersion } from "../fire-map/publication";
+import { newestOrLast } from "../fire-map/last-publication";
+import { openPublication, pagePublication, pointerUrl, type PublishedVersion, type Snapshot } from "../fire-map/publication";
 import { pageHref } from "../pages";
 export { words } from "./names";
 
@@ -142,12 +143,40 @@ export async function openAreas(version: PublishedVersion) {
 export type Areas = Awaited<ReturnType<typeof openAreas>>;
 
 const active = new Map<string, Promise<Areas>>();
-export function pageAreas(endpoint: string) {
+export interface Opened<T> {
+  areas: Areas;
+  /** Undefined when some of the first files did not load. The page can still show the rest. */
+  files?: T;
+  /** Comes later, when `areas` is the last publication and not the newest. */
+  newest?: Promise<{ areas: Areas; files: T }>;
+}
+
+/**
+ * Open the newest publication with the files that a page shows first. While these are slow, open the last
+ * publication that this browser loaded in full for that page. Every part of the page then uses the same one.
+ */
+export function openPage<T>(endpoint: string, page: string,
+  first: (version: PublishedVersion, areas: Promise<Areas>) => Promise<T>, keep = true): Promise<Opened<T>> {
   if (!endpoint) return Promise.reject(new Error("Area publication is not configured"));
-  if (!active.has(endpoint)) {
-    active.set(endpoint, pagePublication(endpoint).then(openAreas).catch(error => { active.delete(endpoint); throw error; }));
-  }
-  return active.get(endpoint)!;
+  let index: Promise<Areas> | undefined;
+  const opening = newestOrLast(page, pointerUrl(endpoint, location.href).href, async last => {
+    const version = last ? openPublication(endpoint, location.href).version(last as Snapshot) : await pagePublication(endpoint);
+    const opened = openAreas(version);
+    if (!last) index = opened;
+    const [areas, files] = await Promise.all([opened, first(version, opened)]);
+    return { areas, files, pointer: version.snapshot };
+  }, keep).then(({ found: { areas, files }, newest }): Opened<T> => ({ areas, files, newest }), async error => {
+    if (!index) throw error;
+    return { areas: await index };
+  });
+  const areas = opening.then(opened => opened.areas);
+  active.set(endpoint, areas);
+  areas.catch(() => { if (active.get(endpoint) === areas) active.delete(endpoint); });
+  return opening;
+}
+
+export function pageAreas(endpoint: string) {
+  return active.get(endpoint) ?? openPage(endpoint, "areas", async () => null).then(({ areas }) => areas);
 }
 
 /** Bound connections when a page needs several independent summaries. */
