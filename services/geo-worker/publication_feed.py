@@ -1,6 +1,7 @@
 """Durable publication and retention for the static Fire Map event feed."""
 
 import gzip
+import heapq
 import io
 import os
 import tempfile
@@ -11,7 +12,7 @@ from shapely import STRtree, box, transform
 
 from publication_events import EventObjects, GRID_TO_WGS84, catalogue_index, json_bytes
 from publication_feed_atom import PATH as ATOM_PATH, SITE, atom_bytes, atom_entries
-from publication_feed_changes import FEED_SCHEMA, SUMMARY_FIELDS, changes, detail_url
+from publication_feed_changes import FEED_SCHEMA, SUMMARY_FIELDS, changes, detail_url, farmland_changes
 from publication_files import digest, read_json, sync
 from publication_rows import utc_text
 
@@ -90,10 +91,16 @@ def checkpoint_events(root, catalogue, cutoff):
                 "schema_version": FEED_SCHEMA, "id": event_id, "revision": revision,
                 "recorded_at": utc_text(cutoff), "tombstone": "merged", "merged_into": target,
             }))
+        for event_id, revision in catalogue.get("farmland", {}).items():
+            # A client with a limited scope keeps the fires that a checkpoint does not name.
+            stream.write(json_bytes({
+                "schema_version": FEED_SCHEMA, "id": event_id, "revision": revision,
+                "recorded_at": utc_text(cutoff), "tombstone": "withdrawn",
+            }))
     return data.getvalue()
 
 
-def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, steady=None):
+def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, steady=None, farmland=None):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
     policy_inputs = [mask_version, sites, AGENCY_EVENTS]
@@ -101,6 +108,9 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, st
         policy_inputs.append(recovery)
     if steady:
         policy_inputs.append(steady.digest)
+    if farmland:
+        # Clients start again from a checkpoint when the farmland rule goes on or off.
+        policy_inputs.append(farmland)
     policy = digest(policy_inputs)
     head_sequence = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
     continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
@@ -132,14 +142,26 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, st
                                    if batch["epoch"] == epoch and batch["day"] < keep_from)]) if continuing else cursor
     latest = next((batch for batch in reversed(batches) if batch["epoch"] == epoch), None)
     head = latest["key"] if latest else None
+    moved = current.get("farmland", {})
+    waiting = prior.get("farmland_waiting", [[], []]) if continuing else [[], []]
     with tempfile.TemporaryDirectory(prefix="stage-feed-", dir=root / ".publisher") as stage:
         versions = root / "v"
         objects = EventObjects(versions, Path(stage))
+        if farmland and continuing:
+            before = current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"])
+            coming = current["current"].keys() | current["aliases"].keys() | current.get("pending", {}).keys()
+            waiting = [sorted((moved.keys() & before["current"].keys()) | (set(waiting[0]) & moved.keys())),
+                       sorted((before.get("farmland", {}).keys() | set(waiting[1])) & coming)]
         if continuing and prior["cursor"] < cursor:
             previous_current = (current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"]))["current"]
             start = datetime.fromisoformat(current["season_start"]) if "season_start" in current else None
             records = changes(db, root, objects, prior["cursor"], cursor, previous_current, current["current"],
-                              current["aliases"], mask, fixed_heat_index(sites), start, steady)
+                              current["aliases"], mask, fixed_heat_index(sites), start, steady, moved)
+            if any(waiting):
+                known = previous_current.keys() | current["current"].keys() | current["aliases"].keys()
+                flips, *waiting = farmland_changes(db, root, objects, prior["cursor"], cursor, known, *map(set, waiting),
+                                                   current["current"], current["aliases"])
+                records = heapq.merge(records, flips, key=lambda record: record[0])
             added = list(batch_files(objects, records, head, latest["through"] if latest else floor, cutoff, epoch))
             batches.extend(added)
             if added:
@@ -169,6 +191,8 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, st
             **pointer, "cursor": cursor, "floor": floor, "catalogue": catalogue, "policy": policy,
             "batches": batches, "checkpoints": checkpoints,
         }
+        if any(waiting):
+            state["farmland_waiting"] = waiting
         entries = atom_entries(db, root, current["current"], cutoff)
         atom = atom_bytes(entries, cutoff.replace(hour=0, minute=0, second=0, microsecond=0))
         release = objects.add({"changes/latest.json": json_bytes(pointer), "changes/summary.atom": atom,

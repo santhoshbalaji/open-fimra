@@ -13,16 +13,18 @@ SOURCES = (*POINT_SOURCES, "lsasaf")
 # The value of detection_copy_window() in the database.
 LINK_WINDOW = timedelta(minutes=4)
 
-OBSERVATIONS = """
-WITH roots AS MATERIALIZED (
-    SELECT id, observed_at, geom, source, product, source_key, satellite, instrument,
-           scan_m, track_m, brightness_k, frp_mw, confidence, day_night
+ROOT_FIELDS = """id, observed_at, geom, source, product, source_key, satellite, instrument,
+           scan_m, track_m, brightness_k, frp_mw, confidence, day_night"""
+PERIOD_ROOTS = f"""
+    SELECT {ROOT_FIELDS}
     FROM detections d
     WHERE d.observed_at >= %(start)s AND d.observed_at < %(end)s
       AND d.workspace_id IS NULL AND d.source = ANY(%(sources)s)
       AND NOT EXISTS (SELECT FROM detection_links l
                       WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at))
-), members AS (
+"""
+OBSERVATIONS = """
+WITH roots AS MATERIALIZED ({roots}), members AS (
     SELECT r.id AS hotspot_id, r.observed_at AS anchor_time, r.* FROM roots r
     UNION ALL
     SELECT r.id, r.observed_at, d.id, d.observed_at, d.geom, d.source, d.product, d.source_key, d.satellite,
@@ -118,12 +120,14 @@ def representative_rank(row):
     return row["in_tree_cover"] is None, preference, row["id"]
 
 
-def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None, include_inputs=False):
+def linked_records(db, roots, start, end, threshold, sites, mask, admin_version=None, **keys):
+    """Read each hotspot with all its records, and choose the record that stands for it on the map."""
     params = dict(threshold, start=start, end=end, link_start=start - LINK_WINDOW,
                   link_end=end + LINK_WINDOW, sources=list(POINT_SOURCES), fixed_sites=bool(sites),
-                  admin_version=admin_version)
+                  admin_version=admin_version, **keys)
     fixed = set(sites)
     sql = OBSERVATIONS.format(
+        roots=roots,
         admin_fields=("admin.state_name AS state, admin.state_lgd_code::text, "
                       "admin.district_name AS district, admin.district_lgd_code::text"
                       if admin_version else ", ".join(f"NULL::text AS {field}" for field in ADMIN_FIELDS)),
@@ -139,39 +143,50 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
                 continue
             best = min(covered, key=representative_rank)
             fixed_heat = bool(fixed) and any(tuple(row["heat_cell"]) in fixed for row in covered)
-            flag = counted(best)
-            if area_counts is not None and not fixed_heat:
-                area_counts(best, bool(flag))
-            # The published classes kept their first names. See counted() for what they hold.
-            classification = {True: "in_tree_cover", False: "outside_tree_cover", None: "unclassified"}[flag]
-            if sentinel_years is None:
-                continue
-            if best["source"] == "cdse":
-                sentinel_years.add(best["observed_at"].year)
-            point = None
-            if flag and not fixed_heat:
-                sentinel_years.update(row["observed_at"].year for row in records if row["source"] == "cdse")
-                point = {
-                    field: (None if isinstance(best[field], float) and not math.isfinite(best[field]) else best[field])
-                    for field in (*POINT_FIELDS, *ADMIN_FIELDS)
-                }
-                point.update(
-                    hotspot_id=str(hotspot_id), observed_at=best["anchor_time"],
-                    source_records=compact([
-                        {"id": str(row["id"]), "source": row["source"], "product": row["product"],
-                         "satellite": row["satellite"], "observed_at": utc_text(row["observed_at"])}
-                        for row in records
-                    ]),
-                )
-                if include_inputs:
-                    fields = tuple(field for field in POINT_FIELDS if field != "tree_cover_share")
-                    point["inputs"] = [
-                        {"schema_version": 1, "source_key": row["source_key"], "observed_at": utc_text(row["observed_at"]),
-                         **{field: (None if isinstance(row[field], float) and not math.isfinite(row[field])
-                                    else row[field]) for field in fields}}
-                        for row in covered if counted(row)
-                    ]
-            yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
+            yield hotspot_id, records, covered, best, fixed_heat
+
+
+def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_version=None, *, area_counts=None,
+                 include_inputs=False, moved=frozenset()):
+    """Classify each hotspot. The farmland rule names the ones in moved, which count as other land."""
+    for hotspot_id, records, covered, best, fixed_heat in linked_records(
+        db, PERIOD_ROOTS, start, end, threshold, sites, mask, admin_version,
+    ):
+        flag = counted(best)
+        if flag and hotspot_id in moved:
+            flag = False
+        if area_counts is not None and not fixed_heat:
+            area_counts(best, bool(flag))
+        # The published classes kept their first names. See counted() for what they hold.
+        classification = {True: "in_tree_cover", False: "outside_tree_cover", None: "unclassified"}[flag]
+        if sentinel_years is None:
+            continue
+        if best["source"] == "cdse":
+            sentinel_years.add(best["observed_at"].year)
+        point = None
+        if flag and not fixed_heat:
+            sentinel_years.update(row["observed_at"].year for row in records if row["source"] == "cdse")
+            point = {
+                field: (None if isinstance(best[field], float) and not math.isfinite(best[field]) else best[field])
+                for field in (*POINT_FIELDS, *ADMIN_FIELDS)
+            }
+            point.update(
+                hotspot_id=str(hotspot_id), observed_at=best["anchor_time"],
+                source_records=compact([
+                    {"id": str(row["id"]), "source": row["source"], "product": row["product"],
+                     "satellite": row["satellite"], "observed_at": utc_text(row["observed_at"])}
+                    for row in records
+                ]),
+            )
+            if include_inputs:
+                fields = tuple(field for field in POINT_FIELDS if field != "tree_cover_share")
+                point["inputs"] = [
+                    {"schema_version": 1, "source_key": row["source_key"], "observed_at": utc_text(row["observed_at"]),
+                     **{field: (None if isinstance(row[field], float) and not math.isfinite(row[field])
+                                else row[field]) for field in fields}}
+                    for row in covered if counted(row)
+                ]
+        yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
 
 
 FRESHNESS = """
