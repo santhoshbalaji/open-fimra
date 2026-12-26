@@ -1,8 +1,7 @@
+import { samePass } from "../lib/dossier/one-pass.ts";
 import type { PassRow } from "../lib/dossier/passes";
 
-const minute = 60_000, hour = 60 * minute, day = 24 * hour;
-/** One satellite needs about 100 minutes to come round again. */
-const samePass = 10 * minute;
+const hour = 60 * 60_000, day = 24 * hour;
 
 /** Who runs each satellite. */
 const providers: Record<string, string> = {
@@ -14,20 +13,35 @@ export const providerOf = (satellite: string) => providers[satellite] ?? "";
 /** The name without its instrument. */
 export const satelliteOf = ({ satellite }: Pick<PassRow, "satellite">) => satellite.replace(/ (VIIRS|MODIS|SLSTR)$/, "");
 
-export interface Later { date: string; satellite: string }
+/** A later pass. It has hotspots near the fire when it is beside. */
+export interface Later { date: string; satellite: string; beside?: boolean }
+
+type Published = readonly (readonly [date: string, satellite: string])[];
 
 /**
- * Passes after the last sighting that sent no hotspot, oldest first.
+ * Passes after the last sighting that did not see the fire, oldest first.
  * Older records can hold one pass twice, or the pass that saw the fire.
  */
-export function laterPasses(passes: readonly PassRow[], published: readonly (readonly [date: string, satellite: string])[] = []) {
-  const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < samePass;
+export function laterPasses(passes: readonly PassRow[], empty: Published = [], beside: Published = []) {
+  const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= samePass;
   const later: Later[] = [];
-  for (const [date, satellite] of [...published].sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]))) {
+  const published = [...beside.map(pass => ({ pass, kind: { beside: true } })), ...empty.map(pass => ({ pass, kind: {} }))];
+  for (const { pass: [date, satellite], kind } of published) {
     if (passes.some(pass => satelliteOf(pass) === satellite && near(pass.date, date))) continue;
-    if (!later.some(other => other.satellite === satellite && near(other.date, date))) later.push({ date, satellite });
+    if (!later.some(other => other.satellite === satellite && near(other.date, date))) later.push({ date, satellite, ...kind });
   }
-  return later;
+  return later.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+}
+
+/** The first time of the satellite pass that each look belongs to. */
+export function passStarts(looks: readonly { satellite: string; date: string }[]) {
+  const starts = Array<string>(looks.length), latest = new Map<string, { time: number; start: string }>();
+  for (const [i, { satellite, date }] of [...looks.entries()].sort(([, a], [, b]) => Date.parse(a.date) - Date.parse(b.date))) {
+    const last = latest.get(satellite), time = Date.parse(date);
+    starts[i] = last && time - last.time <= samePass ? last.start : date;
+    latest.set(satellite, { time, start: starts[i] });
+  }
+  return starts;
 }
 
 const keys = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", dateStyle: "short" });

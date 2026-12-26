@@ -680,8 +680,10 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(first !== everyPass && first !== newest);
       await button("Later sighting").press("Enter");
       assert.notEqual(await pixels(page), first);
-      await button(/^15 Nov, not seen, 3 later passes without a hotspot$/).press("Enter");
-      assert.deepEqual(await passes(), ["02:11", "13:09", "13:58"].map((time, i) => `${time} NOAA-2${i === 1 ? 0 : 1} NOAA and NASA No hotspots`));
+      await button(/^15 Nov, not seen, 3 later passes without a hotspot, 1 later pass with hotspots beside it$/).press("Enter");
+      assert.deepEqual(await passes(), ["02:11 NOAA-21 NOAA and NASA No hotspots", "12:35 NOAA-21 NOAA and NASA Hotspots beside this fire",
+        "13:09 NOAA-20 NOAA and NASA No hotspots", "13:58 NOAA-21 NOAA and NASA No hotspots"]);
+      assert.ok(await side.getByText("hotspots beside this fire. They can be part of it or of another fire").isVisible());
       await axe(page, "passes of a fire", "[data-picture-side]");
       await page.locator("[data-weather]").getByText("north-east").waitFor();
       const ahead = page.locator("[data-forecast]");

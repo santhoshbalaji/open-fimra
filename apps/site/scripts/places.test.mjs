@@ -69,6 +69,19 @@ test("a filter for one day reads that day, with the rules of the publisher", () 
   assert.equal(seen.size, 2, "A hotspot without a group is left out");
 });
 
+test("a filter for one day counts one satellite pass once, on old and new data", () => {
+  const point = (hotspot_id, satellite, clock) => ({ properties: { hotspot_id, satellite, observed_at: `2026-04-14T${clock}Z`, frp_mw: 1 } });
+  const groupOf = new Map(["1", "2", "3", "4"].map(id => [id, { id: "a" }]));
+  const passes = (...points) => seenIn(points, groupOf).get("a").passes;
+  // Old data can hold both records of one hotspot, 3 minutes apart across a quarter-hour line. New data keeps one.
+  const first = point("1", "N20", "07:43:00"), copy = point("2", "N20", "07:46:00");
+  assert.equal(passes(first, copy), 1);
+  assert.equal(passes(copy, first), 1, "In any order");
+  assert.equal(passes(first), 1);
+  assert.equal(passes(first, copy, point("3", "N21", "07:45:00")), 2, "Another satellite is another pass");
+  assert.equal(passes(first, point("4", "N20", "07:54:00")), 2, "More than ten minutes is another pass");
+});
+
 test("the week has every hour of its seven days", () => {
   const points = Array.from({ length: 168 }, (_, i) => ({ properties: { observed_at: ago(i + .5) } }));
   const days = weekDays(points, cutoff);
@@ -86,6 +99,8 @@ test("a fire is seen more than once in any of its marks", () => {
   const groups = [
     mark("1", "one pass", 1), mark("2", "two passes", 3, { passes: 2, district_lgd_code: "98" }),
     mark("3", "two marks", 30), mark("4", "two marks", 60), mark("5", "one pass in two marks", 5), mark("6", "one pass in two marks", 5),
+    // 04:00 and 03:57, on both sides of a quarter-hour line.
+    mark("10", "one pass over the line", 6), mark("11", "one pass over the line", 6.05),
     mark("7", "steady", 1, { steady: true, passes: 9 }), mark("8", undefined, 1, { passes: 5 }), mark("9", "listed", 40, { large: false }),
   ];
   const listed = [{ id: "listed", tier: "large", last_seen: ago(40) }, { id: "only listed", tier: "tracked", last_seen: ago(2), state_lgd_code: 9, viirs_count: 3 },

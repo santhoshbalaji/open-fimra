@@ -1,11 +1,14 @@
 """Link sealed VIIRS pass clusters in acquisition order using metric footprints."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 from math import hypot
 
 from shapely import STRtree
 from shapely.geometry.base import BaseGeometry
 
+# One polar satellite takes about 100 minutes to come round again.
+SAME_PASS = timedelta(minutes=10)
 
 @dataclass(frozen=True, slots=True)
 class Cluster:
@@ -36,6 +39,21 @@ class Coarse:
     instrument: str
     observed: float
     shape: BaseGeometry | None
+
+
+def pass_starts(looks):
+    """Map each (satellite, time) to the first time of its satellite pass.
+
+    The records of one pass can have different pass keys: a source can cut the time to the
+    minute, and only some records match a predicted orbit. The satellite and the time decide.
+    """
+    starts, previous = {}, {}
+    for satellite, instant in sorted(set(looks)):
+        last = previous.get(satellite)
+        same = last is not None and instant - last <= SAME_PASS
+        starts[satellite, instant] = starts[satellite, last] if same else instant
+        previous[satellite] = instant
+    return starts
 
 
 def temporal_links(current, previous, occupied, parameters):

@@ -62,7 +62,7 @@ import Picture from "./Picture.astro";
             <p class="sub" data-seen-by></p>
             <div class="pass-days" role="group" aria-label="Day" data-days></div>
             <div class="passes" role="group" aria-label="Passes on this day" data-day-passes></div>
-            <p class="marks-key"><span><i></i>One mark is one sighting</span> <span data-later-key hidden><i class="later"></i>Passed later, no hotspot. Cloud can hide a fire.</span></p>
+            <p class="marks-key"><span><i></i>One mark is one sighting</span> <span data-later-key hidden><i class="later"></i>Passed later, no hotspot. Cloud can hide a fire.</span> <span data-beside-key hidden><i class="later beside"></i>Passed later, hotspots beside this fire. They can be part of it or of another fire.</span></p>
             <p class="note" data-missed hidden></p>
           </section>
           <p class="note" data-picture-note>Outlines are satellite pixels, not the burned edge. Faint lines are earlier passes. Times are in IST.</p>
@@ -154,6 +154,7 @@ import Picture from "./Picture.astro";
   .pass-marks i, .marks-key i { inline-size: min(26px, 70%); block-size: 7px; border-radius: 2px; background: var(--look-fire); }
   .pass-marks .bare { border: 2px solid var(--look-fire); background: none; }
   .timeline i.later { border: 1.5px dashed var(--look-lead); background: none; }
+  .timeline i.beside { border-color: var(--look-fire); }
   .pass-marks .is-chosen { box-shadow: 0 0 0 2px var(--site-subtle), 0 0 0 4px var(--site-ink); }
   .passes > * { display: grid; grid-template-columns: 52px 3.6rem minmax(0, 1fr) auto; align-items: center; gap: 14px; inline-size: 100%; max-inline-size: none; min-block-size: 64px; margin: 0; padding: 6px 10px 6px 6px; border: 0; border-block-end: 1px solid var(--site-divider); background: none; text-align: start; }
   .passes button:hover { background: var(--site-subtle); }
@@ -164,6 +165,7 @@ import Picture from "./Picture.astro";
   .passes .is-later { color: var(--site-secondary); }
   .small-outline { display: grid; place-items: center; inline-size: 52px; block-size: 52px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--look-map-tree) 22%, var(--site-canvas)); text-align: center; }
   .small-outline:empty { border: 1.5px dashed var(--look-lead); background: none; }
+  .is-beside .small-outline { border-color: var(--look-fire); }
   .small-outline small { font-size: .75rem; line-height: 1.2; }
   .small-outline path { fill: var(--look-fire); fill-opacity: .35; fill-rule: evenodd; stroke: var(--look-fire); stroke-width: 1.6; stroke-linejoin: round; }
   .marks-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-block-start: 12px; color: var(--site-secondary); font-size: .875rem; }

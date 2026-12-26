@@ -1,4 +1,5 @@
 import type { FireGroup, HotspotFeature } from "../../lib/fire-map/publication";
+import { passStarts } from "../passes-time.ts";
 
 /** What the satellites saw of a group in one period. A group itself covers the last seven days. */
 export type Seen = Pick<FireGroup, "passes" | "satellites" | "frp_mw_max">;
@@ -11,17 +12,18 @@ const satelliteNames: Record<string, string> = {
 };
 export const satelliteName = (code: string) => satelliteNames[code.trim().toUpperCase()] ?? code.trim();
 
-/** Work out what was seen of each group in these points, with the rules of the publisher: a pass is one
- * satellite in a quarter of an hour (pass_key in publication_fire_groups.py), and heat has one decimal. */
+/** Work out what was seen of each group in these points, with the rules of the publisher: hotspots of one
+ * satellite within ten minutes are one pass (pass_starts in fire_link_geometry.py), and heat has one decimal. */
 export function seenIn(points: readonly HotspotFeature[], groupOf: ReadonlyMap<string, Pick<FireGroup, "id">>) {
   const seen = new Map<string, Seen>();
   for (const [id, found] of Map.groupBy(points, point => groupOf.get(point.properties.hotspot_id)?.id)) {
     if (id === undefined) continue;
     const facts = found.map(({ properties }) => properties);
     const satellites = facts.map(point => satelliteName(point.satellite || "Unknown"));
+    const starts = passStarts(facts.map((point, i) => ({ satellite: satellites[i], date: point.observed_at })));
     const heat = facts.flatMap(point => point.frp_mw ?? []);
     seen.set(id, {
-      passes: new Set(facts.map((point, i) => `${satellites[i]} ${Math.floor(Date.parse(point.observed_at) / 900_000)}`)).size,
+      passes: new Set(starts.map((start, i) => `${satellites[i]} ${start}`)).size,
       satellites: [...new Set(satellites)].sort(),
       ...(heat.length && { frp_mw_max: Math.round(Math.max(...heat) * 10) / 10 }),
     });

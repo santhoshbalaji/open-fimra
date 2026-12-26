@@ -104,16 +104,13 @@ func pollNODD(ctx context.Context, db ingestDB, client *nodd.Client, satellites 
 
 // Only the operational NOAA I-band and the matching FIRMS VIIRS products
 // can be linked across sources.
-func noddCounterparts(source, product string) (string, []string) {
+func hasNODDCounterpart(source, product string) bool {
 	for _, sat := range nodd.Satellites {
 		stem := strings.TrimSuffix(sat.Product, "_EFIRE")
-		nrt, sp := stem+"_NRT", stem+"_SP"
-		if source == nodd.Source && product == sat.Product {
-			return firms.Source, []string{nrt, sp}
-		}
-		if source == firms.Source && (product == nrt || product == sp) {
-			return nodd.Source, []string{sat.Product}
+		if source == nodd.Source && product == sat.Product ||
+			source == firms.Source && (product == stem+"_NRT" || product == stem+"_SP") {
+			return true
 		}
 	}
-	return "", nil
+	return false
 }

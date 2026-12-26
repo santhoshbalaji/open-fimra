@@ -92,6 +92,8 @@ export interface Detail {
     missed_or_not_delivered?: number;
     /** The time and satellite of each pass that sent data without this fire. */
     not_seen_passes?: [string, string][];
+    /** Later passes with hotspots near this fire that did not join it. Older records do not have this list. */
+    beside_passes?: [string, string][];
   };
   progression?: { reason?: string; partial?: boolean; steps?: {
     from_at: string; to_at: string; sector: string; bearing_deg: Range; distance_km: Range; rate_km_per_day: Range;

@@ -373,7 +373,23 @@ Backfill defaults to `VIIRS_NOAA20_SP,VIIRS_NOAA21_SP,MODIS_SP` to cover the liv
 
 A satellite observation can arrive through FIRMS near-real-time and standard-processing products, and through NOAA JPSS Enterprise Fire. Every source record is kept. Later arrivals in matching products link directly to the first in `detection_links` and share its classification and alert. Each observation takes at most one record from each source/product combination.
 
-FIRMS near-real-time and standard-processing records match within half a pixel from the same satellite and UTC minute. The NOAA and FIRMS products for each JPSS satellite match within two minutes and half a pixel. The radius uses half the larger FIRMS pixel dimension when available, with a 187.5 m minimum. If FIRMS has no dimensions, the radius uses half the NOAA I-band along-scan dimension, with the same minimum. Each arriving record prefers an exact FIRMS counterpart when available and otherwise takes the nearest eligible NOAA or FIRMS counterpart.
+FIRMS near-real-time and standard-processing records match within half a pixel from the same satellite and UTC minute. The NOAA and FIRMS products for each JPSS satellite match within four minutes and half a pixel. The database function `detection_copy_window()` holds the time, and tests compare the API and the publisher with it. The radius uses half the larger FIRMS pixel dimension when available, with a 187.5 m minimum. If FIRMS has no dimensions, the radius uses half the NOAA I-band along-scan dimension, with the same minimum.
+
+Each record has at most one partner from the other source. Pairs with equal readings come first: the temperature within 0.05 K and the power within 5%. Then the closest pair comes first. A record that loses its partner takes its next choice in the same transaction, so the order of arrival does not change the pairs. When a link moves, the first record of an observation keeps its place, and a record that is alone again goes back to workspace matching. A FIRMS near-real-time record and its standard record from the same minute act as one record.
+
+The view `detection_copy_pairs` lists each NOAA and FIRMS pair with both readings. Use `WHERE NOT same_readings` to find the pairs whose readings differ. Add a time range on `noaa_observed_at`.
+
+### Recount the pairs of stored days
+
+An older version kept only pairs within two minutes, and gave no second choice to a record that lost its partner. `fimra recount-copies` adds the missing pairs in the public profile, for UTC days from 27 November 2026 on. It never changes or removes an existing link. Start with the dry run, which only reads.
+
+```sh
+public_compose run --rm --no-deps -T public-api recount-copies -dry-run
+public_compose run --rm --no-deps -T -v "$PWD/recount:/recount" public-api \
+  recount-copies -links /recount/links.ndjson
+```
+
+The container runs as user 65534, so that user must be able to write to the `recount` folder. Each day is one short transaction that waits at most five seconds for a lock and then tries again. You can stop the command and run it again with the same file. The database triggers mark the changed days for the publisher and the fire tracking. The fire tracking checks only the last four days on its own, so run its backfill for the older days. See [the geo worker guide](../geo-worker/README.md#viirs-pass-clusters). Add `-undo` to remove exactly the links that the file names.
 
 ## Installation backfill
 

@@ -266,7 +266,7 @@ func (f *publicFeed) syncObservations(ctx context.Context, db ingestDB, checkpoi
 		}
 		if row.Schema != 1 || !validPublishedSourceKey(row.SourceKey) ||
 			!strings.HasPrefix(row.SourceKey, row.Source+":"+row.Product+":") ||
-			row.ObservedAt.Before(start.Add(-2*time.Minute)) || row.ObservedAt.After(checkpoint.MapAsOf.Add(2*time.Minute)) ||
+			row.ObservedAt.Before(start.Add(-detectionCopyWindow)) || row.ObservedAt.After(checkpoint.MapAsOf.Add(detectionCopyWindow)) ||
 			row.Longitude < -180 || row.Longitude > 180 || row.Latitude < -90 || row.Latitude > 90 ||
 			(row.DayNight != "" && row.DayNight != "D" && row.DayNight != "N") {
 			return errors.New("invalid Fire Map observation")

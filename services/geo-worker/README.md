@@ -828,6 +828,11 @@ attachment, ambiguity, or unmatched observation, including missing footprint
 diagnostics. Coarse pixels contribute only associations. The SEVIRI pilot
 uses a 90-minute window and defaults to disabled.
 
+Hotspots from one satellite within 10 minutes of each other count as one pass,
+even when their pass keys differ. The tracking tiers, the event products and the
+map groups all use this rule. `fire_links.py recount` applies it to stored days
+and sends only the fires with a new count to the event worker.
+
 The provisional tier is sighting from one pass, tracked from two, and large
 from three passes with at least eight VIIRS detections. Confirmed fixed heat
 or at least ten passes with a footprint bounding-box diagonal of at most
@@ -1455,8 +1460,9 @@ Repeat the backfill command after interruption. Backfill skips groups that
 already have an event, including groups processed during an earlier day's drain.
 Changes to linked inputs enter the queue when the link worker commits them.
 Add `--refresh` to recheck the UTC start dates of groups affected by a late
-delivery receipt. The queue retains pending groups if upstream corrections are
-still in flight. Validation uses
+delivery receipt. Add `--public-only` as well to recheck only the groups that the
+public Fire Map can show, which is far less work. The queue retains pending groups
+if upstream corrections are still in flight. Validation uses
 temporary tables and a single snapshot. It stages linked inputs in both
 arrival orders at the same seal boundary, compares IDs, revisions and
 lineage, and checks existing IDs against each replay. Inputs that arrive
@@ -1702,7 +1708,7 @@ revision of each existing event. Older revisions from before migration
 00060 lack these products.
 
 - `fire_event_pass_metrics` holds the full VIIRS footprint union, including
-  holes, for each physical pass key. The time is the earliest cluster
+  holes, for each satellite pass. The time is the earliest cluster
   acquisition in that pass. The stored area is WGS 84 spheroidal square
   metres. The geometry represents observed hotspot pixels. MODIS, SLSTR
   and SEVIRI contribute only to the FRP series.
@@ -1728,6 +1734,11 @@ revision of each existing event. Older revisions from before migration
   `not_seen_passes` lists each pass in the first count as a pair, its UTC
   time over the fire to the minute and the satellite. Passes without
   delivered data are left out of the list.
+  `beside_passes` lists the passes with a VIIRS hotspot within the linking
+  distance of the fire that did not join it, for example because two fires
+  were equally possible. They never count as passes without a hotspot, and
+  the status then reads `Hotspots beside this fire in the last pass`. The
+  field is absent when there are none.
 
 Progression uses the earliest daytime VIIRS pass in the local solar
 afternoon on each UTC date. It requires at least three comparable passes
@@ -2193,6 +2204,19 @@ its last published link has expired. If a budget is lowered below the retained
 usage, new writes pause until space is available. Publisher logs and
 `$FIMRA_PUBLISH_DIR/.publisher/imagery-health.json` report usage, limits and the
 number of large fires by first-seen year.
+
+### Step times
+
+The publisher logs the time of each step after every cycle, with the slowest
+first. `$FIMRA_PUBLISH_DIR/.publisher/step-times.ndjson` keeps one line for each
+cycle, and `step-times.old.ndjson` keeps the file before it. Each is about 1 MB,
+and the two hold more than a week at the default interval. The web servers never
+serve the `.publisher` directory.
+
+```sh
+tail -n 288 "$FIMRA_PUBLISH_DIR/.publisher/step-times.ndjson" |
+  jq -s 'sort_by(-.total_seconds)[:5][] | {cutoff, total_seconds, steps}'
+```
 
 ## Fire weather outlook
 

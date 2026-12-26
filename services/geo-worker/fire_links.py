@@ -18,7 +18,7 @@ from fire_clusters import (
     BACKFILL_PAUSE, DAY, LIVE_INTERVAL, LOCK as CLUSTER_LOCK, MAX_DAY_ROWS, PAGE_SIZE, VERSION, transaction_settings,
     use_backfill_timeout, utc_days,
 )
-from fire_link_geometry import Cluster, Coarse, coarse_links, group_attributes, temporal_links
+from fire_link_geometry import SAME_PASS, Cluster, Coarse, coarse_links, group_attributes, temporal_links
 from publication_rows import LINK_WINDOW, as_datetime, settings
 from tracking_geometry import projected
 from tracking_observations import TRACKING_ROWS, observation, observation_key, observation_pages
@@ -164,20 +164,29 @@ def large_group_keys(db, version, keys):
     """, (version, sorted(keys)))}
 
 
+# A pass key starts with the name of the satellite. One satellite pass can have more than one key.
+PASS_STARTS = """
+    SELECT l.*, coalesce(observed_at - lag(observed_at) OVER (
+               PARTITION BY parameter_version, group_key, split_part(pass_key, '|', 1) ORDER BY observed_at
+           ) > %(same_pass)s, true) AS starts_pass
+    FROM fire_provisional_cluster_links l
+    WHERE parameter_version = %(version)s AND group_key = ANY(%(keys)s)
+"""
+
+
 def save_groups(db, version, keys, parameters):
     db.execute("DELETE FROM fire_provisional_groups WHERE parameter_version = %s AND group_key = ANY(%s)",
                (version, keys))
     with db.cursor("fire_link_groups") as cursor:
         cursor.itersize = PAGE_SIZE
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT group_key, min(observed_at) AS first_at, max(observed_at) AS last_at,
-                   count(DISTINCT pass_key) AS passes,
+                   count(*) FILTER (WHERE starts_pass) AS passes,
                    sum(viirs_count) AS viirs, sum(tree_cover_count) AS eligible, bool_or(fixed_heat) AS fixed,
                    min(min_x) AS x0, min(min_y) AS y0, max(max_x) AS x1, max(max_y) AS y1
-            FROM fire_provisional_cluster_links
-            WHERE parameter_version = %s AND group_key = ANY(%s)
+            FROM ({PASS_STARTS}) links
             GROUP BY group_key
-        """, (version, keys))
+        """, dict(version=version, keys=keys, same_pass=SAME_PASS))
         # Fetch in chunks because COPY and cursor fetches cannot share the connection at the same time.
         while rows := cursor.fetchmany(PAGE_SIZE):
             with db.cursor().copy(f"COPY fire_provisional_groups ({GROUP_COLUMNS}) FROM STDIN") as stream:
@@ -222,11 +231,24 @@ COUNT_LINKS = """
 """
 
 
-def recount_day(db, version, day, parameters):
-    """Count again which hotspots of a past day count, without linking its fires again.
+def miscounted_passes(db, version, day):
+    keys = [row["group_key"] for row in db.execute("""
+        SELECT DISTINCT g.group_key
+        FROM fire_provisional_cluster_links l JOIN fire_provisional_groups g USING (parameter_version, group_key)
+        WHERE l.parameter_version = %s AND l.day = %s AND g.pass_count > 1
+    """, (version, day))]
+    return [row["group_key"] for row in db.execute(f"""
+        SELECT group_key FROM ({PASS_STARTS}) links JOIN fire_provisional_groups g USING (parameter_version, group_key)
+        GROUP BY group_key, g.pass_count HAVING count(*) FILTER (WHERE starts_pass) <> g.pass_count
+    """, dict(version=version, keys=keys, same_pass=SAME_PASS))]
 
-    Use it after the marks of recorded forest or steady heat change. Only fires with a new count
-    go back to the event worker.
+
+def recount_day(db, version, day, parameters):
+    """Count again which hotspots of a past day count, and the passes that saw each fire.
+
+    Use it after the marks of recorded forest or steady heat change, or after a change to the
+    rule for one pass. It does not link the fires again. Only fires with a new count go back to
+    the event worker.
     """
     with db.transaction():
         transaction_settings(db)
@@ -236,7 +258,9 @@ def recount_day(db, version, day, parameters):
                 return None
         threshold, _ = settings(db)
         db.execute(COUNT_CLUSTERS, dict(threshold, tracking=version, day=day))
-        keys = sorted({row["group_key"] for row in db.execute(COUNT_LINKS, (version, day))})
+        keys = {row["group_key"] for row in db.execute(COUNT_LINKS, (version, day))}
+        keys.update(miscounted_passes(db, version, day))
+        keys = sorted(keys)
         if keys:
             save_groups(db, version, keys, parameters)
         return len(keys)

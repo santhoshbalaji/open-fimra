@@ -326,20 +326,22 @@ func insertDetections(ctx context.Context, tx pgx.Tx, runID int64, run ingestRun
 	if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
 		return fmt.Errorf("disable JIT for detection ingest: %w", err)
 	}
-	crossSource, crossProducts := noddCounterparts(run.Source, run.Product)
-	// Enclose the per-record two-minute link windows. Round outwards so the
-	// batch bounds also enclose timestamps rounded by PostgreSQL's JSON parser.
-	const linkWindow = 2 * time.Minute
-	linkStart := first.UTC().Truncate(time.Minute).Add(-linkWindow)
-	linkEnd := last.UTC().Truncate(time.Minute).Add(time.Minute + linkWindow)
+	var ids []int64
+	var times []time.Time
 	err = tx.QueryRow(ctx, ingestSQL, batch, run.Source, run.Product, firms.Counterpart(run.Product), runID, scope,
-		crossProducts, crossSource, run.Coverage, run.installationBackfill(), linkStart, linkEnd).
-		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite)
+		run.Coverage, run.installationBackfill()).
+		Scan(&counts.Fetched, &counts.Inserted, &counts.Linked, latest, bySatellite, &ids, &times)
 	if err != nil {
 		return fmt.Errorf("insert and link detections: %w", err)
 	}
+	if hasNODDCounterpart(run.Source, run.Product) && len(ids) > 0 {
+		counts.Linked, err = linkCopies(ctx, tx, ids, times, workspaceMatching(ctx))
+		if err != nil {
+			return err
+		}
+	}
 	if run.publicFeed {
-		if _, err := tx.Exec(ctx, publicObservationLinksSQL, batch, run.Source, run.Coverage, linkStart, linkEnd); err != nil {
+		if _, err := tx.Exec(ctx, publicObservationLinksSQL, batch, run.Source, run.Coverage, first.Add(-detectionCopyWindow), last.Add(detectionCopyWindow)); err != nil {
 			return fmt.Errorf("link Fire Map observation provenance: %w", err)
 		}
 	}

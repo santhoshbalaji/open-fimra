@@ -10,7 +10,8 @@ from shapely import intersects_xy
 
 POINT_SOURCES = ("firms", "noaa_nodd", "cdse")
 SOURCES = (*POINT_SOURCES, "lsasaf")
-LINK_WINDOW = timedelta(minutes=2)
+# The value of detection_copy_window() in the database.
+LINK_WINDOW = timedelta(minutes=4)
 
 OBSERVATIONS = """
 WITH roots AS MATERIALIZED (
@@ -260,13 +261,16 @@ def freshness(db, as_of):
                 name = satellite_name(item["satellite"])
                 observed = item["satellite_observation_at"]
                 satellites[name] = max(observed, satellites.get(name, observed))
-        if kind == "backfill" and product.startswith("MODIS"):
+        # Backfill runs have no time for each satellite. The poll of the same
+        # product adds newer records, so stop at the newest record of the backfill.
+        if kind == "backfill" and product.startswith("MODIS") and row["newest_observation_at"]:
             for name, aliases in (("Terra", ["T", "Terra"]), ("Aqua", ["A", "Aqua"])):
                 newest = db.execute("""
                     SELECT observed_at FROM detections
                     WHERE source = %s AND product = %s AND satellite = ANY(%s) AND workspace_id IS NULL
+                      AND observed_at <= %s
                     ORDER BY observed_at DESC LIMIT 1
-                """, (source, product, aliases)).fetchone()
+                """, (source, product, aliases, row["newest_observation_at"])).fetchone()
                 if newest:
                     satellites[name] = newest["observed_at"]
         if satellites and set(unreported) == {"Unknown"}:

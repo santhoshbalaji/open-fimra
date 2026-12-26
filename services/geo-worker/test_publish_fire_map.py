@@ -28,7 +28,8 @@ from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
 from publication_formats import POINTS, age_bucket, daily, map_layers
 from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_coverage
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
-from publication_rows import product_satellites, satellite_name
+from publication_rows import freshness, product_satellites, satellite_name, utc_text
+from publication_steps import StepTimes
 from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
 from shapely import box, from_wkb, prepare
 
@@ -228,6 +229,22 @@ class PublicationUnitTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(configured_sources(), {})
 
+    def test_step_times_stay_private_and_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print") as output:
+            work = Path(tmp)
+            for cycle in range(3):
+                steps = StepTimes()
+                steps("days")
+                steps("fire pages")
+                steps("days")
+                with patch("publication_steps.MAX_BYTES", 100):
+                    steps.save(work, NOW + timedelta(minutes=5 * cycle), "fixture")
+            self.assertIn("Fire Map steps", output.call_args.args[0])
+            self.assertEqual({path.name for path in work.iterdir()}, {"step-times.ndjson", "step-times.old.ndjson"})
+            row = json.loads((work / "step-times.ndjson").read_text())
+            self.assertEqual((row["cutoff"], row["result"], list(row["steps"])),
+                             ("2026-01-16T12:10:00Z", "fixture", ["days", "fire pages", "other"]))
+
     def test_bucket_edges(self):
         self.assertEqual([age_bucket(timedelta(hours=n)) for n in (0, 5, 6, 23, 24, 71, 72, 167)],
                          ["lt_6h", "lt_6h", "6h_24h", "6h_24h", "1d_3d", "1d_3d", "3d_7d", "3d_7d"])
@@ -298,6 +315,13 @@ class PublicationUnitTests(unittest.TestCase):
         self.assertEqual({identity for identity, group in groups.items() if group.get("steady")}, {"1", "4", "10"})
         with patch("publication_fire_groups.parquet_rows", return_value=[]):
             self.assertEqual(fire_groups(db, [Path("day")], NOW)["groups"], [])
+
+        # Two sources can give one pass times on both sides of a quarter of an hour.
+        one_pass = [point(1, 78.0, 50 + 1 / 60), point(2, 78.0039, 50 - 1 / 60, product="VIIRS_NOAA20_EFIRE"),
+                    point(3, 78.0039, 48.3)]
+        for points, passes in ((one_pass[:2], 1), (one_pass, 2)):
+            with patch("publication_fire_groups.parquet_rows", return_value=points):
+                self.assertEqual([group["passes"] for group in fire_groups(db, [Path("day")], NOW)["groups"]], [passes])
 
     def test_map_formats_carry_optional_point_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -525,6 +549,26 @@ class PublicationIntegration(unittest.TestCase):
             name = Identifier(role)
             db.execute(SQL("DROP OWNED BY {}").format(name))
             db.execute(SQL("DROP ROLE {}").format(name))
+
+    def test_modis_history_keeps_its_own_dates(self):
+        old, new = NOW - timedelta(days=27), NOW - timedelta(hours=1)
+        with database() as db, db.transaction(force_rollback=True):
+            db.execute("SELECT ensure_detection_partition(day) FROM unnest(%s::date[]) day", ([old.date(), new.date()],))
+            for name, stamp in (("old", old), ("new", new)):
+                db.execute("""
+                    INSERT INTO detections (source, product, source_key, satellite, instrument, observed_at, geom)
+                    VALUES ('firms', 'MODIS_NRT', %s, 'Aqua', 'MODIS', %s, ST_SetSRID(ST_Point(78, 22), 4326))
+                """, ("modis-history-" + name, stamp))
+            db.execute("""
+                INSERT INTO ingest_runs (kind, source, product, window_start, window_end, started_at, finished_at, status,
+                                         fetched_at, latest_observed_at, coverage_key)
+                VALUES ('backfill', 'firms', 'MODIS_NRT', %s, %s, %s, %s, 'succeeded', %s, %s, 'fixture')
+            """, (old, old + timedelta(days=1), new, new, new, old))
+            feed = next(feed for feed in freshness(db, NOW)["feeds"]
+                        if (feed["product"], feed["kind"]) == ("MODIS_NRT", "backfill"))
+        aqua = next(row for row in feed["satellites"] if row["satellite"] == "Aqua")
+        self.assertEqual(aqua["newest_observation_at"], utc_text(old))
+        self.assertEqual(aqua["newest_observation_at"], feed["newest_observation_at"])
 
     def test_migrates_legacy_snapshot_and_collects_unreferenced_assets(self):
         cutoff = NOW.replace(month=1, day=5)

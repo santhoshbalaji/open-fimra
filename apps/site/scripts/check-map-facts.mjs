@@ -187,7 +187,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
       await page.unroute("**/" + file);
       await again.press("Enter");
       await part("trouble").waitFor({ state: "hidden" });
-      await page.waitForLoadState("networkidle");
+      // The message must stay away once the file had time to load.
+      await page.waitForTimeout(700);
       assert.equal(await part("trouble").isVisible(), false, `${file} loads again`);
       await prove?.();
     };

@@ -77,7 +77,8 @@ import Look from "./Look.astro";
       {dossierEnabled && <details id="fire-events">
         <summary>Fire pages</summary>
         <div>
-          <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. One mark on the map can hold several fires. Choose it to see each one.</p>
+          <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. All that one satellite sees within 10 minutes is one pass. One mark on the map can hold several fires. Choose it to see each one.</p>
+          <p>A later pass can see hotspots beside a fire that we cannot join to it. The fire page then says so. It does not call that pass empty.</p>
           <p>Each tracked fire of this season has a page. Large fires keep their page after the season. Fires without a page still count in place and season totals.</p>
           <p class="links"><a href={pageHref("dossier")}>See the fires</a></p>
         </div>

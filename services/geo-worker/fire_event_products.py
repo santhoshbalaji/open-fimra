@@ -232,11 +232,14 @@ def coverage_metrics(passes, as_of):
               "not_seen": wording.get("notSeen"), "no_data": wording.get("noData")}
     # The two fields a reader needs for each pass that delivered data without
     # this event: the middle of the pass over the fire, and the satellite.
-    result["not_seen_passes"] = [
-        [(p.starts_at + (p.ends_at - p.starts_at) / 2).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ"), p.satellite]
-        for p in passes if p.confidence == "fresh" and p.due_at <= as_of
-        and p.status == "observed_with_no_fire_detected"
-    ]
+    def looks(status):
+        return [
+            [(p.starts_at + (p.ends_at - p.starts_at) / 2).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ"), p.satellite]
+            for p in passes if p.confidence == "fresh" and p.due_at <= as_of and p.status == status
+        ]
+    result["not_seen_passes"] = looks("observed_with_no_fire_detected")
+    if beside := looks("hotspots_beside"):
+        result["beside_passes"] = beside
     counts = sky_counts(passes, as_of)
     if counts.get("clear") or counts.get("cloudy"):
         result["sky_counts"] = {state: counts.get(state, 0) for state in ("clear", "cloudy", "unknown")}
