@@ -8,12 +8,12 @@ import { chromium } from "playwright";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
-import { checkLook } from "./check-look.mjs";
+import { checkLook, checkSlowLook } from "./check-look.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 // CI sets SITE_PART to run the parts side by side. Every part runs when it is empty.
-const parts = ["pages", "look", "dossier", "places", "map"];
+const parts = ["pages", "look", "dossier", "places", "map", "slow"];
 const only = process.env.SITE_PART;
 assert.ok(!only || parts.includes(only), `SITE_PART must be one of: ${parts.join(", ")}`);
 const runs = part => !only || only === part;
@@ -850,6 +850,7 @@ try {
     await checkPagesNotice(browser);
     await checkLook({ browser, axe, sizes });
   }
+  if (runs("slow")) await checkSlowLook({ browser, sizes });
   if (runs("dossier") || runs("places") || runs("map")) {
     await checkFireMap({
       browser, axe, sizes: { ...sizes, laptop: { width: 1280, height: 720 } }, checkMap: runs("map"),

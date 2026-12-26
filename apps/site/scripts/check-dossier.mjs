@@ -295,7 +295,7 @@ export async function checkDossier({ browser, axe, sizes, url, checkPublicNotice
     await page.getByText("The dossier could not load. Try again in a moment.").waitFor();
     assert.ok(await page.getByRole("button", { name: "Retry" }).isVisible());
 
-    await page.route("**/events/latest.json", route => route.abort(), { times: 1 });
+    await page.route("**/events/latest.json", route => route.abort(), { times: 4 });
     await page.goto(dossier);
     await page.getByText("The fire directory could not load.").waitFor();
     await page.getByRole("button", { name: "Retry" }).click();

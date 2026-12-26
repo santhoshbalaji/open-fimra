@@ -31,7 +31,7 @@ API = ["services/api", "packages"]
 MOBILE = ["apps/mobile", "docs/design-system", "packages/form-schema/examples", "packages/starter-pack/forms"]
 SITE = ["apps/site", "packages/map-symbols", "docs/design-system", "apps/web/scripts", "apps/web/src/token*"]
 # The parts of apps/site/scripts/check-browser.mjs, which run side by side.
-SITE_PARTS = ["pages", "look", "dossier", "places", "map"]
+SITE_PARTS = ["pages", "look", "dossier", "places", "map", "slow"]
 
 JOBS = {
     "repository": ["*"],

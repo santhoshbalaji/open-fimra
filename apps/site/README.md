@@ -58,6 +58,29 @@ Public site workflow. The opt-in weekly build refreshes named week routes.
 With a local build, set `PUBLIC_FIRE_BRIEFS=1` and use a build-reachable
 `PUBLIC_FIRE_MAP_DATA_URL` so Astro can enumerate the weekly and place routes.
 
+### When the data host is slow
+
+Pages read published files through `src/lib/fire-map/patience.ts`. One try may
+take 25 seconds and all tries for one file 45. After an error the page asks
+again in 1, 2 and 4 seconds, and after a `429` in 11. A second reader of a file
+gets the answer to the request that is already on its way. A `404` is final.
+
+The map draws its background and borders without the publication. After four
+seconds without data, the words for loading say that it is slow. When the tries
+run out, the page offers a button.
+
+After a page has loaded its first files, the browser keeps the pointer of that
+publication in local storage, under `fimra-last-<page>`. On the next visit, if
+the newest publication does not load in three seconds, the page opens the kept
+one. It shows the time of that data, says that it still looks for newer data,
+and goes on trying once a minute. The map then takes the newer data by itself,
+and the other pages offer a button. A pointer is used for three hours. The
+publisher keeps 12 versions by default, which is three hours at one version
+every 15 minutes, so files of an older one can be gone.
+`fimra-india-map` holds the names of the map picture files for seven days. The
+site build puts the same list in the pages with a map, so a first visit also has
+borders at once.
+
 When `PUBLIC_FIRE_MAP_DATA_URL` is an absolute URL, a production build retries the
 place registry and then fails if it cannot load it. This keeps a data host outage
 from publishing a site without its state and district pages.
