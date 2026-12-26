@@ -15,5 +15,7 @@ export const sharpEnabled = satelliteEnabled && newLook && import.meta.env.PUBLI
 export const detailedKey = satelliteEnabled && newLook ? import.meta.env.PUBLIC_DETAILED_SATELLITE_KEY?.trim() ?? "" : "";
 export const detailedEnabled = Boolean(detailedKey);
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
+/** The publisher counts heat mostly on mapped cropland under other land. Set it with the publisher's own switch. */
+export const farmlandRule = import.meta.env.PUBLIC_FARMLAND_RULE === "1";
 export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";

@@ -41,6 +41,11 @@ published files, set the GitHub repository variable `RECURRENCE=1` and run the
 Public site workflow on `main`. For a local build use `PUBLIC_RECURRENCE=1`.
 The map loads the recurrence archive on demand using HTTP byte ranges.
 
+The words about heat mostly on mapped cropland are off by default. When the
+publisher runs with `FIMRA_PUBLISH_FARMLAND_RULE=1`, set the repository variable
+`FARMLAND_RULE=1` and run the Public site workflow on `main`. For a local build use
+`PUBLIC_FARMLAND_RULE=1`.
+
 Fire briefs are omitted by default. After wording review, verify the publisher
 has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the
 Public site workflow. The opt-in weekly build refreshes named week routes.

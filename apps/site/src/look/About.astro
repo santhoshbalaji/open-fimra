@@ -7,7 +7,7 @@ import OutlookMethod from "../components/portal/methods/OutlookMethod.astro";
 import RecurrenceMethod from "../components/portal/methods/RecurrenceMethod.astro";
 import RepeatedMethod from "../components/portal/methods/RepeatedMethod.astro";
 import { detailedPictureCredit, esri, gibsAcknowledgement, independence, lgdCredit, planetaryComputer, sentinel, sharpPictureCredit, terrainCredit, terrainLicence, terrainNotice, wc } from "../lib/credits";
-import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Look from "./Look.astro";
 ---
@@ -64,7 +64,8 @@ import Look from "./Look.astro";
         <summary>Forest, tree cover and other land</summary>
         <div>
           <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. We leave out places that are hot all year, such as mines and factories.</p>
-          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
+          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>{farmlandRule &&
+            <p>Hotspots show possible fires. Heat mostly on mapped cropland is counted under “On other land”, unless there is tree cover in it or heat in tree cover close by.</p>}
           <p>Everything else counts as other land: crop fires, industry and more. We publish it as totals and small map cells only.</p>
         </div>
       </details>
