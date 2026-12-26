@@ -64,6 +64,9 @@ button { cursor: pointer; }
 .main-button:hover { opacity: .88; }
 .more { display: inline-flex; align-items: center; min-block-size: 48px; padding: 0; border: 0; background: none; color: var(--site-accent); font-weight: 500; cursor: pointer; }
 .more:hover { text-decoration: underline; }
+/* It stands in a line of text, so only its touch area is tall. */
+.newer { position: relative; padding: 0; border: 0; background: none; color: var(--site-accent); font: inherit; font-weight: 500; text-decoration: underline; cursor: pointer; }
+.newer::after { content: ""; position: absolute; inset: -12px 0; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; margin-block-start: 4px; }
 main section { margin-block-start: 72px; }

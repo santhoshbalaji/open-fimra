@@ -3,14 +3,17 @@ import PublicationHead from "../components/PublicationHead.astro";
 import { dossierPublication } from "../lib/fire-map/config";
 import { shortIndependence } from "../lib/credits";
 import { pageHref } from "../lib/pages";
+import { builtMapFiles } from "../lib/portal/build-map";
 import Look from "./Look.astro";
 import "./map/map.css";
 
+const mapFiles = await builtMapFiles(Astro.site);
 const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12h14"],
   ["india", "Show all of India", "M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"]];
 ---
 <Look page="largeFires" title="Large fires" description="Large possible fires in India’s forest and tree cover on a map, by season: the ones seen in the last 3 days and the earlier ones." mainClass="map-main" bare>
   <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
+  {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
   <div class="map" data-large-map={dossierPublication}>
     <section class="stage" aria-label="Map of large fires" data-stage>
       <div class="canvas" data-canvas></div>

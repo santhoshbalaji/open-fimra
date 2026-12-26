@@ -5,6 +5,7 @@ import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import { shortIndependence, source } from "../lib/credits";
 import { displayPlace } from "../lib/portal/areas";
+import { builtMapFiles } from "../lib/portal/build-map";
 import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
 import Look from "./Look.astro";
@@ -21,11 +22,13 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 const small: [string, string][] = [["Data", pageHref("data")], ["Agencies", pageHref("agency")], ["Privacy", pageHref("privacy")],
   ["Terms", pageHref("terms")], ["Source code", source]];
 const credit = "Boundaries: Survey of India · Tree cover: ESA WorldCover 2021";
+const mapFiles = await builtMapFiles(Astro.site);
 const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12h14"],
   ["india", "Show all of India", "M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"]];
 ---
 <Look page="home" {title} {description} mainClass="map-main" bare>
   <PublicationHead slot="head" endpoint={publication} />
+  {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
   {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
   <script is:inline slot="head">if (new URLSearchParams(location.search).get("tv") === "1") document.documentElement.dataset.tv = "";</script>
   <div class="map" data-fire-map={publication} data-title={title} data-credit={credit}

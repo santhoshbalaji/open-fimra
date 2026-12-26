@@ -2,6 +2,8 @@ import type { Feature, FeatureCollection, MultiPolygon, Point, Position } from "
 import type { Confidence } from "../map-symbols";
 import { csvParse } from "d3-dsv";
 import { hospitalTiles, type Hospital } from "../../look/hospitals.ts";
+import { mapIndex } from "./last-publication.ts";
+import { patientFetch } from "./patience.ts";
 import type { AvailableOutlook } from "./outlook";
 
 export const publicSources = { firms: "firms", noaa_nodd: "noaa", cdse: "sentinel3", lsasaf: "meteosat" } as const;
@@ -239,20 +241,12 @@ export function eventPointerUrl(setting: string, page: string): URL {
 /** The Atom feed of new fires on the data host. */
 export const fireFeedUrl = (setting: string, page: string) => new URL("changes/summary.atom", eventPointerUrl(setting, page)).href;
 
-export function takeEarlyPointer(href: string) {
-  const host = globalThis as typeof globalThis & { fimraEarlyPointer?: { url: string; response: Promise<Response> } };
-  const early = host.fimraEarlyPointer;
-  if (early?.url !== href) return undefined;
-  delete host.fimraEarlyPointer;
-  return early.response;
-}
-
 export function objectFilename(path: string) {
   const match = /^o\/([0-9a-f]{2})\/([0-9a-f]{64})-([a-zA-Z0-9][a-zA-Z0-9._-]*)$/.exec(path);
   return match?.[2].startsWith(match[1]) ? match[3] : undefined;
 }
 
-export function openPublication(setting: string, page: string, request = fetch) {
+export function openPublication(setting: string, page: string, request: typeof patientFetch = patientFetch) {
   const pointer = pointerUrl(setting, page);
   const root = new URL(pointer.pathname.endsWith("/areas/latest.json") ? "../" : ".", pointer);
   function url(path: string) {
@@ -262,8 +256,8 @@ export function openPublication(setting: string, page: string, request = fetch) 
     }
     return target.href;
   }
-  async function read(href: string, options?: RequestInit) {
-    const response = await request(href, { signal: AbortSignal.timeout(20_000), ...options });
+  async function read(href: string, options: RequestInit = {}) {
+    const response = await request(href, options);
     if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`, { cause: response.status });
     return response;
   }
@@ -271,12 +265,19 @@ export function openPublication(setting: string, page: string, request = fetch) 
     return (await read(href, options)).json();
   }
 
+  /** The pictures for the map belong to the data host, not to one publication. */
+  const mapList = "basemap/india/latest.json";
+  const indiaMapList = () => json<IndiaMap>(url(mapList));
+  const indiaMap = memoize(async (_: "map"): Promise<IndiaMap> => {
+    const { base, places, canopy, labels } = await mapIndex(url(mapList), indiaMapList);
+    return { base: url(base), places: url(places), canopy: url(canopy), labels: url(labels) };
+  }, 1);
+
   return {
+    indiaMapList,
+    indiaMap: () => indiaMap("map"),
     async latest(revalidate = false) {
-      const early = !revalidate && request === fetch ? takeEarlyPointer(pointer.href) : undefined;
-      const response = await (early ?? read(pointer.href, { cache: revalidate ? "no-cache" : "default" }));
-      if (!response.ok) throw new Error(`Publication returned HTTP ${response.status}`);
-      const snapshot: Snapshot = await response.json();
+      const snapshot = await json<Snapshot>(pointer.href, { cache: revalidate ? "no-cache" : "default" });
       if (!snapshot.version || !Number.isFinite(Date.parse(snapshot.map_as_of)) ||
           !Number.isFinite(Date.parse(snapshot.generated_at))) throw new Error("Invalid publication pointer");
       return snapshot;
@@ -437,11 +438,7 @@ export function openPublication(setting: string, page: string, request = fetch) 
             ({ name, kind: index.kinds[kind], at: [lon, lat] })));
           return { hospitals, updated: index.updated, credit: index.credit, licence: index.licence };
         },
-        async indiaMap(): Promise<IndiaMap> {
-          const files = await json<IndiaMap>(url("basemap/india/latest.json"));
-          const { base, places, canopy, labels } = files;
-          return { base: url(base), places: url(places), canopy: url(canopy), labels: url(labels) };
-        },
+        indiaMap: () => indiaMap("map"),
         async terrain(): Promise<TerrainUrls> {
           const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });
           const urls: TerrainUrls = {};

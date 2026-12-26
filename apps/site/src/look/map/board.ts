@@ -1,16 +1,18 @@
 import { detailedPictureSource, sharpPictureSource } from "../../lib/credits";
 import { detailedEnabled, dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
 import { detailedZoom } from "../../lib/fire-map/detailed";
+import { keepPublication } from "../../lib/fire-map/last-publication";
+import { patientFetch, pause } from "../../lib/fire-map/patience";
 import type { CellRow, FireGroup, HotspotFeature, OfficialAlert } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref } from "../../lib/pages";
-import { collect, displayPlace, openAreas, pageAreas, placeHref, preparePlaceLinks, type Areas, type Place }
+import { collect, displayPlace, openAreas, openPage, placeHref, preparePlaceLinks, type Areas, type Place }
   from "../../lib/portal/areas";
 import { element, link } from "../../lib/portal/dom";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
 import { timeLabel } from "../../lib/timestamps";
-import { ago } from "../cutoff";
+import { ago, lookingWords } from "../cutoff";
 import { ask } from "../again";
 import { choice, drawBig, fillRows, pages, type Row } from "../draw";
 import { positionText } from "../position";
@@ -22,7 +24,8 @@ import { times, type Time } from "../times";
 import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
 import { saveButton, myPlaces } from "../my-places";
-import { openPublication } from "../../lib/fire-map/publication";
+import { openPublication, pointerUrl } from "../../lib/fire-map/publication";
+import { sayWhenSlow } from "../../lib/slow";
 import { agency, coverage, inForce, quoteOf } from "../official";
 import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
@@ -84,6 +87,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   /** Places the TV view moves between: "top", or place keys. */
   let tour = "";
   let loadedAt = 0;
+  /** This is the last publication, and the newest one is still on its way. */
+  let older = false;
 
   /** Parts of the map that did not load, and how to ask for each one again. */
   const failures = new Map<string, () => unknown>();
@@ -127,6 +132,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const hotspots = (item: FireGroup) => time.key === "24h" ? item.day?.hotspots ?? 0 : item.hotspots;
 
   function address(push: boolean) {
+    // Until the data is there, the address says where to go.
+    if (!areas) return;
     const url = new URL(location.href);
     const query = url.searchParams;
     const set = (key: string, value: string | false | undefined) => { if (value) query.set(key, value); else query.delete(key); };
@@ -193,6 +200,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
   }
 
+  let doneWaiting = () => {};
   async function showPlace() {
     const id = ++turn;
     const current = () => id === turn;
@@ -224,6 +232,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     lists.clear();
     loading.hidden = false;
     loading.textContent = "Loading hotspots…";
+    doneWaiting();
+    doneWaiting = sayWhenSlow(loading);
     part("status").textContent = "";
     part("steady-line").hidden = true;
     lastSeen(part, time);
@@ -236,12 +246,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     } catch {
       if (!current()) return;
       if (!area) { failed(true); return; }
+      doneWaiting();
       loading.textContent = "Couldn’t load the numbers for this place.";
       part("status").textContent = loading.textContent;
       return;
     }
     // The page draws again when the last 24 hours have come.
     if (!current() || waiting()) return;
+    doneWaiting();
+    if (groupsAvailable && !older) keepPublication("map", pointerUrl(endpoint, location.href).href, areas.version.snapshot);
     const found = !seasonal && !other && groupsAvailable ? matching(area) : undefined;
     const fires = found && possibleFires(found);
     const number = filtered ? fires?.length : total(summary, time.period, other);
@@ -508,6 +521,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   let keyTrees = false, noMap = false;
   function drawMarks() {
+    if (!areas) return;
     week.offer(!noMap && time.key === "7d" && land === "tree" && !group && !alert ? `${place ? placeKey(place) : "india"} ${choices()}` : "", Boolean(canvas));
     const key = part("legend");
     if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
@@ -561,7 +575,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   let pointView = "";
   async function drawPoints() {
-    if (!canvas || waiting()) return;
+    if (!canvas || !areas || waiting()) return;
     const near = canvas.map.getZoom() >= closeZoom - .4 && land === "tree" && time.key !== "season";
     const bounds = canvas.map.getBounds();
     const box = [Math.floor(bounds.getWest()), Math.floor(bounds.getSouth()), Math.ceil(bounds.getEast()), Math.ceil(bounds.getNorth())].join(",");
@@ -635,6 +649,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   async function chooseAt(stateCode: string, districtCode: string | null) {
+    if (!areas) return;
     const current = place && stateOf(place)?.lgd_code;
     const state = areas.index.states.find(item => item.lgd_code === stateCode);
     if (!state) return;
@@ -722,13 +737,33 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       ? { lng: values[0], lat: values[1], zoom: Math.min(closest() ?? 13, Math.max(2.5, values[2])) } : undefined;
   }
 
-  let mapFiles: ReturnType<Areas["version"]["indiaMap"]>;
-  async function startCanvas(view: ReturnType<typeof startingView>, box: ReturnType<typeof boundsFromHash>) {
-    const files = await mapFiles;
+  const { indiaMap } = openPublication(endpoint, location.href);
+  /** The fire or place that was known when the map started. */
+  let startedAt: FireGroup | Place | undefined;
+  let settled = false;
+  /** The map does not wait for the hotspots. Go to what the address names once both are there. */
+  function settle() {
+    if (!canvas || !areas) return;
+    part("tools").hidden = false;
+    drawMarks();
+    canvas.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
+    canvas.choose(group?.id ?? "");
+    canvas.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
+    showCloser();
+    if (settled) return;
+    settled = true;
+    if (alert) void fitAlert(alert);
+    else if (startedAt) return;
+    else if (group) canvas.fit(groupBounds(group), true);
+    else if (place) fitPlace(true);
+  }
+  async function startCanvas() {
+    const view = startingView(), box = boundsFromHash(location.hash);
     const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
-    const made = await makeMap(part("canvas"), files, {
+    startedAt = group ?? place;
+    const made = await makeMap(part("canvas"), indiaMap, {
       bounds: group ? groupBounds(group) : place?.map_bounds ?? (box ? [...box[0], ...box[1]] as Bounds : india),
-      view,
+      view: startedAt ? undefined : view,
       closest: closest(),
       mark: id => { const found = groupOf.get(id); if (found) chooseGroup(found); },
       alert: order => void chooseAlert(alerts[order]),
@@ -749,13 +784,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     canvas = made;
     enlarge();
     stage.dataset.ready = "";
-    part("tools").hidden = false;
     canvas.map.on("movestart", () => { card.hidden = true; });
-    drawMarks();
-    canvas.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
-    canvas.choose(group?.id ?? "");
-    canvas.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
-    showCloser();
+    settle();
     if (labels) made.setLabels(labels);
     onTheme(() => made.setTheme());
     if (satelliteEnabled) {
@@ -784,9 +814,21 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
   }
 
+  let starting: Promise<void> | undefined;
+  function openMap() {
+    if (canvas) return;
+    part("no-map").hidden = true;
+    noMap = false;
+    starting ??= startCanvas().catch(() => {
+      part("no-map").hidden = false;
+      noMap = true;
+      drawMarks();
+    }).finally(() => { starting = undefined; });
+  }
+
   function readNames() {
-    names = mapFiles.then(async files => {
-      const response = await fetch(files.labels);
+    names = indiaMap().then(async files => {
+      const response = await patientFetch(files.labels);
       if (!response.ok) throw new Error("Names unavailable");
       const list = await response.json() as Labels;
       // Larger states keep their names when there is no room for all of them.
@@ -810,12 +852,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     return counts;
   }
   const members = (found: readonly FireGroup[]) => new Map(found.flatMap(item => item.members.map(id => [id, item])));
-  function use(next: Areas, counts: StateCounts | undefined, found: FireGroup[] | undefined, official: OfficialAlert[] | undefined, seen?: ReadonlyMap<string, Seen>) {
-    groupsAvailable = !!found;
-    alertsAvailable = !!official && !!next.version.snapshot.official_alerts;
+  function useAlerts(official: OfficialAlert[] | undefined) {
+    alertsAvailable = !!official && !!areas.version.snapshot.official_alerts;
     alerts = official ?? [];
     alertsDrawn = "";
+  }
+  function use(next: Areas, counts: StateCounts | undefined, found: FireGroup[] | undefined, official: OfficialAlert[] | undefined, seen?: ReadonlyMap<string, Seen>) {
+    groupsAvailable = !!found;
     areas = next;
+    useAlerts(official);
     states = counts;
     groups = found ?? [];
     groupOf = members(groups);
@@ -830,9 +875,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
   function showAge() {
     const delay = part("delay");
-    delay.hidden = Date.now() - cutoff <= 2 * 3_600_000;
+    delay.hidden = !older && Date.now() - cutoff <= 2 * 3_600_000;
     if (!delay.hidden) {
-      const words = `Map update delayed. This is ${ago(areas.index.as_of).replace(" ago", " old")}.`;
+      const words = `${older ? lookingWords : "Map update delayed."} This is ${ago(areas.index.as_of).replace(" ago", " old")}.`;
       if (delay.textContent !== words) delay.textContent = words;
     }
   }
@@ -849,54 +894,69 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!areas) return load();
     const publisher = openPublication(endpoint, location.href);
     const latest = await publisher.latest(true);
-    if (latest.version !== areas.version.snapshot.version) {
-      const next = await openAreas(publisher.version(latest));
-      const [counts, found, official] = await Promise.all([readCounts(next), next.version.fireGroups("groups"), next.version.officialAlerts("alerts").catch(() => undefined)]);
-      const seen = asksDay() ? await daySeenFrom(next, members(found)) : undefined;
-      const chosen = group, open = alert?.id;
-      use(next, counts, found, official, seen);
-      panel.show(filters);
-      group = chosen && (groupOf.get(chosen.id) ?? found.find(item => item.members.some(id => chosen.members.includes(id))));
-      noTrouble();
-      render(false, alerts.find(item => item.id === open && inForce(item)));
-    } else if (group) showGroup();
+    if (latest.version !== areas.version.snapshot.version) await swap(await openAreas(publisher.version(latest)));
+    else {
+      older = false;
+      if (group) showGroup();
+    }
     loadedAt = Date.now();
     showAge();
   }
+  async function swap(next: Areas) {
+    const [counts, found, official] = await Promise.all([readCounts(next), next.version.fireGroups("groups"), next.version.officialAlerts("alerts").catch(() => undefined)]);
+    const seen = asksDay() ? await daySeenFrom(next, members(found)) : undefined;
+    const chosen = group, open = alert?.id;
+    older = false;
+    use(next, counts, found, official, seen);
+    panel.show(filters);
+    group = chosen && (groupOf.get(chosen.id) ?? found.find(item => item.members.some(id => chosen.members.includes(id))));
+    noTrouble();
+    render(false, alerts.find(item => item.id === open && inForce(item)));
+    showAge();
+  }
+
+  /** The marks come first. A file that is much slower than they are joins the map later. */
+  const inTime = <T>(file: Promise<T>) => Promise.race([file.catch(() => undefined), pause(1_000)]) as Promise<T | undefined>;
 
   async function load() {
     failed(false);
     noTrouble();
-    part("loading").hidden = false;
+    if (!areas) part("start").hidden = false;
+    const done = sayWhenSlow(part("loading"));
+    openMap();
     try {
-      const next = await pageAreas(endpoint);
-      const missing = () => { trouble("files", load); return undefined; };
-      const [counts, found, official] = await Promise.all([readCounts(next).catch(() => undefined),
-        next.version.fireGroups("groups").catch(missing), next.version.officialAlerts("alerts").catch(missing), preparePlaceLinks()]);
+      const { areas: next, files: found, newest } = await openPage(endpoint, "map", version => {
+        for (const file of [version.officialAlerts("alerts"), version.stateDirectory(), preparePlaceLinks()]) file?.catch(() => { /* Read again below. */ });
+        return version.fireGroups("groups");
+      }, false);
+      const missing = () => { trouble("files", load); };
+      if (!found) missing();
+      const reading = next.version.officialAlerts("alerts"), named = new URLSearchParams(location.search).has("alert");
+      const [counts, official] = await Promise.all([inTime(readCounts(next)), named ? reading.catch(() => undefined) : inTime(reading), inTime(preparePlaceLinks())]);
+      older = Boolean(newest);
       use(next, counts, found, official);
       showAge();
-      const { open, view } = await readAddress();
-      if (!canvas) {
-        part("no-map").hidden = true;
-        noMap = false;
-        mapFiles = areas.version.indiaMap();
-        void readNames();
-      }
-      const box = boundsFromHash(location.hash);
+      const { open } = await readAddress();
+      if (!labels) void readNames();
       part("start").hidden = true;
       render(false, open);
-      if (!canvas) {
-        await startCanvas(view, box).catch(() => {
-          part("no-map").hidden = false;
-          noMap = true;
-          drawMarks();
-        });
-        if (open && alert === open) void fitAlert(open);
-      }
+      settle();
+      void reading.then(late => {
+        if (official || areas !== next) return;
+        useAlerts(late);
+        if (group) drawMarks(); else render(false, alert);
+      }, missing);
+      if (!counts) void readCounts(next).then(late => { if (areas === next) states ??= late; }, () => { /* The list of states asks again. */ });
+      void newest?.then(async ({ areas: newer }) => {
+        if (areas !== next) return;
+        if (newer.version.snapshot.version !== next.version.snapshot.version) return swap(newer);
+        older = false;
+        showAge();
+      }).catch(() => { /* The page looks again when the reader comes back to it. */ });
     } catch {
       failed(true);
     } finally {
-      part("loading").hidden = true;
+      done();
     }
   }
 
@@ -958,7 +1018,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       nearButton.disabled = false;
     }
   });
-  for (const name of ["retry", "start-again"]) part(name).addEventListener("click", () => void load());
+  for (const name of ["retry", "start-again"]) part(name).addEventListener("click", () => {
+    void failures.get("map")?.();
+    void load();
+  });
   function setFilters(next: Filters) {
     filters = next;
     if (filterWords(next).length && !filtering()) {

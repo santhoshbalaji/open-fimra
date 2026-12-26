@@ -1,4 +1,5 @@
 import type { Position } from "geojson";
+import { patientFetch } from "../../lib/fire-map/patience";
 import type { IndiaMap } from "../../lib/fire-map/publication";
 import { css, mapColours, nameFont, nameFontReady, onTheme, rgb, writeName } from "./colours";
 import { openIndiaMap, placeSize, placeZoom, size as tileSize } from "./tiles";
@@ -69,8 +70,8 @@ export function openPicture(host: HTMLElement, options: {
 }) {
   const { files, bounds: [west, south, east, north], focus, names, districts = true, maxZoom = 12.5, inside, states } = options;
   // A picture of the states is drawn again for each choice. Keep every tile, or each choice would download them all.
-  const india = openIndiaMap(files, () => { /* The picture is still right without tree cover. */ }, states && 96);
-  const labels = names ? fetch(files.labels).then(response => response.json() as Promise<Labels>).catch(() => null) : null;
+  const india = openIndiaMap(async () => files, () => { /* The picture is still right without tree cover. */ }, states && 96);
+  const labels = names ? patientFetch(files.labels).then(response => response.json() as Promise<Labels>).catch(() => null) : null;
   const surface = document.createElement("canvas");
   const ctx = surface.getContext("2d")!;
   const under = document.createElement("canvas").getContext("2d")!;
