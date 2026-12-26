@@ -123,6 +123,44 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     }
   }
 
+  /** Layers holds only what the map draws, and is the same kind of sheet. The kind of land sits beside the count. */
+  async function layers() {
+    for (const viewport of [sizes.phone, { width: 320, height: 568 }]) {
+      const { page, part, count, button, address, done } = await start("", { viewport, hasTouch: true });
+      const sheet = page.getByRole("dialog", { name: "Layers" }), opener = button("Layers");
+      await opener.press("Enter");
+      await sheet.waitFor();
+      assert.equal(await sheet.getByRole("radio").count(), 0);
+      assert.deepEqual(await sheet.getByRole("checkbox").evaluateAll(boxes => boxes.map(box => box.name)), ["steady", "trees", "districts", "alerts"]);
+      const box = await sheet.boundingBox();
+      assert.equal(Math.round(box.y + box.height), viewport.height, "The sheet sits at the bottom");
+      const last = await sheet.getByRole("button", { name: "Done" }).boundingBox();
+      assert.ok(last.height >= 44 && last.y + last.height <= viewport.height, "Done is in view");
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Tab");
+        assert.ok(await page.evaluate(() => document.activeElement === document.body || Boolean(document.activeElement.closest("[data-layers]"))), "The keyboard stays inside");
+      }
+      await axe(page, "layer sheet", "[data-layers]");
+      await sheet.getByRole("button", { name: "Done" }).press("Enter");
+      assert.equal(await sheet.isVisible(), false);
+      assert.equal(await opener.evaluate(node => node === document.activeElement), true, "The focus goes back to its button");
+      await opener.press("Enter");
+      await page.keyboard.press("Escape");
+      assert.equal(await sheet.isVisible(), false);
+      assert.equal(await opener.evaluate(node => node === document.activeElement), true);
+
+      const before = await count.innerText();
+      await part("swap").press("Enter");
+      await page.getByText("hotspots on other land", { exact: true }).waitFor();
+      assert.equal(await part("name").evaluate(node => node === document.activeElement), true, "The keyboard goes on from the place");
+      assert.match(address(), /land=other/);
+      await part("swap").press("Enter");
+      await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
+      assert.equal(await count.innerText(), before);
+      await done();
+    }
+  }
+
   /** The key says what a mark is, and names tree cover only where the map draws it. */
   async function key() {
     for (const width of [390, 320]) {
@@ -304,6 +342,6 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
   }
 
   // A name runs one of them alone.
-  const checks = { severalFires, sharing, sheet, key, caution, still, tvParts, again };
+  const checks = { severalFires, sharing, sheet, layers, key, caution, still, tvParts, again };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

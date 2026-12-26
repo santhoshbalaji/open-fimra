@@ -249,9 +249,11 @@ names the hotspots without a record. A mark with one fire has no list. The row
 with the position can copy it, share it or open a maps app. Nothing leaves the
 page before the reader chooses one of these.
 
-On a phone, Filters is a sheet that holds the keyboard until it closes. The map
-is high enough there for all of India at zoom 2.5, where tree cover and the
-names of the states start. The key names tree cover only from that zoom on.
+On a phone, Filters and Layers are sheets that hold the keyboard until they
+close. Layers chooses only what the map draws. The kind of land is chosen beside
+the count. The map is high enough there for all of India at zoom 2.5, where tree
+cover and the names of the states start. The key names tree cover only from that
+zoom on.
 
 The TV view keeps the place, the count, five rows, the time of the data, any
 delay and the key in view. The daily bars, the comparison, the forecast and the

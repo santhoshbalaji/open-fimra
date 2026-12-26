@@ -29,13 +29,13 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
 .map svg { inline-size: 20px; block-size: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .corner { position: absolute; z-index: 2; inset: 20px 20px auto auto; display: flex; gap: 8px; }
 .corner button { position: static; display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 14px; border: 0; font-size: .9375rem; font-weight: 500; }
-.layers { inset: 72px 20px auto auto; z-index: 3; inline-size: 18rem; max-block-size: calc(100% - 92px); overflow: auto; padding: 12px 20px 16px; }
-.filters { inline-size: 21rem; margin: 0; border: 0; }
+.layers { inset: 72px 20px auto auto; z-index: 3; inline-size: 18rem; max-block-size: calc(100% - 92px); overflow: auto; margin: 0; padding: 12px 20px 16px; border: 0; }
+.filters { inline-size: 21rem; }
 .filters select { inline-size: 11.5rem; min-block-size: 44px; padding-inline: 8px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
 .filters label:has(select) { min-block-size: 48px; }
 .filters-foot { position: sticky; inset-block-end: -16px; margin-block: 8px -16px; padding-block-end: 6px; border-block-start: 1px solid var(--site-divider); background: var(--site-canvas); }
-.filters .ends { margin: 0; }
-.filters .ends button { min-inline-size: 44px; }
+.layers .ends { margin: 0; }
+.layers .ends button { min-inline-size: 44px; }
 .filters select:disabled { opacity: .5; }
 .filters summary { min-block-size: 44px; align-content: center; color: var(--site-accent); font-size: .9375rem; font-weight: 500; cursor: pointer; }
 .filter-line { margin-block-start: 12px; padding: 10px 16px 2px; border-radius: 10px; background: var(--site-subtle); }
@@ -147,7 +147,6 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
   .tv-bar { inset: 12px 12px auto 12px; }
   .corner { inset: 12px 12px auto auto; flex-direction: column-reverse; align-items: end; }
   .corner button { padding-inline: 12px; }
-  .layers { inset: 12px 12px auto; inline-size: auto; max-block-size: calc(var(--map) - 24px); }
   .zoom { inset: calc(var(--map) - 101px) 12px auto auto; }
   .zoom [data-zoom=india] { display: none; }
   .near-button { inset: calc(var(--map) - 157px) 12px auto auto; padding-inline: 12px; }

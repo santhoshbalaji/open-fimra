@@ -97,18 +97,15 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
         </dialog>
-        <div class="float layers" id="map-layers" role="region" aria-label="Layers" data-layers hidden>
-          <fieldset><legend>Hotspots</legend>
-            <label>Forest or tree cover<input type="radio" name="land" value="tree" checked /></label>
-            <label>On other land<input type="radio" name="land" value="other" /></label>
-          </fieldset>
-          <fieldset><legend>Show</legend>
+        <dialog class="float layers" id="map-layers" aria-label="Layers" data-layers hidden>
+          <fieldset><legend>Show on the map</legend>
             <label>Steady heat<input type="checkbox" name="steady" checked /></label>
             <label>Tree cover<input type="checkbox" name="trees" checked /></label>
             <label>District lines<input type="checkbox" name="districts" checked /></label>
             <label>Official alerts<input type="checkbox" name="alerts" checked /></label>
           </fieldset>
-        </div>
+          <div class="ends"><button type="button" class="more" data-layers-done>Done</button></div>
+        </dialog>
         <button type="button" class="float near-button" data-near-button>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg><span>Near me</span>
         </button>
