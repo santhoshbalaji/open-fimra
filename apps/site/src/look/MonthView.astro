@@ -32,8 +32,10 @@ const { wide } = Astro.props;
         <div class:list={[{ "on-wide": wide }]}><Picture month /></div>
         <p class="sub" data-month-other></p>
         <a class="more" data-month-large hidden></a>
-        <a class="more" data-month-file>Counts for each day and district</a>
-        <a class="more" data-month-data>Files with every hotspot</a>
+        <div class="links">
+          <a class="more" data-month-file>Counts for each day and district</a>
+          <a class="more" data-month-data>Files with every hotspot</a>
+        </div>
       </div>
     </div>
     <section data-month-fires>

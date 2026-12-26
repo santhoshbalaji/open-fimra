@@ -3,7 +3,7 @@ interface Props { square?: boolean; states?: boolean; month?: boolean }
 const { square, states, month } = Astro.props;
 ---
 {/* The lists on the page hold the same facts, so only the eye needs the picture. */}
-<figure class="map-picture" data-map-picture={!month} data-month-picture={month}>
+<figure class="map-picture" data-map-picture={month ? undefined : true} data-month-picture={month}>
   {states ? <>
     <div class="frame square is-clear" aria-hidden="true" data-picture-frame></div>
     <figcaption><span class="key"><span><i class="strong"></i>High month</span></span> <span>Boundaries: Survey of India</span></figcaption>

@@ -331,6 +331,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       assert.equal(await part("live").isVisible(), false);
       assert.match(await part("cutoff").innerText(), /1 Mar 2026 to 31 Mar 2026/);
       assert.match(await words(part("month-view")), /Top districts .*Demo District/);
+      assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "March 2026");
       assert.equal(await part("month-large").getAttribute("href"), "/large-fires/?window=2026-03");
       assert.equal(await part("month-data").getAttribute("href"), "/data/?month=2026-03");
       await axe(page, `a past month of the season page at ${viewport.width} px`);

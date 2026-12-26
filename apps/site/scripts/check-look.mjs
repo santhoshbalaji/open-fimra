@@ -325,7 +325,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goForward();
       await heading("India");
       await page.goto(url + "?window=7d&satellite=NOAA-99");
-      await page.getByText("This does not rule out fire.", { exact: true }).waitFor();
+      await page.getByText("This does not rule out fire.", { exact: true }).filter({ visible: true }).waitFor();
       assert.equal(await count.innerText(), "0");
       assert.deepEqual(errors, []);
       await close();
@@ -607,7 +607,7 @@ export async function checkLook({ browser, axe, sizes }) {
       // The reader can add up why the two counts differ.
       const matched = Number(/^([\d,]+) now and/.exec(await page.locator("[data-matched]").innerText())[1].replace(",", ""));
       assert.equal(matched + await number("why"), total);
-      const order = await page.locator("[data-season-board] h2").allInnerTexts();
+      const order = await page.locator("[data-season-board] h2").filter({ visible: true }).allInnerTexts();
       assert.deepEqual(order, ["Against last season", "Week by week", "Month by month", "Why numbers differ", "High months in each state"]);
       const weeks = page.locator("[data-weeks-section]");
       await weeks.getByText("See the numbers", { exact: true }).click();
