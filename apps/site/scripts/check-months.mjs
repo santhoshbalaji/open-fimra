@@ -4,6 +4,18 @@ import { starter } from "./check-map-facts.mjs";
 const state = "places/?place=demo-state-999", district = state + "/demo-district-9999";
 const live = ["official-line", "delay", "feed-delay", "weather", "near", "week", "filters-button", "info", "satellite", "coverage"];
 
+/** The size of the map decides where the marks are, so the name under the pointer finds the one with this text. */
+const findMark = (page, text) => page.waitForFunction(source => {
+  scrollTo(0, 0);
+  const canvas = document.querySelector("[data-canvas] canvas"), card = document.querySelector("[data-hover]");
+  const box = canvas.getBoundingClientRect();
+  for (let y = box.top + 4; y < box.bottom; y += 8) for (let x = box.left + 4; x < box.right; x += 8) {
+    canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+    if (!card.hidden && new RegExp(source).test(card.innerText)) return { x, y };
+  }
+  return null;
+}, text.source, { polling: 500, timeout: 20_000 }).then(found => found.jsonValue());
+
 /** A past month on the map and on the pages of the places. */
 export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
   const start = starter({ open, url, mapReady });
@@ -85,16 +97,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await page.locator(mapReady).waitFor();
       await part("month-fires").waitFor();
       const spot = part("spot-view");
-      // The size of the map decides where the marks are, so the name under the pointer finds them.
-      const at = await page.waitForFunction(() => {
-        const canvas = document.querySelector("[data-canvas] canvas"), card = document.querySelector("[data-hover]");
-        const box = canvas.getBoundingClientRect();
-        for (let y = box.top + 4; y < box.bottom; y += 8) for (let x = box.left + 4; x < box.right; x += 8) {
-          canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
-          if (!card.hidden && /^Large possible fire\s*(8|9|1[0-5]) hotspots/.test(card.innerText)) return { x, y };
-        }
-        return null;
-      }, undefined, { polling: 500, timeout: 20_000 }).then(found => found.jsonValue());
+      const at = await findMark(page, /^Large possible fire\s*(8|9|1[0-5]) hotspots/);
       await page.mouse.click(at.x, at.y);
       await part("spot-fires").getByRole("heading", { name: "8 large possible fires here" }).waitFor();
       const list = part("spot-fires");
@@ -222,9 +225,104 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     await close();
   }
 
+  /** The two pages of fires have the same filters, and every fire of a month once. */
+  async function fires() {
+    const everyFire = async (page, list, name) => {
+      const names = new Set(), next = list.getByRole("button", { name: "Next" }), range = list.locator("[data-range]");
+      for (;;) {
+        const before = await list.locator("li").first().elementHandle();
+        for (const text of await name(list)) names.add(text);
+        if (!await next.isVisible() || await next.getAttribute("aria-disabled") === "true") return names;
+        await next.press("Enter");
+        await page.waitForFunction(old => !old.isConnected, before);
+        assert.match(await range.innerText(), / of 11$/);
+      }
+    };
+    for (const viewport of [sizes.desktop, sizes.phone]) {
+      const { page, errors, close } = await open("fires/", { viewport }, "[data-count]");
+      const part = name => page.locator(`[data-${name}]`), pick = name => page.getByRole("combobox", { name });
+      const asked = [];
+      page.on("request", request => asked.push(request.url()));
+      await pick("Month").selectOption("2026-03");
+      await part("unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
+      assert.equal(await part("count").innerText(), "11");
+      assert.match(await words(part("archive")), /^Archive March 2026 Back to today$/);
+      assert.match(await part("meaning").innerText(), /Past months list large fires only, not every fire\./);
+      assert.match(await words(part("by-place")), /By state Demo State 10 1 more lies where our boundaries name no state\./);
+      assert.equal(await part("by-day-title").innerText(), "Last seen each day");
+      const hrefs = await everyFire(page, part("fire-list"), list => list.locator("li a").evaluateAll(links => links.map(link => link.href)));
+      assert.equal(hrefs.size, 11, "Every fire once");
+      await axe(page, `the fires of a past month at ${viewport.width} px`);
+      await part("place-rows").getByRole("button", { name: /Demo State/ }).press("Enter");
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+      assert.equal(await part("by-place-title").innerText(), "By district");
+      await pick("District").selectOption({ label: "Second District" });
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "1");
+      assert.equal(new URL(page.url()).search + new URL(page.url()).hash, "?state=999&district=10000#2026-03");
+      assert.equal(await part("on-map").getAttribute("href"), "/large-fires/?state=999&district=10000&window=2026-03");
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "1");
+      assert.equal(await pick("District").inputValue(), "10000", "A reload keeps the filters");
+      await page.goBack();
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+      await pick("Month").selectOption("2024-02");
+      await part("none").getByText("No large fires in this month and place.").waitFor();
+      await page.getByRole("button", { name: "Back to today" }).press("Enter");
+      await part("meaning").getByText("At least two satellite passes saw each one.").waitFor();
+      assert.equal(await part("archive").isVisible(), false);
+      assert.deepEqual(errors, []);
+      await close();
+    }
+    {
+      // A past month does not load the list of every fire.
+      const { page, close } = await open("404.html", {}, "h1");
+      const asked = [];
+      page.on("request", request => asked.push(request.url()));
+      await page.goto(url + "fires/#2026-03");
+      await page.locator("[data-fire-rows] li").first().waitFor();
+      assert.ok(!asked.some(name => name.endsWith("-directory.json")));
+      await close();
+    }
+    for (const viewport of [sizes.desktop, sizes.phone]) {
+      const { page, errors, close } = await open("large-fires/?window=2026-03", { viewport }, mapReady);
+      const part = name => page.locator(`[data-${name}]`);
+      await part("unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
+      assert.equal(await part("count").innerText(), "11");
+      assert.equal(await part("season-room").isVisible(), false);
+      assert.match(await words(part("legend")), /^March 2026 ?Dots can overlap$/);
+      assert.doesNotMatch(await part("list-view").innerText(), /\bago\b/, "An archive shows nothing live");
+      await axe(page, `large fires of a past month at ${viewport.width} px`);
+      await part("place-rows").getByRole("button", { name: /Demo State/ }).press("Enter");
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+      assert.equal(new URL(page.url()).search, "?window=2026-03&state=999");
+      await page.getByRole("combobox", { name: "District" }).selectOption({ label: "Demo District" });
+      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "9");
+      // One press lists the fires whose dots lie on top of each other.
+      const at = await findMark(page, /\D(8|9|1[0-5]) hotspots, last seen/);
+      await page.mouse.click(at.x, at.y);
+      await page.getByRole("heading", { name: "8 large possible fires here" }).waitFor();
+      const here = part("here-view");
+      await here.getByRole("button", { name: "Next" }).press("Enter");
+      assert.equal(await here.locator("[data-range]").innerText(), "7–8 of 8");
+      await page.waitForFunction(() => document.querySelectorAll("[data-here-rows] li").length === 2);
+      await axe(page, "several large fires behind one press");
+      await here.locator("li button").first().press("Enter");
+      await page.getByRole("heading", { name: "Large possible fire in Demo District" }).waitFor();
+      assert.match(new URL(page.url()).search, /&fire=IN-2026-/);
+      await page.reload();
+      await page.getByRole("heading", { name: "Large possible fire in Demo District" }).waitFor();
+      await part("back").press("Enter");
+      await page.getByRole("button", { name: "Back to today" }).press("Enter");
+      await part("unit").getByText("this season").waitFor();
+      assert.equal(await part("season-room").isVisible(), true);
+      assert.deepEqual(errors, []);
+      await close();
+    }
+  }
+
   /** Large text on a small screen, and still while it loads. */
   async function fits() {
-    for (const path of ["?window=2026-03", "?window=2026-03#place=999-9999", state + "#2026-03", district + "#2026-03", "places/#2026-03"]) {
+    for (const path of ["?window=2026-03", "?window=2026-03#place=999-9999", state + "#2026-03", district + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03"]) {
       const { page, close } = await open(path, { viewport: { width: 320, height: 700 }, colorScheme: "dark" }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -233,7 +331,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await axe(page, `${path} at 200% in dark`);
       await close();
     }
-    for (const viewport of [sizes.phone, sizes.desktop]) for (const path of ["?window=2026-03", state + "#2026-03", "places/#2026-03"]) {
+    await Promise.all([sizes.phone, sizes.desktop].map(async viewport => { for (const path of ["?window=2026-03", state + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03"]) {
       const { page, close } = await open("404.html", { viewport }, "h1");
       await page.addInitScript(() => {
         window.moved = 0;
@@ -254,9 +352,9 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       const moved = await page.evaluate(() => window.moved);
       assert.ok(moved < .05, `${path} moves ${moved.toFixed(3)} at ${viewport.width} px: ${await page.evaluate(() => window.shiftList.join("; "))}`);
       await close();
-    }
+    } }));
   }
 
-  const checks = { onTheMap, press, edges, places, fits };
+  const checks = { onTheMap, press, edges, places, fires, fits };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

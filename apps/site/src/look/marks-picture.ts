@@ -23,7 +23,7 @@ export function marksPicture(figure: HTMLElement, areas: Areas | Promise<Areas>,
     void open();
   });
   let draw: (() => void) | undefined;
-  let chosen: { time?: Time; month?: { months: Months; key: string; words: string }; wanted?: (group: FireGroup) => boolean };
+  let chosen: { time?: Time; month?: { months: Months; key: string; words: string }; wanted?: (group: FireGroup) => boolean; fires?: { marks: Mark[]; words: string } };
 
   async function start() {
     if (!options) throw new Error("No bounds");
@@ -48,6 +48,11 @@ export function marksPicture(figure: HTMLElement, areas: Areas | Promise<Areas>,
     }
     draw = () => {
       if (chosen.month) return void drawMonth(chosen.month);
+      if (chosen.fires) {
+        picture.show({ marks: chosen.fires.marks });
+        key.replaceChildren(keyItem("past", chosen.fires.words), element("span", "Dots can overlap"));
+        return;
+      }
       const { wanted } = chosen, time = chosen.time!;
       const day = time.key === "24h";
       const marks: Mark[] = time.key === "season" ? [] : groups
@@ -69,6 +74,12 @@ export function marksPicture(figure: HTMLElement, areas: Areas | Promise<Areas>,
   return {
     show(time: Time, href: string, wanted?: (group: FireGroup) => boolean) {
       chosen = { time, wanted };
+      link.href = href;
+      draw?.();
+    },
+    /** Show one dot for each fire. */
+    fires(marks: Mark[], words: string, href: string) {
+      chosen = { fires: { marks, words } };
       link.href = href;
       draw?.();
     },

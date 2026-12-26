@@ -117,13 +117,15 @@ export function steps<T>(section: HTMLElement, size: number, draw: (rows: readon
 }
 
 /** A list where a row changes the page instead of opening another one. */
-export interface Row { label: string; note?: string; count?: number; choose: () => void }
+export interface Row { label: string; /** Stands under the label, and a note beside it. */ detail?: string; note?: string; count?: number; choose: () => void }
 export function fillRows(list: HTMLElement, rows: readonly Row[]) {
   const largest = Math.max(1, ...rows.map(row => row.count ?? 0));
   list.replaceChildren(...rows.map(row => {
     const button = element("button");
     button.type = "button";
-    button.append(element("span", row.label));
+    const name = element("span", row.label);
+    if (row.detail) name.append(element("small", row.detail));
+    button.append(name);
     if (row.note) button.append(element("small", row.note));
     if (row.count !== undefined) {
       button.append(element("b", formatCount(row.count)));

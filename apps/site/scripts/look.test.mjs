@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
+import { countDays, countPlaces, liveFires, matches } from "../src/look/fire-list.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
@@ -330,4 +331,27 @@ test("the dots of a month lie where the heat was", () => {
   assert.equal(drawn.length, 2, "A dot outside the view is left out");
   assert.deepEqual(boxNames([78.2, 21.9, 79.1, 22.1]), ["78_21", "78_22", "79_21", "79_22"]);
   assert.ok(Math.abs(kmBetween([78, 22], [78, 23]) - 111.2) < .01 && dotSize(3) < dotSize(9) && dotSize(20) === dotSize(12));
+});
+
+test("the live list and the files of a month go through the same filters", () => {
+  const state = { name: "DEMO STATE", lgd_code: "999" }, other = { name: "Sample State", lgd_code: "98" };
+  const north = { name: "Demo North", lgd_code: "9999" }, south = { name: "Demo South", lgd_code: "10000" };
+  const row = (id, state_name, district_name) => ({ id, tier: "large", state_name, district_name, viirs_count: 9, first_seen: "2026-03-01T00:00:00Z", last_seen: "2026-03-02T00:00:00Z" });
+  const live = liveFires([row("IN-2026-A", "Demo State", "Demo north"), row("IN-2026-B", "Demo State", null), row("IN-2026-C", null, null)], [state, other]);
+  const month = [{ id: "IN-2026-A", state: "999", district: "9999" }, { id: "IN-2026-B", state: "999" }, { id: "IN-2026-C" }];
+  for (const fires of [live, month]) {
+    const left = filters => fires.filter(fire => matches(fire, { find: "", ...filters })).map(fire => fire.id.at(-1)).join("");
+    assert.equal(left({}), "ABC");
+    assert.equal(left({ state }), "AB");
+    assert.equal(left({ state, district: north }), "A");
+    assert.equal(left({ state, district: south }), "");
+    assert.equal(left({ find: "2026-C" }), "C");
+    assert.deepEqual(countPlaces(fires, [other, state]).map(({ count }) => count), [2, 0]);
+    assert.deepEqual(countPlaces(fires, [south, north], state).map(({ count }) => count), [1, 0]);
+  }
+});
+
+test("a fire counts on its day in India, and days without one stay", () => {
+  assert.deepEqual(countDays(["2024-02-28T18:29:00Z", "2024-02-28T18:30:00Z", "2024-02-29T18:30:00Z"], "2024-02-28", "2024-03-02"),
+    [["2024-02-28", 1], ["2024-02-29", 1], ["2024-03-01", 1], ["2024-03-02", 0]]);
 });

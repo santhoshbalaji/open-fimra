@@ -65,6 +65,8 @@ export function keepMonthRoom(host: HTMLElement) {
   // The longest choice decides the width, and so where the row breaks.
   part("month").append(new Option(`${monthName(istDate(Date.now()).slice(0, 7))} so far`));
   if (!isMonth(key)) return;
+  part("month-pick").dataset.chosen = "";
+  part("month").append(new Option(monthName(key), key, true, true));
   part("archive").hidden = false;
   part("archive-words").textContent = monthName(key);
 }

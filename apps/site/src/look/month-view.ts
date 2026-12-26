@@ -4,13 +4,14 @@ import { firePageHref, pageHref } from "../lib/pages";
 import { placeKey } from "../lib/portal/place-key";
 import { displayPlace, placeHref, type Areas, type Place } from "../lib/portal/areas";
 import { shortTime } from "../lib/timestamps";
+import type { ListedFire } from "./fire-list";
 import { drawBig, dayNumbers, drawDays, fillPlaces, peakDay, steps, type PlaceRow } from "./draw";
 import { marksPicture } from "./marks-picture";
 import { monthHref, monthWords } from "./month";
 import { linkTable } from "./rows";
 
 type Part = <T extends HTMLElement = HTMLElement>(name: string) => T;
-const dayOf = (date: string) => `${Number(date.slice(8))} ${monthName(date.slice(0, 7)).slice(0, 3)}`;
+export const dayOf = (date: string) => `${Number(date.slice(8))} ${monthName(date.slice(0, 7)).slice(0, 3)}`;
 export const firesAtOnce = 6;
 
 /** Write the numbers of a month that every page shows. */
@@ -31,16 +32,18 @@ export async function fillMonth(part: Part, months: Months, key: string, { summa
   file.textContent = `Counts for each day and district (CSV, ${formatMeasurement(bytes / 1000)} KB)`;
 }
 
+type Named = Omit<ListedFire, "at" | "large">;
 /** Name the districts of a few fires. A fire can lie where the boundaries name no district.
  * In the list of one district the time tells the fires apart. */
-export async function fireRows(areas: Areas, fires: readonly MonthFire[], within: "india" | "state" | "district" = "state"): Promise<PlaceRow[]> {
+export async function fireRows(areas: Areas, fires: readonly Named[], within: "india" | "state" | "district" = "state",
+  when = (fire: Named) => `Last seen ${shortTime(new Date(fire.last))}`): Promise<PlaceRow[]> {
   return Promise.all(fires.map(async fire => {
-    const last = `Last seen ${shortTime(new Date(fire.last))}`, link = { href: firePageHref(fire.id), count: fire.hotspots };
+    const last = when(fire), link = { href: firePageHref(fire.id), count: fire.hotspots };
     if (within === "district") return { ...link, label: last, detail: `First seen ${shortTime(new Date(fire.first))}` };
-    const state = areas.index.states.find(item => item.lgd_code === fire.state);
-    const district = state && fire.district && (await areas.districts(state)).find(item => item.lgd_code === fire.district);
-    return { ...link, label: district ? displayPlace(district.name) : "District not known",
-      detail: `${within === "india" ? `${state ? displayPlace(state.name) : "State not known"} · ` : ""}${last}` };
+    const state = areas.index.states.find(item => item.lgd_code === fire.state), stateName = state?.name ?? fire.stateName;
+    const district = fire.districtName ?? (state && fire.district && (await areas.districts(state)).find(item => item.lgd_code === fire.district)?.name);
+    return { ...link, label: district ? displayPlace(district) : "District not known",
+      detail: `${within === "india" ? `${stateName ? displayPlace(stateName) : "State not known"} · ` : ""}${last}` };
   }));
 }
 

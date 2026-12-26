@@ -105,15 +105,25 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 /* The months stand in the row of the other times. */
 .month-pick { display: inline-flex; max-inline-size: 100%; }
 .month-pick select { inline-size: auto; max-inline-size: 100%; min-block-size: 44px; padding: 0 2px 0 0; border: 0; border-block-end: 2px solid transparent; border-radius: 0; background: var(--site-canvas); color: var(--site-secondary); font-size: .9375rem; font-weight: 500; cursor: pointer; }
-.month-pick[data-chosen] select { border-color: var(--site-ink); color: var(--site-ink); }
+/* A list is as wide as its longest month, which would break the row on a phone before a month is chosen. */
+.month-pick:not([data-chosen], .is-alone) select { inline-size: 5rem; }
+.month-pick[data-chosen] select { field-sizing: content;  border-color: var(--site-ink); color: var(--site-ink); }
 .archive { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin-block-start: 10px; padding: 2px 14px; border-inline-start: 3px solid var(--look-past); background: var(--site-subtle); }
 .archive p { margin: 0; font-size: .9375rem; }
 .archive b { font-weight: 600; }
 
 /* Red is for heat that is seen now. */
-[data-month-view] { --look-fire: var(--look-past); }
+[data-month-view], :root[data-month] .fire-totals { --look-fire: var(--look-past); }
 /* What follows the numbers waits below the screen while they load. */
 [data-month-view]:has(> [data-month-body][hidden]) { min-block-size: 100svh; }
+
+/* The same filters and totals on the Fires page and beside the map of large fires. */
+.fire-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-block-start: 24px; }
+.fire-filters label { flex: 1 1 9.5rem; min-inline-size: 0; font-size: .875rem; font-weight: 500; }
+.fire-filters :is(select, input) { display: block; inline-size: 100%; min-block-size: 44px; margin-block-start: 4px; padding-inline: 10px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); color: var(--site-ink); font-size: .9375rem; font-weight: 400; }
+.fire-filters select:disabled { color: var(--site-secondary); opacity: 1; }
+.fire-filters .note { flex-basis: 100%; margin: 0; }
+.fire-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 56px; align-items: start; }
 
 /* A long list in parts of the same length, so the page keeps its height. */
 .paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
@@ -261,4 +271,4 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
   .pair { grid-template-columns: minmax(0, 1fr); }
   .months span { block-size: 160px; gap: 2px; }
 }
-@media print { .choice, .paging, .archive button, .main-button, .find, .more, header, footer nav { display: none !important; } }
+@media print { .choice, .paging, .fire-filters, .archive button, .main-button, .find, .more, header, footer nav { display: none !important; } }
