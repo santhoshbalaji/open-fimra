@@ -905,6 +905,11 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, errors, close } = await open("methods/", {}, "main");
+      assert.deepEqual(await page.getByRole("heading", { level: 2 }).allInnerTexts(),
+        ["What you see", "What satellites can miss", "How it works", "More"], "The key and the limits come before the steps");
+      const text = await page.locator("main").innerText();
+      assert.match(text, /at least half of its pixel is tree cover, or lies on recorded forest\. So a point can also be heat on a field\./);
+      assert.match(text, /on 26 December 2026, the map drew the 186 hotspots of the last 24 hours as 125 points/, "The example has its date");
       const feeds = page.locator("#fire-feed-methods");
       assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");
       await feeds.locator("summary").press("Enter");

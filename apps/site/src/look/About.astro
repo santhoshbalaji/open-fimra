@@ -15,6 +15,31 @@ import Look from "./Look.astro";
   <h1>About the data</h1>
   <p class="lead">Satellites see heat. We show where. Only people on the ground can confirm a fire.</p>
 
+  <div class="pair">
+    <section>
+      <h2>What you see</h2>
+      <dl class="terms">
+        <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in forest or tree cover, or several that lie close together. A bigger point holds more. It can be one fire, several fires or other heat.</dd></div>
+        {dossierEnabled && <div><dt><i class="is-outline"></i>Outline</dt><dd>The satellite pixels of one tracked fire. It is not the edge of the burned area.</dd></div>}
+        <div><dt><i class="is-cell"></i>Cell</dt><dd>Total heat in a small area, on any land.</dd></div>
+      </dl>
+      <p class="note">We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. So a point can also be heat on a field. All other heat appears only in cells and totals.</p>
+      <p class="note" id="example">Example: on <time datetime="2026-12-26">26 December 2026</time>, the map drew the 186 hotspots of the last 24 hours as 125 points. That does not mean 125 fires.</p>
+      <a class="more" href={pageHref("season") + "#numbers"}>Why our numbers differ from others</a>
+    </section>
+
+    <section id="limits">
+      <h2>What satellites can miss</h2>
+      <p class="strong">A blank area doesn’t mean there’s no fire.</p>
+      <dl class="terms">
+        <div><dt>Cloud</dt><dd>Satellites cannot see the ground through cloud.</dd></div>
+        <div><dt>Timing</dt><dd>A fire can start and end between two passes.</dd></div>
+        <div><dt>Small fires</dt><dd>Small fires, or fires under thick trees, may not be seen.</dd></div>
+        <div><dt>Cause</dt><dd>Satellites cannot tell how a fire started.</dd></div>
+      </dl>
+    </section>
+  </div>
+
   <section id="pass">
     <h2>How it works</h2>
     <ol class="steps">
@@ -23,27 +48,6 @@ import Look from "./Look.astro";
       <li><b>We sort it</b><span>By forest and tree cover, district and known fixed heat.</span></li>
       <li><b>The map updates</b><span>Normally every 15 minutes.</span></li>
     </ol>
-  </section>
-
-  <section>
-    <h2>What you see</h2>
-    <dl class="terms">
-      <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in forest or tree cover, or several that lie close together. A bigger point holds more. It can be one fire, several fires or other heat.</dd></div>
-      {dossierEnabled && <div><dt><i class="is-outline"></i>Outline</dt><dd>The satellite pixels of one tracked fire. It is not the edge of the burned area.</dd></div>}
-      <div><dt><i class="is-cell"></i>Cell</dt><dd>Total heat in a small area, on any land. Crop fires appear only here and in totals, never as points.</dd></div>
-    </dl>
-    <a class="more" href={pageHref("season") + "#numbers"}>Why our numbers differ from others</a>
-  </section>
-
-  <section id="limits">
-    <h2>What satellites can miss</h2>
-    <p class="strong">A blank area doesn’t mean there’s no fire.</p>
-    <dl class="terms">
-      <div><dt>Cloud</dt><dd>Satellites cannot see the ground through cloud.</dd></div>
-      <div><dt>Timing</dt><dd>A fire can start and end between two passes.</dd></div>
-      <div><dt>Small fires</dt><dd>Small fires, or fires under thick trees, may not be seen.</dd></div>
-      <div><dt>Cause</dt><dd>Satellites cannot tell how a fire started.</dd></div>
-    </dl>
   </section>
 
   <section>
@@ -65,7 +69,7 @@ import Look from "./Look.astro";
         <div>
           <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. We leave out places that are hot all year, such as mines and factories.</p>
           <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
-          <p>Everything else counts as other land: crop fires, industry and more. We publish it as totals and small map cells only.</p>
+          <p>Everything else counts as other land, such as industry and fires on fields with few trees. We publish it as totals and small map cells only.</p>
         </div>
       </details>
       <details id="fixed-heat">
@@ -147,6 +151,9 @@ import Look from "./Look.astro";
   .steps li::before { content: counter(step); display: block; font-size: 2.125rem; line-height: 1.2; font-weight: 600; }
   .steps b { display: block; margin-block: 4px 2px; font-weight: 600; }
   .steps span { color: var(--site-secondary); font-size: .9375rem; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 64px; }
+  .pair .terms div { grid-template-columns: 7rem minmax(0, 1fr); }
+  .note { max-inline-size: 41rem; margin-block: 12px; }
   .terms { margin-block-start: 12px; }
   .terms div { display: grid; grid-template-columns: minmax(9.5rem, 1fr) 3fr; gap: 24px; padding-block: 16px; border-block-end: 1px solid var(--site-divider); }
   .terms dt { display: flex; align-items: center; gap: 10px; font-weight: 600; }
@@ -160,8 +167,9 @@ import Look from "./Look.astro";
   .pixels small { display: block; color: var(--site-secondary); font-size: .875rem; }
   @media (width < 960px) {
     .lead { font-size: 1.4375rem; }
+    .pair { grid-template-columns: minmax(0, 1fr); }
     .steps { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 24px; }
     .steps li::before { font-size: 1.75rem; }
-    .terms div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .terms div, .pair .terms div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
 </style>
