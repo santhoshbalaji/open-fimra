@@ -137,7 +137,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     part("name").textContent = name;
     document.title = `${name} | Open FIMRA`;
     const back = board.querySelector<HTMLAnchorElement>("[data-back]")!;
-    back.href = isDistrict ? placeHref(state) : pageHref("places");
+    const above = back.href = isDistrict ? placeHref(state) : pageHref("places");
     back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
     showCutoff(part("cutoff"), areas.index.as_of);
     saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, areas, place);
@@ -167,6 +167,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const updateFires = dossierEnabled ? showFires(part("fires"), endpoint, areas, place) : undefined;
     timeChoice(content, time => {
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
+      back.href = above + (time === times[0] ? "" : "#" + time.key);
       drawBig(part("count"), formatCount(tree));
       showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
       showLine();
