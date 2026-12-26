@@ -250,6 +250,10 @@ On a phone, Filters is a sheet that holds the keyboard until it closes. The map
 is high enough there for all of India at zoom 2.5, where tree cover and the
 names of the states start. The key names tree cover only from that zoom on.
 
+The TV view keeps the place, the count, five rows, the time of the data, any
+delay and the key in view. The daily bars, the comparison, the forecast and the
+observation times show only on a screen with room for all of them.
+
 The week player covers the same 168 hours as the 7-day count, so it has eight
 dates in India. The first starts at the hour of the cutoff and is marked as a
 part of a day.

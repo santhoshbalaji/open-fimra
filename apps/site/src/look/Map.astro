@@ -26,6 +26,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
 ---
 <Look page="home" {title} {description} mainClass="map-main" bare>
   <PublicationHead slot="head" endpoint={publication} />
+  {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
+  <script is:inline slot="head">if (new URLSearchParams(location.search).get("tv") === "1") document.documentElement.dataset.tv = "";</script>
   <div class="map" data-fire-map={publication} data-title={title} data-credit={credit}
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
@@ -216,9 +218,11 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               <button type="button" class="more" data-another>See the last 7 days</button>
             </div>
             <div data-days-section hidden>
-              <h2>Same dates last season</h2>
-              <div data-comparison></div>
-              <a class="more" href={pageHref("season")}>See the season ↗</a>
+              <div data-against>
+                <h2>Same dates last season</h2>
+                <div data-comparison></div>
+                <a class="more" href={pageHref("season")}>See the season ↗</a>
+              </div>
               <div data-daily>
                 <h2>Hotspots by day</h2>
                 <div class="days" data-days></div>

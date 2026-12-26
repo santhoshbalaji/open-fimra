@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fixtureTime } from "./fire-map-fixture.mjs";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { starter } from "./check-map-facts.mjs";
 
@@ -262,7 +263,47 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await done();
   }
 
+  /** On a wall the number, five places, the date, the key and the age of old data are always in view. */
+  async function tvParts() {
+    for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720]]) {
+      const { page, part, change, done } = await start("", { viewport: { width, height } });
+      await page.addInitScript(() => {
+        window.moved = 0;
+        new PerformanceObserver(list => { for (const shift of list.getEntries()) window.moved += shift.value; }).observe({ type: "layout-shift", buffered: true });
+      });
+      await change("india/summary.json", data => {
+        for (const rows of Object.values(data.top_districts)) {
+          const [[place]] = rows;
+          rows.splice(0, rows.length, ...[5, 4, 3, 2, 1].map(count => [{ ...place, name: `${"Long Name ".repeat(count)}District` }, count]));
+        }
+      });
+      for (const [query, late] of [["?tv=1", 0], ["?tv=1&window=7d", 0], ["?tv=1&window=season", 0], ["?tv=1&window=season", 5]]) {
+        const name = `${query}, ${late} hours late, at ${width} px`;
+        await page.clock.setFixedTime(new Date(+fixtureTime + late * 3_600_000));
+        await page.goto("about:blank");
+        await page.goto(url + query);
+        await page.locator(mapReady).waitFor();
+        const rows = part("rows").locator("li");
+        await rows.nth(4).waitFor();
+        await page.waitForTimeout(600);
+        const foot = (await page.locator(".foot").boundingBox()).y;
+        for (const item of [part("count"), part("cutoff").first(), rows.nth(4), ...late ? [part("delay")] : []]) {
+          const { y, height: tall } = await item.boundingBox();
+          assert.ok(y >= 0 && y + tall <= foot + 1, `${name}: ${await item.innerText()} ends at ${y + tall}, above ${foot}`);
+        }
+        const key = await part("legend").boundingBox();
+        assert.ok(key.y > 0 && key.y + key.height <= height, `${name}: the key`);
+        const moved = await page.evaluate(() => window.moved);
+        assert.ok(moved < .05, `${name} moves ${moved.toFixed(3)}`);
+        // A part shows as a whole or not at all.
+        const [box, daily] = [await part("place-view").boundingBox(), await part("daily").boundingBox()];
+        if (daily && daily.x < box.x + box.width) assert.ok(daily.y + daily.height <= foot + 1, `${name}: the days are cut`);
+      }
+      await done();
+    }
+  }
+
   // A name runs one of them alone.
-  const checks = { severalFires, sharing, sheet, key, caution, still, again };
+  const checks = { severalFires, sharing, sheet, key, caution, still, tvParts, again };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

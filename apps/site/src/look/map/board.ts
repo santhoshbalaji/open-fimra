@@ -679,6 +679,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function failed(show: boolean) {
     part("failed").hidden = !show;
     if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = true;
+    // Without the TV bar the usual page has the way out.
+    if (show && !tv.on()) delete document.documentElement.dataset.tv;
   }
 
   /** Read the address. Older links used the same words for the time, the place and the view. */
