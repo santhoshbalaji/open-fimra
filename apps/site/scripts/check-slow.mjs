@@ -104,12 +104,23 @@ async function checkSize({ browser, directory, published, captures, name: size, 
     host.set({ wait: 18_000, only: "latest.json" });
     await go("");
     await part("count").waitFor({ timeout: 16_000 });
+    // From here on, the numbers never leave the page, also when the newer ones are slow.
+    host.set({ wait: 4_000, only: "summary.json" });
+    await page.evaluate(() => {
+      window.gone = 0;
+      const count = document.querySelector("[data-count]");
+      const look = () => { if (!count.getClientRects().length) window.gone++; requestAnimationFrame(look); };
+      look();
+    });
     assert.equal(await part("delay").innerText(), "Still looking for newer data. This is 1 hour old.");
     assert.match(await part("cutoff").innerText(), /15:30 IST/, "The time of the data on the page");
     await still("The last publication");
     await picture("2-map-last-publication");
     await part("cutoff").filter({ hasText: "16:00 IST" }).waitFor({ timeout: 40_000 });
     assert.equal(await page.locator("[data-delay]").isVisible(), false);
+    await part("count").waitFor();
+    assert.ok(await page.evaluate(() => window.gone) < 5, "The numbers stay while the newer ones load");
+    host.set({ wait: 18_000, only: "latest.json" });
     await go(place);
     await part("count").waitFor({ timeout: 16_000 });
     await picture("3-place-last-publication");
