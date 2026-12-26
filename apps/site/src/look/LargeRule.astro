@@ -1,0 +1,10 @@
+---
+/** What makes a fire large. The words follow the publication, so they change together with its numbers. */
+---
+<span data-rule="older">We call a fire large after three satellite passes and eight VIIRS hotspots.</span><span data-rule="fsi" hidden>We call a fire large when one satellite pass saw 3 or more VIIRS hotspots close together. This is the rule of the Forest Survey of India. We use it on our own data, so this is not their list.</span>
+<script>
+  import { dossierPublication } from "../lib/fire-map/config";
+  import { pagePublication } from "../lib/fire-map/publication";
+  import { showRule } from "./large-rule";
+  if (dossierPublication) pagePublication(dossierPublication).then(version => showRule(document, version), () => { /* The older words stay. */ });
+</script>

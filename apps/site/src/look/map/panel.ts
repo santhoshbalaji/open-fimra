@@ -91,7 +91,7 @@ export function details(part: Part, choose: (item: OfficialAlert) => void) {
 
   function large(fires: FireGroup[] | undefined, enabled: boolean) {
     const button = part("large-line");
-    const rows = fires?.filter(item => item.large).sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
+    const rows = fires?.filter(item => item.large).sort((a, b) => b.hotspots - a.hotspots || Date.parse(b.last) - Date.parse(a.last));
     const incomplete = !rows || rows.some(item => !item.event);
     part("large-link").hidden = !enabled || !incomplete;
     button.hidden = !enabled || incomplete || !rows?.length;
@@ -104,8 +104,8 @@ export function details(part: Part, choose: (item: OfficialAlert) => void) {
         const li = element("li");
         const anchor = link("", firePageHref(item.event!));
         const name = element("span", displayPlace(item.state || "India"));
-        name.append(element("small", timeLabel(item.last)));
-        anchor.append(name, element("span", "↗"));
+        name.append(element("small", `Last seen ${timeLabel(item.last)}`));
+        anchor.append(name, element("b", formatCount(item.hotspots)));
         li.append(anchor);
         return li;
       }));

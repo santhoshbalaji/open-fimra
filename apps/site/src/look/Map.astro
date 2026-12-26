@@ -7,6 +7,7 @@ import { shortIndependence, source } from "../lib/credits";
 import { displayPlace } from "../lib/portal/areas";
 import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
 import "./map/map.css";
@@ -389,10 +390,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         <ul class="places"></ul>
       </div>
       <div data-large-list hidden>
-        <p>Possible fires, not confirmed. Several groups of hotspots can belong to one record.</p>
-        <p class="sub">Each time is the latest matching map observation. The full record can use a different time or district.</p>
+        <p>Possible fires, not confirmed, the biggest first. The number is the hotspots in this time. Open a fire to see all of them.</p>
         <ul class="places"></ul>
-        <p class="hint">The large category requires at least three passes and eight VIIRS hotspots.</p>
+        <p class="hint"><LargeRule /></p>
         <a class="more" href={pageHref("largeFires")}>Open the large fires map ↗</a>
       </div>
     </dialog>

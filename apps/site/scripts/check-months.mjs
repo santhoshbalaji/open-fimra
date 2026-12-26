@@ -298,7 +298,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await page.getByRole("combobox", { name: "District" }).selectOption({ label: "Demo District" });
       await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "9");
       // One press lists the fires whose dots lie on top of each other.
-      const at = await findMark(page, /\D(8|9|1[0-5]) hotspots, last seen/);
+      const at = await findMark(page, /\D(8|9|1[0-5]) hotspots\. Seen over/);
       await page.mouse.click(at.x, at.y);
       await page.getByRole("heading", { name: "8 large possible fires here" }).waitFor();
       const here = part("here-view");
@@ -318,6 +318,80 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       assert.deepEqual(errors, []);
       await close();
     }
+  }
+
+  /** The words, the lists and the pages of fires by the rule of the Forest Survey of India. */
+  async function rule() {
+    const { page, errors, close } = await open("404.html", {}, "h1");
+    const part = name => page.locator(`[data-${name}]`), pick = name => page.getByRole("combobox", { name });
+    let states, all;
+    await page.route("**/published/latest.json", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ json: { ...await response.json(), large_rule: "fsi-3-viirs-one-pass" } });
+    });
+    const biggest = `o/00/${"0".repeat(64)}-biggest.json`;
+    await page.route("**/*-month.json", async route => {
+      const month = await (await route.fetch()).json();
+      if (month.month === "2026-03") states = month.state_files;
+      await route.fulfill({ json: { ...month, biggest } });
+    });
+    await page.route(`**/${biggest}`, async route => {
+      all ??= (await Promise.all(Object.values(states).map(async path => (await page.request.get(`${url}published/${path}`)).json()))).flatMap(file => file.fires);
+      await route.fulfill({ json: { fires: all.toSorted((a, b) => b[5] - a[5]).slice(0, 3).map(row => [...row, 7]) } });
+    });
+    const newer = /one satellite pass saw 3 or more VIIRS hotspots close together\. This is the rule of the Forest Survey of India\. We use it on our own data, so this is not their list\./;
+
+    await page.goto(url + "large-fires/");
+    await page.locator(mapReady).waitFor();
+    assert.match(await words(part("list-view")), newer);
+    assert.doesNotMatch(await words(part("list-view")), /eight VIIRS/);
+    assert.equal(await part("season-room").isVisible(), false, "A past season is read by its months");
+    await pick("Month").selectOption("2026-03");
+    await part("unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
+    assert.equal(await part("count").innerText(), "11", "The number is every fire");
+    assert.equal(await part("part-note").innerText(), "The 3 biggest of 11. Choose a state to see all of its fires.");
+    assert.equal(await part("order").isVisible(), false);
+    assert.equal(await part("fire-rows").locator("li").count(), 3);
+    assert.match(await words(part("by-place")), /By state Demo State 10 1 more lies where our boundaries name no state\./);
+    await axe(page, "large fires by the rule of the Forest Survey of India");
+    await part("place-rows").getByRole("button", { name: /Demo State/ }).press("Enter");
+    await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+    assert.equal(await part("part-note").isVisible(), false);
+    assert.equal(await part("order").getByRole("button", { pressed: true }).innerText(), "Biggest");
+    assert.match(await words(part("fire-rows").locator("li").first()), /^Demo District Seen over 11 days, last 31 Mar 2026 21$/);
+    await part("order").getByRole("button", { name: "Newest" }).press("Enter");
+    await part("fire-rows").locator("li button").nth(1).press("Enter");
+    const link = await page.getByRole("link", { name: "Open the fire page" }).getAttribute("href");
+    assert.match(link, /^\/fires\/\?id=IN-2026-\w+&month=2026-03&state=999$/);
+
+    // The fire has no page, so the page shows the facts from its month.
+    await page.goto(new URL(link, url).href);
+    await part("past").waitFor();
+    assert.match(await words(page.locator("[data-fire-board] h1")), /^Possible fire in Demo District$/);
+    assert.match(await words(part("place")), /^Demo State · Large possible fire · Seen over \d+ days$/);
+    assert.match(await words(part("past-facts")), /^First seen 27 Feb 2026, 13:00 IST Last seen \d+ Mar 2026, 13:05 IST Hotspots \d+ Position 22\.4550, 78\.4000 Fire ID IN-2026-\w+$/);
+    assert.equal(await part("past-map").getAttribute("href"), "/?window=2026-03#place=999-9999");
+    assert.equal(await part("observations").isVisible(), false);
+    await axe(page, "a fire of a past season without a page");
+    await page.goto(new URL(link.replace("2026-03", "2025-11"), url).href);
+    await page.getByText("There is no page for this fire ID.").waitFor();
+
+    await page.goto(url + "fires/#2026-03");
+    await part("fire-rows").locator("li").first().waitFor();
+    assert.equal(await part("count").innerText(), "11");
+    assert.equal(await part("order-words").innerText(), "The 3 biggest of 11. Choose a state to see all of its fires.");
+    await pick("State").selectOption({ label: "Demo State" });
+    await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+    assert.equal(await part("order-words").innerText(), "Biggest first.");
+    await page.getByRole("button", { name: "Back to today" }).press("Enter");
+    await part("meaning").getByText("Each one is large or was seen in two satellite passes or more.").waitFor();
+    for (const path of ["fires/", "methods/#fire-events"]) {
+      await page.goto(url + path);
+      await page.getByText(newer).first().waitFor();
+      assert.equal(await page.getByText(/eight VIIRS hotspots/).filter({ visible: true }).count(), 0, path);
+    }
+    assert.deepEqual(errors, []);
+    await close();
   }
 
   /** The season, the downloads and the wall screen. */
@@ -410,6 +484,6 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     } }));
   }
 
-  const checks = { onTheMap, press, edges, places, fires, others, fits };
+  const checks = { onTheMap, press, edges, places, fires, rule, others, fits };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

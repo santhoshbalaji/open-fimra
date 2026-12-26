@@ -5,6 +5,7 @@ import { shortIndependence } from "../lib/credits";
 import { pageHref } from "../lib/pages";
 import FireFilters from "./FireFilters.astro";
 import FireTotals from "./FireTotals.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
 import Times from "./Times.astro";
@@ -60,14 +61,15 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <div data-fire-list>
             <h2>The fires</h2>
             <div class="choice" role="group" aria-label="Order" data-order>
-              <button type="button" value="new" aria-pressed="true">Newest</button>
-              <button type="button" value="big" aria-pressed="false">Most hotspots</button>
+              <button type="button" value="big" aria-pressed="true">Biggest</button>
+              <button type="button" value="new" aria-pressed="false">Newest</button>
             </div>
+            <p class="sub" data-part-note hidden></p>
             <ul class="places" data-fire-rows></ul>
             <Steps label="Large possible fires" />
           </div>
           <p class="note" data-none hidden>No large fires in this time and place. A low number never means there is no fire.</p>
-          <p class="note">We call a fire large after three satellite passes and eight VIIRS hotspots. Steady heat, such as a factory, is left out.</p>
+          <p class="note"><LargeRule /> Steady heat, such as a factory, is left out.</p>
         </div>
         <div data-here-view hidden>
           <button type="button" class="back" data-here-back><b aria-hidden="true">←</b><span>All large fires</span></button>
@@ -83,9 +85,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <div class="big ago" data-fire-ago></div>
           <p>last seen by satellite</p>
           <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
-          <a class="main-button" data-fire-link>Open the full record</a>
+          <a class="main-button" data-fire-link>Open the fire page</a>
           <dl class="facts" data-facts></dl>
-          <p class="note">The record has its outline, satellite passes, weather and pictures from space.</p>
+          <p class="note" data-page-note>The page has its outline, satellite passes and weather.</p>
         </div>
       </div>
       <div class="foot">

@@ -30,9 +30,11 @@ export interface MonthSummary {
   dots: DotFrame & { count: number; file: string };
   boxes: string;
   state_files: Record<string, string>;
+  /** The biggest large fires of India. A busy month has thousands. */
+  biggest?: string;
   counts_file: { path: string; bytes: number };
 }
-type FireValues = [id: string, state: string | null, district: string | null, first: string, last: string, hotspots: number, lon: number, lat: number];
+type FireValues = [id: string, state: string | null, district: string | null, first: string, last: string, hotspots: number, lon: number, lat: number, most?: number];
 interface StateFile {
   state: string | null;
   days?: number[];
@@ -40,7 +42,9 @@ interface StateFile {
   fires: FireValues[];
 }
 /** A large fire that a satellite last saw in the month. */
-export interface MonthFire { id: string; state?: string; district?: string; first: string; last: string; hotspots: number; at: [lon: number, lat: number] }
+export interface MonthFire { id: string; month?: string; state?: string; district?: string; first: string; last: string; hotspots: number; at: [lon: number, lat: number];
+  /** The most hotspots that one satellite pass saw in the fire. */
+  most?: number }
 export interface MonthDistrict { code: string; hotspots: number; otherLand: number; largeFires: number; days: number[] }
 export interface MonthNumbers { summary: MonthSummary; hotspots: number; otherLand: number; largeFires: number; days: number[]; fires: MonthFire[]; districts: MonthDistrict[] }
 interface BoxFile { west: number; south: number; steps: number; x: number[]; y: number[]; minutes: number[]; satellites: string[]; satellite: number[] }
@@ -60,11 +64,14 @@ export function monthDays({ first_day, days }: Pick<MonthSummary, "first_day">  
   return days.map((count, i) => [new Date(start + i * 86_400_000).toISOString().slice(0, 10), count]);
 }
 
-export function readFires(rows: readonly FireValues[]): MonthFire[] {
-  return rows.map(([id, state, district, first, last, hotspots, lon, lat]) =>
-    ({ id, state: state ?? undefined, district: district ?? undefined, first, last, hotspots, at: [lon, lat] }));
+/** The large fires of a month, the biggest first. */
+export function readFires(rows: readonly FireValues[], month?: string): MonthFire[] {
+  return rows.map(([id, state, district, first, last, hotspots, lon, lat, most]): MonthFire =>
+    ({ id, month, state: state ?? undefined, district: district ?? undefined, first, last, hotspots, at: [lon, lat], most })).sort(biggestFire);
 }
 export const newestFire = (a: { id: string; last: string }, b: { id: string; last: string }) => Date.parse(b.last) - Date.parse(a.last) || a.id.localeCompare(b.id);
+type Size = Parameters<typeof newestFire>[0] & { hotspots: number };
+export const biggestFire = (a: Size, b: Size) => b.hotspots - a.hotspots || newestFire(a, b);
 
 export function readBox({ west, south, steps, x, y, minutes, satellites, satellite }: BoxFile, startsAt: string): MonthBox {
   let time = Date.parse(startsAt);
@@ -128,7 +135,7 @@ async function open(version: PublishedVersion) {
   async function readState(key: string, code: string) {
     const found = await stateFile(key, code);
     return {
-      days: found?.days ?? [], fires: readFires(found?.fires ?? []),
+      days: found?.days ?? [], fires: readFires(found?.fires ?? [], key),
       districts: (found?.districts ?? []).map(([code, hotspots, otherLand, largeFires, days]): MonthDistrict => ({ code, hotspots, otherLand, largeFires, days })),
     };
   }
@@ -154,11 +161,12 @@ async function open(version: PublishedVersion) {
       return { summary, hotspots: own?.hotspots ?? 0, otherLand: own?.otherLand ?? 0, largeFires: own?.largeFires ?? 0, days: own?.days ?? none,
         fires: fires.filter(fire => fire.district === place.lgd_code), districts: [] };
     },
-    /** Every large fire of the month in one state, or in India, with the newest first. */
-    async fires(key: string, code?: string) {
-      const codes = code ? [code] : Object.keys((await month(key)).state_files);
-      const lists = await Promise.all(codes.map(async state => readFires((await stateFile(key, state))?.fires ?? [])));
-      return lists.flat().sort(newestFire);
+    /** The large fires of the month in one state, the biggest first. For India a busy month gives only its biggest ones, unless every one is asked for. */
+    async fires(key: string, code?: string, every = false) {
+      const { biggest, state_files } = await month(key);
+      if (!code && !every && biggest) return readFires((await file<Pick<StateFile, "fires">>(biggest, "biggest.json")).fires, key);
+      const lists = await Promise.all((code ? [code] : Object.keys(state_files)).map(async state => (await stateFile(key, state))?.fires ?? []));
+      return readFires(lists.flat(), key);
     },
     async dots(key: string) {
       const { dots } = await month(key);

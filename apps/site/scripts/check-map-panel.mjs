@@ -146,7 +146,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
     "3 of 3 marks shown, 1 possible fire. 1 mark is steady heat. 1 mark belongs to a large fire already counted.");
   await part("large-line").click();
   assert.equal(await part("large-list").locator("li").count(), 1);
-  assert.match(await part("large-list").innerText(), /Demo State\s+14 Apr 2026, 14:30 IST/);
+  assert.match(await part("large-list").innerText(), /Demo State\s+Last seen 14 Apr 2026, 14:30 IST\s+\d+/);
   await page.keyboard.press("Escape");
   for (const name of ["States", "My places"]) {
     await tab(name).click();

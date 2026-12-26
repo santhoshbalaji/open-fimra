@@ -822,7 +822,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-fire-rows]").getByRole("button", { name: /^Example/ }).press("Enter");
       await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
       assert.equal(await page.locator("[data-fire-ago]").innerText(), "8 Jan 2025");
-      assert.equal(await page.getByRole("link", { name: "Open the full record" }).getAttribute("href"), "/" + fire("olderLarge"));
+      assert.equal(await page.getByRole("link", { name: "Open the fire page" }).getAttribute("href"), "/" + fire("olderLarge"));
       await axe(page, "new large fire chosen");
       await button("All large fires").press("Enter");
       await season.waitFor();

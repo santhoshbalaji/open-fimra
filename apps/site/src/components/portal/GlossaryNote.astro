@@ -8,7 +8,7 @@ const entries = {
   confidence: ["Confidence", "The provider’s own rating of how likely the heat is a fire. It can be Low, Nominal or High. MODIS uses a scale of 0–100."],
   heat: ["Heat output (fire radiative power, MW)", "How much heat the pixel gave off. Higher values indicate more intense heat. Compare values from the same sensor."],
   tracked: ["Tracked fire", "Nearby hotspots across multiple passes that we follow as one event this season."],
-  large: ["Large fire", "A tracked fire above the size threshold. Its page stays published after the season."],
+  large: ["Large fire", "A possible fire above the size rule."],
   recurrence: ["Repeat detections (recurrence)", "How many complete past seasons had tree-cover hotspots in the same small map cell."],
 } as const;
 type Term = keyof typeof entries;

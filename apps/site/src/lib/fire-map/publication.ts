@@ -30,6 +30,8 @@ export interface Snapshot {
   daily_points?: Record<string, string>;
   hotspot_events?: string;
   fire_groups?: string;
+  /** The public rule for large fires. The older rule has no name. */
+  large_rule?: string;
   official_alerts?: string;
   official_alert_areas?: string;
   weather_forecast?: string;
@@ -142,7 +144,7 @@ export interface FireGroup {
   tree_cover_share: number;
   members: string[];
   satellites?: string[];
-  /** Three passes and eight VIIRS hotspots, or more. */
+  /** Large by the rule of this publication. */
   large?: boolean;
   state?: string;
   state_lgd_code?: string;
