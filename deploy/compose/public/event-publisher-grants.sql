@@ -7,6 +7,11 @@ GRANT SELECT (footprint_key, footprint) ON fire_event_footprints TO fimra_public
 GRANT SELECT (predecessor_id, predecessor_revision, successor_id, relation)
     ON fire_event_lineage TO fimra_public_publisher;
 GRANT SELECT (event_id, detection_id, observed_at) ON fire_event_members TO fimra_public_publisher;
+-- The rule for large fires counts the hotspots of each pass.
+GRANT SELECT (parameter_version, cluster_key, event_id) ON fire_event_clusters TO fimra_public_publisher;
+GRANT SELECT (parameter_version, cluster_key, viirs_count) ON fire_pass_clusters TO fimra_public_publisher;
+GRANT SELECT (parameter_version, cluster_key, day, viirs_count) ON fire_provisional_cluster_links TO fimra_public_publisher;
+GRANT SELECT ON fire_tracking_parameters TO fimra_public_publisher;
 GRANT SELECT ON fire_event_products, fire_event_pass_metrics TO fimra_public_publisher;
 GRANT SELECT (event_id, revision, summary) ON fire_event_weather, fire_event_era5_weather TO fimra_public_publisher;
 GRANT SELECT ON fire_event_publication_changes, fire_context_publication_changes TO fimra_public_publisher;

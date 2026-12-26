@@ -7,7 +7,9 @@ import { shortIndependence, source } from "../lib/credits";
 import { displayPlace } from "../lib/portal/areas";
 import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
+import Steps from "./Steps.astro";
 import "./map/map.css";
 import "./map/panel.css";
 import Times from "./Times.astro";
@@ -260,7 +262,67 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               </div>
             </div>
           </div>
+          <div class="month-view" data-month-view hidden>
+            <p class="note" role="status" data-month-state hidden></p>
+            <button type="button" class="more" data-month-retry hidden>Try again</button>
+            <div data-month-body hidden>
+              <div class="total">
+                <div class="big" data-month-count></div>
+                <p data-month-unit></p>
+              </div>
+              <p class="sub">Possible fires, not confirmed.</p>
+              <p class="sub" data-month-span></p>
+              <p class="sub" data-month-zero hidden><strong>This does not rule out fire.</strong></p>
+              <a class="notice-row" data-month-large hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></svg>
+                <span>Large possible fires</span><b></b>
+              </a>
+              <div data-month-list>
+                <div class="between list-head">
+                  <div class="choice" role="group" aria-label="Places" data-month-places>
+                    <button type="button" value="districts" aria-pressed="true">Top districts</button>
+                    <button type="button" value="states" aria-pressed="false">States</button>
+                  </div>
+                  <h2 data-month-list-title hidden>Districts</h2>
+                  <small>Hotspots</small>
+                </div>
+                <ul class="places ranked" data-month-rows></ul>
+                <button type="button" class="more" data-month-more hidden></button>
+              </div>
+              <div data-month-fires>
+                <div class="between list-head"><h2>Large possible fires</h2><small>Hotspots</small></div>
+                <p class="hint" data-month-fires-note></p>
+                <ul class="places" data-month-fire-rows></ul>
+                <Steps label="Large possible fires" />
+              </div>
+              <div data-month-by-day>
+                <div class="by-day"><b>Hotspots by day</b><span data-month-peak></span></div>
+                <div class="days is-short" data-month-days></div>
+                <div class="ends"><span data-month-first></span><span data-month-last></span></div>
+                <div data-month-numbers></div>
+              </div>
+              <p class="hint" data-month-other></p>
+              <a class="more" data-month-file></a>
+            </div>
+          </div>
           <a class="main-button" data-page hidden></a>
+        </div>
+        <div data-spot-view hidden>
+          <button type="button" class="back" data-spot-back><b aria-hidden="true">←</b><span></span></button>
+          <h1 tabindex="-1" data-spot-title>Heat near this point</h1>
+          <p class="sub" data-spot-where></p>
+          <p class="note" role="status" data-spot-state></p>
+          <div data-spot-fires>
+            <h2></h2>
+            <ul class="places" data-rows></ul>
+            <Steps label="Large possible fires here" />
+          </div>
+          <div data-spot-heat>
+            <h2></h2>
+            <ul class="places" data-spot-rows></ul>
+            <Steps label="Hotspots here" />
+          </div>
+          <p class="note">Possible fires, not confirmed. Each dot is the middle of a satellite pixel, which is 375 metres wide or more.</p>
         </div>
         <div data-group-view hidden>
           <button type="button" class="back" data-group-back><b aria-hidden="true">←</b><span></span></button>
@@ -328,10 +390,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         <ul class="places"></ul>
       </div>
       <div data-large-list hidden>
-        <p>Possible fires, not confirmed. Several groups of hotspots can belong to one record.</p>
-        <p class="sub">Each time is the latest matching map observation. The full record can use a different time or district.</p>
+        <p>Possible fires, not confirmed, the biggest first. The number is the hotspots in this time. Open a fire to see all of them.</p>
         <ul class="places"></ul>
-        <p class="hint">The large category requires at least three passes and eight VIIRS hotspots.</p>
+        <p class="hint"><LargeRule /></p>
         <a class="more" href={pageHref("largeFires")}>Open the large fires map ↗</a>
       </div>
     </dialog>

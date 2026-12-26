@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shapely import STRtree, box, transform
 
-from publication_events import EventObjects, GRID_TO_WGS84, catalogue_index, json_bytes
+from publication_events import LARGE_RULE, EventObjects, GRID_TO_WGS84, catalogue_index, json_bytes
 from publication_feed_atom import PATH as ATOM_PATH, SITE, atom_bytes, atom_entries
 from publication_feed_changes import FEED_SCHEMA, SUMMARY_FIELDS, changes, detail_url, farmland_changes
 from publication_files import digest, read_json, sync
@@ -100,7 +100,7 @@ def checkpoint_events(root, catalogue, cutoff):
     return data.getvalue()
 
 
-def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, steady=None, farmland=None):
+def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, steady=None, farmland=None, large=None):
     prior = previous_release(root)
     current = catalogue_refs(root, catalogue)
     policy_inputs = [mask_version, sites, AGENCY_EVENTS]
@@ -111,6 +111,9 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, st
     if farmland:
         # Clients start again from a checkpoint when the farmland rule goes on or off.
         policy_inputs.append(farmland)
+    if large is not None:
+        # The size of many fires changes without a new revision, so clients start again here too.
+        policy_inputs.append(LARGE_RULE)
     policy = digest(policy_inputs)
     head_sequence = db.execute("SELECT coalesce(max(sequence), 0) AS head FROM fire_event_revisions").fetchone()["head"]
     continuing = prior and (prior["schema_version"] == FEED_SCHEMA and prior["policy"] == policy
@@ -156,7 +159,7 @@ def build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, limit, st
             previous_current = (current if prior["catalogue"] == catalogue else catalogue_refs(root, prior["catalogue"]))["current"]
             start = datetime.fromisoformat(current["season_start"]) if "season_start" in current else None
             records = changes(db, root, objects, prior["cursor"], cursor, previous_current, current["current"],
-                              current["aliases"], mask, fixed_heat_index(sites), start, steady, moved)
+                              current["aliases"], mask, fixed_heat_index(sites), start, steady, moved, large)
             if any(waiting):
                 known = previous_current.keys() | current["current"].keys() | current["aliases"].keys()
                 flips, *waiting = farmland_changes(db, root, objects, prior["cursor"], cursor, known, *map(set, waiting),

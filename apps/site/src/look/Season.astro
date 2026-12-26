@@ -3,8 +3,11 @@ import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { farmlandRule, publication } from "../lib/fire-map/config";
 import { months } from "../lib/portal/charts";
 import Again from "./Again.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
+import MonthView from "./MonthView.astro";
 import Picture from "./Picture.astro";
+import Times from "./Times.astro";
 import Weeks from "./Weeks.astro";
 ---
 <Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
@@ -12,6 +15,8 @@ import Weeks from "./Weeks.astro";
     <h1>This season</h1>
     <p class="sub" data-cutoff>1 November to 30 June</p>
     <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
+      <Times only="This season" />
+      <div data-live>
       <div class="hero beside">
         <div>
           <div class="count">
@@ -49,7 +54,7 @@ import Weeks from "./Weeks.astro";
         <p>Each count answers its own question. One fire can make many hotspots, and a day with none can still have fires.</p>
         <dl class="reasons">
           <div><dt>Our two season totals</dt><dd>To compare seasons fairly, we count two satellites, NOAA-20 and NOAA-21, on the same finished days. The weekly chart uses them too. The season total and the monthly chart count every satellite, so they are higher.</dd></div>
-          <div><dt>NASA and the Forest Survey of India (FSI)</dt><dd>NASA counts hotspots on all land. FSI chooses points with its own forest map, satellites and dates. We choose by tree cover and recorded forest, and leave out places that are hot all year{farmlandRule && " and heat mostly on mapped cropland"}.</dd></div>
+          <div><dt>NASA and the Forest Survey of India (FSI)</dt><dd>NASA counts hotspots on all land. FSI chooses points with its own forest map, satellites and dates. We choose by tree cover and recorded forest, and leave out places that are hot all year{farmlandRule && " and heat mostly on mapped cropland"}. <LargeRule /></dd></div>
           <div><dt>A state’s own count</dt><dd>A state can count fires that its staff checked, on the dates it needs. We count heat that satellites saw.</dd></div>
           <div><dt>Points with no state</dt><dd>A few hotspots lie where our boundaries name no state. They count for India only, so the states add up to slightly less.</dd></div>
         </dl>
@@ -71,6 +76,8 @@ import Weeks from "./Weeks.astro";
         </div>
         <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
       </section>
+      </div>
+      <MonthView />
     </PublicationPanel>
   </div>
 </Look>

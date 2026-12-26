@@ -22,6 +22,8 @@ export interface Drawing {
   steady?: boolean;
   /** How old the outlines are. Without it they have the colour of the last 24 hours. */
   age?: Mark["age"];
+  /** The dots of a past month. */
+  paint?: (ctx: CanvasRenderingContext2D, frame: Frame) => void;
   /** Hotspots of other fires. Their shape tells them from this one. */
   others?: { points: readonly Position[]; age: Mark["age"] };
 }
@@ -155,7 +157,14 @@ export function openPicture(host: HTMLElement, options: {
     }
   }
 
-  function drawMarks({ marks = [], day = false, outline, earlier, steady: still, age: old = 0, others }: Drawing) {
+  /** The names on the ground. */
+  let written: Labels | null = null;
+  function drawMarks({ marks = [], day = false, outline, earlier, steady: still, age: old = 0, others, paint }: Drawing) {
+    if (paint) {
+      paint(ctx, frame);
+      // The dots of a busy month would hide the names under them.
+      if (written) drawNames(ctx, written);
+    }
     const colours = [css("fire"), css("fire-days"), css("fire-week"), css("past")];
     const steady = css("steady"), edge = css("map-edge");
     const near = Math.min(1, Math.max(0, (frame.zoom - 5) / 4));
@@ -218,7 +227,8 @@ export function openPicture(host: HTMLElement, options: {
     next.scale(ratio, ratio);
     const [, all] = await Promise.all([drawGround(next, ratio), labels, nameFontReady()]);
     if (current !== turn) return;
-    if (all && !satellite) drawNames(next, all);
+    written = satellite ? null : all;
+    if (written) drawNames(next, written);
     for (const canvas of [surface, under.canvas]) {
       canvas.width = next.canvas.width;
       canvas.height = next.canvas.height;
@@ -236,7 +246,7 @@ export function openPicture(host: HTMLElement, options: {
     settle = setTimeout(() => void redraw().catch(() => { /* The earlier picture stays. */ }), 150);
   };
   onTheme(again);
-  new ResizeObserver(() => { if (frame && host.clientWidth !== frame.width) again(); }).observe(host);
+  new ResizeObserver(() => { if (host.clientWidth && host.clientWidth !== frame?.width) again(); }).observe(host);
 
   return {
     ready: redraw(),

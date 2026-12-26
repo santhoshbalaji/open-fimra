@@ -105,6 +105,17 @@ export function seenBy(passes: readonly PassRow[]) {
   return `By ${[...groups].map(([provider, found]) => joinWords(found) + (provider && `, run by ${provider}`)).join("; and ")}.`;
 }
 
+/** How long satellites saw a fire. All that they see within ten minutes is one time. */
+export function seenOver(first: string, last: string) {
+  const length = Date.parse(last) - Date.parse(first);
+  return length <= samePass ? "Seen once" : length < hour ? "Seen within an hour" : `Seen over ${spanWords(length)}`;
+}
+/** The same with the time of the last sighting, for a row of a list. */
+export function seenWords({ first, last }: { first: string; last: string }, when: string) {
+  const over = seenOver(first, last);
+  return over === "Seen once" ? `${over}, ${when}` : `${over}, last ${when}`;
+}
+
 /** A length of time in plain words. */
 export function spanWords(length: number) {
   const hours = Math.round(length / hour);

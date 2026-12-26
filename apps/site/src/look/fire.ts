@@ -29,7 +29,10 @@ import { fold, foldSection } from "./fold";
 import { nearbyFires, spotsAt, type Nearby } from "./nearby";
 import { followUp, newestPasses, stamp } from "./newest";
 import { directions } from "./numbers";
-import { dayRange, seenBy, spanWords } from "./passes-time";
+import { dayRange, seenBy, seenOver, spanWords } from "./passes-time";
+import { monthHref } from "./month";
+import { isMonth, openMonths } from "../lib/fire-map/months";
+import { placeKey } from "../lib/portal/place-key";
 import { showTimeline } from "./timeline";
 
 const timeOf = (date: string) => Object.assign(element("time", timeLabel(date)), { dateTime: date });
@@ -252,13 +255,13 @@ function holdNearby(section: HTMLElement) {
   section.hidden = false;
 }
 
-function details(event: EventSummary, objectUrl: string, facts: HTMLElement, weather: HTMLElement) {
-  const rows: HTMLElement[] = [fold("Times, size and fire ID", facts), fold("All weather values", weather)];
+function details(event: EventSummary, objectUrl: string, facts: HTMLElement, weather: HTMLElement, rule: HTMLElement) {
+  const rows: HTMLElement[] = [fold("Times, size and fire ID", facts, ...event.tier === "large" ? [rule] : []), fold("All weather values", weather)];
   const detail = event.dossier;
   const setting = settingEvidence(event);
   if (setting) rows.push(foldSection(setting));
   if (detail?.progression?.steps?.length) rows.push(foldSection(progression(event)));
-  if (event.tier === "large" && detail?.meteosat) {
+  if (detail?.meteosat) {
     rows.push(foldSection(meteosat(detail.meteosat, detail.credits.find(item => item.id === "lsasaf"))));
   }
   const imagery = imageryContent(detail?.imagery);
@@ -296,6 +299,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   if (state) place.append(inline(displayPlace(state.name), state.href), " · ");
   else if (event.state_name) place.append(displayPlace(event.state_name) + " · ");
   place.append(size[event.tier]);
+  if (event.tier === "large") place.append(` · ${seenOver(event.first_seen, event.last_seen)}`);
   delete place.dataset.waiting;
   if (district) {
     const more = board.querySelector<HTMLAnchorElement>("[data-district]")!;
@@ -406,7 +410,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
 
   showLand(part("land"), part("terrain"), event);
   void showForest(part("forest"), event.id).catch(() => { /* The part stays hidden. */ });
-  part("record").replaceChildren(...details(event, objectUrl, facts, allWeather));
+  part("record").replaceChildren(...details(event, objectUrl, facts, allWeather, part("size-note")));
   const weather = event.dossier?.weather;
   if (weather) showWeather(board, allWeather, weather);
   else void Promise.resolve(found.weather ?? readWeather(path, event.dossier))
@@ -426,12 +430,36 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   part("observations").hidden = false;
 }
 
+/** Show the facts of a large fire of a past season that has no page. The files of its month have them. */
+async function showPast(board: HTMLElement, id: string) {
+  const query = new URLSearchParams(location.search), month = query.get("month"), state = query.get("state") ?? "none";
+  if (!isMonth(month)) return false;
+  const areas = await pageAreas(dossierPublication), months = await openMonths(areas.version);
+  const fire = months?.has(month) && (await months.fires(month, state)).find(item => item.id === id);
+  if (!fire) return false;
+  const part = <T extends HTMLElement = HTMLElement>(name: string) => board.querySelector<T>(`[data-${name}]`)!;
+  const home = areas.index.states.find(place => place.lgd_code === fire.state);
+  const district = home && (await areas.districts(home).catch(() => [])).find(place => place.lgd_code === fire.district);
+  const title = "Possible fire" + (district ? ` in ${displayPlace(district.name)}` : "");
+  part("title").textContent = title;
+  document.title = `${title} | Open FIMRA`;
+  part("place").textContent = [home && displayPlace(home.name), "Large possible fire", seenOver(fire.first, fire.last)].filter(Boolean).join(" · ");
+  delete part("place").dataset.waiting;
+  fillFacts(part("past-facts"), [["First seen", timeOf(fire.first)], ["Last seen", timeOf(fire.last)], ["Hotspots", formatCount(fire.hotspots)],
+    ...(fire.most ? [["Most in one satellite pass", formatCount(fire.most)] as [string, string]] : []),
+    ["Position", element("code", positionText(fire.at))], ["Fire ID", element("code", fire.id)]]);
+  part<HTMLAnchorElement>("past-map").href = monthHref("map", month) + (home ? `#place=${placeKey(district ? { ...district, state_lgd_code: home.lgd_code } : home)}` : "");
+  part("past").hidden = false;
+  return true;
+}
+
 export function fireBoard(board: HTMLElement, requested: string) {
   board.hidden = false;
   let tries = 0;
   void loadPanel(board, "fire", async content => {
     const found = validId(requested) ? await findEvent(requested, tries++ > 0) : null;
     if (!found) {
+      if (validId(requested) && await showPast(board, requested)) return;
       content.querySelector<HTMLElement>("[data-missing]")!.hidden = false;
       return;
     }

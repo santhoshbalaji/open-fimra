@@ -1,6 +1,9 @@
 import { pagePublication, pointerUrl, type PublishedVersion } from "../fire-map/publication";
+import { openMonths } from "../fire-map/months";
 import { formatCount, formatMeasurement } from "../numbers";
+import { pageHref } from "../pages";
 import { openAreas, type Place } from "./areas";
+import { dateLabel } from "./charts";
 import { element, link, table } from "./dom";
 import { publishCutoff } from "./panels";
 import { archiveTimes } from "../timestamps";
@@ -115,7 +118,30 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
   const dayControl = picker.querySelector<HTMLElement>("[data-day-control]")!;
   const files = picker.querySelector("[data-archive-files]")!;
   const when = picker.querySelector("[data-archive-when]")!;
-  let loaded = false;
+  const indian = picker.querySelector<HTMLElement>("[data-indian-month]")!;
+  let loaded = false, turn = 0;
+  /** A link can ask for the files of a month. */
+  let asked = new URLSearchParams(location.search).get("month");
+
+  /** The count of the pages has other borders than the files, so both stand together. */
+  async function showIndian(key: string | undefined) {
+    const current = ++turn;
+    indian.hidden = true;
+    const months = key ? await openMonths(version).catch(() => null) : null;
+    if (!key || !months?.has(key)) return;
+    try {
+      const [summary, counts] = await Promise.all([months.month(key), months.countsFile(key)]);
+      if (current !== turn) return;
+      const name = monthName.format(new Date(key + "-01"));
+      indian.querySelector("[data-indian-count]")!.replaceChildren(element("strong", formatCount(summary.hotspots)),
+        ` hotspots in forest or tree cover in ${name}${summary.until ? " so far" : ""}, and ${formatCount(summary.other_land)} on other land.`);
+      indian.querySelector("[data-indian-files]")!.replaceChildren(fileRow("Counts for each day and district (CSV)", counts.href, fileSize(counts.bytes)));
+      indian.querySelector<HTMLAnchorElement>("[data-indian-map]")!.href = pageHref("map") + "?window=" + key;
+      const last = months.downloadDays[key];
+      if (last) when.append(` This month is not complete. Its files end with ${dateLabel(last)}.`);
+      indian.hidden = false;
+    } catch { /* The files above still work. */ }
+  }
 
   button.hidden = false;
   status.textContent = "";
@@ -143,6 +169,7 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
         const rows = periods[selectedKind()].get(date) ?? [];
         when.textContent = date ? archiveTimes(date) : "";
         files.replaceChildren(...rows.map(({ label, href, bytes }) => fileRow(label, href, fileSize(bytes))));
+        void showIndian(selectedKind() === "monthly" ? date : undefined);
       }
       function showDays() {
         const isDaily = selectedKind() === "daily";
@@ -154,10 +181,12 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
       function showMonths() {
         const months = [...new Set(dates(selectedKind()).map(date => date.slice(0, 7)))];
         month.replaceChildren(...months.map(date => new Option(monthName.format(new Date(date + "-01")), date)));
+        if (asked && months.includes(asked)) month.value = asked;
+        asked = null;
         showDays();
       }
       for (const option of period.options) option.disabled = !periods[option.value as keyof typeof periods].size;
-      period.value = kinds.find(kind => periods[kind].size)!;
+      period.value = asked && periods.monthly.has(asked) ? "monthly" : kinds.find(kind => periods[kind].size)!;
       period.addEventListener("change", showMonths);
       month.addEventListener("change", showDays);
       day.addEventListener("change", showFiles);
@@ -172,6 +201,7 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
       button.removeAttribute("aria-disabled");
     }
   });
+  if (asked) button.click();
 }
 
 async function loadAreas(panel: HTMLElement, version: PublishedVersion) {

@@ -266,8 +266,8 @@ the count. The map is high enough there for all of India at zoom 2.5, where tree
 cover and the names of the states start. The key names tree cover only from that
 zoom on.
 
-The TV view keeps the place, the count, five rows, the time of the data, any
-delay and the key in view. The daily bars, the comparison, the forecast and the
+The TV view keeps the place, the count, six rows, the time of the data, any
+delay, 112 and the key in view. The daily bars, the comparison, the forecast and the
 observation times show only on a screen with room for all of them.
 
 The week player covers the same 168 hours as the 7-day count, so it has eight
@@ -305,6 +305,47 @@ failure.
 
 A page keeps the room of a part that is on its way, so nothing in view moves
 while it loads. `scripts/check-layout.mjs` measures this on a slow line.
+
+### Past months
+
+When the publication has `months`, a list of months stands beside 24 hours, 7
+days and Season on the map, the TV view, States, the pages of the places, Fires,
+Large fires and Season. The Data page shows the count of the chosen month in
+Indian time beside the files in UTC. Without `months` the list stays hidden, and
+a link to a month opens the page of today with a line that says so.
+
+| Page | Address of a month |
+| --- | --- |
+| Map, TV view, Large fires | `?window=2025-03` |
+| States, state, district, Fires, Season | `#2025-03` |
+| Data | `?month=2025-03` |
+
+`src/lib/fire-map/months.ts` reads the files. India needs `month.json` and one
+picture of dots, together about 33 KB for March 2025. A state adds one file with
+its days, districts and large fires. Close in, the map reads the square degrees
+in view. No page reads a whole month of points.
+
+A page in a past month shows an Archive line with a way back, and nothing that
+is about now: no forecast, no official alert, no "hours ago" and no feed check.
+Dots are brown, because red is for heat that is seen now. Dots and marks can lie
+on top of each other, so one press lists everything behind it.
+
+Fires and Large fires share `src/look/browse.ts`: filters by state, district and
+fire ID (`state`, `district` and `find` in the address), totals for each place
+and day, and then six fires at a time. A past month holds large fires only, and
+the page says so. The 24 hours, the 7 days and a month go by the last sighting.
+A season goes by the first one. A past month does not load the list of every
+fire.
+
+The publication says which rule makes a fire large. With `large_rule` in
+`latest.json` the pages give the rule of the Forest Survey of India, the season
+picker of Large fires stays hidden, and a month for all of India lists its 1,000
+biggest fires. A state lists every one. A large fire without a page opens the
+same address with its month and state, and shows the facts of that month.
+`src/look/LargeRule.astro` holds the words of both rules.
+
+`node scripts/check-look.mjs` runs `scripts/check-months.mjs` on made-up months
+from `scripts/month-fixture.mjs`.
 
 ## Satellite pictures
 

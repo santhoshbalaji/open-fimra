@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -29,12 +29,13 @@ from publication_briefs import (
 )
 from publication_crops import DEFAULT_EVENT, DEFAULT_PER_CYCLE, DEFAULT_TOTAL, crop_publication, prune_crop_pool
 from publication_event_inputs import oldest_writer
-from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, build_events, expired_event_objects
+from publication_events import DEFAULT_EVENTS_PER_CYCLE, DEFAULT_EVENT_SCOPE, LARGE_RULE, build_events, expired_event_objects
 from publication_feed import build_feed, promote_feed, retained_feed
 from publication_files import digest, read_json, sha256, sync, sync_tree, write_json
 from publication_fire_groups import FIRE_GROUPS, SCHEMA as FIRE_GROUPS_SCHEMA, fire_groups
 from publication_ground_reports import ground_reports
 from publication_map_links import HOTSPOT_EVENTS, hotspot_events, large_events
+from publication_large_fires import LargeFires
 from publication_formats import (
     FILES,
     changed_points,
@@ -45,6 +46,7 @@ from publication_formats import (
 )
 from publication_objects import ObjectStore, Retirement, snapshot_file
 from publication_mask import natural_earth_mask
+from publication_months import DOWNLOADS_AGAIN, INDEX as MONTHS_INDEX, Months, bounds as month_bounds
 from publication_ogc import DEFAULT_URL as OGC_URL, LAYOUT as OGC_LAYOUT, promote_ogc, prune_bundles, publication_url, write_ogc
 from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outlook
 from publication_rights import GFS_SOURCE, MASK_VERSION, download_readme, rights
@@ -71,8 +73,12 @@ DAY = timedelta(days=1)
 AGENCY_POINTS = "agency-observations.ndjson.gz"
 # A private mark next to a day's files. The month's README then names the farmland rule.
 FARMLAND_MARK = ".farmland"
+# A private note of the last day in a month's files.
+LAST_DAY = "last-day.json"
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
 MAP_POINT_FIELDS = 2
+# Leave this many seconds free before the next update.
+MONTHS_MARGIN = 60
 VERSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{20}")
 
 
@@ -179,20 +185,38 @@ def build_month(path, days, admin_version):
     sentinel_years = {year for day in days for year in read_json(day / "sentinel-years.json")}
     changed = any((day / FARMLAND_MARK).is_file() for day in days)
     (path / "README.txt").write_text(download_readme(sentinel_years, admin_version, changed), encoding="utf-8")
+    write_json(path / LAST_DAY, days[-1].parent.name)
 
 
-def month_builds(root, days, first_month, admin_version):
+def month_builds(root, days, first_month, admin_version, later=None, previous=None, today=None):
+    """Build the monthly downloads, or with later only name the finished ones and leave the rest there."""
     groups = {}
     for stamp, path in days.items():
         month = stamp[:7]
-        if month >= first_month:
+        # A day that still grows would build its whole month again with each update.
+        if month >= first_month and (later is None or stamp < today):
             groups.setdefault(month, []).append(path)
     builds = {}
-    for month, paths in groups.items():
+    for month, paths in reversed(groups.items()):
         key = digest([str(day.relative_to(root)) for day in paths])
         path = root / ".publisher" / "months" / month / key
-        builds[month] = artifact(path, partial(build_month, days=paths, admin_version=admin_version))
-    return builds
+        build = partial(artifact, path, partial(build_month, days=paths, admin_version=admin_version))
+        if later is None:
+            build()
+        elif not path.exists():
+            path = root / previous[month] if month in previous else None
+            if path is None or time.time() - path.stat().st_mtime >= DOWNLOADS_AGAIN.total_seconds():
+                later.append((month, build))
+            if path is None:
+                continue
+        builds[month] = path
+    return dict(sorted(builds.items()))
+
+
+def growing_downloads(months):
+    """Name the last day in each monthly download that does not reach the end of its month."""
+    last = {month: read_json(path / LAST_DAY) for month, path in months.items() if (path / LAST_DAY).is_file()}
+    return {month: day for month, day in last.items() if date.fromisoformat(day) + DAY < month_bounds(month)[1]}
 
 
 def unchanged_observations(old_days, days):
@@ -279,12 +303,14 @@ def prune(root, latest, keep, crops=None):
     survivors = [path for name, path in snapshots.items() if name not in expired]
     paths = set()
     ogc_bundles = set()
+    map_months = set()
     feed_objects, event_catalogues = retained_feed(root)
     for version in survivors:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
         paths.update(state["months"].values())
         ogc_bundles.update(state.get("ogc_bundles", ()))
+        map_months.update(state.get("map_months", {}).values())
         if "event_catalogue" in state:
             event_catalogues.add(state["event_catalogue"])
     expired_events = retirement.expired("events", (
@@ -299,8 +325,10 @@ def prune(root, latest, keep, crops=None):
 
     ogc_bundles = prune_bundles(root, retirement, ogc_bundles)
 
+    month_objects = Months(root).prune(map_months)
+
     def references():
-        live = set()
+        live = set(month_objects)
         for bundle in ogc_bundles:
             live.update(read_json(versions / bundle / ".objects.json"))
         for version in survivors:
@@ -360,7 +388,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
-            publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, steps=None, warm_cache=None):
+            publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, map_months=None,
+            large_fires=None, steps=None, warm_cache=None):
     steps = steps or StepTimes()
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
@@ -395,7 +424,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         day_start = cutoff.date() - (day_count - 1) * DAY
         map_start = (cutoff - timedelta(days=7)).date()
         month_floor = month_before(cutoff.date(), month_count - 1)
-        first = min(day_start, map_start, month_floor)
+        first = min(day_start, map_start, month_floor, *([ARCHIVE_START.date()] if map_months else []))
         last = cutoff.date() + DAY
         area_start = min(ARCHIVE_START.date(), map_start)
         archive = archive_days(db, cutoff)
@@ -414,8 +443,24 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         days = day_builds(db, root, {day: key for day, key in inputs.items() if day >= download_first},
                           threshold, sites, mask, admin_version, farmland)
         steps("days")
-        months = month_builds(root, days, month_floor.isoformat()[:7], admin_version)
+        later = [] if map_months else None
+        months = month_builds(root, days, month_floor.isoformat()[:7], admin_version, later,
+                              state.get("months", {}), cutoff.date().isoformat())
         steps("months")
+        large = None
+        if large_fires:
+            if not (publish_events and map_months):
+                # The fires of past seasons have no page. Their months have to list them.
+                raise ValueError("The rule for large fires needs FIMRA_PUBLISH_EVENTS=1 and FIMRA_PUBLISH_MONTHS=1")
+            large_fires.update(db, mask, mask_version, sites, steady)
+            # Change every label in one update, when the fires and all months are there.
+            if large_fires.switch and large_fires.ready() and (
+                    state.get("large_rule") == LARGE_RULE or map_months.complete(
+                        inputs, days, cutoff, large_fires.months(IST, farmland.events))):
+                large = large_fires.ids(farmland.events)
+            elif large_fires.switch:
+                print("The rule for large fires waits until its fires and months are ready", flush=True)
+            steps("large fires")
         feeds = freshness(db, cutoff)
         if enabled_sources:
             feeds["enabled_sources"] = enabled_sources
@@ -464,6 +509,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["steady_heat"] = steady.digest
         if farmland_rule:
             state_data["farmland"] = publication_farmland.VERSION
+        if large is not None:
+            state_data["large_rule"] = LARGE_RULE
         if ogc_url:
             state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
@@ -480,14 +527,19 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 publication_year=cutoff.year, crops=crops,
                 settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
                 limit=events_per_cycle, event_scope=event_scope, ground_reports=reports,
-                steady=steady, moved=farmland.events,
+                steady=steady, moved=farmland.events, large=large,
             )
             state_data["event_catalogue"] = catalogue
             steps("fire pages")
             sentinel_years.update(event_years)
             feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle, steady,
-                                      publication_farmland.VERSION if farmland_rule else None)
+                                      publication_farmland.VERSION if farmland_rule else None, large)
             steps("change feed")
+        if map_months:
+            map_months.plan(inputs, days, places, state_data.get("event_catalogue"),
+                            work / f"area-counts-v{AREA_SCHEMA}.sqlite3", data_cutoff, later,
+                            large_fires=large_fires, moved=farmland.events, by_rule=large is not None)
+            state_data["map_months"] = map_months.current()
         outlook_status, outlook_record = (outlook_at(outlook_cache, outlook_source, cutoff)
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
@@ -575,9 +627,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 output.move(changes["file"], scratch / changes["file"])
                 linked_events = hotspot_events(
                     db, root, state_data["event_catalogue"], map_days, data_cutoff) if publish_events else {}
-                large = large_events(root, state_data["event_catalogue"]) if publish_events else ()
+                large_marks = large_events(root, state_data["event_catalogue"]) if publish_events else ()
                 output.put(FIRE_GROUPS, None,
-                           fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large))
+                           fire_groups(db, map_days, data_cutoff, stationary, linked_events, steady, large_marks))
                 steps("map groups")
                 if publish_events:
                     output.put(HOTSPOT_EVENTS, None, linked_events)
@@ -608,6 +660,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 if forest is not None:
                     publication_forest.write_forest(output, forest)
                 steps("outside files")
+                if map_months:
+                    output.put(MONTHS_INDEX, 20_000, map_months.index(growing_downloads(months)))
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -619,7 +673,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     brief_state_path = previous_path / ".briefs.json" if previous else None
                     prior = read_json(brief_state_path) if brief_state_path and brief_state_path.is_file() else {}
                     brief_state = write_briefs(output, root, db, area_cache, prior, places, cutoff, covered,
-                                               state_data.get("event_catalogue"))
+                                               state_data.get("event_catalogue"),
+                                               None if large is None else large_fires.facts(farmland.events))
                     write_json(stage / ".briefs.json", brief_state)
                     steps("briefs")
                 files.update(output.files)
@@ -666,10 +721,14 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["weather_forecast"] = files[weather_forecast.INDEX]["path"]
         if publication_forest.INDEX in files:
             pointer["forest_units"] = files[publication_forest.INDEX]["path"]
+        if MONTHS_INDEX in files:
+            pointer["months"] = files[MONTHS_INDEX]["path"]
         if BRIEFS_INDEX in files:
             pointer["briefs"] = files[BRIEFS_INDEX]["path"]
         if RECURRENCE_TILES in files:
             pointer["recurrence_tiles"] = files[RECURRENCE_TILES]["path"]
+        if large is not None:
+            pointer["large_rule"] = LARGE_RULE
         if event_pointer is not None:
             pointer["events"] = event_pointer
             if HOTSPOT_EVENTS in files:
@@ -728,6 +787,19 @@ def configured_sources():
     }
 
 
+def after_update(map_months, large_fires, seconds):
+    """Read the older large fires and build the months that wait, until the time is over."""
+    started = time.monotonic()
+    if large_fires:
+        try:
+            with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
+                # Reading the archive takes hours. The other half is for the months that the public sees.
+                large_fires.fill(db, seconds / 2)
+        except psycopg.Error as error:
+            print(f"Large fires not read (SQLSTATE {error.sqlstate})", flush=True)
+    map_months.refresh(seconds - (time.monotonic() - started))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("once", "watch"))
@@ -754,6 +826,12 @@ def main():
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
     marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
     ground_registry = os.environ.get("FIMRA_GROUND_REPORT_REGISTRY")
+    map_months = Months(root) if os.environ.get("FIMRA_PUBLISH_MONTHS", "0") == "1" else None
+    large_rule = os.environ.get("FIMRA_PUBLISH_LARGE_RULE", "0")
+    if large_rule not in ("0", "prepare", "1"):
+        parser.error("FIMRA_PUBLISH_LARGE_RULE must be 0, prepare or 1")
+    large_fires = LargeFires(root / ".publisher", switch=large_rule == "1") if large_rule != "0" else None
+    months_seconds = env_number("FIMRA_PUBLISH_MONTHS_SECONDS", 120, 10, 600)
 
     outlook_cache, outlook_source = None, CPC_ID
     if os.environ.get("FIMRA_FIRE_WEATHER_OUTLOOK") == "1":
@@ -780,7 +858,7 @@ def main():
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope,
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
-                                  steady_heat=steady_heat, farmland_rule=farmland_rule,
+                                  steady_heat=steady_heat, farmland_rule=farmland_rule, map_months=map_months, large_fires=large_fires,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   outside_cache=outside_cache, forest_file=forest_file,
                                   ground_registry=Path(ground_registry) if ground_registry else None, steps=steps,
@@ -816,6 +894,15 @@ def main():
                 steps.save(root / ".publisher", cutoff, result)
             except OSError as error:
                 print(f"Fire Map step times not saved ({error})", flush=True)
+        if map_months and result != "failed":
+            # The new map is already public. Stop in time for the next one.
+            spare = months_seconds if args.mode == "once" else min(
+                months_seconds, interval - time.time() % interval - MONTHS_MARGIN)
+            try:
+                with publisher_lock(root):
+                    after_update(map_months, large_fires, spare)
+            except OSError as error:
+                print(f"Months not built ({error})", flush=True)
         if args.mode == "once":
             return 0
         time.sleep(interval - time.time() % interval)

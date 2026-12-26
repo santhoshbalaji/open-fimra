@@ -1,0 +1,48 @@
+---
+import Picture from "./Picture.astro";
+import Steps from "./Steps.astro";
+
+/** A past month of a place. The picture is only for wide screens where the live view has the same rule. */
+interface Props { wide?: boolean }
+const { wide } = Astro.props;
+---
+<div data-month-view hidden>
+  <p class="note" role="status" data-month-state></p>
+  <button type="button" class="more" data-month-retry hidden>Try again</button>
+  <div data-month-body hidden>
+    <div class="hero beside">
+      <div>
+        <div class="count">
+          <div class="big" data-month-count></div>
+          <div><p data-unit data-month-unit></p><p class="sub">Possible fires, not confirmed</p></div>
+        </div>
+        <p class="compare" data-month-zero hidden><strong>This does not rule out fire.</strong></p>
+        <div class="by-day"><b>Hotspots by day</b><span data-month-peak></span></div>
+        <div class="days is-short" data-month-days></div>
+        <div class="ends"><span data-month-first></span><span data-month-last></span></div>
+        <div data-month-numbers></div>
+        <div class="actions"><a class="main-button" data-month-map>Open the map</a></div>
+        <section data-month-list>
+          <h2 data-month-list-title></h2>
+          <div data-month-rows></div>
+          <button type="button" class="more" data-month-more hidden></button>
+        </section>
+      </div>
+      <div>
+        <div class:list={[{ "on-wide": wide }]}><Picture month /></div>
+        <p class="sub" data-month-other></p>
+        <a class="more" data-month-large hidden></a>
+        <div class="links">
+          <a class="more" data-month-file>Counts for each day and district</a>
+          <a class="more" data-month-data>Files with every hotspot</a>
+        </div>
+      </div>
+    </div>
+    <section data-month-fires>
+      <h2>Large possible fires</h2>
+      <p data-month-fires-note></p>
+      <ul class="places" data-month-fire-rows></ul>
+      <Steps label="Large possible fires" />
+    </section>
+  </div>
+</div>

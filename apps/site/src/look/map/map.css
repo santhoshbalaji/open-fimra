@@ -113,9 +113,11 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 [data-tv] .panel .places li > * { min-block-size: 2.5rem; }
 /* The number and the five places always fit. Each part after them shows only when all of it fits: a part without room starts a second column, which the panel cuts off. */
 [data-tv] [data-place-view] { display: flex; flex-direction: column; block-size: 100%; }
-[data-tv] [data-place-view] > :not([data-summary]) { flex: none; }
-[data-tv] [data-place-view] [data-summary] { display: flex; flex: 1; flex-flow: column wrap; align-content: start; min-block-size: 0; overflow: hidden; }
-[data-tv] [data-summary] > *, [data-tv] [data-days-section] > * { flex: none; inline-size: 100%; }
+[data-tv] [data-place-view] > :not([data-summary], [data-month-view]) { flex: none; }
+[data-tv] [data-place-view] :is([data-summary], [data-month-body]) { display: flex; flex: 1; flex-flow: column wrap; align-content: start; min-block-size: 0; overflow: hidden; }
+[data-tv] [data-month-view] { flex: 1; min-block-size: 0; }
+[data-tv] [data-month-body] { block-size: 100%; }
+[data-tv] :is([data-summary], [data-month-body]) > *, [data-tv] [data-days-section] > * { flex: none; inline-size: 100%; }
 [data-tv] [data-days-section] { display: contents; }
 [data-tv] :is([data-weather], [data-daily]) { order: 1; }
 [data-tv] :is([data-observations], [data-against]) { order: 2; }
@@ -124,6 +126,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 [data-tv] .foot { padding: .75rem 2rem .5rem; }
 [data-tv] .panel .tv-only { display: block !important; margin-block-start: 1.25rem; font-size: 1.125rem; font-weight: 500; }
 [data-tv] .foot .tv-only { display: block !important; font-weight: 600; }
+[data-tv] :is([data-archive], [data-month-more], [data-month-large], [data-month-numbers], [data-month-file], [data-month-retry], [data-spot-back], .paging) { display: none !important; }
 [data-tv] :is([data-tools], [data-week], [data-near], [data-filter-line], [data-swap], [data-back], [data-more], [data-page], [data-save], [data-mine], [data-group-back], [data-closer], [data-behind], [data-group-position], [data-fire], [data-alert-back], [data-alert-source], [data-alert-pages], [data-trouble-retry], .foot nav) { display: none !important; }
 .hover { inset: 0 auto auto 0; z-index: 3; padding: 8px 12px; pointer-events: none; font-size: .875rem; }
 .hover b, .hover span { display: block; white-space: nowrap; }

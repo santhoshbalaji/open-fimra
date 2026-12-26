@@ -30,9 +30,13 @@ export interface Snapshot {
   daily_points?: Record<string, string>;
   hotspot_events?: string;
   fire_groups?: string;
+  /** The public rule for large fires. The older rule has no name. */
+  large_rule?: string;
   official_alerts?: string;
   official_alert_areas?: string;
   weather_forecast?: string;
+  /** The calendar months in India that have files. */
+  months?: string;
   /** Only on hosts with permission from the Forest Survey of India. */
   forest_units?: string;
   points_24h: string;
@@ -140,7 +144,7 @@ export interface FireGroup {
   tree_cover_share: number;
   members: string[];
   satellites?: string[];
-  /** Three passes and eight VIIRS hotspots, or more. */
+  /** Large by the rule of this publication. */
   large?: boolean;
   state?: string;
   state_lgd_code?: string;
@@ -362,8 +366,8 @@ export function openPublication(setting: string, page: string, request = fetch) 
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
         object<T>(path: string, name: string) {
-          if (!addressed) throw new Error("Publication objects are unavailable");
-          const href = asset(path, name);
+          if (objectFilename(path) !== name.split("/").at(-1)) throw new Error("Invalid publication object");
+          const href = url(path);
           return { href, read: () => json<T>(href) };
         },
         stateDirectory<T>() {

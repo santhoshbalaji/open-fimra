@@ -6,6 +6,7 @@ import { detailedEnabled, satelliteEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
+import LargeRule from "./LargeRule.astro";
 import Picture from "./Picture.astro";
 ---
 <div data-fire-board hidden>
@@ -17,6 +18,12 @@ import Picture from "./Picture.astro";
   <p class="sub" data-place data-waiting>Satellite observations</p>
   <PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
     <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
+    <div data-past hidden>
+      <p class="note">Not confirmed. Only people on the ground can confirm a fire. A fire of a past season can have its main facts only.</p>
+      <dl class="facts" data-past-facts></dl>
+      <p class="note"><LargeRule /></p>
+      <a class="main-button" data-past-map>See its month on the map</a>
+    </div>
     <div data-observations hidden>
       {/* On a phone both columns become one, and each part has its place in it. */}
       <div class="fire-columns">
@@ -103,6 +110,7 @@ import Picture from "./Picture.astro";
           </section>
         </div>
       </div>
+      <div hidden><p class="note" data-size-note><LargeRule /></p></div>
       <div id="details" tabindex="-1">
       {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <section data-pictures hidden>
         <h2>Satellite pictures</h2>

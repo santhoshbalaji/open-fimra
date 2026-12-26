@@ -1,0 +1,9 @@
+---
+interface Props { label: string }
+const { label } = Astro.props;
+---
+<div class="paging" role="group" aria-label={label} data-steps hidden>
+  <button type="button" class="more" data-previous>Previous</button>
+  <span role="status" data-range></span>
+  <button type="button" class="more" data-next>Next</button>
+</div>

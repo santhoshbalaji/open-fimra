@@ -6,7 +6,7 @@ import { dossierIds } from "./dossier-fixture.mjs";
 const gibs = "https://wvs.earthdata.nasa.gov/";
 const availablePng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAIklEQVR4nGPk8zNhoAZgooopDKMGEQNGDSIMRg0iDAafQQDdaACw3ptwEgAAAABJRU5ErkJggg==", "base64");
 const blankPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAEklEQVR4nGNgGAWjYBSMgsEBAASQAAF14M13AAAAAElFTkSuQmCC", "base64");
-const missingPage = "No public fire page is available for this ID. We publish pages for current-season fires and large fires from any season. Detections still appear on the map and in place and season totals.";
+const missingPage = "There is no page for this fire ID. Each fire of this season has a page, and so do some large fires of past seasons. The lists of past months have the others. The heat of every fire still counts in the totals.";
 
 async function checkImagery(page, axe, label) {
   const requests = [];

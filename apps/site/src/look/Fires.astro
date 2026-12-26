@@ -4,14 +4,18 @@ import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { dossierPublication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Fire from "./Fire.astro";
+import FireFilters from "./FireFilters.astro";
+import FireTotals from "./FireTotals.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 import Picture from "./Picture.astro";
+import Steps from "./Steps.astro";
 import Times from "./Times.astro";
 import { fireFeedUrl } from "../lib/fire-map/publication";
 
 const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 ---
-<Look page="dossier" title="Fires" description="Possible fires that satellites have seen more than once in India’s forest and tree cover." noindex>
+<Look page="dossier" title="Fires" description="Possible fires that satellites have seen in India’s forest and tree cover." noindex>
   <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
   <link slot="head" rel="alternate" type="application/atom+xml" title="New fires" href={feed} />
   <div data-fires-board hidden>
@@ -23,36 +27,21 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
           <Times />
           <div class="big" data-count></div>
           <p data-unit></p>
-          <p class="sub">Not confirmed. At least two satellite passes saw each one.</p>
+          <p class="sub" data-meaning>Not confirmed. At least two satellite passes saw each one.</p>
           <p class="compare" data-large></p>
           <a class="main-button" href={pageHref("map")} data-map>Open the map</a>
         </div>
         <Picture square />
       </div>
-      <section>
+      <FireFilters />
+      <p class="note" data-problem role="status" hidden></p>
+      <FireTotals />
+      <section data-fire-list>
         <h2 data-list-title></h2>
-        <p>Newest first. The number is hotspots.</p>
-        <ul class="places" data-rows></ul>
-        <p class="note" data-none hidden>No tracked fires in this time. A low number never means there is no fire.</p>
-        <button type="button" class="more" data-more hidden>Show more</button>
-      </section>
-      <section>
-        <h2>First seen each day this season</h2>
-        <p><span data-season-count></span> possible fires since 1 November.</p>
-        <div class="days" data-days></div>
-        <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-        <div data-day-numbers></div>
-      </section>
-      <section data-large-fires>
-        <h2>All large fires</h2>
-        <p><span data-large-count></span> since <span data-large-since></span>. <a data-prose-link href={pageHref("largeFires")}>See them on a map</a></p>
-        <form class="finds" role="search">
-          <input class="find" type="search" placeholder="District or fire ID" aria-label="District or fire ID" autocomplete="off" />
-          <select class="find" aria-label="State"><option value="">All states</option></select>
-        </form>
-        <ul class="places" data-rows></ul>
-        <p class="note" role="status" data-shown></p>
-        <button type="button" class="more" data-more hidden>Show more</button>
+        <p><span data-order-words>Newest first.</span> The number is all hotspots of the fire. <a data-prose-link data-on-map href={pageHref("largeFires")}>Large fires on a map</a></p>
+        <ul class="places" data-fire-rows></ul>
+        <Steps label="Possible fires" />
+        <p class="note" data-none hidden></p>
       </section>
       <section data-follow>
         <h2>Follow new fires</h2>
@@ -66,7 +55,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
       </section>
       <section>
         <h2>What we track</h2>
-        <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. Fires outside forest and tree cover are counted in totals only.</p>
+        <p>We track a fire once two satellite passes see it. <LargeRule /> Fires outside forest and tree cover are counted in totals only.</p>
       </section>
     </PublicationPanel>
   </div>
@@ -88,7 +77,4 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 <style>
   .feed { margin-block-start: 12px; overflow-wrap: anywhere; font-weight: 500; }
   .feed code { font-family: inherit; }
-  .finds { display: flex; flex-wrap: wrap; gap: 0 12px; }
-  .finds select { inline-size: auto; max-inline-size: 100%; }
-  @media (width < 960px) { .finds select { flex: 1; } }
 </style>

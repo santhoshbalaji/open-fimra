@@ -59,7 +59,10 @@ const { short = false } = Astro.props;
 
     function select(position: number) {
       const result = results[position];
-      if (result) window.location.assign(result.href);
+      if (!result) return;
+      // A past month stays while the reader goes from place to place.
+      const { month } = document.documentElement.dataset;
+      window.location.assign(result.href + (month && !isFireId(field.value.trim()) && !result.href.includes("#") ? `#${month}` : ""));
     }
 
     async function search() {

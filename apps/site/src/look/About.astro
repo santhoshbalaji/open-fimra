@@ -9,6 +9,7 @@ import RepeatedMethod from "../components/portal/methods/RepeatedMethod.astro";
 import { detailedPictureCredit, esri, gibsAcknowledgement, independence, lgdCredit, planetaryComputer, sentinel, sharpPictureCredit, terrainCredit, terrainLicence, terrainNotice, wc } from "../lib/credits";
 import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 ---
 <Look page="methods" title="About the data" description="How satellites see heat, what the map shows and what it can miss.">
@@ -79,13 +80,21 @@ import Look from "./Look.astro";
           <p>A place counts as steady when satellites saw heat there on at least 30 days, in at least 12 different months, including one from July to October.</p>
           <p>Some steady places are not on our list yet. On the map, a hollow ring marks heat that satellites saw again and again in one small spot during the week. These hotspots still count, and a line below the hotspot number says how many there are.</p></div>
       </details>
+      <details id="past-months">
+        <summary>Past months</summary>
+        <div>
+          <p>Choose a month beside 24 hours, 7 days and Season. Months go back to February 2024. A month starts and ends at midnight in India. The map draws one small dot for each place with heat, so dots can overlap and are not a count. Close in, it shows the points of that area.</p>
+          <p>A past month lists large possible fires only, not every fire. Each one stands in the month in which a satellite last saw it. A season total counts a fire where it was first seen, so the two numbers differ.</p>
+          <p>The numbers of a past month can still change a little, because better satellite data can arrive later and our rules can improve.</p>
+        </div>
+      </details>
       {dossierEnabled && <details id="fire-events">
         <summary>Fire pages</summary>
         <div>
-          <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. All that one satellite sees within 10 minutes is one pass. One mark on the map can hold several fires. Choose it to see each one.</p>
+          <p>We track a fire once two satellite passes see it. <LargeRule /> All that one satellite sees within 10 minutes is one pass. One mark on the map can hold several fires. Choose it to see each one.</p>
           <p>The page of a fire starts with what the newest satellite passes saw. After the last heat we check later passes for seven days. A pass without a hotspot does not prove that there is no fire, because cloud, smoke or trees can hide heat. When the data of a pass is missing, the page says so.</p>
           <p>A later pass can see hotspots near a fire that we cannot join to it. The page counts that pass as “Nearby”, not as “None”. A list of nearby fires links to the other fires on the same mark of the last seven days. Their hotspots are not added to this fire.</p>
-          <p>Each tracked fire of this season has a page. Large fires keep their page after the season. Fires without a page still count in place and season totals.</p>
+          <p>Each tracked fire of this season has a page. <span data-rule="older">Large fires keep their page after the season.</span><span data-rule="fsi" hidden>So does each large one. A large fire of a past season stands in the list of its month, with its main facts.</span> Fires without a page still count in place and season totals.</p>
           <p class="links"><a href={pageHref("dossier")}>See the fires</a></p>
         </div>
       </details>}

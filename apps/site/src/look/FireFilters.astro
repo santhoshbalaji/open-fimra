@@ -1,0 +1,9 @@
+---
+/** The same filters on the Fires page and on the map of large fires. The time stands above them. */
+---
+<form class="fire-filters" role="search" aria-label="Filter the fires" data-filters>
+  <label>State<select data-filter-state><option value="">All of India</option></select></label>
+  <label>District<select data-filter-district disabled><option value="">Choose a state</option></select></label>
+  <label>Fire ID<input type="search" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" data-filter-find /></label>
+  <p class="note" role="status" data-elsewhere hidden></p>
+</form>

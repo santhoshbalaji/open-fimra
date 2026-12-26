@@ -3,7 +3,11 @@ import { pageAreas } from "../lib/portal/areas";
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { loadPanel } from "../lib/portal/panels";
 import { showBusiest } from "./busiest";
-import { choice, dayNumbers, drawBig, drawDays, drawMonths, peakDay } from "./draw";
+import { openMonths } from "../lib/fire-map/months";
+import { choice, dayNumbers, drawBig, drawDays, drawMonths, peakDay, timeChoice } from "./draw";
+import { india as mapOfIndia } from "./map/view";
+import { monthWords, sourceLine } from "./month";
+import { monthView } from "./month-view";
 import { drawWeeks } from "./weeks";
 import { times } from "./times";
 import { compareSeasons } from "./numbers";
@@ -12,7 +16,7 @@ import { showCutoff } from "./cutoff";
 export function seasonBoard(board: HTMLElement, endpoint: string) {
   void loadPanel(board, "season", async content => {
     const areas = await pageAreas(endpoint);
-    const [all, india] = await Promise.all([areas.seasons(), areas.india()]);
+    const [all, india, past] = await Promise.all([areas.seasons(), areas.india(), openMonths(areas.version).catch(() => null)]);
     const seasons = orderedSeasons(all).map(national => ({ national, bins: national }));
     const part = (name: string) => content.querySelector<HTMLElement>(`[data-${name}]`)!;
     const { map_detections: tree, all_land_detections: land } = india.periods.season_to_date;
@@ -40,6 +44,24 @@ export function seasonBoard(board: HTMLElement, endpoint: string) {
     const months = part("months");
     drawMonths(months, seasons, areas);
     showBusiest(part("busiest"), areas, seasons.map(({ national }) => national));
+    const live = part("live"), source = sourceLine(board.querySelector<HTMLElement>("[data-cutoff]")!);
+    const title = board.querySelector("h1")!, now = title.textContent!;
+    const archive = past && monthView(part("month-view"), { areas, months: past, picture: { bounds: mapOfIndia, districts: false } });
+    // The page shows when the month is there, so nothing moves.
+    let first: Promise<void> | undefined;
+    timeChoice(board, () => {
+      archive?.hide();
+      live.hidden = false;
+      title.textContent = now;
+      source.today();
+    }, { months: past, show: month => {
+      live.hidden = true;
+      title.textContent = monthWords(past!, month);
+      void source.month(past!, month);
+      const shown = archive!.show(month);
+      first ??= shown;
+    } });
+    await first;
     if (location.hash === "#numbers") requestAnimationFrame(() => content.querySelector("#numbers")!.scrollIntoView());
     choice(part("land"), land => drawMonths(months, seasons, areas, land as "tree" | "other"));
   });

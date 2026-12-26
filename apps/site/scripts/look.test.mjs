@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
+import { countDays, countPlaces, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
+import { dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
 import { newestPasses } from "../src/look/newest.ts";
-import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
+import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, seenOver, seenWords, spanWords } from "../src/look/passes-time.ts";
 import { largeFires, nearPosition, placeFires } from "../src/look/place-fires.ts";
 import { archiveTimes } from "../src/lib/timestamps.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
+import { monthFixture } from "./month-fixture.mjs";
+import { writeObject } from "./object-fixture.mjs";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
 test("a chart ends at a round number above its largest count", () => {
@@ -143,6 +151,11 @@ test("the timeline names each satellite and who runs it", () => {
     "By NOAA-21 (2) and Suomi NPP (1), run by NOAA and NASA; and Aqua (1), run by NASA.");
   assert.equal(seenBy(passes(["Newsat X"])), "By Newsat X.");
   assert.deepEqual([.4, 1, 25, 37, 72].map(hours => spanWords(hours * 3_600_000)), ["less than an hour", "1 hour", "25 hours", "2 days", "3 days"]);
+  const first = "2026-12-22T08:00:00Z", over = minutes => seenOver(first, new Date(Date.parse(first) + minutes * 60_000).toISOString());
+  assert.deepEqual([0, 10, 11, 59, 60, 35 * 60, 36 * 60, 72 * 60].map(over), ["Seen once", "Seen once", "Seen within an hour", "Seen within an hour",
+    "Seen over 1 hour", "Seen over 35 hours", "Seen over 2 days", "Seen over 3 days"], "One satellite pass is one time");
+  assert.equal(seenWords({ first, last: first }, "3 hours ago"), "Seen once, 3 hours ago");
+  assert.equal(seenWords({ first, last: "2026-12-24T08:00:00Z" }, "3 hours ago"), "Seen over 2 days, last 3 hours ago");
 });
 
 // A made-up fire, last seen on 24 December at 01:53 in India. Times are UTC.
@@ -257,4 +270,105 @@ test("nearby fires are the others on the same marks, and their hotspots stay the
     [["second", 2, times[3]], ["third", 1, times[5]]], "Newest first, without this fire");
   assert.deepEqual(spotsAt(found, "2026-12-25T07:18:00Z"), [[78.41, 22.4]], "Only hotspots of another public fire on that pass");
   assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [] }, "A mark that rolled away leaves nothing");
+});
+
+test("a past month keeps its days and hotspots in Indian time", async () => {
+  const root = await mkdtemp(join(tmpdir(), "months-"));
+  try {
+    const index = await monthFixture(root, writeObject);
+    const version = files => ({ snapshot: { months: index }, object: (path, name) => {
+      assert.equal(path.slice(path.lastIndexOf("/") + 66), name.split("/").at(-1), "The file has the name that the page asks for");
+      return { href: `https://data.test/${path}`, read: async () => { files.push(name); return JSON.parse(await readFile(join(root, path), "utf8")); } };
+    } });
+    const read = [], months = await openMonths(version(read));
+    assert.deepEqual(months.rows.map(row => row.month), ["2026-04", "2026-03", "2025-11", "2024-02"], "The newest month is first");
+    assert.equal(await openMonths({ snapshot: {} }), null, "An older publication has no months");
+
+    const march = await months.numbers("2026-03");
+    assert.deepEqual([march.hotspots, march.otherLand, march.largeFires, march.days.length], [40, 12, 11, 31]);
+    assert.equal(march.days.reduce((sum, count) => sum + count, 0), 40);
+    assert.deepEqual([march.days[0], march.days[30]], [2, 2], "00:00 on the first day and 23:59 on the last day belong to the month");
+    assert.deepEqual(monthDays({ first_day: march.summary.first_day, days: march.days }).at(-1), ["2026-03-31", 2]);
+    assert.ok(!read.includes("state.json") && !read.includes("boxes.json"), "India needs no list of a state");
+
+    const district = await months.numbers("2026-03", { lgd_code: "10000", state_lgd_code: "999" });
+    assert.deepEqual([district.hotspots, district.largeFires, district.fires.length], [8, 1, 1]);
+    const quiet = await months.numbers("2026-03", { lgd_code: "98" });
+    assert.deepEqual([quiet.hotspots, quiet.fires, quiet.days.length], [0, [], 31], "A state without heat has a zero for each day");
+
+    const fires = await months.fires("2026-03");
+    assert.equal(new Set(fires.map(fire => fire.id)).size, 11, "Each fire is in one list only");
+    assert.deepEqual(fires.slice(0, 2).map(fire => fire.hotspots), [21, 15], "The biggest first");
+    assert.equal(fires.filter(fire => !fire.state).length, 1, "One fire lies in no state");
+    assert.ok(fires.every(fire => fire.month === "2026-03"), "A link to a fire without a page names its month");
+
+    // A busy month of India gives only its biggest fires, with the counts of all of them.
+    const biggest = { fires: [["a", "999", "10000", "2026-03-01T00:00:00Z", "2026-03-02T00:00:00Z", 40, 78, 22, 12]] };
+    const busy = await openMonths({ snapshot: { months: index }, object: (path, name) => ({ read: async () => name === "biggest.json" ? biggest
+      : name === "month.json" ? { ...await version(read).object(path, name).read(), biggest: "biggest" } : version(read).object(path, name).read() }) });
+    const of = (state, find = "") => monthFires(busy, "2026-03", { state: state && { name: state, lgd_code: state }, find });
+    const india = await of();
+    assert.deepEqual([india.fires.map(fire => fire.most), india.whole.large_fires], [[12], 11]);
+    assert.deepEqual([(await of("999")).fires.length, (await of("999")).whole], [10, undefined], "A state has all its fires");
+    assert.deepEqual([(await of(undefined, "IN-")).fires.length, (await of(undefined, "IN-")).whole], [11, undefined], "A search for one fire reads them all");
+    assert.ok(fires.some(fire => fire.first < "2026-03" && fire.last > "2026-03"), "A fire that crosses the border is in the month of its last heat");
+    assert.deepEqual((await months.fires("2026-04")).map(fire => fire.first.slice(0, 7)), ["2026-03"]);
+
+    const near = await readNear(months, "2026-03", [78.9, 21.4], .5);
+    assert.deepEqual(near.map(seen => new Date(seen.time).toISOString()), ["2026-03-31T18:29:00.000Z", "2026-02-28T18:30:00.000Z"]);
+    assert.deepEqual(await readNear(months, "2026-03", [70, 10], 5), [], "No heat, no file");
+    assert.equal((await months.box("2025-11", "78_22")).time[0], Date.parse("2025-11-01T00:00:00+05:30"));
+
+    const leap = await months.numbers("2024-02");
+    assert.deepEqual([leap.summary.last_day, leap.days.length, leap.hotspots], ["2024-02-29", 29, 0]);
+    await assert.rejects(months.numbers("2023-03"));
+    assert.deepEqual(["2024-02", "2024-13", "24h", null].map(isMonth), [true, false, false, false]);
+    assert.equal(monthName("2024-02"), "February 2024");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the dots of a month lie where the heat was", () => {
+  const frame = { zoom: 5, left: 100, top: 200, width: 3, height: 2 };
+  const picture = new Uint8Array(3 * 2 * 4);
+  picture[4 * 4] = 255;
+  const dots = readDots(picture, frame);
+  assert.deepEqual([[...dots.x], [...dots.y]], [[101], [201]]);
+  const drawn = [];
+  const ctx = { fillRect: (...box) => drawn.push(box), beginPath() {}, arc: (x, y, radius) => drawn.push([x, y, radius]), fill() {} };
+  drawDots(ctx, dots, { zoom: 5, left: 0, top: 0, width: 512, height: 512 }, { colour: "red" });
+  drawDots(ctx, dots, { zoom: 7, left: 0, top: 0, width: 2048, height: 2048 }, { colour: "red" });
+  assert.equal(drawn.length, 2);
+  for (const [i, step] of [1, 4].entries()) {
+    const [x, y, size] = drawn[i], middle = i ? [x, y] : [x + size / 2, y + size / 2];
+    assert.ok(middle[0] >= 101 * step && middle[0] <= 102 * step && middle[1] >= 201 * step && middle[1] <= 202 * step);
+  }
+  drawDots(ctx, dots, { zoom: 5, left: 300, top: 0, width: 512, height: 512 }, { colour: "red" });
+  assert.equal(drawn.length, 2, "A dot outside the view is left out");
+  assert.deepEqual(boxNames([78.2, 21.9, 79.1, 22.1]), ["78_21", "78_22", "79_21", "79_22"]);
+  assert.ok(Math.abs(kmBetween([78, 22], [78, 23]) - 111.2) < .01 && dotSize(3) < dotSize(9) && dotSize(20) === dotSize(12));
+});
+
+test("the live list and the files of a month go through the same filters", () => {
+  const state = { name: "DEMO STATE", lgd_code: "999" }, other = { name: "Sample State", lgd_code: "98" };
+  const north = { name: "Demo North", lgd_code: "9999" }, south = { name: "Demo South", lgd_code: "10000" };
+  const row = (id, state_name, district_name) => ({ id, tier: "large", state_name, district_name, viirs_count: 9, first_seen: "2026-03-01T00:00:00Z", last_seen: "2026-03-02T00:00:00Z" });
+  const live = liveFires([row("IN-2026-A", "Demo State", "Demo north"), row("IN-2026-B", "Demo State", null), row("IN-2026-C", null, null)], [state, other]);
+  const month = [{ id: "IN-2026-A", state: "999", district: "9999" }, { id: "IN-2026-B", state: "999" }, { id: "IN-2026-C" }];
+  for (const fires of [live, month]) {
+    const left = filters => fires.filter(fire => matches(fire, { find: "", ...filters })).map(fire => fire.id.at(-1)).join("");
+    assert.equal(left({}), "ABC");
+    assert.equal(left({ state }), "AB");
+    assert.equal(left({ state, district: north }), "A");
+    assert.equal(left({ state, district: south }), "");
+    assert.equal(left({ find: "2026-C" }), "C");
+    assert.deepEqual(countPlaces(fires, [other, state]).map(({ count }) => count), [2, 0]);
+    assert.deepEqual(countPlaces(fires, [south, north], state).map(({ count }) => count), [1, 0]);
+  }
+});
+
+test("a fire counts on its day in India, and days without one stay", () => {
+  assert.deepEqual(countDays(["2024-02-28T18:29:00Z", "2024-02-28T18:30:00Z", "2024-02-29T18:30:00Z"], "2024-02-28", "2024-03-02"),
+    [["2024-02-28", 1], ["2024-02-29", 1], ["2024-03-01", 1], ["2024-03-02", 0]]);
 });

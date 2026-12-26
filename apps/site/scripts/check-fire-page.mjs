@@ -119,7 +119,7 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     assert.equal(await page.locator("[data-picture-side] canvas").count(), 1, "A second drawing never covers the newest");
     for (const id of [dossierIds.absent, "not-an-id"]) {
       await page.goto(url + "fires/?id=" + id);
-      await page.getByText("No public fire page is available for this ID.").waitFor();
+      await page.getByText("There is no page for this fire ID.").waitFor();
     }
     await done();
   }
