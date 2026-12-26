@@ -218,7 +218,8 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   }
 
   function drawMarks() {
-    if (!filters) return;
+    // The map can be ready while the page still reads its first fires.
+    if (!filters || !season) return;
     const { chosen } = filters;
     // A full season or a busy month has thousands of large fires, so its dots are smaller.
     const share = running() && !isMonth(time) ? 1 : 12;
