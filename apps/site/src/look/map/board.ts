@@ -903,7 +903,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showAge();
   }
   async function swap(next: Areas) {
-    const [counts, found, official] = await Promise.all([readCounts(next), next.version.fireGroups("groups"), next.version.officialAlerts("alerts").catch(() => undefined)]);
+    // The numbers stay until the new ones are here.
+    const summary = place ? next.summary(place) : next.india();
+    const [counts, found, official] = await Promise.all([readCounts(next), next.version.fireGroups("groups"),
+      next.version.officialAlerts("alerts").catch(() => undefined), summary.catch(() => undefined)]);
     const seen = asksDay() ? await daySeenFrom(next, members(found)) : undefined;
     const chosen = group, open = alert?.id;
     older = false;
@@ -925,7 +928,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const done = sayWhenSlow(part("loading"));
     openMap();
     try {
-      const { areas: next, files: found, newest } = await openPage(endpoint, "map", version => {
+      const { areas: next, files: found, newest } = await openPage(endpoint, "map", (version, opened) => {
+        if (!location.hash.includes("place=")) void opened.then(({ india }) => india()).catch(() => { /* Read again below. */ });
         for (const file of [version.officialAlerts("alerts"), version.stateDirectory(), preparePlaceLinks()]) file?.catch(() => { /* Read again below. */ });
         return version.fireGroups("groups");
       }, false);

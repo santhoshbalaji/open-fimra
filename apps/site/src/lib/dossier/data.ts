@@ -1,7 +1,7 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import { dossierPublication, groundReportsEnabled } from "../fire-map/config";
 import { newestOrLast, type Pointer } from "../fire-map/last-publication";
-import { patientFetch } from "../fire-map/patience";
+import { patientFetch, tryLimit } from "../fire-map/patience";
 import { eventPointerUrl, objectFilename } from "../fire-map/publication";
 import { collect } from "../portal/areas";
 import { dossierCopy } from "./copy";
@@ -177,9 +177,9 @@ function token(id: string) {
 
 class ImmutableObjectUnavailable extends Error {}
 
-async function read<T>(path: string, optional = false, reload = false): Promise<T | null> {
+async function read<T>(path: string, optional = false, reload = false, request = patientFetch): Promise<T | null> {
   const url = new URL(path, base);
-  const response = await patientFetch(url.href, { credentials: "omit", cache: reload ? "reload" : "default" }).catch(error => {
+  const response = await request(url.href, { credentials: "omit", cache: reload ? "reload" : "default" }).catch(error => {
     // A pruned object can return a 404 without CORS headers, which Fetch
     // reports as a network error to a cross-origin reader.
     if (!optional && error instanceof TypeError) throw new ImmutableObjectUnavailable();
@@ -260,6 +260,9 @@ function isFireRow<T extends Partial<EventSummary>>(row: T): row is T & FireRow 
     typeof row.viirs_count === "number" && Number.isSafeInteger(row.viirs_count) && row.viirs_count >= 0;
 }
 
+/** Many of the 256 files of a legacy index can be missing, so do not ask for them again. */
+const askOnce: typeof patientFetch = (href, options) => fetch(href, { ...options, signal: AbortSignal.timeout(tryLimit) });
+
 async function indexEntries(index: string, splits?: string[]) {
   const entries = new Map<string, string>();
   const visited = new Set<string>();
@@ -272,7 +275,7 @@ async function indexEntries(index: string, splits?: string[]) {
     const next = new Set<string>();
     await collect(paths, async path => {
       visited.add(path);
-      const shard = await read<Shard>(path, !addressed).catch(error => {
+      const shard = await read<Shard>(path, !addressed, false, addressed ? patientFetch : askOnce).catch(error => {
         // A legacy split may omit empty prefixes. Some hosts omit CORS on 404.
         if (!addressed && error instanceof TypeError) return null;
         throw error;
