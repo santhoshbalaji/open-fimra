@@ -2049,14 +2049,14 @@ reads three more tables. To switch it on:
 2. Read the old and new counts. This changes nothing:
 
    ```sh
-   public_compose exec -T public-publisher python large_fires_report.py
+   public_compose run --rm --no-deps public-publisher python large_fires_report.py
    ```
 
 3. Set `1` and recreate the publisher. `latest.json` then has `large_rule`, and
    the site takes its words from it.
 
-To count before you set `prepare`, run the report with `--work` and an empty
-folder. It then reads the whole archive for itself.
+To count before you set `prepare`, mount an empty folder with `-v` and give it to
+`--work`. The report then reads the whole archive for itself.
 
 A fire that loses the label keeps its page. A fire of an earlier season that
 becomes large gets no page, so the number of pages does not grow. Its facts are in
