@@ -8,13 +8,16 @@ from contextlib import contextmanager, nullcontext
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import psycopg
+import shapely
 from osgeo import gdal, osr
 from psycopg.rows import dict_row
 from shapely.geometry import box
 
+import crop_share
 from calibrate_tree_cover import calibrate, output_directory
 from detection_enrichment import (
     active_threshold,
@@ -25,8 +28,9 @@ from detection_enrichment import (
     share_batch,
 )
 from fixed_heat import find_sites
+from context_raster import CLASSES, LAND_COVER, METRIC_CRS, ContextRasters
 from footprint_raster import TREE, tree_cover_share
-from pixel_footprints import pixel_footprint
+from pixel_footprints import FOOTPRINT_VERSION, pixel_footprint
 from place_marks import RecordedForest, SteadyHeat, backfill
 from steady_heat import CELL_METRES, GRID
 
@@ -81,12 +85,64 @@ class FootprintTests(unittest.TestCase):
                     self.assertIsNone(tree_cover_share(raster, box(0.5, 0.5, 1.25, 2), rectangle=rectangle))
                     self.assertIsNone(tree_cover_share(raster, box(-0.1, 1, 1.25, 2), rectangle=rectangle))
 
+    def test_crop_share_follows_a_rotated_footprint(self):
+        gdal.UseExceptions()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            line = crop_reference(root, "land-v1")
+            with ContextRasters(root, "land-v1") as rasters:
+                edge = rasters.project(shapely.to_wkb(box(line, 20.0, line + .02, 20.02))).bounds[0]
+                shares = {}
+                for azimuth in (None, 12, 45):
+                    shape, method = pixel_footprint(line - .0008, 20.012, "VIIRS", "VIIRS_NOAA20_SP", 700, 380, azimuth)
+                    metric = rasters.project(shapely.to_wkb(shape))
+                    west, south, _, north = metric.bounds
+                    expected = metric.intersection(box(west, south, edge, north)).area / metric.area
+                    row = {"land_cover_shares": None, "footprint": shapely.to_wkb(shape), "footprint_method": method}
+                    values, stored = crop_share.shares(rasters, row)
+                    self.assertFalse(stored)
+                    self.assertAlmostEqual(values["crop_share"], expected, places=4)
+                    self.assertAlmostEqual(values["mapped_share"], 1)
+                    shares[azimuth] = values["crop_share"]
+                self.assertGreater(max(shares.values()) - min(shares.values()), .02)
+                # A pixel over the edge of the map is not fully mapped.
+                outside, method = pixel_footprint(line - .0415, 20.012, "VIIRS", "VIIRS_NOAA20_SP", 700, 380, 12)
+                values, _ = crop_share.shares(rasters, {"land_cover_shares": None, "footprint": shapely.to_wkb(outside),
+                                                       "footprint_method": method})
+                self.assertLess(values["mapped_share"], .99)
+
     def test_output_directory_rejects_git_worktree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / ".git").touch()
             with self.assertRaisesRegex(ValueError, "outside the repository"):
                 output_directory(root / "reports")
+
+
+def crop_reference(root, version, crop=10_000):
+    """Write land cover that is cropland west of a grid line. Return the longitude of the line."""
+    path = root / "context" / version
+    path.mkdir(parents=True)
+    (path / "manifest.json").write_text(json.dumps({"version": version, "schema_version": 1}))
+    metric, wgs84 = osr.SpatialReference(), osr.SpatialReference()
+    metric.ImportFromEPSG(METRIC_CRS)
+    wgs84.ImportFromEPSG(4326)
+    wgs84.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    x, y, _ = osr.CoordinateTransformation(wgs84, metric).TransformPoint(80.030, 20.012)
+    cover = np.zeros((len(CLASSES), 80, 80), dtype=np.uint16)
+    cover[CLASSES.index(40), :, :40], cover[CLASSES.index(20), :, 40:] = crop, 10_000
+    for name, step, values, nodata, kind in (
+        (LAND_COVER, 100, cover, None, gdal.GDT_UInt16),
+        ("terrain.tif", 90, np.zeros((3, 80, 80), dtype=np.int16), -32768, gdal.GDT_Int16),
+    ):
+        with gdal.GetDriverByName("GTiff").Create(str(path / name), 80, 80, len(values), kind) as raster:
+            raster.SetGeoTransform((x - 4000, step, 0, y + 4000, 0, -step))
+            raster.SetSpatialRef(metric)
+            for band in range(1, len(values) + 1):
+                if nodata is not None:
+                    raster.GetRasterBand(band).SetNoDataValue(nodata)
+            raster.WriteArray(values)
+    return 80.030
 
 
 @contextmanager
@@ -299,6 +355,90 @@ class EnrichmentIntegrationTests(unittest.TestCase):
                 threshold = active_threshold(conn, version)
                 self.assertEqual(share_batch(conn, raster, version, threshold, 100), 40)
                 self.assertEqual(share_batch(conn, raster, version, threshold, 100), 0)
+
+    def test_crop_share_of_new_and_past_pixels(self):
+        with (
+            psycopg.connect(autocommit=True, row_factory=dict_row, options="-c TimeZone=UTC") as conn,
+            conn.transaction(force_rollback=True),
+            synthetic_reference() as root,
+        ):
+            conn.execute("SELECT ensure_detection_partition('2080-01-01')")
+            conn.execute("UPDATE detection_enrichment_bootstrap SET complete = true")
+            forest_grid = np.full((30, 60), 100, dtype=np.uint8)
+            make_raster(root / "forest-v1.tif", forest_grid, (80, 0.001, 0, 20.030, 0, -0.001))
+            forest = RecordedForest(root / "forest-v1.tif")
+            west = crop_reference(root, "land-v1")
+            version, opened = open_reference(root)
+            day = date(2080, 1, 3)
+            with opened as raster, ContextRasters(root, "land-v1") as context:
+                live = crop_share.live_source(conn, context, "land-v1")
+                self.assertEqual(live, (context, "land-v1"))
+                self.assertIsNone(crop_share.live_source(conn, None, None))
+
+                def enrich(crops):
+                    self.assertGreater(footprint_batch(conn, 100), 0)
+                    return share_batch(conn, raster, version, None, 100, [forest], crops)
+
+                def stored():
+                    return {row["detection_id"]: row for row in conn.execute("SELECT * FROM detection_crop_share")}
+
+                # The raster is cropland west of this longitude. The tree cover is below half here.
+                field = self.add(conn, day, 80.020, "crop-field")
+                half = self.add(conn, day, west, "crop-half")
+                trees = self.add(conn, day, 80.050, "crop-trees")
+                coarse = self.add(conn, day, 80.020, "crop-modis", product="MODIS_NRT", instrument="MODIS")
+                self.assertEqual(enrich(live), 4)
+                rows = stored()
+                self.assertEqual(set(rows), {field, half})
+                self.assertAlmostEqual(rows[field]["crop_share"], 1)
+                self.assertAlmostEqual(rows[field]["mapped_share"], 1)
+                self.assertAlmostEqual(rows[half]["crop_share"], .5, places=3)
+                self.assertEqual((rows[half]["reference_version"], rows[half]["footprint_version"]),
+                                 ("land-v1", FOOTPRINT_VERSION))
+
+                # A worker without the table's grants goes on, and the job fills the gap.
+                past = [self.add(conn, day, 80.020 + n / 10_000, f"crop-past-{n}") for n in range(3)]
+                self.assertEqual(enrich(None), 3)
+                self.assertTrue(stored().keys().isdisjoint(past))
+                known = json.dumps({"40": .7, "10": .2, "unmapped": .1})
+                conn.execute("""
+                    INSERT INTO detection_footprint_context
+                        (detection_id, observed_at, reference_version, footprint_version, elevation_coverage,
+                         slope_coverage, land_cover_shares, fixed_heat_catalog_sha256)
+                    VALUES (%s, %s, 'land-v1', %s, 0, 0, %s, sha256(''))
+                """, (past[1], day, FOOTPRINT_VERSION, known))
+                with patch("crop_share.time.sleep"), patch("builtins.print"):
+                    run = dict(limit=2, rate=1000)
+                    self.assertEqual(crop_share.backfill(conn, context, "land-v1", max_rows=4, **run)[0], 4)
+                    crop_share.backfill(conn, context, "land-v1", after_id=max(past) - 1, **run)
+                    crop_share.backfill(conn, context, "land-v1", **run)
+                    self.assertEqual(set(stored()), {field, half, *past})
+                    # The land cover that a fire page already has is used as it is.
+                    self.assertAlmostEqual(stored()[past[1]]["crop_share"], .7)
+                    self.assertAlmostEqual(stored()[past[1]]["mapped_share"], .9)
+                    self.assertEqual(crop_share.backfill(conn, context, "land-v1", **run)[1], 0)
+                    # Another reference replaces the shares.
+                    crop_reference(root, "land-v2", crop=0)
+                    with ContextRasters(root, "land-v2") as changed:
+                        self.assertEqual(crop_share.backfill(conn, changed, "land-v2", **run)[1], 5)
+                self.assertEqual({row["crop_share"] for row in stored().values()}, {0})
+                conn.execute("DELETE FROM detections WHERE id = %s", (field,))
+                self.assertNotIn(field, stored())
+
+    def test_crop_job_waits_for_a_busy_database(self):
+        calls = []
+
+        def step():
+            calls.append(1)
+            if len(calls) < 3:
+                raise psycopg.errors.LockNotAvailable("synthetic")
+            return "done"
+
+        with patch("crop_share.time.sleep") as sleep, patch("builtins.print"):
+            self.assertEqual(crop_share.patiently(step), "done")
+            self.assertEqual(sleep.call_count, 2)
+            with self.assertRaises(psycopg.errors.LockNotAvailable):
+                crop_share.patiently(lambda: calls.clear() or step(), retries=1)
 
 
 if __name__ == "__main__":
