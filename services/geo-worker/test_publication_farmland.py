@@ -20,6 +20,7 @@ from pixel_footprints import FOOTPRINT_VERSION, pixel_footprint
 from publication_farmland import NOTHING, VERSION, moved_hotspots
 from publication_files import read_json, sha256
 from publication_formats import parquet_rows
+from publication_months import Months
 from publication_rows import settings
 from publish_fire_map import publish
 from steady_heat import CELL_METRES, GRID, SteadyPlaces
@@ -502,6 +503,36 @@ class FarmlandPublicationTests(unittest.TestCase):
             first, second = tree(self.root), tree(other)
             self.assertEqual({name for name in first.keys() | second.keys() if first.get(name) != second.get(name)}, set())
             self.assertNotIn("farmland", " ".join(first))
+
+    def test_past_months_follow_the_rule(self):
+        april = datetime(2024, 4, 1, 6, tzinfo=UTC)
+        farm = [((LON, LAT), PASS), ((LON + .003, LAT + .00321), april)]
+        ids = [self.heat.field(position, stamp) for position, stamp in farm]
+        moved = self.heat.fire(5301, *zip(ids, (stamp for _, stamp in farm)), tier="large")
+        self.heat.tree((LON + .2, LAT + .1), april)
+        months = Months(self.root)
+
+        def run(minute, on):
+            """Show the months that are built, build the changed ones, and show them."""
+            self.run_map(minute, on=on, map_months=months)
+            with patch("publication_months.MAP_AGAIN", timedelta(days=-1)):
+                built, left = months.refresh(600)
+            self.assertEqual(left, 0)
+            pointer = self.run_map(minute + 1, on=on, map_months=months)
+            rows = {row["month"]: row for row in read_json(self.root / pointer["months"])["months"]}
+            fires = {fire[0] for row in rows.values() for path in read_json(self.root / row["file"])["state_files"].values()
+                     for fire in read_json(self.root / path)["fires"]}
+            return {month: (row["hotspots"], row["other_land"], row["large_fires"]) for month, row in rows.items()}, fires, built
+
+        # The first pass is at 01:30 on 1 April in India, so April holds all three hotspots.
+        off, fires, _ = run(0, False)
+        self.assertEqual((off["2024-04"], fires), ((3, 0, 1), {moved}))
+        on, fires, built = run(5, True)
+        self.assertEqual((on["2024-04"], fires), ((1, 2, 0), set()))
+        self.assertIn("2024-04", built)
+        self.assertNotIn("2024-02", built)
+        again, fires, _ = run(10, False)
+        self.assertEqual((again, fires), (off, {moved}))
 
     def test_the_rule_needs_a_land_reference(self):
         with patch.dict(os.environ, {"FIMRA_CONTEXT_REFERENCE_VERSION": ""}), \

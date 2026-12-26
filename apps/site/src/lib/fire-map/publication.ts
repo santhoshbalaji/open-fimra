@@ -33,6 +33,8 @@ export interface Snapshot {
   official_alerts?: string;
   official_alert_areas?: string;
   weather_forecast?: string;
+  /** The calendar months in India that have files. */
+  months?: string;
   /** Only on hosts with permission from the Forest Survey of India. */
   forest_units?: string;
   points_24h: string;
@@ -362,8 +364,8 @@ export function openPublication(setting: string, page: string, request = fetch) 
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
         object<T>(path: string, name: string) {
-          if (!addressed) throw new Error("Publication objects are unavailable");
-          const href = asset(path, name);
+          if (objectFilename(path) !== name.split("/").at(-1)) throw new Error("Invalid publication object");
+          const href = url(path);
           return { href, read: () => json<T>(href) };
         },
         stateDirectory<T>() {

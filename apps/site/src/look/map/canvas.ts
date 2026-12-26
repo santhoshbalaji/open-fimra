@@ -15,20 +15,24 @@ const landZoom = 2.5;
 const alertSign = "alert-sign";
 const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
 const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
+/** Draws the dots of a past month in one tile. */
+export type MonthTiles = (zoom: number, x: number, y: number) => Promise<ImageBitmap | null>;
 /** Let the map ask for each tile. Addresses change with the view, so it draws them again. */
 function serveTiles(india: IndiaTiles) {
   let view: TileView | undefined;
+  let month: MonthTiles | undefined;
   let revision = 0;
   addProtocol("fimra", async ({ url }) => {
     const [kind, , z, x, y] = url.slice("fimra://".length).split("/");
     const [zoom, column, row] = [z, x, y].map(Number);
-    const picture = view && (kind === "base" ? await india.drawBase(zoom, column, row, view)
+    const picture = kind === "month" ? await month?.(zoom, column, row) : view && (kind === "base" ? await india.drawBase(zoom, column, row, view)
       : kind === "lines" ? await india.drawLines(zoom, column, row, view)
       : await india.drawFocus(zoom, column, row, kind, view.colours.india));
     return { data: picture ?? await createImageBitmap(new ImageData(1, 1)) };
   });
   return {
     set(next: TileView) { view = next; revision++; },
+    setMonth(next?: MonthTiles) { month = next; revision++; },
     tiles: (kind: string) => [`fimra://${kind}/${revision}/{z}/{x}/{y}`],
   };
 }
@@ -58,7 +62,10 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
   view?: { lng: number; lat: number; zoom: number };
   /** How far in the map may go. Without it, as far as the drawn land has detail. */
   closest?: number;
-  mark: (group: string) => void;
+  /** The nearest mark to a press, and every mark that the press can mean. */
+  mark: (group: string, all: string[], at: [lng: number, lat: number], reach: number) => void;
+  /** A press on the ground. A map with a past month can list what is there, and then says yes. The reach is in kilometres. */
+  ground?: (at: [lng: number, lat: number], reach: number) => Promise<boolean>;
   /** An official alert, by its place in the list. */
   alert?: (order: number) => void;
   place: (state: string, district: string | null) => void;
@@ -241,6 +248,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     if (broken) return startAgain();
     (map.getSource("base") as RasterTileSource).setTiles(tiles.tiles("base"));
     if (map.getSource("lines")) (map.getSource("lines") as RasterTileSource).setTiles(tiles.tiles("lines"));
+    if (map.getSource("month")) (map.getSource("month") as RasterTileSource).setTiles(tiles.tiles("month"));
   }
   /** MapLibre stops with an error when it reloads a tile that never had a picture. New sources have no such tiles. */
   function startAgain() {
@@ -250,6 +258,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     map.removeSource("base");
     map.addSource("base", raster("base", 12));
     map.addLayer(baseLayer, above);
+    if (map.getSource("month")) showMonth();
     showLines();
     showFocus();
   }
@@ -263,6 +272,18 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
   }
 
+  function setMonth(next?: MonthTiles) {
+    tiles.setMonth(next);
+    showMonth(Boolean(next));
+  }
+  function showMonth(shown = true) {
+    if (map.getLayer("month")) map.removeLayer("month");
+    if (map.getSource("month")) map.removeSource("month");
+    if (!shown) return;
+    map.addSource("month", raster("month", 14));
+    map.addLayer({ id: "month", type: "raster", source: "month", paint: { "raster-fade-duration": 0 } }, "names");
+  }
+
   function showFocus() {
     if (map.getLayer("focus")) map.removeLayer("focus");
     if (map.getSource("focus")) map.removeSource("focus");
@@ -274,38 +295,41 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
 
   const reach = (event: { originalEvent: Event }) => (event.originalEvent as PointerEvent).pointerType === "mouse" ? 6 : 16;
   const interactive = ["marks", "outline", "points"];
-  function markAt(x: number, y: number, distance: number) {
+  function marksAt(x: number, y: number, distance: number) {
     const found = map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]], { layers: interactive })
       .filter(feature => feature.layer.id !== "marks" || map.getZoom() < closeZoom || !feature.properties.outlined);
-    let best: string | undefined, nearest = Infinity;
+    const near = new Map<string, number>();
     for (const feature of found) {
       const id = String(feature.properties.id);
       const point = map.project(feature.layer.id === "outline" ? [feature.properties.lon, feature.properties.lat]
         : (feature.geometry as GeoJSON.Point).coordinates as [number, number]);
       const away = Math.hypot(point.x - x, point.y - y);
-      if (away < nearest) { best = id; nearest = away; }
+      near.set(id, Math.min(away, near.get(id) ?? Infinity));
     }
-    return best;
+    return [...near].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   }
   function alertAt(x: number, y: number, distance: number): number | undefined {
     return map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]],
       { layers: ["alert-signs", "alert-area"] })[0]?.properties.order;
   }
   map.on("click", event => {
-    const group = markAt(event.point.x, event.point.y, reach(event));
-    if (group) return options.mark(group);
+    const at = event.lngLat.toArray(), km = reach(event) * 40_075 * Math.cos(at[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
+    const [group, ...others] = marksAt(event.point.x, event.point.y, reach(event));
+    if (group) return options.mark(group, [group, ...others], at, km);
     const alert = alertAt(event.point.x, event.point.y, reach(event));
     if (alert !== undefined) return options.alert?.(alert);
-    void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
+    void (async () => {
+      if (await options.ground?.(at, km)) return;
+      const place = await india.placeAt(...at);
       if (place) options.place(place.state, place.district);
-    }).catch(options.trouble);
+    })().catch(options.trouble);
   });
   let hoverToken = 0;
   if (matchMedia("(hover: hover)").matches) {
     map.on("mousemove", event => {
       const token = ++hoverToken;
       const { x, y } = event.point;
-      const group = markAt(x, y, 5);
+      const [group] = marksAt(x, y, 5);
       surface.style.cursor = "pointer";
       if (group) return options.hover(`group ${group}`, x, y);
       const alert = alertAt(x, y, 3);
@@ -345,6 +369,8 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     },
     /** Is tree cover on the map at this zoom? */
     treesShown: () => trees && map.getZoom() >= landZoom,
+    /** Show the dots of a past month, or none. */
+    setMonth,
     /** Ask again for the parts of the drawn map that did not come. */
     redraw,
     /** Put the lines back over a satellite picture. */

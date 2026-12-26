@@ -53,10 +53,11 @@
   font-weight: 500;
   text-align: start;
 }
+a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; text-decoration: none; }
 .notice-row svg { color: var(--look-alert); inline-size: 19px; block-size: 19px; }
-[data-large-line] svg { color: var(--look-fire); }
-[data-large-line] circle + circle { fill: currentColor; }
-.notice-row small, [data-large-line] b { margin-inline-start: auto; }
+:is([data-large-line], [data-month-large]) svg { color: var(--look-fire); }
+:is([data-large-line], [data-month-large]) circle + circle { fill: currentColor; }
+.notice-row small, :is([data-large-line], [data-month-large]) b { margin-inline-start: auto; }
 .notice-row b { font-size: 1rem; }
 .notice-row::after, .ranked button::after, [data-swap]::after {
   content: "";
@@ -72,7 +73,7 @@
 .notice-row:hover, .ranked button:hover, .ranked button:focus-visible { background: var(--site-subtle); }
 .list-head { margin-block-start: 8px; min-block-size: 44px; }
 .list-head button { font-size: .91875rem; }
-[data-rows].ranked { margin: 0; }
+:is([data-rows], [data-month-rows]).ranked { margin: 0; }
 .panel .ranked li button { display: grid; grid-template-columns: minmax(0, 1fr) 21% auto auto; gap: 9px; min-block-size: 47px; font-weight: 500; line-height: 1.25; }
 .panel .ranked li:has(small) button { min-block-size: 50px; }
 .panel .ranked small { margin: 2px 0 0; line-height: 1.25; }
@@ -106,6 +107,17 @@
 [data-comparison] i:first-of-type { background: var(--look-fire); }
 [data-daily] { margin-block-start: 10px; }
 [data-daily] [data-days] { margin-block-start: 6px; block-size: 48px; }
+
+/* A past month shows its own numbers, and nothing that is about now. */
+[data-past] :is([data-info], [data-delay], [data-feed-delay], [data-near], [data-filter-line], [data-filters-button], [data-satellite], [data-week]),
+[data-past] .layers label:is(:has([name=steady]), :has([name=alerts])) { display: none !important; }
+.month-view :is([data-month-by-day], [data-month-fires]) { margin-block-start: 18px; }
+.month-view .ranked b { min-inline-size: 3.6em; }
+.month-view .by-day { margin-block-start: 0; }
+.month-view .list-head h2 { font-size: 1.125rem; }
+.month-view .panel .days, .month-view .days { block-size: 48px; margin-block-start: 6px; }
+[data-spot-view] h2 { margin-block-start: 24px; }
+[data-spot-view] .note { margin-block-start: 16px; }
 
 [data-details] {
   border: 0;

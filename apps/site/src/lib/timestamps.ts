@@ -37,3 +37,7 @@ export function archiveTimes(date: string) {
   const last = new Date(+end - 86_400_000);
   return `${+last === +start ? calendars.UTC.format(start) : `${calendars.UTC.format(start)} to ${calendars.UTC.format(last)}`} in UTC. In India this is 05:30 on ${calendars.UTC.format(start)} to 05:30 on ${calendars.UTC.format(end)}.`;
 }
+
+/** The date in India, such as 2026-12-26. */
+export const istDate = (time: number) => new Date(time + 19_800_000).toISOString().slice(0, 10);
+export const plusDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);

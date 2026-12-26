@@ -672,7 +672,7 @@ publisher-test publisher-benchmark: | worktree-db-owned
 		-v "$(CURDIR)/deploy/compose/public/admin-runtime-grants.sql:/admin-runtime-grants.sql:ro" \
 		-v "$(CURDIR)/deploy/compose/public/event-publisher-grants.sql:/event-publisher-grants.sql:ro" \
 		-v "$(CURDIR)/deploy/compose/public/outlook-publisher-grants.sql:/outlook-publisher-grants.sql:ro" \
-		geo-worker python -m unittest -v test_publish_fire_map test_publication_farmland test_publication_areas test_publication_briefs test_publication_events test_publication_feed test_fire_weather_outlook test_publication_ogc test_steady_heat test_outside_feeds test_publication_forest test_publication_warm
+		geo-worker python -m unittest -v test_publish_fire_map test_publication_farmland test_publication_areas test_publication_briefs test_publication_events test_publication_feed test_fire_weather_outlook test_publication_ogc test_steady_heat test_outside_feeds test_publication_forest test_publication_months test_publication_warm
 else
 publisher-test publisher-benchmark:
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2

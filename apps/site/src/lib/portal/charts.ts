@@ -2,15 +2,14 @@ import { countTicks, keepAxisTextSize } from "../../components/ui/chart-axis";
 import { formatCount } from "../numbers";
 import { type Areas, type NationalSeason, type SeasonBins } from "./areas";
 import { element, graphic, tableFallback } from "./dom";
+import { istDate, plusDays } from "../timestamps";
+
+export { istDate, plusDays };
 
 const calendarDate = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const dateLabel = (value: string) => calendarDate.format(new Date(value + "T00:00:00Z"));
 export const seasonLabel = (year: number) => `${year}–${String(year + 1).slice(-2)}`;
 export const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
-const istOffset = 19_800_000;
-const dayMs = 86_400_000;
-export const istDate = (time: number) => new Date(time + istOffset).toISOString().slice(0, 10);
-export const plusDays = (date: string, days: number) => new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
 export const unavailable = "—";
 
 export function dailySeries(summary: { daily: [string, number[]][] }, areas: Areas) {

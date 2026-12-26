@@ -4,6 +4,8 @@ import { gzipSync } from "node:zlib";
 import { latLngToCell } from "h3-js";
 import { csvFormat } from "d3-dsv";
 import { buildAreas } from "./area-fixture.mjs";
+import { monthFixture } from "./month-fixture.mjs";
+import { writeObject } from "./object-fixture.mjs";
 
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
 export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from February, partial) to 2025-26 (in progress). 2 complete seasons.";
@@ -220,6 +222,7 @@ export async function buildPublication(dir, mode = "live") {
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
       fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
       official_alert_areas: prefix + "official-alert-areas.json",
+      months: await monthFixture(dir, writeObject),
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json" }),
     map_budget: { overview_initial: true, points_24h_initial: true,
       overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
