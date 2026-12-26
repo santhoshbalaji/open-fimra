@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { starter } from "./check-map-facts.mjs";
+
+const state = "places/?place=demo-state-999", district = state + "/demo-district-9999";
+const live = ["official-line", "delay", "feed-delay", "weather", "near", "week", "filters-button", "info", "satellite", "coverage"];
+
+/** A past month on the map and on the pages of the places. */
+export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
+  const start = starter({ open, url, mapReady });
+  const words = async locator => (await locator.innerText()).replace(/\s+/g, " ").trim();
+  /** Links change the hash only, so this keeps the page. */
+  const visit = async (page, path) => { await page.goto("about:blank"); await page.goto(url + path); };
+
+  async function onTheMap() {
+    const { page, part, address, button, done } = await start("");
+    const asked = [];
+    page.on("request", request => asked.push(request.url().split("/").at(-1).replace(/^[0-9a-f]{64}-/, "")));
+    const month = page.getByRole("combobox", { name: "Month" }), number = part("month-count"), archive = part("archive");
+    assert.equal(await archive.isVisible(), false, "24 hours stays the start");
+    assert.equal(await part("times").getByRole("button", { name: "24 hours" }).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await month.locator("option").allInnerTexts(), ["Month", "April 2026 so far", "March 2026", "November 2025", "February 2024"]);
+    assert.ok(!asked.some(name => /month\.json|dots\.png|points\.json$/.test(name)), "The start reads no month");
+
+    asked.length = 0;
+    await month.selectOption("2026-03");
+    await number.waitFor();
+    assert.equal(await number.innerText(), "40");
+    assert.match(await words(archive), /^Archive March 2026 Back to today$/);
+    assert.equal(await part("times").getByRole("button", { pressed: true }).count(), 0);
+    assert.equal(address(), "?window=2026-03");
+    for (const name of live) if (await part(name).count()) assert.equal(await part(name).first().isVisible(), false, `${name} is about now`);
+    const text = await page.locator(".panel").innerText();
+    assert.doesNotMatch(text, /\bago\b|forecast|alert/i, "An archive shows nothing live");
+    assert.match(text, /This does not|Possible fires, not confirmed\./);
+    assert.match(text, /1 Mar 2026 to 31 Mar 2026, in Indian time/);
+    assert.match(text, /Hotspots on other land: 12\. We count these as a total only/);
+    assert.match(await words(part("legend")), /Heat in March 2026.*Dots can overlap/);
+    assert.deepEqual(await part("month-rows").locator("li").evaluateAll(rows => rows.map(row => row.innerText.replace(/\s+/g, " ").trim())),
+      ["Demo District Demo State 30 hotspots", "Second District Demo State 8 hotspots"]);
+    await page.waitForLoadState("networkidle");
+    assert.ok(asked.includes("dots.png"));
+    assert.ok(!asked.some(name => /^state\.json|points\.json|boxes\.json|points\.csv/.test(name)), "India needs the picture and one small file");
+    await axe(page, "a past month on the map");
+
+    // The place and the month stay together in the address, in Back and after a reload.
+    await part("month-rows").getByRole("button", { name: /Demo District/ }).press("Enter");
+    await part("name").getByText("Demo District").waitFor();
+    await part("month-fires").waitFor();
+    assert.equal(address(), "?window=2026-03#place=999-9999");
+    assert.equal(await number.innerText(), "30");
+    assert.equal(await part("page").getAttribute("href").then(href => href.split("#")[1]), "2026-03");
+    const rows = part("month-fire-rows").locator("li"), range = part("month-fires").locator("[data-range]");
+    assert.equal(await rows.count(), 6, "Six fires at a time");
+    assert.equal(await range.innerText(), "1–6 of 9");
+    const first = await rows.getByRole("link").evaluateAll(links => links.map(link => link.href));
+    await part("month-fires").getByRole("button", { name: "Next" }).press("Enter");
+    assert.equal(await range.innerText(), "7–9 of 9");
+    await page.waitForFunction(() => document.querySelectorAll("[data-month-fire-rows] li").length === 3);
+    const all = [...first, ...await rows.getByRole("link").evaluateAll(links => links.map(link => link.href))];
+    assert.equal(new Set(all).size, 9, "Every fire once");
+    await page.reload();
+    await number.waitFor();
+    assert.equal(await words(part("name")), "Demo District");
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector("[data-month-count]").textContent === "40");
+    await page.goBack();
+    await part("count").waitFor();
+    assert.equal(await archive.isVisible(), false, "Back leaves the archive");
+    await page.goForward();
+    await archive.waitFor();
+    await button("Back to today").press("Enter");
+    await part("count").waitFor();
+    assert.equal(address(), "");
+    assert.equal(await part("times").getByRole("button", { name: "24 hours" }).evaluate(node => node === document.activeElement), true);
+    assert.equal(await part("official-line").isVisible(), true);
+    assert.equal(await page.locator("header nav a").first().getAttribute("href").then(href => href.includes("window")), false);
+    await done();
+  }
+
+  /** One press lists every fire behind marks that lie on top of each other. */
+  async function press() {
+    for (const viewport of [sizes.desktop, sizes.phone]) {
+      const { page, part, done } = await start("", { viewport });
+      await visit(page, "?window=2026-03#place=999-9999");
+      await page.locator(mapReady).waitFor();
+      await part("month-fires").waitFor();
+      const spot = part("spot-view");
+      // The size of the map decides where the marks are, so the name under the pointer finds them.
+      const at = await page.waitForFunction(() => {
+        const canvas = document.querySelector("[data-canvas] canvas"), card = document.querySelector("[data-hover]");
+        const box = canvas.getBoundingClientRect();
+        for (let y = box.top + 4; y < box.bottom; y += 8) for (let x = box.left + 4; x < box.right; x += 8) {
+          canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+          if (!card.hidden && /^Large possible fire\s*(8|9|1[0-5]) hotspots/.test(card.innerText)) return { x, y };
+        }
+        return null;
+      }, undefined, { polling: 500, timeout: 20_000 }).then(found => found.jsonValue());
+      await page.mouse.click(at.x, at.y);
+      await part("spot-fires").getByRole("heading", { name: "8 large possible fires here" }).waitFor();
+      const list = part("spot-fires");
+      assert.equal(await list.locator("li").count(), 6);
+      await list.getByRole("button", { name: "Next" }).click();
+      assert.equal(await list.locator("[data-range]").innerText(), "7–8 of 8");
+      assert.match(await list.getByRole("link").first().getAttribute("href"), /fires\/\?id=IN-2026-/);
+      assert.match(await spot.innerText(), /March 2026 · within/);
+      await axe(page, "what one press can mean", "[data-spot-view]");
+      await part("spot-back").click();
+      assert.equal(await part("month-count").innerText(), "30");
+      await done();
+    }
+  }
+
+  /** Months without heat, months that still run, and months without files. */
+  async function edges() {
+    const { page, part, done } = await start("");
+    await visit(page, "?window=2024-02");
+    await part("month-count").waitFor();
+    assert.equal(await part("month-count").innerText(), "0");
+    assert.match(await part("month-view").innerText(), /This does not rule out fire\./);
+    assert.match(await part("month-view").innerText(), /1 Feb 2024 to 29 Feb 2024/);
+    await visit(page, "?window=2025-11");
+    await part("month-count").waitFor();
+    assert.equal(await part("month-count").innerText(), "1");
+    assert.match(await words(part("month-peak")), /^Most 1 on 1 Nov/);
+    await visit(page, "?window=2026-04");
+    await part("month-count").waitFor();
+    assert.match(await words(part("archive")), /April 2026 so far/);
+    assert.match(await part("month-view").innerText(), /Data to 14 Apr 2026, 15:30 IST/);
+    await visit(page, "?window=2026-03#place=98");
+    await part("month-count").waitFor();
+    assert.equal(await part("month-count").innerText(), "0", "A state without heat");
+    await visit(page, "?window=2023-01");
+    await part("count").waitFor();
+    assert.equal(await part("no-month").innerText(), "We have no numbers for January 2023.");
+    assert.equal(await part("archive").isVisible(), false);
+
+    // Without the picture the numbers and lists still work, and the map can ask again.
+    await page.route("**/*-dots.png", route => route.fulfill({ status: 503 }));
+    await visit(page, "?window=2026-03");
+    await part("month-count").waitFor();
+    await part("trouble").getByText("Part of the map could not load. The numbers and lists still work.").waitFor();
+    assert.equal(await part("month-rows").locator("li").count(), 2);
+    await page.unroute("**/*-dots.png");
+    const came = page.waitForResponse(response => response.url().endsWith("-dots.png") && response.ok());
+    await part("trouble-retry").press("Enter");
+    await came;
+    assert.equal(await part("trouble").isVisible(), false);
+
+    // A month that did not load says so and leaves the choice of time.
+    await page.route("**/*-month.json", route => route.fulfill({ status: 503 }));
+    await visit(page, "?window=2026-03");
+    await part("month-view").getByText("Couldn’t load this month.").waitFor();
+    await page.unroute("**/*-month.json");
+    await part("month-retry").press("Enter");
+    await part("month-count").waitFor();
+
+    // An older publication has no months, and every old link still works.
+    await page.route("**/published/latest.json", async route => {
+      const json = await (await route.fetch()).json();
+      delete json.months;
+      await route.fulfill({ json });
+    });
+    await visit(page, "?window=2026-03");
+    await part("count").waitFor();
+    assert.equal(await part("month-pick").isVisible(), false);
+    assert.equal(await part("no-month").innerText(), "Past months are not available now.");
+    await visit(page, "?window=7d");
+    await part("count").waitFor();
+    assert.equal(await part("no-month").isVisible(), false);
+    await done();
+  }
+
+  /** The pages of the places keep the month, and carry it to each other. */
+  async function places() {
+    for (const viewport of [sizes.desktop, sizes.phone]) {
+      const { page, errors, close } = await open(state, { viewport });
+      const part = name => page.locator(`[data-${name}]`);
+      await page.getByRole("combobox", { name: "Month" }).selectOption("2026-03");
+      const view = part("month-view");
+      await part("month-count").waitFor();
+      assert.equal(await part("month-count").innerText(), "38");
+      assert.ok(page.url().endsWith("#2026-03"));
+      assert.equal(await part("live").isVisible(), false);
+      assert.match(await part("cutoff").innerText(), /1 Mar 2026 to 31 Mar 2026/);
+      assert.match(await words(view), /Demo District 30 9 .*Second District 8 1/);
+      assert.match(await words(view), /10 last seen in March 2026.*Past months list large fires only\./);
+      assert.doesNotMatch(await view.innerText(), /\bago\b|forecast/i);
+      await axe(page, `a past month of a state at ${viewport.width} px`);
+      await view.getByRole("link", { name: "Demo District" }).first().click();
+      await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+      await part("month-count").waitFor();
+      assert.equal(await part("month-count").innerText(), "30", "A link keeps the month");
+      assert.ok((await part("month-map").getAttribute("href")).endsWith("?window=2026-03#place=999-9999"));
+      if (viewport === sizes.desktop) {
+        await page.locator("[data-month-picture] [data-drawn] canvas, [data-drawn][data-month-picture] canvas, [data-month-picture] canvas").first().waitFor();
+        await part("month-picture").getByText("Heat in March 2026").waitFor();
+        assert.match(await part("month-picture").innerText(), /Dots can overlap/);
+      }
+      // The search keeps the month too.
+      await page.keyboard.press("/");
+      const search = page.getByRole("dialog", { name: "Search Open FIMRA" });
+      await search.getByRole("combobox").fill("Demo State");
+      await search.getByRole("option").first().click();
+      await page.waitForURL(/demo-state-999\/?#2026-03$/);
+      await part("month-count").waitFor();
+      await page.getByRole("button", { name: "Back to today" }).click();
+      await part("count").waitFor();
+      assert.equal(await part("live").isVisible(), true);
+      assert.ok(!page.url().includes("#"));
+      await page.goBack();
+      await part("month-count").waitFor();
+      assert.deepEqual(errors, []);
+      await close();
+    }
+    const { page, errors, close } = await open("places/#2026-03");
+    const table = page.locator("main");
+    await page.waitForFunction(() => /March 2026/.test(document.querySelector("[data-archive]").innerText) && /40/.test(document.querySelector("main").innerText));
+    assert.match(await words(table), /Demo State 38 10/);
+    assert.match(await page.locator("main").getByRole("link", { name: "Demo State" }).first().getAttribute("href"), /#2026-03$/);
+    await axe(page, "the states in a past month");
+    assert.deepEqual(errors, []);
+    await close();
+  }
+
+  /** Large text on a small screen, and still while it loads. */
+  async function fits() {
+    for (const path of ["?window=2026-03", "?window=2026-03#place=999-9999", state + "#2026-03", district + "#2026-03", "places/#2026-03"]) {
+      const { page, close } = await open(path, { viewport: { width: 320, height: 700 }, colorScheme: "dark" }, "h1");
+      await page.waitForLoadState("networkidle");
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(width <= 320, `${path} reflows to ${width}px`);
+      await axe(page, `${path} at 200% in dark`);
+      await close();
+    }
+    for (const viewport of [sizes.phone, sizes.desktop]) for (const path of ["?window=2026-03", state + "#2026-03", "places/#2026-03"]) {
+      const { page, close } = await open("404.html", { viewport }, "h1");
+      await page.addInitScript(() => {
+        window.moved = 0;
+        window.shiftList = [];
+        new PerformanceObserver(list => { for (const shift of list.getEntries()) if (!shift.hadRecentInput) {
+          window.moved += shift.value;
+          window.shiftList.push([shift.value.toFixed(3), ...shift.sources.map(({ node, previousRect: a, currentRect: b }) => `${node?.className || node?.nodeName} ${a.top}+${a.height} to ${b.top}+${b.height}`)].join(", "));
+        } })
+          .observe({ type: "layout-shift", buffered: true });
+      });
+      let asked = 0;
+      await page.route("**/published/**", async route => {
+        await new Promise(resolve => setTimeout(resolve, 120 + 25 * Math.min(12, asked++)));
+        await route.continue().catch(() => { /* The page closed. */ });
+      });
+      await page.goto(url + path);
+      await page.waitForLoadState("networkidle");
+      const moved = await page.evaluate(() => window.moved);
+      assert.ok(moved < .05, `${path} moves ${moved.toFixed(3)} at ${viewport.width} px: ${await page.evaluate(() => window.shiftList.join("; "))}`);
+      await close();
+    }
+  }
+
+  const checks = { onTheMap, press, edges, places, fits };
+  for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
+}

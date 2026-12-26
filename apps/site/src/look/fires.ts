@@ -114,7 +114,7 @@ export function firesBoard(board: HTMLElement) {
       markDays(time);
       map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`);
       const ids = new Set(seen.map(fire => fire.id));
-      updatePicture(time, map.href, group => ids.has(group.event ?? ""));
+      updatePicture.show(time, map.href, group => ids.has(group.event ?? ""));
     });
     showLarge(part("large-fires"), fires.filter(fire => fire.tier === "large"));
   });

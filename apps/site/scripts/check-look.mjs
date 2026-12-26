@@ -10,6 +10,7 @@ import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
 import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
+import { checkMonths } from "./check-months.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { serveDist } from "./serve-dist.mjs";
@@ -156,6 +157,7 @@ export async function checkLook({ browser, axe, sizes }) {
     await checkMapPanel({ open, url, axe, mapReady });
     await checkMapFacts({ open, url, mapReady, sizes });
     await checkLayout({ open, url, axe, mapReady, sizes });
+    await checkMonths({ open, url, axe, mapReady, sizes });
     await checkFirePage({ open, url, axe, sizes });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
@@ -1086,7 +1088,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();
     }
-    console.log("New look: map, filters, TV view, week, near me, my places, places, season, fires, large fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
+    console.log("New look: map, filters, TV view, past months, week, near me, my places, places, season, fires, large fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });

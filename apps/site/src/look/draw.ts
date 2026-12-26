@@ -1,7 +1,9 @@
+import type { Months } from "../lib/fire-map/months";
 import { formatCount } from "../lib/numbers";
 import type { Areas, NationalSeason, SeasonBins } from "../lib/portal/areas";
 import { dateLabel, months, seasonLabel, unavailable } from "../lib/portal/charts";
 import { element, table } from "../lib/portal/dom";
+import { monthChoice } from "./month";
 import { peakLabel } from "./numbers";
 import { times, type Time } from "./times";
 
@@ -17,14 +19,29 @@ export function choice(group: HTMLElement, choose: (value: string) => void) {
   return show;
 }
 
-/** Keep the chosen time in the address, so a link or a reload opens the same view. */
-export function timeChoice(board: HTMLElement, change: (time: Time) => void) {
-  const fromAddress = () => times.find(time => "#" + time.key === location.hash) ?? times[0];
+/** Keep the chosen time in the address, so a link or a reload opens the same view.
+ * With past months, a month in the address shows that month in place of a recent time. */
+export function timeChoice(board: HTMLElement, change: (time: Time) => void, past?: { months: Months | null; show: (month: string) => void }) {
+  const wanted = () => location.hash.slice(1);
+  const fromAddress = () => times.find(time => time.key === wanted()) ?? times[0];
+  const monthFromAddress = () => past?.months?.has(wanted()) ? wanted() : undefined;
+  const plain = () => location.pathname + location.search;
   const show = choice(board.querySelector<HTMLElement>("[data-times]")!, key => {
-    history.replaceState(null, "", key === times[0].key ? location.pathname + location.search : "#" + key);
-    change(fromAddress());
+    // Going into a month or out of it is a step that Back can undo.
+    history[monthFromAddress() ? "pushState" : "replaceState"](null, "", key === times[0].key ? plain() : "#" + key);
+    update();
   });
-  const update = () => { show(fromAddress().key); change(fromAddress()); };
+  const pick = past && monthChoice(board, month => {
+    history.pushState(null, "", month ? "#" + month : plain());
+    update();
+  });
+  pick?.fill(past!.months);
+  function update() {
+    const month = monthFromAddress();
+    show(month ? "" : fromAddress().key);
+    pick?.show(month, wanted());
+    if (month) past!.show(month); else change(fromAddress());
+  }
   addEventListener("hashchange", update);
   update();
 }
@@ -75,6 +92,30 @@ export function pages(section: HTMLElement, size: number, shown?: (count: number
   return (next: PlaceRow[]) => { rows = next; limit = size; show(); };
 }
 
+/** Show a list a part at a time, with a way back. The rows keep their place on the page. */
+export function steps<T>(section: HTMLElement, size: number, draw: (rows: readonly T[]) => unknown) {
+  const part = (name: string) => section.querySelector<HTMLElement>(`[data-${name}]`)!;
+  const bar = part("steps"), previous = part("previous"), next = part("next");
+  let rows: readonly T[] = [], first = 0;
+  function show() {
+    const last = Math.min(first + size, rows.length);
+    draw(rows.slice(first, last));
+    bar.hidden = rows.length <= size;
+    part("range").textContent = `${formatCount(first + 1)}–${formatCount(last)} of ${formatCount(rows.length)}`;
+    // A disabled button would lose the focus.
+    previous.setAttribute("aria-disabled", String(!first));
+    next.setAttribute("aria-disabled", String(last >= rows.length));
+  }
+  function move(by: number) {
+    if (first + by < 0 || first + by >= rows.length) return;
+    first += by;
+    show();
+  }
+  previous.addEventListener("click", () => move(-size));
+  next.addEventListener("click", () => move(size));
+  return (all: readonly T[]) => { rows = all; first = 0; show(); };
+}
+
 /** A list where a row changes the page instead of opening another one. */
 export interface Row { label: string; note?: string; count?: number; choose: () => void }
 export function fillRows(list: HTMLElement, rows: readonly Row[]) {
@@ -97,12 +138,12 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
   }));
 }
 
-export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in forest or tree cover each day") {
+export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in forest or tree cover each day", since = "since 1 November") {
   const largest = Math.max(1, ...days.map(([, count]) => count));
   const busiest = days.findLast(([, count]) => count === largest);
   host.classList.toggle("is-long", days.length > 100);
   host.setAttribute("role", "img");
-  host.setAttribute("aria-label", `${subject} since 1 November.` +
+  host.setAttribute("aria-label", `${subject} ${since}.` +
     (busiest ? ` Highest: ${formatCount(largest)} on ${dateLabel(busiest[0])}.` : ""));
   host.replaceChildren(...days.map(([day, count]) => {
     const bar = element("i");
@@ -110,7 +151,7 @@ export function drawDays(host: HTMLElement, days: readonly [string, number][], s
     bar.title = `${dateLabel(day)}: ${formatCount(count)}`;
     return bar;
   }));
-  return (time: Time) => {
+  return (time: { days: number }) => {
     const first = days.length - time.days;
     [...host.children].forEach((bar, i) => bar.classList.toggle("on", i >= first));
   };
@@ -123,10 +164,10 @@ export function peakDay(line: HTMLElement, days: readonly [string, number][]) {
 }
 
 /** The bars say little to a keyboard or a screen reader, so the same counts are in a table. The newest day is first. */
-export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day", unit = "Hotspots") {
+export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day", unit = "Hotspots", running = true) {
   const numbers = element("details");
   numbers.append(element("summary", "See the numbers", "more"), table(caption, ["Day in India", unit],
-    days.map(([day, count], i) => [dateLabel(day), formatCount(count) + (i === days.length - 1 ? " so far" : "")]).reverse(),
+    days.map(([day, count], i) => [dateLabel(day), formatCount(count) + (running && i === days.length - 1 ? " so far" : "")]).reverse(),
     [1], { visuallyHideCaption: true }));
   host.replaceChildren(numbers);
 }

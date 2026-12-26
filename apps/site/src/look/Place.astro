@@ -6,6 +6,7 @@ import { displayPlace, type Place } from "../lib/portal/areas";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
 import Head from "./Head.astro";
+import MonthView from "./MonthView.astro";
 import Picture from "./Picture.astro";
 import Weeks from "./Weeks.astro";
 
@@ -19,77 +20,80 @@ const place = district ?? state;
   <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place.">
     <AsyncState state="empty" description="We could not find this place." data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
     <div data-observations hidden>
-      <section class="official folds" id="official" data-official hidden>
-        <details>
-          <summary><span><h2>Official pre-fire alert</h2><span data-official-short></span></span></summary>
+      <div data-live>
+        <section class="official folds" id="official" data-official hidden>
+          <details>
+            <summary><span><h2>Official pre-fire alert</h2><span data-official-short></span></span></summary>
+            <div>
+              <p>This comes from a public agency, not from Open FIMRA. It is about the risk of fire, not about a fire that a satellite saw.</p>
+              <div data-official-rows></div>
+              <p class="note">Through SACHET, National Disaster Management Authority (NDMA).</p>
+            </div>
+          </details>
+        </section>
+        <Again name="official" words="Couldn’t check for official pre-fire alerts." />
+        <div class="hero beside">
           <div>
-            <p>This comes from a public agency, not from Open FIMRA. It is about the risk of fire, not about a fire that a satellite saw.</p>
-            <div data-official-rows></div>
-            <p class="note">Through SACHET, National Disaster Management Authority (NDMA).</p>
-          </div>
-        </details>
-      </section>
-      <Again name="official" words="Couldn’t check for official pre-fire alerts." />
-      <div class="hero beside">
-        <div>
-          <div class="count">
-            <div class="big" data-count></div>
-            <div><p data-unit></p><p class="sub">Possible fires, not confirmed</p></div>
-          </div>
-          <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
-          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
-          <div class="days is-short" data-days></div>
-          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          <div class="actions">
-            <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
-            <button type="button" class="more" data-save hidden></button>
-          </div>
-          <section data-districts hidden>
-            <h2>Districts</h2>
-            <div data-rows></div>
-            <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
-            <button type="button" class="more" data-more hidden></button>
-            <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={pageHref("largeFires")}>the Large fires page</a>.</p>
-          </section>
-          <section data-fires-here hidden>
-            <h2>Possible fires</h2>
-            <PublicationPanel name="here" loading="Loading fires…" error="Couldn’t load the possible fires.">
-              <p class="sub" data-total></p>
+            <div class="count">
+              <div class="big" data-count></div>
+              <div><p data-unit></p><p class="sub">Possible fires, not confirmed</p></div>
+            </div>
+            <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
+            <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
+            <div class="days is-short" data-days></div>
+            <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+            <div class="actions">
+              <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
+              <button type="button" class="more" data-save hidden></button>
+            </div>
+            <section data-districts hidden>
+              <h2>Districts</h2>
               <div data-rows></div>
+              <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
               <button type="button" class="more" data-more hidden></button>
-            </PublicationPanel>
-          </section>
+              <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={pageHref("largeFires")}>the Large fires page</a>.</p>
+            </section>
+            <section data-fires-here hidden>
+              <h2>Possible fires</h2>
+              <PublicationPanel name="here" loading="Loading fires…" error="Couldn’t load the possible fires.">
+                <p class="sub" data-total></p>
+                <div data-rows></div>
+                <button type="button" class="more" data-more hidden></button>
+              </PublicationPanel>
+            </section>
+          </div>
+          <div>
+            <div class="on-wide"><Picture /></div>
+            <p class="sub">Hotspots on other land: <span data-other></span></p>
+            <p class="sub" data-steady-line hidden></p>
+            <button type="button" class="more" data-forecast-line hidden></button>
+          </div>
         </div>
-        <div>
-          <div class="on-wide"><Picture /></div>
-          <p class="sub">Hotspots on other land: <span data-other></span></p>
-          <p class="sub" data-steady-line hidden></p>
-          <button type="button" class="more" data-forecast-line hidden></button>
-        </div>
+        <section data-fires hidden>
+          <h2>Possible fires seen more than once</h2>
+          <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
+            <p data-total></p>
+            <ul class="places" data-rows></ul>
+            <button type="button" class="more" data-more hidden>Show more</button>
+            <p class="note"><a data-prose-link data-all-fires href={pageHref("dossier")}>The Fires page</a> can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
+          </PublicationPanel>
+        </section>
+        <section>
+          <h2>Every day this season</h2>
+          <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
+          <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
+          <div data-day-numbers></div>
+        </section>
+        {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
+        <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
+        <Weeks />
+        <section>
+          <h2>Month by month</h2>
+          <p>Hotspots in forest or tree cover each month. We do not cover July to October. <a data-prose-link href={pageHref("season") + "#numbers"}>Why numbers differ</a></p>
+          <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
+        </section>
       </div>
-      <section data-fires hidden>
-        <h2>Possible fires seen more than once</h2>
-        <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
-          <p data-total></p>
-          <ul class="places" data-rows></ul>
-          <button type="button" class="more" data-more hidden>Show more</button>
-          <p class="note"><a data-prose-link data-all-fires href={pageHref("dossier")}>The Fires page</a> can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
-        </PublicationPanel>
-      </section>
-      <section>
-        <h2>Every day this season</h2>
-        <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
-        <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
-        <div data-day-numbers></div>
-      </section>
-      {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
-      <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
-      <Weeks />
-      <section>
-        <h2>Month by month</h2>
-        <p>Hotspots in forest or tree cover each month. We do not cover July to October. <a data-prose-link href={pageHref("season") + "#numbers"}>Why numbers differ</a></p>
-        <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
-      </section>
+      <MonthView wide />
       <section>
         <h2>See a fire?</h2>
         <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
