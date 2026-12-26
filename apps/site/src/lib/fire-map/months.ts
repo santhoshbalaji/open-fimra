@@ -1,4 +1,5 @@
 import type { Place } from "../portal/areas";
+import { patientFetch } from "./patience.ts";
 import type { PublishedVersion } from "./publication";
 
 /** One calendar month in India, such as 2025-03, in the list of months. */
@@ -100,7 +101,7 @@ export function readDots(data: ArrayLike<number>, frame: DotFrame): Dots {
 }
 
 async function decode(href: string, frame: DotFrame) {
-  const response = await fetch(href, { signal: AbortSignal.timeout(20_000) });
+  const response = await patientFetch(href);
   if (!response.ok) throw new Error("Picture unavailable");
   const image = await createImageBitmap(await response.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   if (image.width !== frame.width || image.height !== frame.height) throw new Error("Unexpected picture size");

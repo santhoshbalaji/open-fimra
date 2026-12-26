@@ -1,4 +1,5 @@
 import { setStatusTone } from "../../components/ui/icons";
+import { sayWhenSlow } from "../slow";
 import { snapshotLabel } from "../timestamps";
 
 export function elapsed(iso: string, now = Date.now()) {
@@ -37,12 +38,14 @@ export function loadPanel(board: HTMLElement, name: string, read: (content: HTML
   async function load() {
     loading.hidden = false;
     error.hidden = true;
+    const done = sayWhenSlow(loading.querySelector<HTMLElement>("p span"));
     try {
       await read(content);
       content.hidden = false;
     } catch {
       error.hidden = false;
     } finally {
+      done();
       loading.hidden = true;
     }
   }

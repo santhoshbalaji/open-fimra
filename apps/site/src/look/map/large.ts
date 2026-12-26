@@ -1,6 +1,7 @@
 import { listFires } from "../../lib/dossier/data";
-import type { FireGroup } from "../../lib/fire-map/publication";
 import { biggestFire, isMonth, monthDays, newestFire, openMonths, type Months, type MonthSummary } from "../../lib/fire-map/months";
+import { patientFetch } from "../../lib/fire-map/patience";
+import { openPublication, type FireGroup } from "../../lib/fire-map/publication";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref } from "../../lib/pages";
 import { displayPlace, pageAreas, type Areas } from "../../lib/portal/areas";
@@ -10,6 +11,7 @@ import { fireFilters, fireTotals, placeWords } from "../browse";
 import { countDays, liveFires, matches, monthFires, partWords, type ListedFire } from "../fire-list";
 import { byForestSurveyRule } from "../large-rule";
 import { seenOver, seenWords } from "../passes-time";
+import { sayWhenSlow } from "../../lib/slow";
 import { ago, showCutoff } from "../cutoff";
 import { choice, drawBig, fillRows, steps, type Row } from "../draw";
 import { monthChoice, monthWords, sourceLine } from "../month";
@@ -17,7 +19,7 @@ import { dayOf, fireRows, firesAtOnce } from "../month-view";
 import { times } from "../times";
 import type { FireMapCanvas } from "./canvas";
 import { nameFontReady, onTheme } from "./colours";
-import { india, placeCard, roomAround, type Labels, type Mark } from "./view";
+import { india, placeCard, roomAround, type Bounds, type Labels, type Mark } from "./view";
 
 const dayMs = 86_400_000;
 const recentDays = 3;
@@ -39,11 +41,12 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   const count = (fire: ListedFire) => `${formatCount(fire.hotspots)} hotspot${fire.hotspots === 1 ? "" : "s"}`;
   let areas: Areas;
   let months: Months | null = null;
-  let filters: ReturnType<typeof fireFilters>;
+  let filters: ReturnType<typeof fireFilters> | undefined;
   let totals: ReturnType<typeof fireTotals>;
   let source: ReturnType<typeof sourceLine>;
   /** Every large fire with a page, or only the ones of the chosen month and state. */
   let live: Promise<{ fires: ListedFire[]; asOf: string }> | undefined;
+  let listed: ReturnType<typeof listFires> | undefined;
   let fires: ListedFire[] = [];
   let summary: MonthSummary | undefined;
   /** The numbers of a busy month in India, when the list has only its biggest fires. */
@@ -71,20 +74,21 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     const set = (key: string, value: string | false | undefined) => { if (value) query.set(key, value); else query.delete(key); };
     set("window", time !== "season" && time);
     set("season", time === "season" && season !== current && String(season));
-    filters.write(query);
+    filters?.write(query);
     set("fire", fire?.id);
     if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
   }
+  const readList = () => listed ??= listFires(tries++ > 0).catch(error => { listed = undefined; throw error; });
   /** Read the fires of a time. The whole list is large, so a past month does not load it. */
   async function readTime(key: string) {
     if (months?.has(key)) {
-      return monthFires(months, key, filters.chosen);
+      return monthFires(months, key, filters!.chosen);
     }
-    live ??= listFires(tries++ > 0).then(({ items, asOf, updatedAt }) => {
+    live ??= readList().then(({ items, asOf, updatedAt }) => {
       const time = asOf ?? updatedAt;
       if (!time || !Number.isFinite(Date.parse(time))) throw new Error("The fire list has no time");
       return { fires: liveFires(items.filter(item => item.tier === "large"), areas.index.states).sort(biggestFire), asOf: time };
-    }).catch(error => { live = undefined; throw error; });
+    }).catch(error => { live = listed = undefined; throw error; });
     const { fires, asOf } = await live;
     updated(asOf);
     return { fires, summary: undefined, whole: undefined };
@@ -98,7 +102,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     const query = new URLSearchParams(location.search), asked = query.get("window") ?? "", wanted = query.get("fire");
     const own = ++turn;
     // The place comes first, because a month reads the fires of the chosen state only.
-    if (!await filters.read(query)) return false;
+    if (!await filters!.read(query)) return false;
     let next = months?.has(asked) || times.some(({ key }) => key === asked) ? asked : "season";
     let found = await readTime(next), open = found.fires.find(item => item.id === wanted);
     if (wanted && !open && found.whole) {
@@ -158,7 +162,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   const list = (section: string, rows: string) => {
     let named = 0;
     return steps<ListedFire>(part(section), firesAtOnce, async items => {
-      const own = ++named, { state, district } = filters.chosen;
+      const own = ++named, { state, district } = filters!.chosen;
       const texts = await fireRows(areas, items, district ? "district" : state ? "state" : "india", item => seenWords(item, isMonth(time) ? dayOf(istDate(Date.parse(item.last))) : seen(item as ListedFire))).catch(() => []);
       if (own === named) fillRows(part(rows), texts.map(({ label, detail }, i) => ({ ...rowOf(items[i]), label, detail })));
     });
@@ -166,7 +170,8 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   const fillFires = list("fire-list", "fire-rows"), fillHere = list("here-view", "here-rows");
 
   function showList() {
-    const all = inTime().filter(item => matches(item, filters.chosen)), place = placeWords(filters.chosen);
+    if (!filters) return;
+    const { chosen } = filters, all = inTime().filter(item => matches(item, chosen)), place = placeWords(chosen);
     const words = isMonth(time) ? `last seen in ${monthWords(months!, time)}` : time !== "season" ? `last seen in the ${times.find(({ key }) => key === time)!.words}`
       : `first seen ${season === current ? "this season" : `in ${seasonLabel(season)}`}`;
     showTime();
@@ -187,7 +192,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     part("part-note").hidden = !whole;
     part("part-note").textContent = whole ? partWords(all.length, number) : "";
     fillFires(order === "new" && !whole ? [...all].sort(newestFire) : all);
-    void totals.places(all, filters.chosen, whole);
+    void totals.places(all, chosen, whole);
     part("by-day").hidden = time === "24h";
     if (summary) {
       const first = summary.first_day, last = plusDays(first, summary.days.length - 1), until = Boolean(summary.until);
@@ -233,13 +238,15 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   }
 
   function drawMarks() {
+    if (!filters) return;
+    const { chosen } = filters;
     // A full season or a busy month has thousands of large fires, so its dots are smaller.
     const share = running() && !isMonth(time) ? 1 : 12;
-    canvas?.setMarks(inTime().filter(item => matches(item, filters.chosen) || item === fire).flatMap((item): Mark[] => item.at
+    canvas?.setMarks(inTime().filter(item => matches(item, chosen) || item === fire).flatMap((item): Mark[] => item.at
       ? [{ count: Math.max(1, item.hotspots / share), age: !isMonth(time) && isRecent(item) ? 0 : 3,
         group: { id: item.id, lon: item.at[0], lat: item.at[1] } as FireGroup }] : []), false);
     canvas?.choose(fire?.id ?? "");
-    const { state, district } = filters.chosen;
+    const { state, district } = chosen;
     canvas?.setFocus(district ? `district-${district.lgd_code}` : state ? `state-${state.lgd_code}` : "");
     part("day-key").hidden = !running() || isMonth(time);
     part("past-key").textContent = whole ? `The ${formatCount(fires.length)} biggest` : isMonth(time) ? monthWords(months!, time) : running() ? "Earlier" : seasonLabel(season);
@@ -255,7 +262,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     drawMarks();
     address(push);
   }
-  const bounds = () => fire?.at ? roomAround([[...fire.at]]) : (filters.chosen.district ?? filters.chosen.state)?.map_bounds ?? india;
+  const bounds = () => fire?.at ? roomAround([[...fire.at]]) : (filters?.chosen.district ?? filters?.chosen.state)?.map_bounds ?? india;
 
   function choose(item: ListedFire | undefined, fromList = false) {
     fire = item;
@@ -301,11 +308,34 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     placeCard(card, part("stage"), x, y);
   }
 
+  /** Where the map went when it started. The address can name a state or a fire that comes later. */
+  let at: Bounds | undefined;
+  function follow() {
+    drawMarks();
+    const wanted = bounds();
+    if (canvas && areas && String(at) !== String(wanted)) canvas.fit(wanted, true);
+    at = wanted;
+  }
+
+  /** Asks again for the parts of the map that did not load. */
+  let mend: (() => void) | undefined;
+  /** While the list has failed as well, its own message and button are enough. */
+  function showTrouble() {
+    part("trouble").hidden = !mend || !part("failed").hidden;
+  }
+
+  let starting: Promise<void> | undefined;
   async function startCanvas() {
-    const files = await areas.version.indiaMap();
-    const trouble = () => { part("trouble").hidden = false; };
+    const { indiaMap } = openPublication(endpoint, location.href);
+    const trouble = () => {
+      mend = () => {
+        canvas!.redraw();
+        if (!labels) readNames().catch(trouble);
+      };
+      showTrouble();
+    };
     async function readNames() {
-      const response = await fetch(files.labels);
+      const response = await patientFetch((await indiaMap()).labels);
       if (!response.ok) throw new Error("Names unavailable");
       labels = await response.json() as Labels;
       canvas?.setLabels(labels);
@@ -313,55 +343,68 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     const names = readNames();
     names.catch(() => { /* Said once the map is there. */ });
     const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
-    canvas = await makeMap(part("canvas"), files, {
-      bounds: bounds(), hover, moved: () => {},
+    canvas = await makeMap(part("canvas"), indiaMap, {
+      bounds: at = bounds(), hover, moved: () => {},
       mark: (_, all) => press(all),
       place: (code, district) => {
+        if (!filters) return;
         const { state } = filters.chosen;
         // The first press chooses the state, and the next one a district in it.
         void filters.pick(code, state?.lgd_code === code ? district ?? undefined : undefined);
       },
       trouble,
     });
-    part("tools").hidden = false;
+    part("tools").hidden = !areas;
     part("stage").dataset.ready = "";
     canvas.map.on("movestart", () => { card.hidden = true; });
-    drawMarks();
+    follow();
     onTheme(() => canvas!.setTheme());
     if (labels) canvas.setLabels(labels);
     names.catch(trouble);
-    part("trouble-retry").onclick = () => {
-      part("trouble").hidden = true;
-      canvas!.redraw();
-      if (!labels) readNames().catch(trouble);
-    };
   }
 
   async function openMap() {
     part("no-map").hidden = true;
-    if (!canvas) await startCanvas().catch(() => { part("no-map").hidden = false; });
+    if (canvas) return;
+    await (starting ??= startCanvas().catch(() => { part("no-map").hidden = false; }).finally(() => { starting = undefined; }));
   }
   part("start-again").addEventListener("click", () => void openMap());
+  function mendMap() {
+    const again = mend;
+    mend = undefined;
+    showTrouble();
+    again?.();
+  }
+  part("trouble-retry").addEventListener("click", mendMap);
 
   async function load() {
     part("failed").hidden = true;
-    part("loading").hidden = false;
+    part("start").hidden = false;
+    const done = sayWhenSlow(part("loading"));
+    // The map does not wait for the fires.
+    void openMap();
+    mendMap();
     try {
+      // The months keep their fires apart, so only the other times need the whole list.
+      if (!isMonth(new URLSearchParams(location.search).get("window"))) readList().catch(() => { /* Said below. */ });
       areas = await pageAreas(endpoint);
       months = await openMonths(areas.version).catch(() => null);
       updated(areas.index.as_of);
       source ??= sourceLine(part("cutoff"));
       filters ??= fireFilters(part("filters"), areas, changed);
-      totals ??= fireTotals(part("totals"), areas, (state, district) => void filters.pick(state, district));
+      totals ??= fireTotals(part("totals"), areas, (state, district) => void filters!.pick(state, district));
       pickMonth.fill(months);
       await readAddress();
       render();
+      follow();
+      part("tools").hidden = !canvas;
     } catch {
       part("start").hidden = true;
       part("failed").hidden = false;
-      return;
+      showTrouble();
+    } finally {
+      done();
     }
-    await openMap();
   }
 
   choice(part("order"), value => { order = value; showList(); });
@@ -374,7 +417,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
   part("retry").addEventListener("click", () => void load());
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
     if (button.dataset.zoom !== "india") canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1);
-    else if (filters.chosen.state || fire) void filters.pick();
+    else if (filters?.chosen.state || filters && fire) void filters.pick();
     else canvas?.fit(india);
   });
   addEventListener("popstate", async () => {
