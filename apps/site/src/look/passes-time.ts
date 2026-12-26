@@ -13,6 +13,9 @@ export const providerOf = (satellite: string) => providers[satellite] ?? "";
 /** The name without its instrument. */
 export const satelliteOf = ({ satellite }: Pick<PassRow, "satellite">) => satellite.replace(/ (VIIRS|MODIS|SLSTR)$/, "");
 
+/** MODIS and SLSTR have pixels of 1 km. Only VIIRS passes are counted for a fire. */
+export const isCoarse = ({ satellite }: Pick<PassRow, "satellite">) => !/VIIRS$/.test(satellite);
+
 /** A later pass. It has hotspots near the fire when it is beside. */
 export interface Later { date: string; satellite: string; beside?: boolean }
 
@@ -48,9 +51,12 @@ const keys = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", dateSt
 const names = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
 const clock = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", timeStyle: "short", hourCycle: "h23" });
 export const dayName = (date: string | number) => names.format(new Date(date));
+const fullNames = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" });
+/** The day from one date to another, such as 22–24 Dec. */
+export const dayRange = (first: string, last: string, year = false) => (year ? fullNames : names).formatRange(new Date(first), new Date(last));
 export const clockTime = (date: string) => clock.format(new Date(date));
 
-export interface PassDay { name: string; short: string; seen: number[]; later: Later[]; scans: string[] }
+export interface PassDay { date: string; name: string; seen: number[]; later: Later[]; scans: string[] }
 
 /** Every day in India from the first sighting to the last pass. A long record leaves out its empty days. */
 export function passDays(oldestFirst: readonly PassRow[], later: readonly Later[], scans: readonly string[] = []) {
@@ -59,7 +65,7 @@ export function passDays(oldestFirst: readonly PassRow[], later: readonly Later[
   const dayOf = (time: number) => {
     const key = keys.format(time);
     let found = days.get(key);
-    if (!found) days.set(key, found = { name: dayName(time), short: dayName(time), seen: [], later: [], scans: [] });
+    if (!found) days.set(key, found = { date: new Date(time).toISOString(), name: dayName(time), seen: [], later: [], scans: [] });
     return found;
   };
   const first = Math.min(...times), last = Math.max(...times);
@@ -69,16 +75,23 @@ export function passDays(oldestFirst: readonly PassRow[], later: readonly Later[
   oldestFirst.forEach(({ date }, i) => dayOf(Date.parse(date)).seen.push(i));
   for (const pass of later) dayOf(Date.parse(pass.date)).later.push(pass);
   for (const date of [...scans].sort()) dayOf(Date.parse(date)).scans.push(date);
-  const all = [...days.values()];
-  // Only the first day of each month needs the month when there are many.
-  if (all.length > 8) all.forEach((one, i) => {
-    const [number, month] = one.name.split(" ");
-    if (i && all[i - 1].name.split(" ")[1] === month) one.short = number;
-  });
-  return all;
+  return [...days.values()];
 }
 
-const join = (words: readonly string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+/**
+ * What the passes of one day saw. The later columns start on the day of the last sighting,
+ * because before it no pass was checked. A dash means that, or a record without later passes.
+ */
+export function dayCounts(day: PassDay, passes: readonly PassRow[], lastSeen: string, known: boolean) {
+  const checked = known && keys.format(Date.parse(day.date)) >= keys.format(Date.parse(lastSeen));
+  const seen = day.seen.map(i => passes[i]).filter(pass => !isCoarse(pass)), nearby = day.later.filter(pass => pass.beside).length;
+  return {
+    here: seen.length, nearby: checked ? nearby : null, none: checked ? day.later.length - nearby : null,
+    hotspots: seen.some(pass => pass.count == null) ? null : seen.reduce((sum, pass) => sum + pass.count!, 0),
+  };
+}
+
+export const joinWords = (words: readonly string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 /** Which satellites saw the fire, how often, and who runs them. */
 export function seenBy(passes: readonly PassRow[]) {
@@ -89,7 +102,7 @@ export function seenBy(passes: readonly PassRow[]) {
     const provider = providerOf(name);
     groups.set(provider, [...groups.get(provider) ?? [], passes.length > 1 ? `${name} (${count})` : name]);
   }
-  return `By ${[...groups].map(([provider, found]) => join(found) + (provider && `, run by ${provider}`)).join("; and ")}.`;
+  return `By ${[...groups].map(([provider, found]) => joinWords(found) + (provider && `, run by ${provider}`)).join("; and ")}.`;
 }
 
 /** A length of time in plain words. */

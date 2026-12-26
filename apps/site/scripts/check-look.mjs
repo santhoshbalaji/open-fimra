@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
@@ -155,6 +156,7 @@ export async function checkLook({ browser, axe, sizes }) {
     await checkMapPanel({ open, url, axe, mapReady });
     await checkMapFacts({ open, url, mapReady, sizes });
     await checkLayout({ open, url, axe, mapReady, sizes });
+    await checkFirePage({ open, url, axe, sizes });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "large-fires/" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
@@ -692,52 +694,12 @@ export async function checkLook({ browser, axe, sizes }) {
       await rows.getByRole("link").press("Enter");
       await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
       await page.locator("[data-observations]").waitFor();
-      const position = page.locator("[data-position]");
-      await position.getByRole("button", { name: "Copy position" }).press("Enter");
-      await position.getByText("Position copied.").waitFor();
-      const copied = await page.evaluate(() => navigator.clipboard.readText());
-      assert.match(copied, /^\d+\.\d{4}, \d+\.\d{4}$/);
-      assert.ok(await page.locator("[data-facts]").getByText(copied).isVisible());
-      assert.ok((await position.getByRole("link", { name: "Open in a maps app" }).getAttribute("href")).includes(copied.split(", ")[0]));
-      await page.evaluate(() => { navigator.share = async data => { window.shared = data; }; });
-      await position.getByRole("button", { name: "Share" }).press("Enter");
-      const shared = await page.evaluate(() => window.shared);
-      assert.ok(shared.url.endsWith(dossierIds.large));
-      assert.match(shared.text, /Not confirmed\. Position \d/);
-      const side = page.locator("[data-picture-side]"), chosen = side.locator("[data-chosen]"), list = side.locator("[data-day-passes] > *");
-      const button = name => side.getByRole("button", { name });
-      const words = async part => (await part.innerText()).replace(/\s+/g, " ").trim();
-      const passes = async () => (await list.allInnerTexts()).map(row => row.trim().replace(/\s+/g, " "));
-      await page.locator("[data-drawn]").waitFor();
-      assert.equal(await words(side.getByRole("heading")), "Seen 4 times in 3 days");
-      assert.equal(await words(side.locator("[data-seen-by]")), "By NOAA-20 (2) and NOAA-21 (2), run by NOAA and NASA.");
-      assert.equal(await words(chosen), "10 Nov, 13:53 NOAA-21 · 6 hotspots", "A fire opens on its newest pass");
-      const newest = await pixels(page);
-      assert.ok(await button("Later sighting").isDisabled());
-      await button("Show all").press("Enter");
-      assert.equal(await words(chosen), "All 4 passes 7 Nov to 10 Nov");
-      const everyPass = await pixels(page);
-      assert.notEqual(everyPass, newest);
-      await button(/^7 Nov, seen 1 time$/).press("Enter");
-      assert.deepEqual(await passes(), ["13:53 NOAA-20 NOAA and NASA 3 hotspots"]);
-      assert.ok(await button("Earlier sighting").isDisabled());
-      const first = await pixels(page);
-      assert.ok(first !== everyPass && first !== newest);
-      await button("Later sighting").press("Enter");
-      assert.notEqual(await pixels(page), first);
-      await button(/^15 Nov, not seen, 3 later passes without a hotspot, 1 later pass with hotspots beside it$/).press("Enter");
-      assert.deepEqual(await passes(), ["02:11 NOAA-21 NOAA and NASA No hotspots", "12:35 NOAA-21 NOAA and NASA Hotspots beside this fire",
-        "13:09 NOAA-20 NOAA and NASA No hotspots", "13:58 NOAA-21 NOAA and NASA No hotspots"]);
-      assert.ok(await side.getByText("hotspots beside this fire. They can be part of it or of another fire").isVisible());
-      await axe(page, "passes of a fire", "[data-picture-side]");
-      await page.locator("[data-weather]").getByText("north-east").waitFor();
       const ahead = page.locator("[data-forecast]");
       await ahead.locator("tr").first().waitFor();
       assert.deepEqual((await ahead.locator("tr").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
         "Day Today Wed, 15 Apr", "Highest temperature 36 °C 34 °C", "Lowest humidity 14% 22%",
         "Strongest wind 18 km/h from west gusts 31 km/h 12 km/h from east", "Rain None 1.4 mm"]);
       assert.match(await ahead.innerText(), /It does not say where a fire will spread\./);
-      assert.ok(await page.locator("[data-weather]").getByText("12–27 km/h").isVisible(), "Both weather parts use one unit for wind");
       const tomorrow = page.locator("[data-forecast-line]");
       assert.equal(await tomorrow.innerText(), "Tomorrow: 34 °C, humidity 22%, wind 12 km/h, rain 1.4 mm");
       await tomorrow.press("Enter");
@@ -769,10 +731,6 @@ export async function checkLook({ browser, axe, sizes }) {
       await pictures.getByText("After · 20 Nov 2026").waitFor();
       assert.match(await pictures.innerText(), /It cannot prove what burned\..*Contains modified Copernicus Sentinel data 2026\./s);
       await axe(page, "new fire with pictures of the area", "[data-pictures]");
-      const record = page.locator("[data-record]");
-      assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
-      await record.getByText("Download", { exact: true }).press("Enter");
-      assert.ok(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible());
       await page.route("**/imagery/*.json", async route => {
         const response = await route.fetch(), manifest = await response.json();
         delete manifest.crops.after;
@@ -784,32 +742,6 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.clock.setFixedTime(new Date("2026-11-25T00:00:00Z"));
       await page.reload();
       await pictures.getByText("No clear picture after the last sighting yet. A picture satellite passes every few days").waitFor();
-      await page.clock.setFixedTime(new Date(fixtureTime));
-      await page.unroute("**/imagery/*.json");
-      await page.goto(url + fire("alias"));
-      await page.getByText("The record you requested was merged into this one.").waitFor();
-      assert.ok(page.url().endsWith(dossierIds.large), "A merged fire opens at its new address");
-      await page.goto(url + fire("olderLarge"));
-      await page.locator("[data-passes]").waitFor({ state: "attached" });
-      await page.locator("[data-observations]").waitFor();
-      assert.equal(await page.locator("[data-ago]").innerText(), "8 Jan 2025", "An old fire shows its date");
-      assert.equal(await page.locator("[data-pictures]").isVisible(), false, "An old fire without pictures has no empty section");
-      await page.locator("[data-drawn]").waitFor();
-      // Older records keep the combined outline in a file of its own, so the page draws twice.
-      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
-        const response = await route.fetch(), record = await response.json();
-        delete record.dossier.overview;
-        await route.fulfill({ response, json: record });
-      });
-      await page.goto(url + fire("tracked"));
-      await page.locator("[data-drawn]").waitFor();
-      await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(500);
-      assert.equal(await page.locator("[data-picture-side] canvas").count(), 1, "A second drawing never covers the newest");
-      for (const id of [dossierIds.absent, "not-an-id"]) {
-        await page.goto(url + "fires/?id=" + id);
-        await page.getByText("No public fire page is available for this ID.").waitFor();
-      }
       assert.deepEqual(errors, []);
       await close();
     }

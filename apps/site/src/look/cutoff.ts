@@ -8,10 +8,10 @@ export function ago(date: string, now = Date.now()) {
 }
 
 /** Show when the data ends. Say so plainly when it is old. */
-export function showCutoff(line: HTMLElement, date: string) {
+export function showCutoff(line: HTMLElement, date: string, words = "Data as of") {
   const time = document.createElement("time");
   time.dateTime = date;
   time.textContent = timeLabel(date);
-  line.replaceChildren("Data as of ", time);
+  line.replaceChildren(words + " ", time);
   if (Date.now() - Date.parse(date) > 2 * 3_600_000) line.append(`. This is ${ago(date).replace(" ago", " old")}.`);
 }

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
-import { laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
+import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
+import { newestPasses } from "../src/look/newest.ts";
+import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
 import { largeFires, nearPosition, placeFires } from "../src/look/place-fires.ts";
 import { archiveTimes } from "../src/lib/timestamps.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
@@ -133,8 +135,6 @@ test("the timeline has every day in India, and a long record leaves out its empt
   const days = passDays([pass("2026-11-07T20:00:00Z"), pass("2026-11-10T08:00:00Z")], [{ satellite: "NOAA-21", date: "2026-11-11T08:00Z" }]);
   assert.deepEqual(days.map(({ name, seen, later }) => [name, seen, later.length]), [["8 Nov", [0], 0], ["9 Nov", [], 0], ["10 Nov", [1], 0], ["11 Nov", [], 1]]);
   assert.deepEqual(passDays([pass("2026-01-01T08:00:00Z"), pass("2026-05-01T08:00:00Z")], []).map(({ name }) => name), ["1 Jan", "1 May"]);
-  assert.deepEqual(passDays([pass("2026-01-25T08:00:00Z"), pass("2026-02-03T08:00:00Z")], []).map(({ short }) => short),
-    ["25 Jan", "26", "27", "28", "29", "30", "31", "1 Feb", "2", "3"]);
 });
 
 test("the timeline names each satellite and who runs it", () => {
@@ -143,4 +143,118 @@ test("the timeline names each satellite and who runs it", () => {
     "By NOAA-21 (2) and Suomi NPP (1), run by NOAA and NASA; and Aqua (1), run by NASA.");
   assert.equal(seenBy(passes(["Newsat X"])), "By Newsat X.");
   assert.deepEqual([.4, 1, 25, 37, 72].map(hours => spanWords(hours * 3_600_000)), ["less than an hour", "1 hour", "25 hours", "2 days", "3 days"]);
+});
+
+// A made-up fire, last seen on 24 December at 01:53 in India. Times are UTC.
+const seenLast = "2026-12-23T20:23:00Z", cutoff = "2026-12-26T03:30:00Z";
+const viirs = (date, satellite = "NOAA-20", count = 2) => ({ date, satellite: `${satellite} VIIRS`, count, median: null, max: null });
+const newestOf = (coverage, { passes = [viirs(seenLast)], key = "firePass.notSeen.other", meteosat, last = seenLast, as_of = cutoff } = {}) =>
+  newestPasses({ last_seen: last, status: { key, count: 0 }, dossier: { version: 1, history: [], credits: [], coverage, meteosat } }, passes, as_of);
+const night = [["2026-12-25T18:46:00Z", "NOAA-21"], ["2026-12-25T19:43:00Z", "NOAA-20"], ["2026-12-25T20:26:00Z", "NOAA-21"]];
+const listed = (rows, more) => ({ cloud: "unknown", delivered_no_detection: rows.length, missed_or_not_delivered: 0, not_seen_passes: rows, ...more });
+
+test("the headline counts only the final run of passes without heat here or nearby", () => {
+  const result = newestOf(listed([["2026-12-24T07:36:00Z", "NOAA-20"], ...night], { beside_passes: [["2026-12-25T07:18:00Z", "NOAA-20"]] }));
+  assert.equal(result.headline, "Last 3 passes saw no hotspot");
+  assert.equal(result.detail, "Overnight on 26 Dec · 00:16, 01:13 and 01:56 IST");
+  assert.deepEqual([result.nearby, result.here], ["2026-12-25T07:18:00Z", seenLast], "Both last times stay apart");
+  assert.equal(result.sky, "Cloud cover is unknown.");
+  const one = newestOf(listed(night.slice(2)));
+  assert.deepEqual([one.headline, one.detail, one.nearby], ["The last pass saw no hotspot", "26 Dec, 01:56 IST", undefined]);
+});
+
+test("the times of the last passes are never called a night when they are not", () => {
+  const detail = rows => newestOf(listed(rows)).detail;
+  assert.equal(detail([["2026-12-25T06:20:00Z", "NOAA-21"], ["2026-12-25T07:18:00Z", "NOAA-20"]]), "25 Dec · 11:50 and 12:48 IST");
+  assert.equal(detail([["2026-12-25T20:26:00Z", "NOAA-21"], ["2026-12-26T00:30:00Z", "NOAA-20"]]), "26 Dec · 01:56 and 06:00 IST");
+  assert.equal(detail([["2026-12-25T07:18:00Z", "NOAA-20"], ...night]), "25 Dec, 12:48 to 26 Dec, 01:56 IST");
+});
+
+test("an empty pass at the minute of the last heat does not follow it", () => {
+  const tie = newestOf(listed([["2026-12-25T20:26:00Z", "NOAA-21"]], { beside_passes: [["2026-12-25T20:26:00Z", "NOAA-20"]] }));
+  assert.equal(tie.headline, "Heat seen nearby on 26 Dec, 01:56");
+  assert.equal(tie.detail, "It may be a different fire. No later result yet.");
+  // One pass in both lists had heat nearby.
+  const both = newestOf(listed(night, { beside_passes: [night[2]] }));
+  assert.equal(both.headline, "Heat seen nearby on 26 Dec, 01:56");
+});
+
+test("no later pass is never a claim about the last pass", () => {
+  for (const coverage of [undefined, listed([]), { cloud: "unknown" }]) {
+    const recent = newestOf(coverage, { key: "fireEvent.seenLastPass", as_of: "2026-12-24T01:00:00Z" });
+    assert.deepEqual([recent.headline, recent.detail, recent.sky], ["Heat seen here on 24 Dec, 01:53", "No later result yet.", ""]);
+    const old = newestOf(coverage, { key: "fireEvent.seenLastPass", last: "2025-03-08T06:38:00Z", passes: [viirs("2025-03-08T06:38:00Z")] });
+    assert.deepEqual([old.headline, old.detail], ["Last seen 8 Mar 2025", "Later pass details are unavailable. Check the map for newer heat."]);
+  }
+});
+
+test("follow-up ends after seven days", () => {
+  const old = as_of => newestOf(listed(night), { as_of });
+  assert.equal(old("2026-12-30T20:23:00Z").ended, false);
+  const { ended, headline, detail } = old("2026-12-30T20:24:00Z");
+  assert.deepEqual([ended, headline], [true, "Last seen 24 Dec 2026"]);
+  assert.equal(detail, "Follow-up ended after seven days. 3 later passes saw no hotspot, the newest on 26 Dec, 01:56 IST. Check the map for newer heat.");
+});
+
+test("missing data is said, and first when it is the latest", () => {
+  const missing = { missed_or_not_delivered: 2 };
+  const latest = newestOf(listed(night, missing), { key: "firePass.noData.other" });
+  assert.deepEqual([latest.headline, latest.detail], ["No data from the latest pass", "Data missing for 2 passes. Newest result: no hotspot on 26 Dec, 01:56 IST."]);
+  const alone = newestOf(listed([], { missed_or_not_delivered: 1 }), { key: "firePass.noData.one" });
+  assert.equal(alone.detail, "Data missing for 1 pass. Newest result: heat seen here on 24 Dec, 01:53 IST.");
+  // The record has no time for the missing passes, so they could lie between the others.
+  const between = newestOf(listed(night, missing));
+  assert.equal(between.headline, "3 later passes saw no hotspot");
+  assert.equal(between.detail, "Since 24 Dec, 01:53 IST. The newest was on 26 Dec, 01:56. Data missing for 2 passes.");
+  const beside = newestOf(listed(night, { ...missing, beside_passes: [["2026-12-25T21:23:00Z", "NOAA-20"]] }));
+  assert.equal(beside.detail, "It may be a different fire. No later result yet. Data missing for 2 passes.");
+});
+
+test("a list that is cut off or absent gives a total, never a last few", () => {
+  const cut = newestOf({ ...listed(night), delivered_no_detection: 70 });
+  assert.deepEqual([cut.headline, cut.complete], ["70 later passes saw no hotspot", false]);
+  assert.equal(cut.detail, "Since 24 Dec, 01:53 IST. The newest was on 26 Dec, 01:56.");
+  const absent = newestOf({ cloud: "unknown", delivered_no_detection: 1 });
+  assert.deepEqual([absent.headline, absent.detail], ["1 later pass saw no hotspot", "Since 24 Dec, 01:53 IST."]);
+});
+
+test("cloud is a total for all later passes, and a coarse satellite is named", () => {
+  const { sky } = newestOf(listed(night, { sky_counts: { clear: 1, cloudy: 2, unknown: 0 } }));
+  assert.equal(sky, "Cloud may have hidden heat on 2 passes. 1 pass had a clear view.");
+  const aqua = { ...viirs("2026-12-25T19:50:00Z", ""), satellite: "Aqua MODIS", count: null };
+  const later = newestOf(listed(night), { passes: [aqua, viirs(seenLast)] });
+  assert.deepEqual([later.headline, later.here, later.coarse.satellite], ["The last pass saw no hotspot", seenLast, "Aqua"]);
+  const scan = newestOf(listed(night), { meteosat: { last_detected_at: "2026-12-26T02:00:00Z" } });
+  assert.equal(scan.headline, "Heat seen here on 26 Dec, 07:30");
+  assert.match(scan.detail, /^By Meteosat-9, which has larger pixels\. No later result yet\.$/);
+});
+
+test("the table counts later passes from the day of the last sighting on", () => {
+  const passes = [viirs("2026-12-22T07:16:00Z"), viirs("2026-12-23T18:39:00Z", "NOAA-20", 6), viirs(seenLast, "NOAA-20", 8),
+    { ...viirs("2026-12-22T08:00:00Z"), satellite: "Aqua MODIS", count: null }];
+  const later = laterPasses(passes, night, [["2026-12-24T06:39:00Z", "NOAA-21"]]);
+  const rows = known => passDays(passes, later).map(day => Object.values(dayCounts(day, passes, seenLast, known)));
+  assert.deepEqual(rows(true), [[1, null, null, 2], [0, null, null, 0], [2, 1, 0, 14], [0, 0, 0, 0], [0, 0, 3, 0]]);
+  assert.deepEqual(rows(false)[2], [2, null, null, 14], "Without later passes there is nothing to count");
+  assert.equal(dayCounts(passDays([{ ...passes[0], count: null }], [])[0], [{ ...passes[0], count: null }], seenLast, true).hotspots, null);
+  const range = (...dates) => dayRange(...dates).replace(/\s/g, " ");
+  assert.deepEqual([range("2026-12-22T07:16:00Z", seenLast), range(seenLast, seenLast)], ["22–24 Dec", "24 Dec"]);
+});
+
+test("nearby fires are the others on the same marks, and their hotspots stay theirs", async () => {
+  const mark = (id, members, at = [78.4, 22.4]) => ({ id, members, lon: at[0], lat: at[1], event: undefined });
+  const owners = { 1: "ours", 2: "ours", 3: "second", 4: "second", 5: "third", 6: "far", 7: "far" };
+  const times = { 1: "2026-12-23T20:23:01Z", 3: "2026-12-25T07:17:43Z", 4: "2026-12-24T06:38:00Z", 5: "2026-12-24T19:03:00Z", 8: "2026-12-25T07:17:43Z" };
+  const version = {
+    // Hotspot 8 has no public fire. The last mark is close, but holds nothing of this fire.
+    fireGroups: async () => [mark("1", ["1", "3", "4", "8"]), mark("2", ["2", "5"]), mark("3", ["6"]), mark("4", ["7"], [90, 25])],
+    hotspotEvent: async id => owners[id],
+    weekPoints: async () => Object.entries(times).map(([hotspot_id, observed_at], i) =>
+      ({ geometry: { type: "Point", coordinates: [[78.4, 78.41, 78.42, 78.43, 78.44][i], 22.4] }, properties: { hotspot_id, observed_at, district: "Example" } })),
+  };
+  const found = await nearbyFires(version, "ours", [78.41, 22.41]);
+  assert.deepEqual(found.fires.map(({ event, hotspots, last }) => [event, hotspots, last]),
+    [["second", 2, times[3]], ["third", 1, times[5]]], "Newest first, without this fire");
+  assert.deepEqual(spotsAt(found, "2026-12-25T07:18:00Z"), [[78.41, 22.4]], "Only hotspots of another public fire on that pass");
+  assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [] }, "A mark that rolled away leaves nothing");
 });
