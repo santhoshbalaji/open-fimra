@@ -521,6 +521,8 @@ export async function checkLook({ browser, axe, sizes }) {
       const count = page.locator("[data-count]");
       await count.waitFor();
       assert.equal(await count.innerText(), "80", "The chosen time follows the link");
+      const above = page.locator("[data-back]");
+      assert.match(await above.getAttribute("href"), /places\/#7d$/, "The link back keeps the chosen time");
       const steady = page.locator("[data-steady-line]");
       await steady.waitFor();
       await page.reload();
@@ -528,6 +530,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await count.innerText(), "80", "A reload keeps the chosen time");
       await time("24 hours").click();
       assert.equal(await count.innerText(), "25");
+      assert.match(await above.getAttribute("href"), /places\/$/);
       assert.equal(await steady.isVisible(), false, "No steady heat in the last 24 hours");
       assert.equal(new URL(page.url()).hash, "");
       assert.equal(await page.locator("[data-other]").innerText(), "25");
