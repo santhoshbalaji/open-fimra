@@ -12,35 +12,28 @@ import Weeks from "./Weeks.astro";
     <h1>This season</h1>
     <p class="sub" data-cutoff>1 November to 30 June</p>
     <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
-      <div class="hero">
+      <div class="hero beside">
         <div>
-          <div class="big" data-big></div>
-          <p data-big-label></p>
-          <p class="sub" data-matched></p>
+          <div class="count">
+            <div class="big" data-count></div>
+            <div><p data-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
+          </div>
+          <p class="sub">Since 1 November, from every satellite. The map counts the same way. Hotspots on other land: <span data-other></span></p>
+          <section data-against hidden>
+            <h2>Against last season</h2>
+            <p class="change" data-change></p>
+            <p class="sub" data-matched></p>
+            <p class="sub" data-why></p>
+            <a class="more" href="#numbers">Why numbers differ</a>
+          </section>
         </div>
         <div>
+          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
           <div class="days is-tall" data-days></div>
           <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          <p class="note">Hotspots in forest or tree cover each day. <span data-tree></span> in all from every satellite, and <span data-other></span> more on other land.</p>
+          <div data-day-numbers></div>
         </div>
       </div>
-      <section data-busiest>
-        <h2>High months in each state</h2>
-        <p>From <span data-past></span>, all land. This shows timing, not how many fires.</p>
-        <div class="choice is-filled" role="group" aria-label="Month" data-month>
-          {months.map((month, i) => <button type="button" value={i} aria-pressed="false">{month}</button>)}
-        </div>
-        <div class="busiest">
-          <div aria-live="polite">
-            <h3 data-month-name>Loading…</h3>
-            <p data-month-count></p>
-            <p class="note" data-month-states></p>
-            <Again name="busiest" words="Couldn’t load the months. The rest of the page still works." />
-          </div>
-          <Picture states />
-        </div>
-        <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
-      </section>
       <Weeks />
       <section>
         <h2>Month by month</h2>
@@ -61,11 +54,30 @@ import Weeks from "./Weeks.astro";
           <div><dt>Points with no state</dt><dd>A few hotspots lie where our boundaries name no state. They count for India only, so the states add up to slightly less.</dd></div>
         </dl>
       </section>
+      <section data-busiest>
+        <h2>High months in each state</h2>
+        <p>From <span data-past></span>, all land. This shows timing, not how many fires.</p>
+        <div class="choice is-filled" role="group" aria-label="Month" data-month>
+          {months.map((month, i) => <button type="button" value={i} aria-pressed="false">{month}</button>)}
+        </div>
+        <div class="busiest">
+          <div aria-live="polite">
+            <h3 data-month-name>Loading…</h3>
+            <p data-month-count></p>
+            <p class="note" data-month-states></p>
+            <Again name="busiest" words="Couldn’t load the months. The rest of the page still works." />
+          </div>
+          <Picture states />
+        </div>
+        <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
+      </section>
     </PublicationPanel>
   </div>
 </Look>
 
 <style>
+  .days.is-tall { margin-block-start: 8px; }
+  .change { font-size: 1.5rem; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; color: var(--site-ink); }
   .reasons { margin-block-start: 12px; }
   .reasons div { display: grid; grid-template-columns: minmax(12rem, 1fr) 3fr; gap: 4px 24px; padding-block: 16px; border-block-end: 1px solid var(--site-divider); }
   .reasons dt { font-weight: 600; }

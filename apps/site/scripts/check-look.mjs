@@ -458,7 +458,13 @@ export async function checkLook({ browser, axe, sizes }) {
       await saved.press("Enter");
       await page.getByRole("button", { name: "Remove from My places: Demo District" }).press("Enter");
       await page.goto(url + routes.states);
+      // Without a saved place there is only a button.
+      const opener = page.getByRole("button", { name: "My places" });
+      await opener.waitFor();
+      assert.equal(await mine.isVisible(), false);
+      await opener.press("Enter");
       await page.getByText("choose “Save to My places” to see it here first").waitFor();
+      assert.equal(await mine.getByRole("heading").evaluate(node => node === document.activeElement), true);
       assert.deepEqual(errors, []);
       await close();
     }
@@ -505,20 +511,29 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, errors, close } = await open(routes.states);
-      const rows = page.locator("[data-states-board] [data-rows] li");
+      const rows = page.locator("[data-ranked] tbody tr");
       const time = name => page.getByRole("button", { name, exact: true });
-      assert.equal(await rows.count(), 36);
+      const first = async () => (await rows.first().innerText()).replace(/\s+/g, " ").trim();
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 11, "Ten states, and the hotspots without a state");
+      await page.getByRole("button", { name: "See all 36 states and territories" }).press("Enter");
+      assert.equal(await rows.count(), 37);
+      assert.equal(await rows.nth(10).getByRole("link").evaluate(row => row === document.activeElement), true);
       assert.equal(await time("24 hours").getAttribute("aria-pressed"), "true", "Places open on 24 hours");
-      assert.equal(await rows.first().innerText().then(text => text.replace(/\s+/g, " ")), "Demo State 25");
+      assert.equal(await first(), "Demo State 25 1");
       await time("7 days").press("Enter");
-      assert.match(await rows.first().innerText(), /80$/);
-      const find = page.getByRole("searchbox", { name: "Find a state" });
+      assert.equal(await first(), "Demo State 80 1");
+      const find = page.getByRole("searchbox", { name: "Find a state or district" });
       await find.fill("quiet");
-      assert.equal(await rows.count(), 1);
+      await page.waitForFunction(() => document.querySelectorAll("[data-ranked] tbody tr").length === 1);
       await find.fill("no such place");
-      assert.ok(await page.getByText("No state matches.").isVisible());
-      await find.fill("demo");
-      await rows.getByRole("link").press("Enter");
+      await page.getByText("No state or district matches.").waitFor();
+      await find.fill("demo d");
+      await rows.getByRole("link", { name: /^Demo District/ }).waitFor();
+      await page.waitForFunction(() => /^Demo District\s*Demo State\s+\d+\s+1$/.test(document.querySelector("[data-ranked] tbody tr")?.innerText.trim()));
+      await find.fill("demo s");
+      await page.waitForFunction(() => document.querySelector("[data-ranked] tbody tr a")?.textContent === "Demo State");
+      await rows.getByRole("link", { name: /^Demo State/ }).press("Enter");
       await page.waitForURL(url + state + "#7d");
       await page.getByRole("heading", { name: "Demo State", level: 1 }).waitFor();
       const count = page.locator("[data-count]");
@@ -580,8 +595,14 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, errors, close } = await open(routes.season, { deviceScaleFactor: 2 });
-      assert.equal(await page.locator("[data-big]").innerText(), "35%");
-      assert.equal(await page.locator("[data-big-label]").innerText(), "fewer hotspots in forest or tree cover than last season");
+      const number = async name => Number((await page.locator(`[data-${name}]`).first().innerText()).replace(/\D/g, ""));
+      const total = await number("count");
+      assert.equal(await page.locator("[data-change]").innerText(), "35% fewer hotspots");
+      // The reader can add up why the two counts differ.
+      const matched = Number(/^([\d,]+) now and/.exec(await page.locator("[data-matched]").innerText())[1].replace(",", ""));
+      assert.equal(matched + await number("why"), total);
+      const order = await page.locator("[data-season-board] h2").allInnerTexts();
+      assert.deepEqual(order, ["Against last season", "Week by week", "Month by month", "Why numbers differ", "High months in each state"]);
       const weeks = page.locator("[data-weeks-section]");
       await weeks.getByText("See the numbers", { exact: true }).click();
       const weekly = weeks.getByRole("table");
