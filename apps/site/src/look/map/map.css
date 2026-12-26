@@ -119,7 +119,7 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 [data-tv] [data-days-section] { display: contents; }
 [data-tv] :is([data-weather], [data-daily]) { order: 1; }
 [data-tv] :is([data-observations], [data-against]) { order: 2; }
-[data-tv] [data-against] > a { display: none; }
+[data-tv] :is([data-against] > a, [data-day-numbers]) { display: none; }
 [data-tv] .delay { margin-block: .75rem 0; font-size: 1.125rem; font-weight: 600; }
 [data-tv] .foot { padding: .75rem 2rem .5rem; }
 [data-tv] .panel .tv-only { display: block !important; margin-block-start: 1.25rem; font-size: 1.125rem; font-weight: 500; }

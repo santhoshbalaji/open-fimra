@@ -123,9 +123,9 @@ export function peakDay(line: HTMLElement, days: readonly [string, number][]) {
 }
 
 /** The bars say little to a keyboard or a screen reader, so the same counts are in a table. The newest day is first. */
-export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day") {
+export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day", unit = "Hotspots") {
   const numbers = element("details");
-  numbers.append(element("summary", "See the numbers", "more"), table(caption, ["Day in India", "Hotspots"],
+  numbers.append(element("summary", "See the numbers", "more"), table(caption, ["Day in India", unit],
     days.map(([day, count], i) => [dateLabel(day), formatCount(count) + (i === days.length - 1 ? " so far" : "")]).reverse(),
     [1], { visuallyHideCaption: true }));
   host.replaceChildren(numbers);

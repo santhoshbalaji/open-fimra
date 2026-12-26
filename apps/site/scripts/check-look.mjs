@@ -663,6 +663,10 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(await page.getByText("No tracked fires in this time. A low number never means there is no fire.").isVisible());
       await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
       assert.equal(await count.innerText(), "2");
+      const numbers = page.locator("[data-day-numbers]");
+      await numbers.getByText("See the numbers").press("Enter");
+      const daily = (await numbers.locator("tbody td:last-child").allInnerTexts()).reduce((sum, text) => sum + parseInt(text, 10), 0);
+      assert.equal(String(daily), await page.locator("[data-season-count]").innerText(), "The table holds the numbers of the bars");
       assert.equal(await page.locator("[data-large]").innerText(), "1 is large, in Example, Demo State.");
       const line = await page.locator("[data-large]").evaluate(part => ({ height: part.offsetHeight, background: getComputedStyle(part).backgroundColor }));
       assert.ok(line.height < 60 && line.background === "rgba(0, 0, 0, 0)", "The large fire line is plain text");

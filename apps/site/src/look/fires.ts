@@ -9,7 +9,7 @@ import { loadPanel } from "../lib/portal/panels";
 import { ago, showCutoff } from "./cutoff";
 import { marksPicture } from "./marks-picture";
 import { india } from "./map/view";
-import { drawBig, drawDays, pages, timeChoice } from "./draw";
+import { dayNumbers, drawBig, drawDays, pages, timeChoice } from "./draw";
 
 const calendar = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" });
 const month = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" });
@@ -81,6 +81,7 @@ export function firesBoard(board: HTMLElement) {
     const fires = [...items].sort(newest);
     const days = newFires(fires, cutoff);
     const markDays = drawDays(part("days"), days, "Possible fires first seen each day");
+    dayNumbers(part("day-numbers"), days, "Possible fires first seen each day", "Possible fires");
     part("season-count").textContent = formatCount(days.reduce((sum, [, count]) => sum + count, 0));
     const list = part("list-title").closest("section")!;
     const fill = pages(list, 20);
