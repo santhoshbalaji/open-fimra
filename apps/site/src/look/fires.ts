@@ -80,7 +80,7 @@ export function firesBoard(board: HTMLElement) {
     showCutoff(part("cutoff"), cutoff);
     const fires = [...items].sort(newest);
     const days = newFires(fires, cutoff);
-    const markDays = drawDays(part("days"), days, "New fires each day");
+    const markDays = drawDays(part("days"), days, "Possible fires first seen each day");
     part("season-count").textContent = formatCount(days.reduce((sum, [, count]) => sum + count, 0));
     const list = part("list-title").closest("section")!;
     const fill = pages(list, 20);
@@ -93,7 +93,7 @@ export function firesBoard(board: HTMLElement) {
       const words = time.key === "season" ? "seen this season" : `seen in the ${time.words}`;
       const large = seen.filter(fire => fire.tier === "large");
       drawBig(part("count"), formatCount(seen.length));
-      part("unit").textContent = (seen.length === 1 ? "fire" : "fires") + " " + words;
+      part("unit").textContent = (seen.length === 1 ? "possible fire" : "possible fires") + " " + words;
       const note = part("large");
       note.replaceChildren(element("b", `${formatCount(large.length)} ${large.length === 1 ? "is" : "are"} large`));
       if (large.length === 1 && large[0].district_name) {

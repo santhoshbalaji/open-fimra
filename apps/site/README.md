@@ -239,6 +239,17 @@ IST date, minute and satellite. The short NOAA GFS forecast uses the same map
 label position as the district page and expires with the publisher's 36-hour
 limit.
 
+One mark can hold several fires. When a reader chooses it, the map looks up the
+record of each of its hotspots in `hotspot_events` and lists the fires with
+their place, last sighting and hotspots. The line below adds the numbers up and
+names the hotspots without a record. A mark with one fire has no list. The row
+with the position can copy it, share it or open a maps app. Nothing leaves the
+page before the reader chooses one of these.
+
+On a phone, Filters is a sheet that holds the keyboard until it closes. The map
+is high enough there for all of India at zoom 2.5, where tree cover and the
+names of the states start. The key names tree cover only from that zoom on.
+
 The week player covers the same 168 hours as the 7-day count, so it has eight
 dates in India. The first starts at the hour of the cutoff and is marked as a
 part of a day.
@@ -257,7 +268,14 @@ Delay warnings stay in the panel. Only Season requests the comparison and
 shows daily bars. The headline covers all satellites, while the comparison
 uses both published counts for complete matching days on NOAA-20 and NOAA-21.
 Missing data and a reported zero have different messages. A file that does not
-load has a message with a button to ask for it again.
+load has a message with a button to ask for it again. `src/look/again.ts` does
+this for the parts of a page, such as the forecast, hospitals and official
+alerts. To hide the hospitals, publish an index without states: the data host
+sends no CORS header with a missing file, so the browser cannot tell it from a
+failure.
+
+A page keeps the room of a part that is on its way, so nothing in view moves
+while it loads. `scripts/check-layout.mjs` measures this on a slow line.
 
 ## Satellite pictures
 

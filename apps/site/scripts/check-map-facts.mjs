@@ -4,36 +4,38 @@ import { fixtureTime } from "./fire-map-fixture.mjs";
 const hour = 3_600_000;
 const trouble = "Part of the map could not load. The numbers and lists still work.";
 
+/** Open the map with a few helpers. A test changes a published file with `change`, or takes it away with `fail`. */
+export const starter = ({ open, url, mapReady }) => async (path, options) => {
+  const { page, errors, close } = await open(path, options, mapReady);
+  const part = name => page.locator(`[data-${name}]`);
+  return {
+    page, close, part, rows: part("rows").locator("li"), count: part("count"),
+    button: name => page.getByRole("button", { name, exact: true }),
+    heading: name => page.getByRole("heading", { name, level: 1, exact: true }).waitFor(),
+    /** A new document. A change of the hash alone keeps the old one and its publication. */
+    go: async path => {
+      await page.goto("about:blank");
+      await page.goto(url + path);
+      await page.locator(mapReady).waitFor();
+    },
+    address: () => { const { search, hash } = new URL(page.url()); return decodeURIComponent(search) + hash; },
+    change: (file, edit) => page.route("**/" + file, async route => {
+      const json = await (await route.fetch()).json();
+      edit(json);
+      await route.fulfill({ json });
+    }),
+    fail: file => page.route("**/" + file, route => route.fulfill({ status: 503 })),
+    /** Only the refusals that a test asks for may be in the console. */
+    done: async () => {
+      assert.deepEqual(errors.filter(message => !/Failed to load resource.*(503|404|ERR_FAILED)/.test(message)), []);
+      await close();
+    },
+  };
+};
+
 /** The list, the map, the address and the pages of a place must say the same thing. */
 export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
-  /** Open the map with a few helpers. A test changes a published file with `change`, or takes it away with `fail`. */
-  async function start(path, options) {
-    const { page, errors, close } = await open(path, options, mapReady);
-    const part = name => page.locator(`[data-${name}]`);
-    return {
-      page, close, part, rows: part("rows").locator("li"), count: part("count"),
-      button: name => page.getByRole("button", { name, exact: true }),
-      heading: name => page.getByRole("heading", { name, level: 1, exact: true }).waitFor(),
-      /** A new document. A change of the hash alone keeps the old one and its publication. */
-      go: async path => {
-        await page.goto("about:blank");
-        await page.goto(url + path);
-        await page.locator(mapReady).waitFor();
-      },
-      address: () => { const { search, hash } = new URL(page.url()); return decodeURIComponent(search) + hash; },
-      change: (file, edit) => page.route("**/" + file, async route => {
-        const json = await (await route.fetch()).json();
-        edit(json);
-        await route.fulfill({ json });
-      }),
-      fail: file => page.route("**/" + file, route => route.fulfill({ status: 503 })),
-      /** Only the refusals that a test asks for may be in the console. */
-      done: async () => {
-        assert.deepEqual(errors.filter(message => !/Failed to load resource.*(503|404|ERR_FAILED)/.test(message)), []);
-        await close();
-      },
-    };
-  }
+  const start = starter({ open, url, mapReady });
 
   /** A district with the code of a state. */
   async function sharedCode() {
@@ -192,7 +194,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     const asked = [];
     page.on("request", request => asked.push(request.url()));
     const loads = file => async () => assert.ok(asked.filter(address => address.endsWith(file)).length > 1, `${file} is asked for again`);
-    await returns("fire-groups.json", "?window=7d#place=9999", async () => { await heading("Demo District"); assert.equal(await rows.count(), 4); });
+    await returns("fire-groups.json", "?window=7d#place=9999", async () => { await heading("Demo District"); await rows.nth(3).waitFor(); assert.equal(await rows.count(), 4); });
     await returns("official-alerts.json", "", loads("official-alerts.json"));
     await returns("labels.json", "", loads("labels.json"));
     await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
@@ -307,8 +309,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.evaluate(() => localStorage.setItem("fimra-my-places", '["9002-98","98","999"]'));
     await page.goto(url + "places/#7d");
     const mine = name => page.locator("[data-mine]").getByRole("link", { name });
-    await mine(/^Still District.*1 fire seen more than once/).waitFor();
-    await mine(/^Demo State.*12 fires seen more than once/).waitFor();
+    await mine(/^Still District.*1 possible fire seen more than once/).waitFor();
+    await mine(/^Demo State.*12 possible fires seen more than once/).waitFor();
     assert.doesNotMatch(await mine(/^Quiet and Still Territory/).innerText(), /seen more than once/);
     await done();
   }

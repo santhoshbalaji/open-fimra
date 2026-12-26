@@ -72,7 +72,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     seasonPick.value = String(season);
     statePick.value = state?.lgd_code ?? "";
     drawBig(part("count"), formatCount(all.length));
-    part("unit").textContent = `large fire${all.length === 1 ? "" : "s"} ${running ? "this season" : `in ${seasonLabel(season)}`}`;
+    part("unit").textContent = `large possible fire${all.length === 1 ? "" : "s"} ${running ? "this season" : `in ${seasonLabel(season)}`}`;
     part("status").textContent = `${name}: ${formatCount(all.length)} ${part("unit").textContent}`;
     document.title = `${state ? `Large fires in ${name}` : "Large fires"} | Open FIMRA`;
     part("recent-section").hidden = !running;
@@ -84,7 +84,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
     part("more").hidden = past.length <= limit;
   }
   function showFire(item: LargeFire) {
-    part("fire-title").textContent = `Large fire in ${where(item)}`;
+    part("fire-title").textContent = `Large possible fire in ${where(item)}`;
     part("fire-state").textContent = item.state_name ? displayPlace(item.state_name) : "";
     drawBig(part("fire-ago"), seen(item));
     part<HTMLAnchorElement>("fire-link").href = firePageHref(item.id);
@@ -149,10 +149,15 @@ export function largeFires(root: HTMLElement, endpoint: string) {
 
   async function startCanvas() {
     const files = await areas.version.indiaMap();
-    const names = fetch(files.labels).then(response => {
+    const trouble = () => { part("trouble").hidden = false; };
+    async function readNames() {
+      const response = await fetch(files.labels);
       if (!response.ok) throw new Error("Names unavailable");
-      return response.json() as Promise<Labels>;
-    });
+      labels = await response.json() as Labels;
+      canvas?.setLabels(labels);
+    }
+    const names = readNames();
+    names.catch(() => { /* Said once the map is there. */ });
     const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
     canvas = await makeMap(part("canvas"), files, {
       bounds: bounds(), hover, moved: () => {},
@@ -161,15 +166,27 @@ export function largeFires(root: HTMLElement, endpoint: string) {
         const next = areas.index.states.find(item => item.lgd_code === code);
         if (next && (next.lgd_code !== state?.lgd_code || fire)) pick(season, next);
       },
-      trouble: () => { part("trouble").hidden = false; },
+      trouble,
     });
     part("tools").hidden = false;
     part("stage").dataset.ready = "";
     canvas.map.on("movestart", () => { card.hidden = true; });
     drawMarks();
     onTheme(() => canvas!.setTheme());
-    names.then(list => { labels = list; canvas!.setLabels(list); }).catch(() => { part("trouble").hidden = false; });
+    if (labels) canvas.setLabels(labels);
+    names.catch(trouble);
+    part("trouble-retry").onclick = () => {
+      part("trouble").hidden = true;
+      canvas!.redraw();
+      if (!labels) readNames().catch(trouble);
+    };
   }
+
+  async function openMap() {
+    part("no-map").hidden = true;
+    if (!canvas) await startCanvas().catch(() => { part("no-map").hidden = false; });
+  }
+  part("start-again").addEventListener("click", () => void openMap());
 
   let tries = 0;
   async function load() {
@@ -195,7 +212,7 @@ export function largeFires(root: HTMLElement, endpoint: string) {
       part("failed").hidden = false;
       return;
     }
-    if (!canvas) await startCanvas().catch(() => { part("no-map").hidden = false; });
+    await openMap();
   }
 
   choice(part("order"), value => { order = value; limit = pageSize; showList(); });

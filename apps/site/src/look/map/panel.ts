@@ -157,12 +157,14 @@ export function observations(part: Part, points: HotspotFeature[], complete: boo
   show(false);
 }
 
-export async function weather(part: Part, areas: Areas, place: Place, names: Promise<Labels>, current: () => boolean) {
+/** The names of the districts hold their centres. A second try asks for the names again too. */
+export async function weather(part: Part, areas: Areas, place: Place, names: (again: boolean) => Promise<Labels>, current: () => boolean, again = false) {
   const heading = part("forecast-day"), body = part("forecast-short");
+  let failed = false;
   heading.textContent = "";
   body.replaceChildren(element("p", "Loading forecast…", "hint"));
   try {
-    const centre = (await names).districts.find(([code]) => String(code) === place.lgd_code);
+    const centre = (await names(again)).districts.find(([code]) => String(code) === place.lgd_code);
     if (!current()) return;
     const result = centre && await areas.version.forecastAt(centre[2], centre[3]);
     if (!current()) return;
@@ -177,8 +179,19 @@ export async function weather(part: Part, areas: Areas, place: Place, names: Pro
       body.replaceChildren(line, element("small", "NOAA GFS model · Run " + timeLabel(result.cycle_at)));
       return;
     }
-  } catch { /* The district count and observation times stand on their own. */ }
-  if (current()) body.replaceChildren(element("p", "No current forecast is available.", "hint"));
+  } catch { failed = true; }
+  if (!current()) return;
+  body.replaceChildren(element("p", failed ? "Couldn’t load the forecast." : "No current forecast is available.", "hint"));
+  if (!failed) return;
+  const button = element("button", "Try again", "more");
+  button.type = "button";
+  button.addEventListener("click", () => {
+    const heading = part("weather").querySelector("h2")!;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    void weather(part, areas, place, names, current, true);
+  });
+  body.append(button);
 }
 
 export async function season(part: Part, areas: Areas, summary: Summary, time: Time, current: () => boolean, place?: Place) {

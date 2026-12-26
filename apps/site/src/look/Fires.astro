@@ -23,7 +23,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
           <Times />
           <div class="big" data-count></div>
           <p data-unit></p>
-          <p class="sub">Possible fires, not confirmed. At least two satellite passes saw each one.</p>
+          <p class="sub">Not confirmed. At least two satellite passes saw each one.</p>
           <p class="compare" data-large></p>
           <a class="main-button" href={pageHref("map")} data-map>Open the map</a>
         </div>
@@ -37,8 +37,8 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
         <button type="button" class="more" data-more hidden>Show more</button>
       </section>
       <section>
-        <h2>New fires each day this season</h2>
-        <p><span data-season-count></span> tracked since 1 November.</p>
+        <h2>First seen each day this season</h2>
+        <p><span data-season-count></span> possible fires since 1 November.</p>
         <div class="days" data-days></div>
         <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
       </section>

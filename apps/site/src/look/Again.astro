@@ -1,0 +1,8 @@
+---
+interface Props { name: string; words: string }
+const { name, words } = Astro.props;
+---
+<div class="again" data-again={name} hidden>
+  <p class="note" role="status">{words}</p>
+  <button type="button" class="more">Try again</button>
+</div>
