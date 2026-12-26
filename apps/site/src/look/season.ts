@@ -1,5 +1,5 @@
 import { formatCount } from "../lib/numbers";
-import { pageAreas } from "../lib/portal/areas";
+import { openPage } from "../lib/portal/areas";
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { loadPanel } from "../lib/portal/panels";
 import { showBusiest } from "./busiest";
@@ -11,8 +11,12 @@ import { showCutoff } from "./cutoff";
 
 export function seasonBoard(board: HTMLElement, endpoint: string) {
   void loadPanel(board, "season", async content => {
-    const areas = await pageAreas(endpoint);
-    const [all, india] = await Promise.all([areas.seasons(), areas.india()]);
+    const { areas, files } = await openPage(endpoint, "season", async (_, opened) => {
+      const { seasons, india } = await opened;
+      return Promise.all([seasons(), india()]);
+    });
+    if (!files) throw new Error("The numbers did not load");
+    const [all, india] = files;
     const seasons = orderedSeasons(all).map(national => ({ national, bins: national }));
     const part = (name: string) => content.querySelector<HTMLElement>(`[data-${name}]`)!;
     const { map_detections: tree, all_land_detections: land } = india.periods.season_to_date;

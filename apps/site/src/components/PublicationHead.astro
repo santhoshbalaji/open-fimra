@@ -22,7 +22,7 @@ const assets = asset("fire-map/");
     const url = new URL(pointer, location.href).href;
     const response = fetch(url, {
       credentials: dossier ? "omit" : "same-origin",
-      signal: AbortSignal.timeout(dossier ? 12_000 : 20_000),
+      signal: AbortSignal.timeout(25_000),
     });
     window.fimraEarlyPointer = { url, response };
     response.catch(() => {});

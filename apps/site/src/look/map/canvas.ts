@@ -53,7 +53,7 @@ const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linea
   5, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]],
   9, ["*", scale, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]]];
 
-export async function makeMap(container: HTMLElement, files: IndiaMap, options: {
+export async function makeMap(container: HTMLElement, files: () => Promise<IndiaMap>, options: {
   bounds: Bounds;
   view?: { lng: number; lat: number; zoom: number };
   /** How far in the map may go. Without it, as far as the drawn land has detail. */

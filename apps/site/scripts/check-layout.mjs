@@ -269,13 +269,17 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await part("weather").getByText(/Wind up to/).waitFor();
     for (const [path, lists] of [["", "numbers and lists"], ["large-fires/", "lists"]]) {
       await fail("basemap/india/latest.json");
+      // The browser keeps the last list of pictures, so take that away too.
+      await page.evaluate(() => localStorage.clear());
       await page.goto("about:blank");
       await page.goto(url + path);
-      await part("no-map").getByText(`The map could not start. The ${lists} still work.`).waitFor();
-      await page.unroute("**/basemap/india/latest.json");
-      await part("start-again").press("Enter");
       await page.locator(mapReady).waitFor();
-      assert.equal(await part("no-map").isVisible(), false);
+      await part("trouble").getByText(`Part of the map could not load. The ${lists} still work.`).waitFor();
+      await page.unroute("**/basemap/india/latest.json");
+      const borders = page.waitForResponse(response => response.url().endsWith("base.pmtiles") && response.ok());
+      await part("trouble-retry").press("Enter");
+      await borders;
+      assert.equal(await part("trouble").isVisible(), false);
     }
     await fail("labels.json");
     await page.reload();

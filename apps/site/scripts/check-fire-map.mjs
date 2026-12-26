@@ -347,13 +347,17 @@ export async function checkFireMap({ browser, axe, sizes, checkPortal, checkDoss
       await page.route("**/freshness.json", route => route.fulfill({
         status: 503, headers: { "Access-Control-Allow-Origin": new URL(url).origin },
       }));
+      // The pages ask a few more times before they say so.
       await page.goto(url + "data/");
-      await page.waitForLoadState("networkidle");
-      assert.equal(await page.locator("[data-source-freshness]").getByText("Status unavailable", { exact: true }).count(), 4);
+      const unknown = page.locator("[data-source-freshness]").getByText("Status unavailable", { exact: true });
+      await unknown.first().waitFor({ state: "attached" });
+      assert.equal(await unknown.count(), 4);
       await page.goto(mapUrl);
       await ready(page);
       await page.locator("[data-map-feed-details] summary").click();
-      assert.equal(await page.getByRole("list", { name: "Source freshness" }).getByText("Status unavailable", { exact: true }).count(), 4);
+      const unknownFeeds = page.getByRole("list", { name: "Source freshness" }).getByText("Status unavailable", { exact: true });
+      await unknownFeeds.first().waitFor({ state: "attached" });
+      assert.equal(await unknownFeeds.count(), 4);
       assert.ok(await page.locator("[data-map-results] button").count(), "Map points still load without feed status");
     } finally {
       await summary.context.close();

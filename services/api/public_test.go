@@ -224,7 +224,7 @@ func TestPublishedFiles(t *testing.T) {
 	latest := request(http.MethodGet, "/published/latest.json", client,
 		map[string]string{"If-Modified-Since": modified}, http.StatusOK)
 	pointerTag := latest.Header().Get("ETag")
-	if latest.Header().Get("Cache-Control") != "public, max-age=60, stale-while-revalidate=30, stale-if-error=300" ||
+	if latest.Header().Get("Cache-Control") != "public, max-age=60, stale-while-revalidate=300, stale-if-error=300" ||
 		latest.Header().Get("Last-Modified") != "" || pointerTag == "" {
 		t.Fatalf("unexpected pointer cache headers: %v", latest.Header())
 	}

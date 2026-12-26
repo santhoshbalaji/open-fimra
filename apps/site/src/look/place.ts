@@ -1,10 +1,11 @@
 import { ask } from "./again";
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
+import { patientFetch } from "../lib/fire-map/patience";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
-import { collect, displayPlace, pageAreas, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
+import { collect, displayPlace, openPage, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
@@ -169,7 +170,7 @@ function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: 
 /** Read the forecast at the point where the map writes the name of the district. */
 async function districtForecast({ version }: Areas, code: string) {
   const { labels } = await version.indiaMap();
-  const response = await fetch(labels);
+  const response = await patientFetch(labels);
   if (!response.ok) throw new Error("Names are unavailable");
   const middle = (await response.json() as Labels).districts.find(([id]) => String(id) === code);
   return middle ? version.forecastAt(middle[2], middle[3]) : null;
@@ -183,13 +184,18 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
   if (!board.dataset.path) part("name").textContent = stateNames.find(name => name === legacy) ?? "Place";
   board.hidden = false;
   void loadPanel(board, "place", async content => {
-    const areas = await pageAreas(endpoint);
-    const [found] = await Promise.all([findPlace(areas, path, legacy), preparePlaceLinks()]);
+    const links = preparePlaceLinks();
+    const { areas, files: found } = await openPage(endpoint, "place", async (_, opened) => {
+      const all = await opened, place = await findPlace(all, path, legacy);
+      return place && { ...place, summary: await all.summary(place.place) };
+    });
+    if (found === undefined) throw new Error("The numbers did not load");
+    await links;
     if (!found) {
       part("missing").hidden = false;
       return;
     }
-    const { place, state } = found;
+    const { place, state, summary } = found;
     const isDistrict = Boolean(place.state_lgd_code);
     const name = displayPlace(place.name);
     part("name").textContent = name;
@@ -200,7 +206,6 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     showCutoff(part("cutoff"), areas.index.as_of);
     saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, areas, place);
 
-    const summary = await areas.summary(place);
     const days = dailySeries(summary, areas);
     const markDays = drawDays(part("days"), days);
     peakDay(part("peak"), days);

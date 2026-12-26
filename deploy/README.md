@@ -143,8 +143,8 @@ cycle adds the state directory, download inventory and dossier lookup hints.
    header and bypass caching if it is absent. Set Browser TTL to **Respect
    origin**. Keep the default cache key, which includes the browser's `Origin`
    header. Keep **Always Online** off so the pointer's stale-on-error policy
-   can apply. The pointer is fresh for 60 seconds, with 30 seconds of
-   stale-while-revalidate and 300 seconds of stale-if-error. Versioned files
+   can apply. The pointer is fresh for 60 seconds, with 300 seconds each
+   of stale-while-revalidate and stale-if-error. Versioned files
    are immutable for one year. Keep `.fgb` responses uncompressed and
    confirm `Content-Length` on a full response and `206` on a range read.
    Use the same default key on cold and warm measurements. [Cache Rule settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/), [default cache keys](https://developers.cloudflare.com/cache/how-to/cache-keys/), [range behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
