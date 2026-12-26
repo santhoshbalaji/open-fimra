@@ -30,6 +30,12 @@ The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
 The static host's `404.html` also forwards `/fires/<event ID>` to the same lookup.
 It uses the configured publication root or `https://data.fimra.cloud/published/`.
 
+The page of one fire starts with the newest passes in its `summary.json`. It
+says “last N passes” only when the file lists every later pass and none is
+missing. Otherwise it gives a total with its dates. The list of nearby fires
+comes from `fire-groups.json`, `hotspot-events.json` and the seven-day points,
+which the page asks for after the fire itself has loaded.
+
 Agency ground reports are hidden by default. After wording approval, set
 `FIRE_GROUND_REPORTS=1` alongside `FIRE_DOSSIER=1` in the Public site workflow.
 For a local build use `PUBLIC_FIRE_GROUND_REPORTS=1`. The static dossier reads
@@ -232,7 +238,10 @@ change the unit to matching possible fires and rebuild the rankings, including
 saved places. Heat, satellite and "seen more than once" follow the chosen
 time. The groups hold these facts for the week only, so for 24 hours the map
 works them out from the 24-hour points, with the publisher's rules. If those
-points do not load, the map says so and shows everything. Official pre-fire alerts via NDMA and the forecast have their
+points do not load, the map says so and shows everything. The line beside Done
+names both units, marks and possible fires. They differ when marks share one
+large fire or are steady heat, and the line says so. Heat and satellite sit
+behind More, which opens by itself while one of them is in use. Official pre-fire alerts via NDMA and the forecast have their
 own scope. The app keeps official messages separate and honours district
 limits and expiry.
 
@@ -251,18 +260,33 @@ names the hotspots without a record. A mark with one fire has no list. The row
 with the position can copy it, share it or open a maps app. Nothing leaves the
 page before the reader chooses one of these.
 
-On a phone, Filters is a sheet that holds the keyboard until it closes. The map
-is high enough there for all of India at zoom 2.5, where tree cover and the
-names of the states start. The key names tree cover only from that zoom on.
+On a phone, Filters and Layers are sheets that hold the keyboard until they
+close. Layers chooses only what the map draws. The kind of land is chosen beside
+the count. The map is high enough there for all of India at zoom 2.5, where tree
+cover and the names of the states start. The key names tree cover only from that
+zoom on.
+
+The TV view keeps the place, the count, five rows, the time of the data, any
+delay and the key in view. The daily bars, the comparison, the forecast and the
+observation times show only on a screen with room for all of them.
 
 The week player covers the same 168 hours as the 7-day count, so it has eight
 dates in India. The first starts at the hour of the cutoff and is marked as a
 part of a day.
 
-State, district and My places pages list fires seen more than once from the
-same marks, for 24 hours or 7 days. They add the tracked fires of the short
-event listing, which stops at 24 KB. The Fires page counts fire records, and
-one mark can hold more than one, so the two numbers can differ. The page says so.
+Daily bars always come with the same numbers as a table. The pale marks for 3 to
+7 days have a dark rim (`--look-week-edge`) on a light map.
+
+State and My places pages list fires seen more than once from the same marks,
+for 24 hours or 7 days. They add the tracked fires of the short event listing,
+which stops at 24 KB. The Fires page counts fire records, and one mark can hold
+more than one, so the two numbers can differ. The page says so. A district page
+lists every possible fire of the week, with its last sighting, its approximate
+position and the hotspots of the whole fire. The tables count a large fire once,
+in the place where it was last seen. The marks do not reach back to November, so
+Season has no such count and links to the Large fires page. On a phone these
+pages have a button to the map and load no picture of it. An official alert
+shows its agency and end, and opens to show its text.
 
 The panel reuses the current publication. Choosing a place loads points for
 local times when needed. If the host sends the whole weekly file in response

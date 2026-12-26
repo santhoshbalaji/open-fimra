@@ -257,8 +257,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       : `${number === 1 ? "hotspot" : "hotspots"} ${other ? "on other land" : "in forest or tree cover"}`;
     part("status").textContent = `${name}: ${formatCount(number)} ${part("unit").textContent}, ${time.words}${!number ? ". This does not rule out fire." : ""}`;
     const alternate = total(summary, time.period, !other);
-    part("swap").hidden = filtered || alternate === undefined;
-    if (alternate !== undefined) part("swap").textContent = `${formatCount(alternate)} ${other ? "in forest or tree cover" : "on other land"}`;
+    const elsewhere = other ? "in forest or tree cover" : "on other land";
+    part("swap").hidden = !other && alternate === undefined;
+    // Beside a number of possible fires, the other land still counts hotspots.
+    part("swap").textContent = alternate === undefined ? `See hotspots ${elsewhere}`
+      : `${formatCount(alternate)} ${filtered ? alternate === 1 ? "hotspot " : "hotspots " : ""}${elsewhere}`;
     if (filtered) {
       const steady = found!.filter(item => item.steady).length;
       part("steady-line").hidden = !steady;
@@ -296,7 +299,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       : filtersApply() ? "Filters are unavailable. Showing all hotspots."
       : "Your filters work with 24 hours and 7 days, in forest or tree cover.";
     if (waiting()) panel.silent("Loading…");
-    else if (groupsAvailable && land === "tree" && time.key !== "season") panel.count(matching(place).length, timedGroups().filter(item => !place || inArea(item, place)).length);
+    else if (groupsAvailable && land === "tree" && time.key !== "season") {
+      const shown = matching(place);
+      panel.count(shown, timedGroups().filter(item => !place || inArea(item, place)).length, possibleFires(shown).length);
+    }
     else panel.silent("");
     void panel.showPlace(place).then(() => loaded("districts"), () => trouble("districts", showFilters));
   }
@@ -679,6 +685,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function failed(show: boolean) {
     part("failed").hidden = !show;
     if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = true;
+    // Without the TV bar the usual page has the way out.
+    if (show && !tv.on()) delete document.documentElement.dataset.tv;
   }
 
   /** Read the address. Older links used the same words for the time, the place and the view. */
@@ -695,7 +703,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     panel.show(filters);
     const hidden = query.get("hide")?.split(",") ?? [];
     for (const name of layerNames) layer(name).checked = !hidden.includes(name);
-    layer(land === "other" ? "land][value=other" : "land][value=tree").checked = true;
     readBackground();
     const code = new URLSearchParams(location.hash.slice(1)).get("place");
     const id = query.get("hotspot");
@@ -895,17 +902,19 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   const showTime = choice(part("times"), key => {
     time = times.find(item => item.key === key)!;
-    if (time.key === "season" && land === "other") { land = "tree"; layer("land][value=tree").checked = true; }
+    if (time.key === "season" && land === "other") land = "tree";
     render(true);
   });
   function setLand(next: "tree" | "other") {
     land = next;
-    layer(`land][value=${next}`).checked = true;
     if (land === "other" && time.key === "season") { time = times[1]; showTime(time.key); }
     group = undefined;
     render(true);
   }
-  part("swap").addEventListener("click", () => setLand(land === "tree" ? "other" : "tree"));
+  part("swap").addEventListener("click", () => {
+    setLand(land === "tree" ? "other" : "tree");
+    part("name").focus({ preventScroll: true });
+  });
   part("another").addEventListener("click", () => {
     part("times").querySelector<HTMLButtonElement>(`[value="${time.key === "7d" ? "24h" : "7d"}"]`)!.click();
     part("name").focus();
@@ -954,7 +963,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     filters = next;
     if (filterWords(next).length && !filtering()) {
       land = "tree";
-      layer("land][value=tree").checked = true;
       if (time.key === "season") { time = times[1]; showTime(time.key); }
     }
     group = undefined;
@@ -1024,20 +1032,17 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!group && !alert && !startingView()) fitPlace(true);
   };
   const layers = part("layers");
-  const closeLayers = popup(layers, part("layers-button"));
+  const closeLayers = popup(layers, part("layers-button"), phone);
   const closeFilters = popup(part("filters"), part("filters-button"), phone);
   part("filters-done").addEventListener("click", () => closeFilters(true));
+  part("layers-done").addEventListener("click", () => closeLayers(true));
   part("layers-button").addEventListener("click", () => closeFilters());
   part("filters-button").addEventListener("click", () => closeLayers());
-  layers.addEventListener("change", event => {
-    const input = event.target as HTMLInputElement;
-    if (input.name === "land") setLand(input.value as "tree" | "other");
-    else {
-      canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
-      if (group || alert && layer("alerts").checked) drawMarks(); else render();
-      address(false);
-      remember();
-    }
+  layers.addEventListener("change", () => {
+    canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
+    if (group || alert && layer("alerts").checked) drawMarks(); else render();
+    address(false);
+    remember();
   });
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
     if (button.dataset.zoom === "india") {

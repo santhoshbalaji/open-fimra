@@ -52,7 +52,7 @@ export function filterPanel(panel: HTMLElement, options: {
   const field = <T extends HTMLInputElement | HTMLSelectElement>(name: string) => panel.querySelector<T>(`[name=${name}]`)!;
   const large = field<HTMLInputElement>("large"), again = field<HTMLInputElement>("again");
   const [satellite, heat, seen, state, district] = ["satellite", "heat", "seen", "state", "district"].map(name => field<HTMLSelectElement>(name));
-  const said = panel.querySelector<HTMLElement>("[data-filter-count]")!;
+  const said = panel.querySelector<HTMLElement>("[data-filter-count]")!, more = panel.querySelector<HTMLDetailsElement>("[data-filter-more]")!;
   let districts: Place[] = [];
   let turn = 0;
 
@@ -86,6 +86,8 @@ export function filterPanel(panel: HTMLElement, options: {
       set(satellite, filters.satellite, filters.satellite);
       set(heat, filters.heat ? String(filters.heat) : "", `${filters.heat} MW or more`);
       set(seen, filters.seen ? String(filters.seen) : "", `${filters.seen} hours`);
+      // A choice that is in use is never out of sight.
+      if (filters.satellite || filters.heat) more.open = true;
     },
     /** Follow a place chosen on the map or in a list. */
     async showPlace(place: Place | undefined) {
@@ -103,7 +105,13 @@ export function filterPanel(panel: HTMLElement, options: {
       }
       district.value = place?.state_lgd_code ? place.lgd_code : "";
     },
-    count(shown: number, all: number) { said.textContent = `Showing ${formatCount(shown)} of ${formatCount(all)} on the map.`; },
+    /** Name both numbers, and say why they differ: the map counts marks and the panel counts possible fires. */
+    count(shown: readonly FireGroup[], all: number, fires: number) {
+      const steady = shown.filter(group => group.steady).length, shared = shown.length - steady - fires;
+      said.textContent = [`${formatCount(shown.length)} of ${formatCount(all)} marks shown, ${formatCount(fires)} possible ${fires === 1 ? "fire" : "fires"}.`,
+        steady && `${formatCount(steady)} ${steady === 1 ? "mark is" : "marks are"} steady heat.`,
+        shared && `${formatCount(shared)} ${shared === 1 ? "mark belongs" : "marks belong"} to a large fire already counted.`].filter(Boolean).join(" ");
+    },
     silent(words: string) { said.textContent = words; },
   };
 }

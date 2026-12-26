@@ -8,7 +8,7 @@ import { dailySeries, istDate, plusDays } from "../../lib/portal/charts";
 import { element, link } from "../../lib/portal/dom";
 import { feedAges } from "../../lib/portal/methods";
 import { dayAndTime, timeLabel } from "../../lib/timestamps";
-import { drawDays, fillRows } from "../draw";
+import { dayNumbers, drawDays, fillRows } from "../draw";
 import { agency, alertsFor, inForce } from "../official";
 import { passStarts } from "../passes-time";
 import type { Time } from "../times";
@@ -207,6 +207,7 @@ export async function season(part: Part, areas: Areas, summary: Summary, time: T
   if (Array.isArray(summary.daily) && summary.daily.length) {
     const series = dailySeries(summary, areas);
     drawDays(part("days"), series)(time);
+    dayNumbers(part("day-numbers"), series);
     part("daily").hidden = !series.length;
   }
   const national = await areas.season(String(areas.index.current_season));

@@ -362,12 +362,14 @@ async function checkReferencePages(portalUrl, pointer) {
           const rights = page.getByRole("table", { name: "Published source terms and credits" });
           await rights.getByText("Contains modified Copernicus Sentinel data 2025–2026.").waitFor();
           if (viewport.width === 390) await checkStackedCaptions(page);
+          assert.equal(await page.locator("#downloads h2").first().innerText(), "A day or month", "The archive comes first");
           const picker = page.getByRole("button", { name: "Browse daily and monthly downloads" });
           await picker.press("Enter");
           const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
           await csv.waitFor();
           assert.equal(requests.filter(request => request.url().endsWith("/downloads.json")).length, 1);
           assert.match(await csv.getAttribute("href"), /\/daily\/\d{4}-\d{2}-\d{2}\/points\.csv$/);
+          assert.match(await page.locator("[data-archive-when]").innerText(), /in UTC\. In India this is 05:30 on /);
           await page.getByRole("combobox", { name: "Period", exact: true }).selectOption("monthly");
           assert.match(await csv.getAttribute("href"), /\/monthly\/\d{4}-\d{2}\/points\.csv$/);
           await picker.press("Enter");
@@ -718,6 +720,11 @@ async function checkPages() {
           assert.ok(await page.evaluate(() => performance.getEntriesByType("resource")
             .every(entry => !entry.name.includes("/media/tour/"))), `${label} defers tour media`);
           await checkTourStill(page, "monitor", colorScheme);
+          // The public pages come first, and what works today is apart from the plans.
+          assert.ok(await page.getByText("The agency edition is not ready for real use.").isVisible());
+          assert.deepEqual(await page.locator("main .page-actions").first().getByRole("link").allInnerTexts(), ["Find your state or district", "Download the data"]);
+          assert.deepEqual(await page.locator("#implementation dl").evaluateAll(lists => lists.map(list => [list.previousElementSibling.textContent, list.childElementCount])),
+            [["Implemented", 5], ["Planned", 3]]);
         }
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);

@@ -33,6 +33,8 @@ function serveTiles(india: IndiaTiles) {
   };
 }
 
+/** The oldest marks are pale, so they have a dark rim on a light map. */
+const rim = (): ExpressionSpecification => ["match", ["get", "age"], [0, 1, 3], css("map-edge"), css("week-edge")];
 const ages = (): ExpressionSpecification => ["match", ["get", "age"], 0, css("fire"), 1, css("fire-days"), 3, css("past"), css("fire-week")];
 const near: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 0, closeZoom, 1];
 const far: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], closeZoom - .4, 1, closeZoom, 0];
@@ -172,7 +174,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     map.setPaintProperty("outline-edge", "line-color", edge);
     map.setPaintProperty("outline-line", "line-color", mark);
     map.setPaintProperty("points", "circle-color", mark);
-    map.setPaintProperty("points", "circle-stroke-color", edge);
+    map.setPaintProperty("points", "circle-stroke-color", rim());
     map.setPaintProperty("day", "circle-color", ["case", ["get", "steady"], edge, css("fire")]);
     map.setPaintProperty("day", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
     map.setPaintProperty("here", "circle-color", css("here"));
@@ -183,7 +185,7 @@ export async function makeMap(container: HTMLElement, files: IndiaMap, options: 
     drawAlertSign();
     // Steady heat is a hollow ring, so it never looks like a new fire.
     map.setPaintProperty("marks", "circle-color", ["case", ["get", "steady"], edge, ages()]);
-    map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
+    map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, rim()]);
     map.setPaintProperty("marks", "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
   }
   colour();

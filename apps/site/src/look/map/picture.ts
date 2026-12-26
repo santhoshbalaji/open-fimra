@@ -14,7 +14,17 @@ const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 18
 
 export type Outlines = readonly Position[][][];
 /** What lies on the ground. */
-export interface Drawing { marks?: readonly Mark[]; day?: boolean; outline?: Outlines; earlier?: Outlines; steady?: boolean }
+export interface Drawing {
+  marks?: readonly Mark[];
+  day?: boolean;
+  outline?: Outlines;
+  earlier?: Outlines;
+  steady?: boolean;
+  /** How old the outlines are. Without it they have the colour of the last 24 hours. */
+  age?: Mark["age"];
+  /** Hotspots of other fires. Their shape tells them from this one. */
+  others?: { points: readonly Position[]; age: Mark["age"] };
+}
 export interface Frame { zoom: number; left: number; top: number; width: number; height: number }
 export type Ground = (ctx: CanvasRenderingContext2D, frame: Frame) => Promise<void>;
 
@@ -145,8 +155,8 @@ export function openPicture(host: HTMLElement, options: {
     }
   }
 
-  function drawMarks({ marks = [], day = false, outline, earlier, steady: still }: Drawing) {
-    const colours = [css("fire"), css("fire-days"), css("fire-week")];
+  function drawMarks({ marks = [], day = false, outline, earlier, steady: still, age: old = 0, others }: Drawing) {
+    const colours = [css("fire"), css("fire-days"), css("fire-week"), css("past")];
     const steady = css("steady"), edge = css("map-edge");
     const near = Math.min(1, Math.max(0, (frame.zoom - 5) / 4));
     // The newest lie on top, and a small one is never under a large one.
@@ -163,16 +173,28 @@ export function openPicture(host: HTMLElement, options: {
       ctx.fillStyle = group.steady ? edge : colour;
       ctx.fill();
       ctx.lineWidth = group.steady ? 2.4 : 1.2;
-      ctx.strokeStyle = group.steady ? steady : edge;
+      ctx.strokeStyle = group.steady ? steady : age === 2 ? css("week-edge") : edge;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
     if (earlier?.length) {
       ctx.globalAlpha = .4;
-      drawOutline(earlier, still ? steady : colours[0]);
+      drawOutline(earlier, still ? steady : colours[old]);
       ctx.globalAlpha = 1;
     }
-    if (outline) drawOutline(outline, still ? steady : colours[0]);
+    if (outline) drawOutline(outline, still ? steady : colours[old]);
+    if (!others) return;
+    ctx.fillStyle = colours[others.age];
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.7;
+    for (const point of others.points) {
+      const [x, y] = place(point);
+      ctx.beginPath();
+      for (const [dx, dy] of [[0, -5.7], [5.7, 0], [0, 5.7], [-5.7, 0]]) ctx.lineTo(x + dx, y + dy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   function compose() {

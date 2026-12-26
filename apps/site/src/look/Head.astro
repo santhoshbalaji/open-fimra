@@ -1,0 +1,18 @@
+---
+import Times from "./Times.astro";
+import { pageHref } from "../lib/pages";
+
+interface Props { title?: string; line: string; back?: { label: string; href?: string } }
+const { title, line, back } = Astro.props;
+---
+{/* The name of the page and the choice of time, above a rule. The buttons keep their room until they work. */}
+<div class="page-top">
+  <div>
+    {back && <a class="back" data-back href={back.href ?? pageHref("places")}><b aria-hidden="true">←</b><span>{back.label}</span></a>}
+    <p class="sub" data-cutoff>{line}</p>
+  </div>
+  <div>
+    <h1 data-name>{title}</h1>
+    <div data-waiting data-times-room><Times /></div>
+  </div>
+</div>

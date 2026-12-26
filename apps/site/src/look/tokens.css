@@ -23,6 +23,7 @@
   --look-fire: #a81616;
   --look-fire-days: #dc630b;
   --look-fire-week: #ebb224;
+  --look-week-edge: #8a5a2b;
   --look-past: #8a5a2b;
   --look-steady: #2b4a66;
   --look-here: #1668c7;
@@ -68,6 +69,7 @@
   --look-fire: #fa5246;
   --look-fire-days: #f59c28;
   --look-fire-week: #fde678;
+  --look-week-edge: #0d1318;
   --look-past: #c79a63;
   --look-steady: #b8d2e8;
   --look-here: #58a6ff;
@@ -107,6 +109,7 @@
     --look-fire: #fa5246;
     --look-fire-days: #f59c28;
     --look-fire-week: #fde678;
+    --look-week-edge: #0d1318;
     --look-past: #c79a63;
     --look-steady: #b8d2e8;
     --look-here: #58a6ff;

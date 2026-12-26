@@ -69,6 +69,32 @@ button { cursor: pointer; }
 main section { margin-block-start: 72px; }
 main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: var(--site-secondary); }
 
+/* The top of a page about one place: where it is, how new the data is, and the choice of time. */
+.page-top { padding-block-end: 8px; border-block-end: 1px solid var(--site-divider); }
+.page-top > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; }
+/* The time takes a line of its own when it has less than 8rem, so large text fits and new words move nothing. */
+.page-top > :first-child { min-block-size: 44px; gap: 0 16px; line-height: 1.3; }
+.page-top .sub { flex: 1 1 8rem; text-align: end; font-size: .875rem; }
+.page-top .choice { margin-block-start: 0; }
+
+/* The numbers and the list stand beside the map. */
+.hero.beside { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: start; margin-block-start: 20px; }
+.beside section { margin-block-start: 16px; }
+.beside h2 { font-size: 1.25rem; }
+.beside section > h2 + p { margin-block-start: 0; font-size: .9375rem; }
+.beside .sub { margin-block-start: 6px; }
+.count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.count .big { margin: 0; font-size: min(3.5rem, calc(44rem / var(--characters, 3))); }
+.count [data-unit] { max-inline-size: 11rem; font-size: 1.0625rem; line-height: 1.2; font-weight: 500; }
+.count .sub { margin: 0; font-size: .875rem; }
+.by-day { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-block-start: 14px; font-size: .875rem; }
+.by-day b { font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; margin-block-start: 14px; }
+.actions .main-button { inline-size: auto; min-block-size: 48px; margin: 0; padding-inline: 24px; }
+
+.actions a.more { text-decoration: none; }
+.actions a.more:hover { text-decoration: underline; }
+
 .choice { display: flex; flex-wrap: wrap; gap: 0 20px; margin-block-start: 12px; }
 .choice button { min-block-size: 44px; min-inline-size: 44px; padding: 0; border: 0; border-block-end: 2px solid transparent; background: none; color: var(--site-secondary); font-size: .9375rem; font-weight: 500; }
 .choice button[aria-pressed=true] { border-color: var(--site-ink); color: var(--site-ink); }
@@ -85,9 +111,12 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .places small { display: block; font-weight: 400; color: var(--site-secondary); font-size: .875rem; line-height: 1.35; }
 .places li:has(small) > * { min-block-size: 64px; }
 .places b { font-weight: 600; }
+/* A long name in large text breaks, so the number stays on the screen. */
+.places li > * > span { min-inline-size: 0; overflow-wrap: anywhere; }
 .places i { position: absolute; inset: auto auto -1px 0; block-size: 2px; background: var(--look-lead); }
 
 .days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 3px; block-size: 120px; margin-block-start: 28px; }
+.days.is-short { gap: 2px; block-size: 48px; margin-block-start: 6px; }
 .days.is-tall { block-size: 220px; }
 .days.is-long { gap: 0; }
 .days i { min-block-size: 1.5px; background: var(--look-bar); }
@@ -136,6 +165,27 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 [data-forecast-line] { text-align: start; }
 .ahead small { display: block; color: var(--site-secondary); font-size: .875rem; font-weight: 400; }
 
+/* A table that is a list of pages. Each row opens one. */
+.data-table.linked { margin-block-start: 4px; border: 0; border-radius: 0; background: none; }
+.linked thead { background: none; }
+.linked thead th { color: var(--site-secondary); font-size: .8125rem; font-weight: 500; line-height: 1.25; vertical-align: bottom; }
+.linked :is(th, td) { padding: 6px 0 6px 12px; }
+.linked tr > :first-child, .linked tbody th > a:only-child { padding-inline-start: 0; }
+.linked tbody th { overflow-wrap: anywhere; }
+.linked tbody th > :only-child { flex-direction: column; align-items: start; justify-content: center; min-block-size: 44px; color: var(--site-ink); text-decoration: none; }
+.linked tbody tr:last-child > * { border-block-end: 1px solid var(--site-divider); }
+.linked tr > :last-child { padding-inline-end: 20px; }
+.linked tbody td { white-space: nowrap; }
+.linked tbody .numeric-cell { font-weight: 600; }
+.linked tbody .numeric-cell ~ .numeric-cell { font-weight: 400; }
+.linked small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; line-height: 1.35; }
+.linked .share { display: flex; align-items: center; justify-content: end; gap: 24px; }
+.linked .share > :first-child { flex: 1; max-inline-size: 24rem; block-size: 6px; background: var(--site-subtle); }
+.linked .share i { display: block; block-size: 100%; background: var(--look-lead); }
+.linked .share > :last-child { min-inline-size: 4rem; }
+.linked [data-row-link] > :last-child::after { content: ""; position: absolute; inset: calc(50% - 4px) 5px auto auto; inline-size: 7px; block-size: 7px; border: solid var(--site-secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.linked [data-row-link]:hover th > a { text-decoration: underline; text-underline-offset: 3px; }
+
 /* Words of another agency, kept apart from our own. */
 .official article { max-inline-size: 42rem; margin-block-start: 20px; padding-inline-start: 20px; border-inline-start: 3px solid var(--site-ink); }
 .official blockquote { margin: 0; font-size: 1.125rem; font-weight: 500; }
@@ -144,6 +194,10 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 
 /* Rows that open to show more. */
 .folds { margin-block-start: 12px; border-block-start: 1px solid var(--site-divider); }
+.official.folds { margin-block-start: 0; border-block-start: 0; }
+.official.folds h2 { font-size: 1.0625rem; }
+.official.folds summary > span { padding-block: 8px; font-size: .9375rem; font-weight: 400; line-height: 1.35; }
+.official [data-official-short] > span { display: block; color: var(--site-secondary); }
 .folds > details { border-block-end: 1px solid var(--site-divider); }
 .folds > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-block-size: 60px; font-size: 1.125rem; font-weight: 500; list-style: none; cursor: pointer; }
 .folds > details > summary::-webkit-details-marker { display: none; }
@@ -164,7 +218,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .key i { inline-size: 11px; block-size: 11px; border-radius: 50%; }
 .key .day { background: var(--look-fire); }
 .key .days { display: inline-block; margin: 0; background: var(--look-fire-days); }
-.key .week { background: var(--look-fire-week); }
+.key .week { background: var(--look-fire-week); box-shadow: inset 0 0 0 1px var(--look-week-edge); }
 .key .past { background: var(--look-past); }
 .key .strong { border-radius: 2px; background: var(--look-button); }
 .key .steady { border: 2.5px solid var(--look-steady); }
@@ -179,6 +233,10 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
   .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .big { margin-block-start: 16px; font-size: min(5.5rem, calc(130vw / var(--characters, 3))); }
   .places { columns: 1; }
+  .page-top h1 { font-size: 1.875rem; }
+  .hero.beside { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-block-start: 12px; }
+  [data-ranked] .linked thead .numeric-cell { inline-size: 5.5rem; }
+  .on-wide, .linked .share > :first-child { display: none; }
   .choice.is-filled { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: 0; }
   .pair { grid-template-columns: minmax(0, 1fr); }
   .months span { block-size: 160px; gap: 2px; }

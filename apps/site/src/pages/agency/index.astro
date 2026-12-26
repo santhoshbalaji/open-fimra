@@ -9,7 +9,6 @@ import Link from "../../components/ui/Link.astro";
 import StatusPill from "../../components/ui/StatusPill.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import Prose from "../../components/ui/Prose.astro";
-import DataTable from "../../components/ui/DataTable.astro";
 import { source } from "../../lib/credits";
 import { pageHref } from "../../lib/pages";
 
@@ -32,21 +31,31 @@ const planned = [
 <AtlasPage page="agency" {title} {description}>
   <PageHeader {title} {description}>
     <StatusPill slot="status" label="Early development" />
-    <Prose><p>The agency edition is not ready for real use.</p></Prose>
+    <Prose>
+      <p>The agency edition is not ready for real use.</p>
+      <p>You can use the public pages today, without any setup. They show possible fires for each state and district, and files to download.</p>
+    </Prose>
     <div slot="actions" class="page-actions">
-      {demoUrl && <Link href={demoUrl} variant="primary" external>Try the synthetic demo</Link>}
-      <Link href={pageHref("deploy")} variant={demoUrl ? "secondary" : "primary"}>Self-hosting guide</Link>
-      <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
+      <Link href={pageHref("places")} variant="primary">Find your state or district</Link>
+      <Link href={pageHref("data")} variant="secondary">Download the data</Link>
     </div>
   </PageHeader>
 
   <div class="page-content">
-    <AtlasSection id="implementation" title="What is available today?">
-      <DataTable caption="Agency edition capabilities" columns={["Status", "Capability", "Details"]}>
-        {[...implemented.map(item => ["Implemented", ...item]), ...planned.map(item => ["Planned", ...item])].map(([status, label, detail]) =>
-          <tr><td>{status}</td><th scope="row">{label}</th><td>{detail}</td></tr>)}
-      </DataTable>
-      <div class="page-actions"><Link href={source + "/blob/main/PLAN.md#101-agency-edition"}>Read the agency roadmap</Link></div>
+    <AtlasSection id="implementation" title="What is implemented and what is planned">
+      <Grid contained={false}>
+        {([["Implemented", implemented], ["Planned", planned]] as const).map(([status, items]) =>
+          <GridCell tablet={4} desktop={6}>
+            <h3>{status}</h3>
+            <dl>{items.map(([label, detail]) => <div><dt>{label}</dt><dd>{detail}</dd></div>)}</dl>
+          </GridCell>)}
+      </Grid>
+      <div class="page-actions">
+        {demoUrl && <Link href={demoUrl} variant="primary" external>Try the synthetic demo</Link>}
+        <Link href={pageHref("deploy")} variant="secondary">Self-hosting guide</Link>
+        <Link href={pageHref("integrate")} variant="secondary">Feed and GIS integration</Link>
+        <Link href={source + "/blob/main/PLAN.md#101-agency-edition"}>Read the agency roadmap</Link>
+      </div>
     </AtlasSection>
 
     <AtlasSection id="product" title="Product tour">
@@ -66,3 +75,11 @@ const planned = [
 
   </div>
 </AtlasPage>
+
+<style>
+  h3 { margin-block: 0 var(--space-8); }
+  dl > div { padding-block: var(--space-12); border-block-start: 1px solid var(--site-divider); }
+  dt { font-weight: 600; }
+  dd { margin: 0; max-width: 62ch; color: var(--site-secondary); }
+  .page-actions { margin-block-start: var(--space-24); }
+</style>
