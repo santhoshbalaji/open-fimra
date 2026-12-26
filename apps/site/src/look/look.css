@@ -111,6 +111,8 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .places small { display: block; font-weight: 400; color: var(--site-secondary); font-size: .875rem; line-height: 1.35; }
 .places li:has(small) > * { min-block-size: 64px; }
 .places b { font-weight: 600; }
+/* A long name in large text breaks, so the number stays on the screen. */
+.places li > * > span { min-inline-size: 0; overflow-wrap: anywhere; }
 .places i { position: absolute; inset: auto auto -1px 0; block-size: 2px; background: var(--look-lead); }
 
 .days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 3px; block-size: 120px; margin-block-start: 28px; }

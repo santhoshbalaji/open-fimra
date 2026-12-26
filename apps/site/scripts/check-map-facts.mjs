@@ -316,7 +316,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     assert.equal(await links.count(), 6, "The first rows fit beside the map");
     await here.getByRole("button", { name: /^See all/ }).press("Enter");
     const names = await links.evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
-    assert.ok(names.length > 6 && names.every(name => /^\d+ \w+, \d\d:\d\d, \d+\.\d{3}° N, \d+\.\d{3}° E$/.test(name)), names.join("; "));
+    assert.ok(names.length > 6 && names.every(name => /^\d+ \w+, \d\d:\d\d( Large| Seen more than once)?, \d+\.\d{3}° N, \d+\.\d{3}° E$/.test(name)), names.join("; "));
     assert.equal(await links.nth(6).evaluate(row => row === document.activeElement), true, "The focus goes on to the new rows");
     assert.equal(await page.locator("[data-fires]").isVisible(), false);
     const above = await here.boundingBox(), weather = await page.locator("[data-forecast]").boundingBox();

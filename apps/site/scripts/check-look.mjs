@@ -1048,10 +1048,12 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
       assert.equal(await page.locator("[data-forecast]").isVisible(), false, "A state is too large for one forecast");
       await page.goto(url + district);
+      await summary.waitFor();
       await summary.press("Enter");
       await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
       assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
       await page.goto(url + state);
+      await summary.waitFor();
       await summary.press("Enter");
       assert.match(await official.locator("article").nth(1).innerText(), /On the map: 2 marked areas/);
       assert.equal(await official.getByRole("link", { name: "See it on the map" }).getAttribute("href"), "/?alert=100000002");
@@ -1086,6 +1088,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.goto(url + "?view=78.65,23.525,10");
       await page.locator("[data-stage][data-ready]").waitFor();
       await page.waitForLoadState("networkidle");
+      // The map draws the shapes in a worker, after the last file.
+      await new Promise(resolve => setTimeout(resolve, 1000));
       await page.mouse.click(...centre);
       await opened.getByText("Demo message for another district.").waitFor();
       assert.equal(new URL(page.url()).searchParams.get("alert"), "100000002");
@@ -1143,6 +1147,8 @@ export async function checkLook({ browser, axe, sizes }) {
       const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      // The longest name of a district has no space.
+      await page.evaluate(() => { for (const name of document.querySelectorAll(".places li > * > span:first-of-type")) name.prepend("Thiruvananthapuram"); });
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(width <= 320, `${path} reflows to ${width}px`);
       await close();

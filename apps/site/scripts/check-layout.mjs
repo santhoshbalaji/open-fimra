@@ -290,7 +290,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await fail("basemap/india/latest.json");
     await page.route("**/areas/state/**", route => route.fulfill({ status: 503 }));
     await page.goto(url + "season/");
-    await part("big").waitFor();
+    await part("count").waitFor();
     await part("busiest").scrollIntoViewIfNeeded();
     const months = page.locator(".again").filter({ hasText: "Couldn’t load the months." });
     await months.waitFor();
