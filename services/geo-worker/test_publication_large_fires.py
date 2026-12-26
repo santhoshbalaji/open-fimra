@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+import psycopg
 import shapely
 from psycopg.sql import SQL, Identifier
 
@@ -133,6 +134,22 @@ class StoreTests(unittest.TestCase):
             cache.execute("DELETE FROM waiting")
             self.store.finish(cache)
         self.assertTrue(self.store.ready())
+
+    def test_the_public_months_go_on_while_the_archive_is_read(self):
+        from publish_fire_map import after_update
+
+        store, months, clock = Mock(), Mock(), Mock()
+        with patch.dict("os.environ", FIMRA_DATABASE_URL=""), patch("publish_fire_map.psycopg.connect"), \
+                patch("publish_fire_map.time", clock):
+            clock.monotonic.side_effect = [0, 60]
+            after_update(months, store, 120)
+            self.assertEqual(store.fill.call_args.args[1], 60)
+            months.refresh.assert_called_once_with(60)
+            # An error of the database stops the reading, and not the months.
+            store.fill.side_effect = psycopg.OperationalError
+            clock.monotonic.side_effect = [0, 5]
+            after_update(months, store, 120)
+            months.refresh.assert_called_with(115)
 
     def test_months_by_both_rules_stand_beside_each_other(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

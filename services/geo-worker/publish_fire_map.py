@@ -820,6 +820,19 @@ def warm_publication(base, root, before, version):
         print(f"Fire Map cache warming: {completed} of {len(targets)} ready", flush=True)
 
 
+def after_update(map_months, large_fires, seconds):
+    """Read the older large fires and build the months that wait, until the time is over."""
+    started = time.monotonic()
+    if large_fires:
+        try:
+            with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
+                # Reading the archive takes hours. The other half is for the months that the public sees.
+                large_fires.fill(db, seconds / 2)
+        except psycopg.Error as error:
+            print(f"Large fires not read (SQLSTATE {error.sqlstate})", flush=True)
+    map_months.refresh(seconds - (time.monotonic() - started))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("once", "watch"))
@@ -930,13 +943,7 @@ def main():
                 months_seconds, interval - time.time() % interval - MONTHS_MARGIN)
             try:
                 with publisher_lock(root):
-                    started = time.monotonic()
-                    if large_fires:
-                        with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
-                            large_fires.fill(db, spare)
-                    map_months.refresh(spare - (time.monotonic() - started))
-            except psycopg.Error as error:
-                print(f"Large fires not read (SQLSTATE {error.sqlstate})", flush=True)
+                    after_update(map_months, large_fires, spare)
             except OSError as error:
                 print(f"Months not built ({error})", flush=True)
         if args.mode == "once":

@@ -2030,7 +2030,9 @@ cluster. Steady heat and the farmland rule go first.
 The label is worked out when the publisher runs. The ledger keeps its own tier,
 which the worker still uses for movement, Meteosat and pictures. The publisher
 keeps the large fires in `.publisher/large-fires-v1.sqlite3`. It reads the archive
-once, day by day after the live updates, and then only the fires that changed.
+once, day by day after the live updates, and then only the fires that changed. The
+reading takes at most half of `FIMRA_PUBLISH_MONTHS_SECONDS`, so that the months of
+the public go on.
 
 | Value | Effect |
 |---|---|
