@@ -2011,10 +2011,62 @@ the index names the last day in a file that still grows.
 | `month.json` | Totals for India, each day and each state, the ten districts with the most hotspots, and links to the files below. `until` holds the time of the newest data in a running month. |
 | `dots.png` | One pixel for each place of about 2.4 km with heat. The site draws a small dot there. |
 | `boxes.json` and `points.json` | Position, minute and satellite of each hotspot, in one file for each square degree. |
-| `state.json` | Totals and days of each district, and the large fires last seen in the month, the newest first. Fires without a state are under `none`. |
+| `state.json` | Totals and days of each district, and the [large fires](#large-fires) last seen in the month, the newest first. Fires without a state are under `none`. |
 | `hotspot-counts-YYYY-MM.csv` | Hotspots for each day, state and district. |
 
 Hotspots on other land appear as totals only, never with a position.
+
+### Large fires
+
+The ledger calls an event `large` after 3 passes and 8 VIIRS hotspots.
+`FIMRA_PUBLISH_LARGE_RULE=1` publishes the rule of the Forest Survey of India
+instead: a fire is large when one satellite pass saw 3 or more VIIRS hotspots
+close together in it (Technical Information Series 1 no 2, 2019). One cluster of
+`fire_pass_clusters` with a `viirs_count` of 3 or more is such a group, because
+its footprints lie within 100 m of each other. Hotspots that lie apart, or that
+come from different passes, do not add up. MODIS and Sentinel-3 are never in a
+cluster. Steady heat and the farmland rule go first.
+
+The label is worked out when the publisher runs. The ledger keeps its own tier,
+which the worker still uses for movement, Meteosat and pictures. The publisher
+keeps the large fires in `.publisher/large-fires-v1.sqlite3`. It reads the archive
+once, day by day after the live updates, and then only the fires that changed.
+
+| Value | Effect |
+|---|---|
+| `0` | The older rule. The public files are the same as before the setting existed. |
+| `prepare` | Read the archive and build the months by the new rule beside the public ones. No public list, page or label changes. |
+| `1` | Switch every label in one update, when the list and all months are ready. Before that it works like `prepare`. |
+
+It needs `FIMRA_PUBLISH_EVENTS=1` and `FIMRA_PUBLISH_MONTHS=1`. Rerun
+`deploy/compose/public/event-publisher-grants.sql` first, because the publisher
+reads three more tables. To switch it on:
+
+1. Set `prepare` and recreate the publisher. The log shows `Large fires: ... days
+   and ... changes left` until the list is complete, and then the months.
+2. Read the old and new counts. This changes nothing:
+
+   ```sh
+   public_compose exec -T public-publisher python large_fires_report.py
+   ```
+
+3. Set `1` and recreate the publisher. `latest.json` then has `large_rule`, and
+   the site takes its words from it.
+
+To count before you set `prepare`, run the report with `--work` and an empty
+folder. It then reads the whole archive for itself.
+
+A fire that loses the label keeps its page. A fire of an earlier season that
+becomes large gets no page, so the number of pages does not grow. Its facts are in
+the files of its month, and the directory lists only the current season. The
+month then has `biggest`, with the 1,000 biggest fires of India, and its fires have
+the column `most_in_one_pass` and are in order of size. The change feed starts a
+new epoch and does not send a record for each changed label. The Atom feed keeps
+its fires and their IDs.
+
+To go back, set `0` and recreate the publisher. The older labels return in the
+next update. The older months stay from before the switch, and the running month
+follows after its next build.
 
 ### List places that are hot all year as steady heat
 
