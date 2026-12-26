@@ -184,7 +184,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
         await page.goto(url + path);
         await page.waitForLoadState("networkidle");
         const moved = await page.evaluate(() => window.moved);
-        assert.ok(moved <= .06, `${name} moves ${moved.toFixed(3)} at ${viewport.width} px`);
+        assert.ok(moved < .05, `${name} moves ${moved.toFixed(3)} at ${viewport.width} px`);
         await close();
       }
     }

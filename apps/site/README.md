@@ -254,10 +254,16 @@ The week player covers the same 168 hours as the 7-day count, so it has eight
 dates in India. The first starts at the hour of the cutoff and is marked as a
 part of a day.
 
-State, district and My places pages list fires seen more than once from the
-same marks, for 24 hours or 7 days. They add the tracked fires of the short
-event listing, which stops at 24 KB. The Fires page counts fire records, and
-one mark can hold more than one, so the two numbers can differ. The page says so.
+State and My places pages list fires seen more than once from the same marks,
+for 24 hours or 7 days. They add the tracked fires of the short event listing,
+which stops at 24 KB. The Fires page counts fire records, and one mark can hold
+more than one, so the two numbers can differ. The page says so. A district page
+lists every possible fire of the week, with its last sighting, its approximate
+position and the hotspots of the whole fire. The tables count a large fire once,
+in the place where it was last seen. The marks do not reach back to November, so
+Season has no such count and links to the Large fires page. On a phone these
+pages have a button to the map and load no picture of it. An official alert
+shows its agency and end, and opens to show its text.
 
 The panel reuses the current publication. Choosing a place loads points for
 local times when needed. If the host sends the whole weekly file in response

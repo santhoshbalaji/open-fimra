@@ -1,0 +1,32 @@
+import { formatCount } from "../lib/numbers";
+import { unavailable } from "../lib/portal/charts";
+import { element, table } from "../lib/portal/dom";
+
+export interface LinkRow {
+  label: string;
+  detail?: string;
+  /** What a screen reader says in place of the label. It holds the label. */
+  name?: string;
+  /** A row without a page, such as the hotspots without a state, has no link. */
+  href?: string;
+  /** Null means that the number is not available, which is not the same as zero. */
+  cells: readonly (string | number | null)[];
+}
+
+/** A table where each row opens a page. */
+export function linkTable(caption: string, headings: readonly string[], rows: readonly LinkRow[], numeric: readonly number[]) {
+  const grid = table(caption, headings, rows.map(({ label, detail, name, href, cells }) => {
+    const first = href === undefined ? element("span", label) : element("a", label);
+    if (first instanceof HTMLAnchorElement) first.href = href!;
+    if (name) first.setAttribute("aria-label", name);
+    if (detail) first.append(element("small", detail));
+    return [first, ...cells.map(cell => {
+      if (typeof cell === "string") return cell;
+      const number = element("span", cell === null ? unavailable : formatCount(cell));
+      if (cell === null) number.append(element("span", " Not available", "sr-only"));
+      return number;
+    })];
+  }), numeric, { rowLinks: true, visuallyHideCaption: true });
+  grid.classList.add("ranked");
+  return grid;
+}

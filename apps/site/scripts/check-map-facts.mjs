@@ -233,6 +233,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.unroute("**/fire-groups.json");
     await picture.getByRole("button", { name: "Try the map again" }).press("Enter");
     await picture.locator("canvas").waitFor();
+    // A count that did not load is not zero.
+    assert.match(await page.locator("[data-districts] tbody tr").first().innerText(), /—/);
     await page.locator("[data-fires]").getByRole("button", { name: "Retry" }).press("Enter");
     await page.locator("[data-fires] li").first().waitFor();
     await done();
@@ -279,18 +281,19 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
 
   /** The pages of a place list every fire seen more than once in the chosen time. */
   async function seenAgain() {
-    const { page, change, done } = await start("");
+    const { page, change, fail, done } = await start("");
     // The short list stops at 24 KB, so it has one fire here. The marks on the map have twelve more.
     await change("*listing.json", data => {
       data.truncated = true;
       data.items = data.items.filter(({ tier }) => tier === "tracked");
     });
-    await change("fire-groups.json", data => {
+    const crowded = () => change("fire-groups.json", data => {
       const [first] = data.groups;
       data.groups.push(...[..."BCDEFGHIJKLM"].map((letter, i) => ({ ...first, id: `90${i}`, members: [`90${i}`], event: "IN-2026-" + letter.repeat(26),
         last: new Date(+fixtureTime - (i < 3 ? 3 : 50) * hour).toISOString(), large: false, day: i < 3 ? { hotspots: 1 } : undefined,
         ...(i === 11 && { district: "Still District", district_lgd_code: "98", state: "Synthetic Territory 9002", state_lgd_code: "9002" }) })));
     });
+    await crowded();
     const section = page.locator("[data-fires]"), rows = section.locator("li");
     await page.goto(url + "places/?place=demo-state-999");
     await section.getByText(/^4 possible fires in forest or tree cover, last seen in the last 24 hours\./).waitFor();
@@ -305,6 +308,28 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     assert.match(await section.getByRole("link", { name: "The Fires page" }).getAttribute("href"), /fires\/#7d$/);
     await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
     await section.getByText(/^12 possible fires .* This list does not reach back to the start of the season\.$/).waitFor();
+
+    // A district lists each possible fire of the week. The position tells two with the same time apart.
+    await page.goto(url + "places/?place=demo-state-999/demo-district-9999#7d");
+    const here = page.locator("[data-fires-here]"), links = here.locator("tbody a");
+    await here.getByRole("button", { name: /^See all \d+ possible fires$/ }).waitFor();
+    assert.equal(await links.count(), 6, "The first rows fit beside the map");
+    await here.getByRole("button", { name: /^See all/ }).press("Enter");
+    const names = await links.evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
+    assert.ok(names.length > 6 && names.every(name => /^\d+ \w+, \d\d:\d\d, \d+\.\d{3}° N, \d+\.\d{3}° E$/.test(name)), names.join("; "));
+    assert.equal(await links.nth(6).evaluate(row => row === document.activeElement), true, "The focus goes on to the new rows");
+    assert.equal(await page.locator("[data-fires]").isVisible(), false);
+    const above = await here.boundingBox(), weather = await page.locator("[data-forecast]").boundingBox();
+    assert.ok(above.y < weather.y, "Fires come before the weather");
+    const failed = page.locator("[data-fires-here]").getByRole("button", { name: "Retry" });
+    await page.unroute("**/fire-groups.json");
+    await fail("fire-groups.json");
+    await page.reload();
+    await failed.waitFor();
+    await page.unroute("**/fire-groups.json");
+    await failed.press("Enter");
+    await links.first().waitFor();
+    await crowded();
 
     // A district with the code of a state has its own fires. The state has none.
     await page.evaluate(() => localStorage.setItem("fimra-my-places", '["9002-98","98","999"]'));

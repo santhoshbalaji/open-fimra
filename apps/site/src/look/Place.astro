@@ -5,8 +5,8 @@ import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
+import Head from "./Head.astro";
 import Picture from "./Picture.astro";
-import Times from "./Times.astro";
 import Weeks from "./Weeks.astro";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string }
@@ -14,41 +14,59 @@ const { endpoint, state, district, path } = Astro.props;
 const place = district ?? state;
 ---
 <div data-place-board={endpoint} data-path={path} hidden={!place}>
-  <a class="back" data-back href={pageHref("places")}><b aria-hidden="true">←</b><span>{district && state ? displayPlace(state.name) : "States"}</span></a>
-  <h1 data-name>{place && displayPlace(place.name)}</h1>
-  <p class="sub" data-cutoff>{district ? "District" : "State or union territory"}</p>
+  <Head title={place && displayPlace(place.name)} line={district ? "District" : "State or union territory"}
+    back={{ label: district && state ? displayPlace(state.name) : "States" }} />
   <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place.">
     <AsyncState state="empty" description="We could not find this place." data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
     <div data-observations hidden>
-      <div class="hero place">
-        <div>
-          <Times />
-          <div class="big" data-count></div>
-          <p data-unit></p>
-          <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
-          <p class="sub">Possible fires, not confirmed. <span data-other></span> more on other land.</p>
-          <p class="sub" data-steady-line hidden></p>
-          <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
-          <button type="button" class="more" data-forecast-line hidden></button>
-          <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
-          <button type="button" class="more" data-save hidden></button>
-        </div>
-        <Picture />
-      </div>
-      <section class="official" id="official" data-official hidden>
-        <h2>Official pre-fire alert</h2>
-        <p>This comes from a public agency, not from Open FIMRA. It is about the risk of fire, not about a fire that a satellite saw.</p>
-        <div data-official-rows></div>
-        <p class="note">Through SACHET, National Disaster Management Authority (NDMA).</p>
+      <section class="official folds" id="official" data-official hidden>
+        <details>
+          <summary><span><h2>Official pre-fire alert</h2><span data-official-short></span></span></summary>
+          <div>
+            <p>This comes from a public agency, not from Open FIMRA. It is about the risk of fire, not about a fire that a satellite saw.</p>
+            <div data-official-rows></div>
+            <p class="note">Through SACHET, National Disaster Management Authority (NDMA).</p>
+          </div>
+        </details>
       </section>
       <Again name="official" words="Couldn’t check for official pre-fire alerts." />
-      <section data-districts hidden>
-        <h2>Districts</h2>
-        <p>Hotspots in forest or tree cover, <span data-window></span>.</p>
-        <ul class="places" data-rows></ul>
-        <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
-        <button type="button" class="more" data-more hidden></button>
-      </section>
+      <div class="hero beside">
+        <div>
+          <div class="count">
+            <div class="big" data-count></div>
+            <div><p data-unit></p><p class="sub">Possible fires, not confirmed</p></div>
+          </div>
+          <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
+          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
+          <div class="days is-short" data-days></div>
+          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+          <div class="actions">
+            <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
+            <button type="button" class="more" data-save hidden></button>
+          </div>
+          <section data-districts hidden>
+            <h2>Districts</h2>
+            <div data-rows></div>
+            <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
+            <button type="button" class="more" data-more hidden></button>
+            <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={pageHref("largeFires")}>the Large fires page</a>.</p>
+          </section>
+          <section data-fires-here hidden>
+            <h2>Possible fires</h2>
+            <PublicationPanel name="here" loading="Loading fires…" error="Couldn’t load the possible fires.">
+              <p class="sub" data-total></p>
+              <div data-rows></div>
+              <button type="button" class="more" data-more hidden></button>
+            </PublicationPanel>
+          </section>
+        </div>
+        <div>
+          <div class="on-wide"><Picture /></div>
+          <p class="sub">Hotspots on other land: <span data-other></span></p>
+          <p class="sub" data-steady-line hidden></p>
+          <button type="button" class="more" data-forecast-line hidden></button>
+        </div>
+      </div>
       <section data-fires hidden>
         <h2>Possible fires seen more than once</h2>
         <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
@@ -62,8 +80,8 @@ const place = district ?? state;
       <section>
         <h2>Every day this season</h2>
         <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
-        <div class="days" data-days></div>
-        <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+        <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
+        <div data-day-numbers></div>
       </section>
       <Weeks />
       <section>
@@ -89,7 +107,3 @@ const place = district ?? state;
     placeBoard(board, board.dataset.placeBoard!);
   } else board.remove();
 </script>
-
-<style>
-  .hero.place { margin-block-start: 0; }
-</style>

@@ -119,7 +119,10 @@ export async function checkLook({ browser, axe, sizes }) {
         assert.match(await notice.innerText(), /Not an official government service\./);
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
         assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
-        if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
+        // On a phone a place has a button to the map, and does not load a picture.
+        const button = ["state", "district"].includes(name) && size === "phone";
+        if (button) assert.equal(await page.locator("[data-map-picture] canvas").count(), 0);
+        else if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
         if (name === "season") {
           await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
           await page.locator("[data-drawn] canvas").waitFor();
@@ -548,8 +551,20 @@ export async function checkLook({ browser, axe, sizes }) {
       const comparison = page.locator("[data-comparison]");
       await comparison.waitFor();
       assert.equal(await comparison.innerText(), "This season: 11, against 17 on the same days last season.");
-      const districts = page.locator("[data-districts] li");
+      const districts = page.locator("[data-districts] tbody tr");
       assert.equal(await districts.count(), 2);
+      const row = async () => (await districts.first().innerText()).replace(/\s+/g, " ").trim();
+      assert.equal(await row(), "Demo District 25 1", "Hotspots, then large possible fires");
+      await time("Season").click();
+      assert.doesNotMatch(await page.locator("[data-districts] thead").innerText(), /Large/, "The marks do not reach back to November");
+      assert.ok(await page.getByText("Large possible fires of the season are on the Large fires page.").isVisible());
+      await time("24 hours").click();
+      // The bars have the same counts as a table.
+      const daily = page.locator("[data-day-numbers]");
+      await daily.getByText("See the numbers").press("Enter");
+      const peak = /Most (\d+) on (\d+ \w+)/.exec(await page.locator("[data-peak]").innerText());
+      assert.ok((await daily.locator("tbody tr").allInnerTexts()).some(text => text.startsWith(peak[2]) && text.replace(" so far", "").trim().endsWith(peak[1])),
+        "The busiest day is in the table");
       const more = page.getByRole("button", { name: "See all 2 districts" });
       await more.press("Enter");
       await more.waitFor({ state: "hidden" });
@@ -989,7 +1004,11 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, errors, close } = await open(state);
-      const official = page.locator("[data-official]");
+      const official = page.locator("[data-official]"), summary = official.locator("summary");
+      await summary.waitFor();
+      assert.match(await official.innerText(), /^Official pre-fire alert\s+Demo Forest Agency, until 20 Apr, 15:30 IST\s+Demo Forest Agency, until 20 Apr, 15:30 IST$/,
+        "The agency and the end are in view, and the text opens");
+      await summary.press("Enter");
       await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
       assert.deepEqual(await official.locator("blockquote p:first-child").allInnerTexts(),
         ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
@@ -997,9 +1016,11 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
       assert.equal(await page.locator("[data-forecast]").isVisible(), false, "A state is too large for one forecast");
       await page.goto(url + district);
+      await summary.press("Enter");
       await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
       assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
       await page.goto(url + state);
+      await summary.press("Enter");
       assert.match(await official.locator("article").nth(1).innerText(), /On the map: 2 marked areas/);
       assert.equal(await official.getByRole("link", { name: "See it on the map" }).getAttribute("href"), "/?alert=100000002");
       await page.goto(url + district);
@@ -1063,7 +1084,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await line.click();
       await page.locator("[data-alert-list] button").first().click();
       await opened.getByRole("link", { name: "Open the Demo State page" }).click();
-      await official.waitFor();
+      await official.locator("blockquote").first().waitFor();
       assert.deepEqual(errors, []);
       await close();
     }

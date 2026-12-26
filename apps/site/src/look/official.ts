@@ -3,7 +3,7 @@ import { formatCount } from "../lib/numbers";
 import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
-import { timeLabel } from "../lib/timestamps";
+import { shortTime, timeLabel } from "../lib/timestamps";
 
 const agencies: Record<string, string> = { FSI: "Forest Survey of India (FSI)", NDMA: "National Disaster Management Authority (NDMA)" };
 export const agency = (item: OfficialAlert) => agencies[item.sender]
@@ -35,9 +35,11 @@ export function quoteOf(item: OfficialAlert) {
   return quote;
 }
 
-/** Quote each official alert in the agency's own words. */
+/** Name the agency and the end of each official alert, and quote it in the agency's own words when a reader opens it. */
 export function showOfficial(section: HTMLElement, items: readonly OfficialAlert[], districts: readonly Place[]) {
   section.hidden = !items.length;
+  section.querySelector("[data-official-short]")!.replaceChildren(...items.map(item =>
+    element("span", `${agency(item)}, until ${shortTime(new Date(item.expires))} IST`)));
   section.querySelector("[data-official-rows]")!.replaceChildren(...items.map(item => {
     const row = element("article");
     const facts = element("p", `Issued by ${agency(item)} on ${timeLabel(item.sent)}. In force until ${timeLabel(item.expires)}. Area: ${item.area}. `, "sub");

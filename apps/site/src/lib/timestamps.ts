@@ -17,6 +17,10 @@ export function dayAndTime(date: string) {
   return [calendars.IST.format(instant), clocks.IST.format(instant)] as const;
 }
 
+const shortDay = new Intl.DateTimeFormat("en-IN", { timeZone: zones.IST, day: "numeric", month: "short" });
+/** The day and the clock time in India without the year, for recent times in a narrow place. */
+export const shortTime = (instant: Date) => `${shortDay.format(instant)}, ${clocks.IST.format(instant)}`;
+
 export function snapshotLabel(date: string) {
   const instant = new Date(date);
   const utc = calendars.IST.format(instant) === calendars.UTC.format(instant)

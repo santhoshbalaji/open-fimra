@@ -5,6 +5,8 @@ import { element, table } from "../lib/portal/dom";
 import { peakLabel } from "./numbers";
 import { times, type Time } from "./times";
 
+const shortDay = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
 /** Join a set of buttons where one is chosen. */
 export function choice(group: HTMLElement, choose: (value: string) => void) {
   const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
@@ -97,7 +99,7 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
 
 export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in forest or tree cover each day") {
   const largest = Math.max(1, ...days.map(([, count]) => count));
-  const busiest = days.find(([, count]) => count === largest);
+  const busiest = days.findLast(([, count]) => count === largest);
   host.classList.toggle("is-long", days.length > 100);
   host.setAttribute("role", "img");
   host.setAttribute("aria-label", `${subject} since 1 November.` +
@@ -112,6 +114,21 @@ export function drawDays(host: HTMLElement, days: readonly [string, number][], s
     const first = days.length - time.days;
     [...host.children].forEach((bar, i) => bar.classList.toggle("on", i >= first));
   };
+}
+
+/** The busiest day in words, or the last of them. Without a hotspot there is none. */
+export function peakDay(line: HTMLElement, days: readonly [string, number][]) {
+  const [day, count] = days.reduce((most, next) => next[1] >= most[1] ? next : most, ["", 0]);
+  line.replaceChildren(...count ? ["Most ", element("b", formatCount(count)), ` on ${shortDay.format(new Date(day))}`] : []);
+}
+
+/** The bars say little to a keyboard or a screen reader, so the same counts are in a table. The newest day is first. */
+export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day") {
+  const numbers = element("details");
+  numbers.append(element("summary", "See the numbers", "more"), table(caption, ["Day in India", "Hotspots"],
+    days.map(([day, count], i) => [dateLabel(day), formatCount(count) + (i === days.length - 1 ? " so far" : "")]).reverse(),
+    [1], { visuallyHideCaption: true }));
+  host.replaceChildren(numbers);
 }
 
 export type SeasonCounts = { national: NationalSeason; bins: SeasonBins };
