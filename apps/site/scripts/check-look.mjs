@@ -808,6 +808,10 @@ export async function checkLook({ browser, axe, sizes }) {
 
       await page.route("**/basemap/india/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
+      await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
+      assert.equal(await page.locator(".dossier-locator").count(), 0, "The kept list of files still draws the map");
+      await page.evaluate(() => localStorage.removeItem("fimra-india-map"));
+      await page.reload();
       await page.locator(".dossier-locator").waitFor();
       assert.match(await picture.innerText(), /Terrain and water: NOAA ETOPO/, "The plain drawing takes over");
       await page.goto(url + state);
