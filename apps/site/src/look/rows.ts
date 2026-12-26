@@ -11,22 +11,30 @@ export interface LinkRow {
   href?: string;
   /** Null means that the number is not available, which is not the same as zero. */
   cells: readonly (string | number | null)[];
+  /** The length of a bar beside the first number, from 0 to 1. */
+  share?: number;
 }
 
 /** A table where each row opens a page. */
 export function linkTable(caption: string, headings: readonly string[], rows: readonly LinkRow[], numeric: readonly number[]) {
-  const grid = table(caption, headings, rows.map(({ label, detail, name, href, cells }) => {
+  const grid = table(caption, headings, rows.map(({ label, detail, name, href, cells, share }) => {
     const first = href === undefined ? element("span", label) : element("a", label);
     if (first instanceof HTMLAnchorElement) first.href = href!;
     if (name) first.setAttribute("aria-label", name);
     if (detail) first.append(element("small", detail));
-    return [first, ...cells.map(cell => {
+    return [first, ...cells.map((cell, i) => {
       if (typeof cell === "string") return cell;
       const number = element("span", cell === null ? unavailable : formatCount(cell));
       if (cell === null) number.append(element("span", " Not available", "sr-only"));
-      return number;
+      if (share === undefined || i) return number;
+      const bar = element("i"), both = element("div", "", "share");
+      bar.style.inlineSize = `${100 * share}%`;
+      const room = element("span");
+      room.append(bar);
+      both.append(room, number);
+      return both;
     })];
   }), numeric, { rowLinks: true, visuallyHideCaption: true });
-  grid.classList.add("ranked");
+  grid.classList.add("linked");
   return grid;
 }

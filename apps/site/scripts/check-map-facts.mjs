@@ -341,8 +341,28 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await done();
   }
 
+  /** India's total and the rows of the states agree. The rest has its own row, and zero is not the same as unknown. */
+  async function stateRows() {
+    const { page, change, fail, done } = await start("");
+    const rows = page.locator("[data-ranked] tbody tr");
+    const words = async row => (await row.innerText()).replace(/\s+/g, " ").trim();
+    await change("states.json", data => { data.rows.find(([place]) => place.lgd_code === "999")[1] -= 3; });
+    await change("fire-groups.json", data => { delete data.groups[0].state_lgd_code; });
+    await page.goto(url + "places/");
+    await rows.first().waitFor();
+    assert.equal(await words(rows.first()), "Demo State 22 0");
+    const rest = Number((await page.locator("[data-count]").innerText()).replace(",", "")) - 22;
+    assert.equal(await words(rows.last()), `State not known Counted for India only ${rest.toLocaleString("en-IN")} 1`);
+    assert.equal(await rows.last().getByRole("link").count(), 0);
+    await fail("fire-groups.json");
+    await page.reload();
+    await rows.first().waitFor();
+    assert.equal(await words(rows.first()), "Demo State 22 — Not available");
+    await done();
+  }
+
   // A name runs one of them alone.
-  const checks = { sharedCode, addresses, near, filters, failures, seenAgain };
+  const checks = { sharedCode, addresses, near, filters, failures, seenAgain, stateRows };
   // One map at a time: they share one software renderer, and a press waits for it.
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }
