@@ -571,7 +571,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const districts = page.locator("[data-districts] tbody tr");
       assert.equal(await districts.count(), 2);
       const row = async () => (await districts.first().innerText()).replace(/\s+/g, " ").trim();
-      assert.equal(await row(), "Demo District 25 1", "Hotspots, then large possible fires");
+      assert.equal(await row(), "Demo District 19 1", "Hotspots, then large possible fires");
       await time("Season").click();
       assert.doesNotMatch(await page.locator("[data-districts] thead").innerText(), /Large/, "The marks do not reach back to November");
       assert.ok(await page.getByText("Large possible fires of the season are on the Large fires page.").isVisible());

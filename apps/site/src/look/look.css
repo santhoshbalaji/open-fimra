@@ -72,9 +72,9 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 /* The top of a page about one place: where it is, how new the data is, and the choice of time. */
 .page-top { padding-block-end: 8px; border-block-end: 1px solid var(--site-divider); }
 .page-top > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; }
-.page-top > :first-child { flex-wrap: nowrap; min-block-size: 44px; gap: 16px; line-height: 1.3; }
-.page-top .sub { text-align: end; font-size: .875rem; }
-.page-top .back + .sub { margin-inline-start: auto; }
+/* The time takes a line of its own when it has less than 8rem, so large text fits and new words move nothing. */
+.page-top > :first-child { min-block-size: 44px; gap: 0 16px; line-height: 1.3; }
+.page-top .sub { flex: 1 1 8rem; text-align: end; font-size: .875rem; }
 .page-top .choice { margin-block-start: 0; }
 
 /* The numbers and the list stand beside the map. */
