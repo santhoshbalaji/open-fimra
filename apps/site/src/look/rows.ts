@@ -5,8 +5,8 @@ import { element, table } from "../lib/portal/dom";
 export interface LinkRow {
   label: string;
   detail?: string;
-  /** What a screen reader says in place of the label. It holds the label. */
-  name?: string;
+  /** What a screen reader says after the label and the detail, to tell similar links apart. */
+  spoken?: string;
   /** A row without a page, such as the hotspots without a state, has no link. */
   href?: string;
   /** Null means that the number is not available, which is not the same as zero. */
@@ -17,11 +17,11 @@ export interface LinkRow {
 
 /** A table where each row opens a page. */
 export function linkTable(caption: string, headings: readonly string[], rows: readonly LinkRow[], numeric: readonly number[]) {
-  const grid = table(caption, headings, rows.map(({ label, detail, name, href, cells, share }) => {
+  const grid = table(caption, headings, rows.map(({ label, detail, spoken, href, cells, share }) => {
     const first = href === undefined ? element("span", label) : element("a", label);
     if (first instanceof HTMLAnchorElement) first.href = href!;
-    if (name) first.setAttribute("aria-label", name);
-    if (detail) first.append(element("small", detail));
+    if (detail) first.append(" ", element("small", detail));
+    if (spoken) first.setAttribute("aria-label", `${first.textContent}, ${spoken}`);
     return [first, ...cells.map((cell, i) => {
       if (typeof cell === "string") return cell;
       const number = element("span", cell === null ? unavailable : formatCount(cell));

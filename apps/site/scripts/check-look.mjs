@@ -530,7 +530,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.waitForFunction(() => document.querySelectorAll("[data-ranked] tbody tr").length === 1);
       await find.fill("no such place");
       await page.getByText("No state or district matches.").waitFor();
-      await find.fill("demo d");
+      await find.fill("demo di");
       await rows.getByRole("link", { name: /^Demo District/ }).waitFor();
       await page.waitForFunction(() => /^Demo District\s*Demo State\s+\d+\s+1$/.test(document.querySelector("[data-ranked] tbody tr")?.innerText.trim()));
       await find.fill("demo s");

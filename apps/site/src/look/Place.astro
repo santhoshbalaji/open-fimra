@@ -76,13 +76,14 @@ const place = district ?? state;
           <p class="note"><a data-prose-link data-all-fires href={pageHref("dossier")}>The Fires page</a> can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
         </PublicationPanel>
       </section>
-      <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
       <section>
         <h2>Every day this season</h2>
         <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
         <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
         <div data-day-numbers></div>
       </section>
+      {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
+      <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
       <Weeks />
       <section>
         <h2>Month by month</h2>

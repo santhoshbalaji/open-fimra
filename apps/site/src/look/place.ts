@@ -107,7 +107,7 @@ function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, pla
       (all ? seen : seen.slice(0, firstRows)).map(fire => {
         const when = shortTime(new Date(fire.last)), where = nearPosition(fire.position);
         return {
-          label: when, detail: fire.large ? "Large" : fire.again ? "Seen more than once" : undefined, name: `${when}, ${where}`,
+          label: when, detail: fire.large ? "Large" : fire.again ? "Seen more than once" : undefined, spoken: where,
           href: fire.event && dossierEnabled ? firePageHref(fire.event) : `${pageHref("map")}?window=7d&hotspot=${encodeURIComponent(fire.id)}`,
           cells: [where, fire.hotspots],
         };
