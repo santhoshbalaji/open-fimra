@@ -320,9 +320,63 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     }
   }
 
+  /** The season, the downloads and the wall screen. */
+  async function others() {
+    await Promise.all([sizes.desktop, sizes.phone].map(async viewport => {
+      const { page, errors, close } = await open("season/", { viewport }, "[data-count]");
+      const part = name => page.locator(`[data-${name}]`);
+      await page.getByRole("combobox", { name: "Month" }).selectOption("2026-03");
+      await part("month-view").locator("[data-month-count]").waitFor();
+      assert.equal(await part("month-view").locator("[data-month-count]").innerText(), "40");
+      assert.equal(await part("live").isVisible(), false);
+      assert.match(await part("cutoff").innerText(), /1 Mar 2026 to 31 Mar 2026/);
+      assert.match(await words(part("month-view")), /Top districts .*Demo District/);
+      assert.equal(await part("month-large").getAttribute("href"), "/large-fires/?window=2026-03");
+      assert.equal(await part("month-data").getAttribute("href"), "/data/?month=2026-03");
+      await axe(page, `a past month of the season page at ${viewport.width} px`);
+      await page.getByRole("button", { name: "Back to today" }).press("Enter");
+      await part("count").waitFor();
+      assert.equal(await part("live").isVisible(), true);
+      await page.goto(url + "season/#numbers");
+      await page.locator("#numbers").waitFor();
+      assert.equal(await part("no-month").isVisible(), false, "Other links to a part of the page still work");
+      assert.deepEqual(errors, []);
+      await close();
+    }));
+    {
+      const { page, errors, close } = await open("data/?month=2026-04", {}, "[data-indian-month]");
+      const box = page.locator("[data-indian-month]");
+      assert.equal(await page.locator("#archive-period").inputValue(), "monthly");
+      assert.equal(await page.locator("#archive-month").inputValue(), "2026-04");
+      assert.match(await words(box), /The same month in Indian time \d+ hotspots? in forest or tree cover in April 2026 so far, and \d+ on other land\. .*start and end a month at midnight in India\./);
+      assert.match(await box.getByRole("link", { name: "Counts for each day and district (CSV)" }).getAttribute("href"), /-hotspot-counts-2026-04\.csv$/);
+      assert.equal(await box.getByRole("link", { name: "See this month on the map" }).getAttribute("href"), "/?window=2026-04");
+      assert.match(await page.locator("[data-archive-when]").innerText(), /in UTC\..*Its files end with 13 Apr 2026\./);
+      await axe(page, "a month in the downloads");
+      await page.locator("#archive-period").selectOption("daily");
+      assert.equal(await box.isVisible(), false);
+      assert.deepEqual(errors, []);
+      await close();
+    }
+    await Promise.all([[1920, 1080], [1366, 768], [1280, 720]].map(async ([width, height]) => {
+      const { page, close } = await open("?tv=1&window=2026-03", { viewport: { width, height } }, mapReady);
+      const part = name => page.locator(`[data-${name}]`);
+      await part("month-count").waitFor();
+      const foot = await page.locator(".foot").boundingBox();
+      for (const name of ["month-count", "month-span", "month-rows"]) {
+        const { y, height: tall } = await part(name).boundingBox();
+        assert.ok(y >= 0 && y + tall <= foot.y + 1, `TV ${width}: ${name}`);
+      }
+      assert.match(await page.locator(".panel").innerText(), /Archive · March 2026/);
+      const key = await part("legend").boundingBox(), call = await page.locator(".foot a[href='tel:112']").boundingBox();
+      for (const box of [key, call]) assert.ok(box.y > 0 && box.y + box.height <= height, `TV ${width}: the key and 112`);
+      await close();
+    }));
+  }
+
   /** Large text on a small screen, and still while it loads. */
   async function fits() {
-    for (const path of ["?window=2026-03", "?window=2026-03#place=999-9999", state + "#2026-03", district + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03"]) {
+    for (const path of ["?window=2026-03", "?window=2026-03#place=999-9999", state + "#2026-03", district + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03", "season/#2026-03", "data/?month=2026-03"]) {
       const { page, close } = await open(path, { viewport: { width: 320, height: 700 }, colorScheme: "dark" }, "h1");
       await page.waitForLoadState("networkidle");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -331,7 +385,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await axe(page, `${path} at 200% in dark`);
       await close();
     }
-    await Promise.all([sizes.phone, sizes.desktop].map(async viewport => { for (const path of ["?window=2026-03", state + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03"]) {
+    await Promise.all([sizes.phone, sizes.desktop].map(async viewport => { for (const path of ["?window=2026-03", state + "#2026-03", "places/#2026-03", "fires/#2026-03", "large-fires/?window=2026-03", "season/#2026-03"]) {
       const { page, close } = await open("404.html", { viewport }, "h1");
       await page.addInitScript(() => {
         window.moved = 0;
@@ -355,6 +409,6 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     } }));
   }
 
-  const checks = { onTheMap, press, edges, places, fires, fits };
+  const checks = { onTheMap, press, edges, places, fires, others, fits };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

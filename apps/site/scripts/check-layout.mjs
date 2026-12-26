@@ -312,7 +312,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
       await change("india/summary.json", data => {
         for (const rows of Object.values(data.top_districts)) {
           const [[place]] = rows;
-          rows.splice(0, rows.length, ...[5, 4, 3, 2, 1].map(count => [{ ...place, name: `${"Long Name ".repeat(count)}District` }, count]));
+          rows.splice(0, rows.length, ...[6, 5, 4, 3, 2, 1].map(count => [{ ...place, name: `${"Long Name ".repeat(count)}District` }, count]));
         }
       });
       for (const [query, late] of [["?tv=1", 0], ["?tv=1&window=7d", 0], ["?tv=1&window=season", 0], ["?tv=1&window=season", 5]]) {
@@ -322,10 +322,10 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
         await page.goto(url + query);
         await page.locator(mapReady).waitFor();
         const rows = part("rows").locator("li");
-        await rows.nth(4).waitFor();
+        await rows.nth(5).waitFor();
         await page.waitForTimeout(600);
         const foot = (await page.locator(".foot").boundingBox()).y;
-        for (const item of [part("count"), part("cutoff").first(), rows.nth(4), ...late ? [part("delay")] : []]) {
+        for (const item of [part("count"), part("cutoff").first(), rows.nth(5), ...late ? [part("delay")] : []]) {
           const { y, height: tall } = await item.boundingBox();
           assert.ok(y >= 0 && y + tall <= foot + 1, `${name}: ${await item.innerText()} ends at ${y + tall}, above ${foot}`);
         }

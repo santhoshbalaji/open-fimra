@@ -101,6 +101,7 @@ export function monthView(root: HTMLElement, { areas, months, place, picture }: 
     line.hidden = !body.hidden;
     const map = part<HTMLAnchorElement>("month-map");
     map.href = monthHref("map", key) + (place ? `#place=${placeKey(place)}` : "");
+    part<HTMLAnchorElement>("month-data").href = monthHref("data", key);
     try {
       const numbers = await months.numbers(key, place);
       if (current !== turn) return;
