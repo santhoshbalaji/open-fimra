@@ -81,6 +81,16 @@
 .ranked .track i { position: static; display: block; block-size: 100%; background: var(--look-fire); }
 [data-mine] .hint { margin-block-start: 12px; font-size: .9375rem; }
 
+[data-behind] { margin-block-start: 20px; }
+[data-behind] h2 { margin: 0; }
+[data-behind] .between { padding-block-end: 6px; border-block-end: 1px solid var(--site-divider); }
+[data-behind] .places { margin: 0; }
+[data-behind] .places li a { min-block-size: 56px; }
+[data-group-position] { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-block-start: 8px; font-size: .9375rem; }
+[data-group-position] span { margin-inline-end: auto; font-weight: 500; }
+[data-group-position] .more { min-inline-size: 44px; min-block-size: 44px; font-size: inherit; }
+[data-group-position] p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+
 [data-quiet], [data-weather], [data-observations], [data-days-section] { margin-block-start: 14px; }
 [data-quiet] .sub, [data-forecast-short] { margin-block-start: 6px; }
 [data-weather] { padding-block-end: 13px; }
@@ -143,7 +153,7 @@
   .total { padding-block: 10px 5px; gap: 4px 13px; }
   .map .total .big { font-size: min(3.55rem, calc(100cqi / var(--characters, 3))); }
   .total .big + p { font-size: 1.125rem; }
-  [data-fire-map] .stage { container-type: inline-size; --map: clamp(246px, 29svh, 380px); }
+  [data-fire-map] .stage { container-type: inline-size; --map: clamp(304px, 36svh, 380px); }
   [data-fire-map] .stage[data-expanded] { --map: max(410px, 62svh); }
   [data-fire-map] .legend { font-size: .8125rem; padding: 5px 14px; gap: 2px 14px; border-block-end: 1px solid var(--site-divider); }
   [data-fire-map] .legend > span { gap: 5px; }
@@ -159,7 +169,10 @@
   [data-fire-map] .layers { inset: 6px 6px auto; max-block-size: calc(var(--map) - 12px); }
   [data-fire-map] .layers label, [data-fire-map] .filters-foot .ends { flex-wrap: wrap; }
   [data-fire-map] .filters select { max-inline-size: 100%; }
-  [data-fire-map] .filters-foot { position: static; }
+  /* A sheet from the bottom. The list moves under the main buttons, which stay in view. */
+  [data-fire-map] .filters { position: fixed; inset: auto 0 0; inline-size: auto; max-inline-size: none; max-block-size: 88svh; padding-block-end: max(16px, env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; overscroll-behavior: contain; }
+  .filters::backdrop { background: color-mix(in srgb, var(--look-button) 36%, transparent); }
+  [data-fire-map] .filters-foot { inset-block-end: calc(-1 * max(16px, env(safe-area-inset-bottom))); }
   [data-fire-map] div.week { padding-inline: 14px; }
   [data-fire-map] .week-days { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); }
 }

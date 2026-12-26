@@ -99,7 +99,7 @@ export function showTimeline(side: HTMLElement, event: EventSummary, newestFirst
     });
     const without = day.later.map(({ date, satellite, beside }) => {
       const node = beside ? row("p", undefined, date, satellite, "Hotspots", "beside this fire")
-        : row("p", undefined, date, satellite, "None", "hotspots");
+        : row("p", undefined, date, satellite, "No", "hotspots");
       node.classList.add("is-later");
       node.classList.toggle("is-beside", Boolean(beside));
       return { date, node };

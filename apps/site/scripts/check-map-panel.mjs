@@ -93,7 +93,8 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await page.locator(mapReady).waitFor();
   await rows.nth(4).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 2]]) {
+  // On a phone the map is high enough to show tree cover and state names, so the second row starts at the edge.
+  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 1]]) {
     await page.setViewportSize({ width, height });
     const visible = await rows.evaluateAll(items => {
       const bottom = Math.min(innerHeight, document.querySelector("[data-panel]").getBoundingClientRect().bottom);
@@ -184,7 +185,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
     "areas/states.json", "seasons/2025/summary.json"]) await fail(path);
   await go("#place=9999");
   await part("official-missing").waitFor();
-  await part("weather").getByText("No current forecast is available.").waitFor();
+  await part("weather").getByText("Couldn’t load the forecast.").waitFor();
   await part("observation-times").getByText("Observation times are unavailable.").waitFor();
   await part("info").click();
   await part("feeds").getByText("Feed checks are unavailable.").waitFor();

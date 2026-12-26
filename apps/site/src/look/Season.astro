@@ -2,6 +2,7 @@
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { publication } from "../lib/fire-map/config";
 import { months } from "../lib/portal/charts";
+import Again from "./Again.astro";
 import Look from "./Look.astro";
 import Picture from "./Picture.astro";
 import Weeks from "./Weeks.astro";
@@ -24,7 +25,7 @@ import Weeks from "./Weeks.astro";
         </div>
       </div>
       <section data-busiest>
-        <h2>When each state is busiest</h2>
+        <h2>High months in each state</h2>
         <p>From <span data-past></span>, all land. This shows timing, not how many fires.</p>
         <div class="choice is-filled" role="group" aria-label="Month" data-month>
           {months.map((month, i) => <button type="button" value={i} aria-pressed="false">{month}</button>)}
@@ -34,10 +35,11 @@ import Weeks from "./Weeks.astro";
             <h3 data-month-name>Loading…</h3>
             <p data-month-count></p>
             <p class="note" data-month-states></p>
+            <Again name="busiest" words="Couldn’t load the months. The rest of the page still works." />
           </div>
           <Picture states />
         </div>
-        <p class="note">A month counts when it has at least 60% of the hotspots of the state’s busiest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
+        <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
       </section>
       <Weeks />
       <section>
@@ -49,19 +51,30 @@ import Weeks from "./Weeks.astro";
         </div>
         <div data-months></div>
       </section>
-      <section>
-        <h2>How we compare</h2>
-        <p>We count only the same finished days and the same satellites in both seasons. The weekly chart uses these satellites too. The monthly chart counts every satellite, so it can differ. One fire can make many hotspots, and a day with none can still have fires.</p>
+      <section id="numbers">
+        <h2>Why numbers differ</h2>
+        <p>Each count answers its own question. One fire can make many hotspots, and a day with none can still have fires.</p>
+        <dl class="reasons">
+          <div><dt>Our two season totals</dt><dd>To compare seasons fairly, we count two satellites, NOAA-20 and NOAA-21, on the same finished days. The weekly chart uses them too. The season total and the monthly chart count every satellite, so they are higher.</dd></div>
+          <div><dt>NASA and the Forest Survey of India (FSI)</dt><dd>NASA counts hotspots on all land. FSI chooses points with its own forest map, satellites and dates. We choose by tree cover and recorded forest, and leave out places that are hot all year.</dd></div>
+          <div><dt>A state’s own count</dt><dd>A state can count fires that its staff checked, on the dates it needs. We count heat that satellites saw.</dd></div>
+          <div><dt>Points with no state</dt><dd>A few hotspots lie where our boundaries name no state. They count for India only, so the states add up to slightly less.</dd></div>
+        </dl>
       </section>
     </PublicationPanel>
   </div>
 </Look>
 
 <style>
+  .reasons { margin-block-start: 12px; }
+  .reasons div { display: grid; grid-template-columns: minmax(12rem, 1fr) 3fr; gap: 4px 24px; padding-block: 16px; border-block-end: 1px solid var(--site-divider); }
+  .reasons dt { font-weight: 600; }
+  .reasons dd { max-inline-size: 41rem; color: var(--site-secondary); }
   .busiest { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 16px 56px; margin-block-start: 20px; }
   .busiest h3 { font-size: 2.75rem; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; }
   .busiest h3 + p { margin-block-start: 8px; font-weight: 500; }
   @media (width < 960px) {
+    .reasons div { grid-template-columns: minmax(0, 1fr); }
     .busiest { grid-template-columns: minmax(0, 1fr); }
     /* The list grows and shrinks, so it comes after the map. */
     .busiest > div { order: 1; }

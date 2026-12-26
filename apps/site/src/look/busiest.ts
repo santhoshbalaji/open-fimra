@@ -1,5 +1,6 @@
 import { collect, displayPlace, type Areas, type NationalSeason, type Place } from "../lib/portal/areas";
 import { istDate } from "../lib/portal/charts";
+import { ask } from "./again";
 import { choice } from "./draw";
 import { openPicture } from "./map/picture";
 import { india } from "./map/view";
@@ -8,7 +9,7 @@ import { busyMonths } from "./numbers";
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" });
 const namesOf = (places: readonly Place[]) => places.map(({ name }) => displayPlace(name)).sort((a, b) => a.localeCompare(b));
 
-/** Show the usual busiest months of each state, from complete past seasons only. */
+/** Show the months in which each state had many of its hotspots, from complete past seasons only. */
 export function showBusiest(section: HTMLElement, areas: Areas, seasons: readonly NationalSeason[]) {
   const past = seasons.filter(({ coverage, monthly }) => !coverage.partial && monthly.every(([, values]) => values));
   section.hidden = !past.length;
@@ -30,8 +31,8 @@ export function showBusiest(section: HTMLElement, areas: Areas, seasons: readonl
     function show(month: number) {
       chosen = rows.filter(({ busy }) => busy?.[month]).map(({ place }) => place);
       part("month-name").textContent = monthName.format(new Date(past[0].monthly[month][0] + "-01T00:00:00Z"));
-      part("month-count").textContent = chosen.length > 1 ? `${chosen.length} states and territories are usually busiest`
-        : chosen.length ? "1 state or territory is usually busiest" : "No state is usually busiest";
+      part("month-count").textContent = `A high month for ${chosen.length > 1 ? `${chosen.length} states and territories`
+        : chosen.length ? "1 state or territory" : "no state"}`;
       part("month-states").textContent = namesOf(chosen).join(", ");
       void picture?.ground().catch(() => { /* The earlier picture stays, and the names are right. */ });
     }
@@ -48,10 +49,13 @@ export function showBusiest(section: HTMLElement, areas: Areas, seasons: readonl
   const near = new IntersectionObserver(entries => {
     if (!entries.some(entry => entry.isIntersecting)) return;
     near.disconnect();
-    void start().catch(() => {
-      if (part("month-states").textContent) return;
-      part("month-name").textContent = "Could not load";
-      part("month-count").textContent = "Reload the page to try again. The rest of the page still works.";
+    void ask(section, "busiest", async () => {
+      try { await start(); } catch (error) {
+        // Without the picture, the names still say it all.
+        if (part("month-states").textContent) return;
+        part("month-name").textContent = "";
+        throw error;
+      }
     });
   }, { rootMargin: "400px" });
   near.observe(section);

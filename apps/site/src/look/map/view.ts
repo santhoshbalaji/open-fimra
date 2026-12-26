@@ -62,10 +62,15 @@ export function keyItem(kind: string, label: string) {
 }
 export const noSeasonMarks = "Choose 24 hours or 7 days to see hotspots on the map";
 
-/** Open and close a panel over the map with its button. Escape or a tap outside closes it. */
-export function popup(panel: HTMLElement, opener: HTMLElement) {
+/** Open and close a panel over the map with its button. Escape or a tap outside closes it.
+ * On a small screen a dialog is a sheet, and nothing behind it can be reached. */
+export function popup(panel: HTMLElement, opener: HTMLElement, small?: MediaQueryList) {
+  const dialog = panel instanceof HTMLDialogElement ? panel : undefined;
   function show(open: boolean) {
     panel.hidden = !open;
+    if (!open) dialog?.close();
+    else if (small?.matches) dialog?.showModal();
+    else dialog?.show();
     opener.setAttribute("aria-expanded", String(open));
   }
   function close(back = false) {
@@ -77,8 +82,12 @@ export function popup(panel: HTMLElement, opener: HTMLElement) {
   document.addEventListener("keydown", event => { if (event.key === "Escape") close(true); });
   document.addEventListener("pointerdown", event => {
     const target = event.target as Node;
-    if (!panel.contains(target) && !opener.contains(target)) close();
+    // A tap on the backdrop of a sheet counts as a tap on the sheet itself.
+    const outside = target === panel && event.clientY < panel.getBoundingClientRect().top;
+    if (outside || !panel.contains(target) && !opener.contains(target)) close();
   });
+  // Android closes a dialog with its back button.
+  dialog?.addEventListener("close", () => { if (!panel.hidden) close(true); });
   return close;
 }
 

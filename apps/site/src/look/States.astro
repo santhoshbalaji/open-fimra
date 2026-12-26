@@ -15,7 +15,7 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 <div data-states-board={endpoint}>
   <h1>States</h1>
   <p class="sub" data-cutoff>States and union territories</p>
-  <section class="mine" data-mine hidden>
+  <section class="mine" data-mine>
     <h2>My places</h2>
     <p>Kept in this browser only. No account.</p>
     <ul class="places" data-mine-rows></ul>
@@ -42,4 +42,5 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 
 <style>
   .mine { margin-block: 24px 40px; }
+  @media (scripting: none) { .mine { display: none; } }
 </style>

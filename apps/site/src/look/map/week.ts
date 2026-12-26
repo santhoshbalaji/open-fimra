@@ -22,6 +22,7 @@ export function weekPlayer(root: HTMLElement, options: {
   let timer: number | undefined;
   let turn = 0;
   let what = "";
+  let waiting = false;
 
   /** Say when only a part of the day is in the seven days. */
   const partOf = (index: number) => days[index].from ? `, from ${days[index].from}` : index === days.length - 1 ? " so far" : "";
@@ -88,7 +89,7 @@ export function weekPlayer(root: HTMLElement, options: {
   function close() {
     turn++;
     pause();
-    open.disabled = false;
+    open.disabled = waiting;
     open.hidden = false;
     openWords.textContent = "Play the week";
     if (panel.hidden) return;
@@ -100,8 +101,11 @@ export function weekPlayer(root: HTMLElement, options: {
   open.addEventListener("click", () => void load());
   part("play-close").addEventListener("click", () => { close(); open.focus({ preventScroll: true }); });
   return {
-    /** Offer the player for what the map shows, or put it away. An open player follows a new place. */
-    offer(next: string) {
+    /** Offer the player for what the map shows, or put it away. An open player follows a new place.
+     * The row keeps its place while the map is on its way. */
+    offer(next: string, ready: boolean) {
+      if (!ready) open.disabled = waiting = true;
+      else if (waiting) open.disabled = waiting = false;
       if (next === what) return;
       what = next;
       root.hidden = !next;

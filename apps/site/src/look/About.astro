@@ -28,10 +28,11 @@ import Look from "./Look.astro";
   <section>
     <h2>What you see</h2>
     <dl class="terms">
-      <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in forest or tree cover. It can be a fire or other heat.</dd></div>
+      <div><dt><i class="is-point"></i>Point</dt><dd>One hotspot in forest or tree cover, or several that lie close together. A bigger point holds more. It can be one fire, several fires or other heat.</dd></div>
       {dossierEnabled && <div><dt><i class="is-outline"></i>Outline</dt><dd>The satellite pixels of one tracked fire. It is not the edge of the burned area.</dd></div>}
       <div><dt><i class="is-cell"></i>Cell</dt><dd>Total heat in a small area, on any land. Crop fires appear only here and in totals, never as points.</dd></div>
     </dl>
+    <a class="more" href={pageHref("season") + "#numbers"}>Why our numbers differ from others</a>
   </section>
 
   <section id="limits">
@@ -76,7 +77,7 @@ import Look from "./Look.astro";
       {dossierEnabled && <details id="fire-events">
         <summary>Fire pages</summary>
         <div>
-          <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. All that one satellite sees within 10 minutes is one pass.</p>
+          <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. All that one satellite sees within 10 minutes is one pass. One mark on the map can hold several fires. Choose it to see each one.</p>
           <p>A later pass can see hotspots beside a fire that we cannot join to it. The fire page then says so. It does not call that pass empty.</p>
           <p>Each tracked fire of this season has a page. Large fires keep their page after the season. Fires without a page still count in place and season totals.</p>
           <p class="links"><a href={pageHref("dossier")}>See the fires</a></p>

@@ -14,8 +14,14 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   <div class="map" data-large-map={dossierPublication}>
     <section class="stage" aria-label="Map of large fires" data-stage>
       <div class="canvas" data-canvas></div>
-      <p class="float message" data-no-map hidden>The map could not start. The lists still work.</p>
-      <p class="float message" role="status" data-trouble hidden>Part of the map could not load. The lists still work.</p>
+      <div class="float message" data-no-map hidden>
+        <p>The map could not start. The lists still work.</p>
+        <button type="button" class="more" data-start-again>Try again</button>
+      </div>
+      <div class="float message" role="status" data-trouble hidden>
+        <p>Part of the map could not load. The lists still work.</p>
+        <button type="button" class="more" data-trouble-retry>Try again</button>
+      </div>
       <div class="float zoom" role="group" aria-label="Zoom" data-tools hidden>
         {zooms.map(([value, label, path]) => <button type="button" data-zoom={value} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>)}
       </div>

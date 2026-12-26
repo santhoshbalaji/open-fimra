@@ -19,6 +19,9 @@
 body { min-block-size: 100svh; display: flex; flex-direction: column; }
 main { flex: 1 0 auto; inline-size: 100%; max-inline-size: 70rem; margin-inline: auto; padding: 28px 32px 72px; }
 main:focus { outline: 0; }
+/* The footer waits below the first screen, so it never shows for a moment and then jumps away. */
+main:has([data-async]) { min-block-size: 100svh; }
+main > div > [data-panel]:has(.hero) { display: flow-root; }
 h1 { font-size: 2.75rem; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
 h2 { font-size: 1.625rem; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; }
 a { color: var(--site-accent); text-underline-offset: 3px; }
@@ -53,6 +56,8 @@ button { cursor: pointer; }
 .big.ago::first-letter { text-transform: uppercase; }
 .big + p { margin-block-start: 6px; font-size: 1.25rem; font-weight: 500; }
 .compare { margin-block-start: 10px; font-size: .9375rem; }
+/* A line on its way keeps its room. */
+[data-waiting] { visibility: hidden; }
 .compare b { font-weight: 600; }
 .note { max-inline-size: 42rem; margin-block-start: 14px; color: var(--site-secondary); font-size: .9375rem; }
 .main-button { display: flex; align-items: center; justify-content: center; inline-size: min(100%, 17.5rem); min-block-size: 52px; margin-block-start: 24px; border-radius: 8px; background: var(--look-button); color: var(--look-button-ink); font-weight: 600; text-decoration: none; }

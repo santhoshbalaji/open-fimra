@@ -1,3 +1,4 @@
+import { ask } from "./again";
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
 import type { FireGroup } from "../lib/fire-map/publication";
@@ -14,7 +15,7 @@ import { drawBig, drawDays, drawMonths, fillPlaces, pages, timeChoice, type Plac
 import { saveButton } from "./my-places";
 import { showSteady, type Labels } from "./map/view";
 import { marksPicture } from "./marks-picture";
-import { showForecast } from "./forecast";
+import { readForecast } from "./forecast";
 import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
@@ -24,10 +25,11 @@ import { ago, showCutoff } from "./cutoff";
 
 function showComparison(line: HTMLElement, current: number, previous: number) {
   const { change } = compareSeasons(current, previous);
+  line.textContent = "This season: ";
   if (change === null) line.append(`${formatCount(current)}, against ${formatCount(previous)} on the same days last season.`);
   else if (!change) line.append(element("b", "about the same"), " as the same days last season.");
   else line.append(element("b", `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}`), " than the same days last season.");
-  line.hidden = false;
+  delete line.dataset.waiting;
 }
 
 async function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary) {
@@ -150,12 +152,14 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
     part("observations").hidden = false;
-    void Promise.all([areas.version.officialAlerts("alerts"), areas.districts(state)]).then(([items, districts]) => {
+    void ask(board, "official", async () => {
+      const [items, districts] = await Promise.all([areas.version.officialAlerts("alerts"), areas.districts(state)]);
       const section = part("official");
       showOfficial(section, alertsFor(items, place), districts);
       if (!section.hidden && location.hash === "#official") section.scrollIntoView();
-    }, () => { /* The page has no box without them. */ });
-    if (isDistrict) void districtForecast(areas, code).then(forecast => showForecast(board, forecast), () => { /* The section stays hidden. */ });
+      return section;
+    });
+    if (isDistrict) void ask(board, "forecast", () => readForecast(board, () => districtForecast(areas, code)));
     const updatePicture = marksPicture(part("map-picture"), areas, place.map_bounds && {
       bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
       inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
@@ -167,6 +171,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
       showLine();
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
+      part("caution").hidden = tree > 0;
       part("other").textContent = formatCount(all - tree);
       map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${placeKey(place)}`;
       updatePicture(time, map.href);
@@ -182,9 +187,9 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       drawWeeks(part("weeks-section"), counts, areas);
       const comparison = counts[0]?.bins.comparison;
       const line = part("comparison");
-      if (comparison && counts[0].national.coverage.comparison.matched_days && line.hidden) {
+      if (comparison && counts[0].national.coverage.comparison.matched_days) {
         showComparison(line, comparison.viirs_map_detections, comparison.previous_viirs_map_detections);
-      }
+      } else line.hidden = true;
     });
   });
 }
