@@ -720,6 +720,11 @@ async function checkPages() {
           assert.ok(await page.evaluate(() => performance.getEntriesByType("resource")
             .every(entry => !entry.name.includes("/media/tour/"))), `${label} defers tour media`);
           await checkTourStill(page, "monitor", colorScheme);
+          // The public pages come first, and what works today is apart from the plans.
+          assert.ok(await page.getByText("The agency edition is not ready for real use.").isVisible());
+          assert.deepEqual(await page.locator("main .page-actions").first().getByRole("link").allInnerTexts(), ["Find your state or district", "Download the data"]);
+          assert.deepEqual(await page.locator("#implementation dl").evaluateAll(lists => lists.map(list => [list.previousElementSibling.textContent, list.childElementCount])),
+            [["Implemented", 5], ["Planned", 3]]);
         }
         if (route === "missing") {
           assert.equal(await page.locator(".site-header [aria-current]").count(), 0);
