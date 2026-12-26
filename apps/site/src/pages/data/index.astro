@@ -13,7 +13,7 @@ import Prose from "../../components/ui/Prose.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy, detailedPictureCredit, esri, gibs, gibsAcknowledgement, planetaryComputer, sharpPictureCredit } from "../../lib/credits";
-import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, newLook } from "../../lib/fire-map/config";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule, newLook } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
@@ -29,7 +29,7 @@ const fields: [string[], string][] = [
   [["confidence", "day_night", "source_records"], "Source confidence, day or night flag, and linked source records (JSON)."],
   [["tree_cover_share"], "Share of the footprint classified as tree cover by ESA WorldCover 2021 (%)."],
   [["state", "district", "state_lgd_code", "district_lgd_code"], "Names and Local Government Directory codes, where available."],
-  [["resolution", "h3_cell", "tree_cover_class", "source", "count"], "Observations per hexagon, class and source. The class in_tree_cover also holds hotspots on recorded forest. The class outside_tree_cover holds places that are hot all year, even among trees. Compare counts at one H3 resolution."],
+  [["resolution", "h3_cell", "tree_cover_class", "source", "count"], "Observations per hexagon, class and source. The class in_tree_cover also holds hotspots on recorded forest. The class outside_tree_cover holds places that are hot all year, even among trees." + (farmlandRule ? " It also holds heat mostly on mapped cropland, unless there is tree cover in it or heat in tree cover close by." : "") + " Compare counts at one H3 resolution."],
 ];
 ---
 <AtlasPage page="data" {title} {description}>

@@ -7,6 +7,8 @@ GRANT SELECT ON workspaces, detections, detection_links, detection_enrichment, d
     TO fimra_public_publisher;
 -- Table grants include the versioned GHSL settlement band added by migration 00073.
 GRANT SELECT ON ingest_runs, detection_footprint_context TO fimra_public_publisher;
+-- For the optional farmland rule and its report.
+GRANT SELECT ON detection_crop_share TO fimra_public_publisher;
 -- Recurrence masks observations in current persistent stationary heat events.
 GRANT SELECT (event_id, current_revision, merged_into) ON fire_events TO fimra_public_publisher, fimra_public_enrichment;
 GRANT SELECT (event_id, revision, summary) ON fire_event_revisions TO fimra_public_publisher, fimra_public_enrichment;
@@ -20,6 +22,7 @@ GRANT SELECT, INSERT, UPDATE ON detection_enrichment, fire_map_thresholds, fire_
     fixed_heat_sites, fire_map_publish_days, fire_map_admin_versions, fire_map_admin_days
     TO fimra_public_enrichment;
 GRANT SELECT, INSERT, UPDATE, DELETE ON detection_recorded_forest, detection_steady_heat TO fimra_public_enrichment;
+GRANT SELECT, INSERT, UPDATE ON detection_crop_share TO fimra_public_enrichment;
 GRANT SELECT, UPDATE ON detection_enrichment_bootstrap TO fimra_public_enrichment;
 GRANT SELECT, INSERT ON fire_map_admin_assignments TO fimra_public_enrichment;
 GRANT SELECT, INSERT, UPDATE ON detection_footprint_context TO fimra_public_enrichment;

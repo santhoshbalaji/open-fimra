@@ -33,7 +33,7 @@ export async function checkLook({ browser, axe, sizes }) {
   let site;
   try {
     const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
       stdio: "inherit",
     });
     const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
@@ -841,10 +841,11 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, errors, close } = await open("methods/", {}, "main");
+      assert.match(await page.locator("#tree-cover").textContent(), /Heat mostly on mapped cropland is counted under “On other land”/);
       assert.deepEqual(await page.getByRole("heading", { level: 2 }).allInnerTexts(),
         ["What you see", "What satellites can miss", "How it works", "More"], "The key and the limits come before the steps");
       const text = await page.locator("main").innerText();
-      assert.match(text, /at least half of its pixel is tree cover, or lies on recorded forest\. So a point can also be heat on a field\./);
+      assert.match(text, /at least half of its pixel is tree cover, or lies on recorded forest\. Heat mostly on mapped cropland counts as other land, unless trees or heat in tree cover are close by\. Some points can still be heat on a field\./);
       assert.match(text, /on 26 December 2026, the map drew the 186 hotspots of the last 24 hours as 125 points/, "The example has its date");
       const feeds = page.locator("#fire-feed-methods");
       assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");

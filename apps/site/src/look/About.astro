@@ -7,7 +7,7 @@ import OutlookMethod from "../components/portal/methods/OutlookMethod.astro";
 import RecurrenceMethod from "../components/portal/methods/RecurrenceMethod.astro";
 import RepeatedMethod from "../components/portal/methods/RepeatedMethod.astro";
 import { detailedPictureCredit, esri, gibsAcknowledgement, independence, lgdCredit, planetaryComputer, sentinel, sharpPictureCredit, terrainCredit, terrainLicence, terrainNotice, wc } from "../lib/credits";
-import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Look from "./Look.astro";
 ---
@@ -23,7 +23,7 @@ import Look from "./Look.astro";
         {dossierEnabled && <div><dt><i class="is-outline"></i>Outline</dt><dd>The satellite pixels of one tracked fire. It is not the edge of the burned area.</dd></div>}
         <div><dt><i class="is-cell"></i>Cell</dt><dd>Total heat in a small area, on any land.</dd></div>
       </dl>
-      <p class="note">We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. So a point can also be heat on a field. All other heat appears only in cells and totals.</p>
+      <p class="note">We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. {farmlandRule ? "Heat mostly on mapped cropland counts as other land, unless trees or heat in tree cover are close by. Some points can still be heat on a field." : "So a point can also be heat on a field."} All other heat appears only in cells and totals.</p>
       <p class="note" id="example">Example: on <time datetime="2026-12-26">26 December 2026</time>, the map drew the 186 hotspots of the last 24 hours as 125 points. That does not mean 125 fires.</p>
       <a class="more" href={pageHref("season") + "#numbers"}>Why our numbers differ from others</a>
     </section>
@@ -68,7 +68,8 @@ import Look from "./Look.astro";
         <summary>Forest, tree cover and other land</summary>
         <div>
           <p>We measure how much of each pixel is tree cover in <a data-prose-link href={wc}>ESA WorldCover 2021</a>. We show a hotspot as a point when at least half of its pixel is tree cover, or lies on recorded forest. We leave out places that are hot all year, such as mines and factories.</p>
-          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>
+          <p>Tree cover can include plantations and orchards. Recorded forest is land that government records list as forest, and it can have few trees. Our copy has gaps, mostly in the north-east. We use it only to choose hotspots. We do not show forest boundaries, or say which hotspots lie on recorded forest.</p>{farmlandRule &&
+            <p>Hotspots show possible fires. Heat mostly on mapped cropland is counted under “On other land”, unless there is tree cover in it or heat in tree cover close by.</p>}
           <p>Everything else counts as other land, such as industry and fires on fields with few trees. We publish it as totals and small map cells only.</p>
         </div>
       </details>

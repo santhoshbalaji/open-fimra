@@ -15,7 +15,7 @@ SUMMARY_FIELDS = (
 
 # The ledger writer holds one transaction advisory lock across allocation and
 # commit. A repeatable-read snapshot can therefore advance past sequence gaps.
-REVISIONS = """
+REVISION_ROWS = """
 SELECT r.event_id, r.revision, r.sequence, r.reason, r.summary, r.footprint_key, r.recorded_at,
        e.parameter_version, r.input_watermark->>'algorithm' AS algorithm_version,
        CASE WHEN r.reason IN ('split', 'merge') THEN ARRAY(
@@ -24,6 +24,8 @@ SELECT r.event_id, r.revision, r.sequence, r.reason, r.summary, r.footprint_key,
              AND l.relation = 'split' ORDER BY l.successor_id
        ) ELSE '{}' END AS successors
 FROM fire_event_revisions r JOIN fire_events e USING (event_id)
+"""
+REVISIONS = REVISION_ROWS + """
 WHERE r.sequence > %s AND r.sequence <= %s
 ORDER BY r.sequence
 """
@@ -45,8 +47,77 @@ def historical_detail(objects, row, shape, steady=None):
     return objects.add(files), core
 
 
+def feed_record(row, sequence, key, core, association, current, *, merged_into=None, tombstone=None):
+    used = {item["source"] for series in core["frp_by_sensor"].values() for item in series} if core else set()
+    return sequence, key, {
+        "schema_version": FEED_SCHEMA,
+        "sequence": str(sequence),
+        "id": row["event_id"],
+        "revision": row["revision"],
+        "reason": row["reason"],
+        "recorded_at": utc_text(row["recorded_at"]),
+        "tracking_version": row["parameter_version"],
+        "algorithm_version": row["algorithm_version"],
+        "sources": [source for source in SOURCES if source in used],
+        "merged_into": merged_into,
+        "successors": [target for target in row["successors"] if target in current],
+        "tombstone": tombstone,
+        "summary": {field: core[field] for field in SUMMARY_FIELDS} if core else None,
+        "detail": detail_url(key, row["event_id"]),
+        "association": association,
+    }
+
+
+def published_detail(root, key, event_id):
+    path = detail_url(key, event_id)
+    return read_json(root / path), read_json(root / path.replace("summary.json", "association.json"))
+
+
+def withdrawn_detail(objects, event_id, revision):
+    return objects.add({f"{event_id}/summary.json": json_bytes({
+        "schema_version": DETAIL_SCHEMA, "id": event_id, "revision": revision, "kind": "withdrawn",
+    })})
+
+
+def farmland_changes(db, root, objects, after, through, known, withdraw, publish, current, aliases):
+    """Report the fires that the farmland rule moved or gave back without a new revision.
+
+    A client needs rising sequence numbers. Each record takes a number that no other record
+    of this feed uses. Give the records, and the fires that must wait for the next batch.
+    """
+    used, revised = set(), set()
+    for row in db.execute("SELECT sequence, event_id FROM fire_event_revisions WHERE sequence > %s AND sequence <= %s",
+                          (after, through)):
+        if row["event_id"] in known:
+            used.add(row["sequence"])
+            revised.add(row["event_id"])
+    # The revision of these fires already tells the client.
+    ready = sorted((withdraw | {event for event in publish if event in current or event in aliases}) - revised)
+    free = (sequence for sequence in range(after + 1, through + 1) if sequence not in used)
+    slots = dict(zip(ready, free))
+    rows = {row["event_id"]: row for row in db.execute(
+        REVISION_ROWS + "WHERE r.revision = e.current_revision AND r.event_id = ANY(%s)", (list(slots),))} if slots else {}
+    records = []
+    for event_id, sequence in slots.items():
+        row = rows.get(event_id)
+        if row is None:
+            continue
+        if event_id in withdraw:
+            key = withdrawn_detail(objects, event_id, row["revision"])
+            records.append(feed_record(row, sequence, key, None, None, current, tombstone="withdrawn"))
+        elif event_id in aliases:
+            key, target = objects.key(alias_files(event_id, *aliases[event_id])), aliases[event_id][1]
+            records.append(feed_record(row, sequence, key, None, None, current, merged_into=target, tombstone="merged"))
+        else:
+            key = current[event_id][1]
+            core, association = published_detail(root, key, event_id)
+            records.append(feed_record({**row, "revision": core["revision"]}, sequence, key, core, association, current))
+    done = slots.keys() | revised
+    return records, sorted(withdraw - done), sorted(publish - done)
+
+
 def changes(db, root, objects, after, through, previous, current, aliases, mask, fixed, season_start=None,
-            steady=None):
+            steady=None, moved=()):
     visible = {}
     with db.cursor("fire_map_event_feed") as cursor:
         cursor.execute(REVISIONS, (after, through))
@@ -54,6 +125,7 @@ def changes(db, root, objects, after, through, previous, current, aliases, mask,
             known = [row for row in rows if (event_id := row["event_id"]) in previous
                      or event_id in current or event_id in aliases]
             historical = {r["sequence"] for r in known if r["footprint_key"] and eligible(r["summary"])
+                          and r["event_id"] not in moved
                           and in_page_scope(r["summary"], season_start)
                           and current.get(r["event_id"], [None])[0] != r["sequence"]}
             keys = {r["footprint_key"] for r in known if r["sequence"] in historical}
@@ -77,7 +149,8 @@ def changes(db, root, objects, after, through, previous, current, aliases, mask,
                     key = objects.key(alias_files(event_id, *alias))
                     merged_into = alias[1]
                     tombstone = "merged"
-                elif season_start is not None and row["summary"].get("lineage_state") == "merged":
+                elif (season_start is not None and row["summary"].get("lineage_state") == "merged"
+                      and event_id not in moved):
                     # A merge without a public redirect may have a survivor
                     # outside page scope. Do not report it as a withdrawal.
                     visible[event_id] = False
@@ -91,27 +164,7 @@ def changes(db, root, objects, after, through, previous, current, aliases, mask,
                     if not visible.get(event_id, event_id in previous):
                         continue
                     tombstone = "withdrawn"
-                    key = objects.add({f"{event_id}/summary.json": json_bytes({
-                        "schema_version": DETAIL_SCHEMA, "id": event_id, "revision": row["revision"],
-                        "kind": tombstone,
-                    })})
+                    key = withdrawn_detail(objects, event_id, row["revision"])
                 if tombstone:
                     visible[event_id] = False
-                used = {item["source"] for series in core["frp_by_sensor"].values() for item in series} if core else set()
-                yield seq, key, {
-                    "schema_version": FEED_SCHEMA,
-                    "sequence": str(seq),
-                    "id": event_id,
-                    "revision": row["revision"],
-                    "reason": row["reason"],
-                    "recorded_at": utc_text(row["recorded_at"]),
-                    "tracking_version": row["parameter_version"],
-                    "algorithm_version": row["algorithm_version"],
-                    "sources": [source for source in SOURCES if source in used],
-                    "merged_into": merged_into,
-                    "successors": [target for target in row["successors"] if target in current],
-                    "tombstone": tombstone,
-                    "summary": {field: core[field] for field in SUMMARY_FIELDS} if core else None,
-                    "detail": detail_url(key, event_id),
-                    "association": association,
-                }
+                yield feed_record(row, seq, key, core, association, current, merged_into=merged_into, tombstone=tombstone)

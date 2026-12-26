@@ -21,6 +21,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 import official_alerts
+import publication_farmland
 import publication_forest
 import weather_forecast
 from admin_assignment import admin_archive_version
@@ -72,6 +73,8 @@ from steady_heat import steady_places
 SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 AGENCY_POINTS = "agency-observations.ndjson.gz"
+# A private mark next to a day's files. The month's README then names the farmland rule.
+FARMLAND_MARK = ".farmland"
 # A private note of the last day in a month's files.
 LAST_DAY = "last-day.json"
 MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
@@ -129,11 +132,15 @@ def add_downloads(store, path, relative, files):
         files[logical] = store.add(logical, info, lambda target: target.hardlink_to(path / name))
 
 
-def build_day(path, db, start, threshold, sites, mask, admin_version):
+def build_day(path, db, start, threshold, sites, mask, admin_version, farmland):
     sentinel_years = set()
-    daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years, admin_version))
+    daily(path, observations(db, start, start + DAY, threshold, sites, mask, sentinel_years, admin_version,
+                             moved=farmland.hotspots))
     write_json(path / "sentinel-years.json", sorted(sentinel_years))
-    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version), encoding="utf-8")
+    changed = start.date().isoformat() in farmland.days
+    if changed:
+        (path / FARMLAND_MARK).touch()
+    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version, changed), encoding="utf-8")
 
 
 def first_observation_day(db, start, end):
@@ -145,7 +152,7 @@ def first_observation_day(db, start, end):
     return first["day"] if first else end
 
 
-def day_inputs(db, start, end, policy, admin_version):
+def day_inputs(db, start, end, policy, admin_version, farmland=publication_farmland.NOTHING):
     revisions = db.execute("""
         SELECT day, array_agg(relation || ':' || revision::text ORDER BY relation) AS tokens
         FROM fire_map_publish_days WHERE day >= %s AND day < %s GROUP BY day
@@ -158,24 +165,28 @@ def day_inputs(db, start, end, policy, admin_version):
             FROM fire_map_admin_days WHERE source_version = %s AND day >= %s AND day < %s
         """, (admin_version, start, end))}
     first_day = first_observation_day(db, start, end)
-    return {day: digest([policy, tokens.get(day), admin_revisions.get(day)]) for day in dates(first_day, end)}
+    # Only a day with hotspots that the farmland rule moves gets another key.
+    moved = {stamp: [[publication_farmland.VERSION, ids]] for stamp, ids in farmland.days.items()}
+    return {day: digest([policy, tokens.get(day), admin_revisions.get(day), *moved.get(day.isoformat(), ())])
+            for day in dates(first_day, end)}
 
 
-def day_builds(db, root, inputs, threshold, sites, mask, admin_version):
+def day_builds(db, root, inputs, threshold, sites, mask, admin_version, farmland):
     builds = {}
     for day, key in inputs.items():
         stamp = day.isoformat()
         path = root / ".publisher" / "days" / stamp / key
         builds[stamp] = artifact(path, partial(build_day, db=db, start=as_datetime(day),
                                               threshold=threshold, sites=sites, mask=mask,
-                                              admin_version=admin_version))
+                                              admin_version=admin_version, farmland=farmland))
     return builds
 
 
 def build_month(path, days, admin_version):
     monthly(path, days)
     sentinel_years = {year for day in days for year in read_json(day / "sentinel-years.json")}
-    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version), encoding="utf-8")
+    changed = any((day / FARMLAND_MARK).is_file() for day in days)
+    (path / "README.txt").write_text(download_readme(sentinel_years, admin_version, changed), encoding="utf-8")
     write_json(path / LAST_DAY, days[-1].parent.name)
 
 
@@ -365,10 +376,10 @@ def event_pointer_alias(root, enabled):
         sync(pointer.parent)
 
 
-def write_agency_observations(db, path, cutoff, threshold, sites, mask):
+def write_agency_observations(db, path, cutoff, threshold, sites, mask, moved=frozenset()):
     with path.open("wb") as file, gzip.GzipFile(fileobj=file, filename="", mode="wb", compresslevel=5, mtime=0) as stream:
         rows = observations(db, cutoff - timedelta(days=1), cutoff, threshold, sites, mask, set(),
-                            include_inputs=True)
+                            include_inputs=True, moved=moved)
         for _, _, _, _, _, point in rows:
             if point:
                 for record in point["inputs"]:
@@ -379,7 +390,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
-            publish_briefs=False, publish_priority=False, steady_heat=False, map_months=None, steps=None):
+            publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, map_months=None, steps=None):
     steps = steps or StepTimes()
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
@@ -419,10 +430,19 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         area_start = min(ARCHIVE_START.date(), map_start)
         archive = archive_days(db, cutoff)
         input_start = min(first, area_start)
-        inputs = day_inputs(db, min(input_start, min(archive, default=input_start)), last, policy, admin_version)
+        context_version = os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None
+        steady = steady_places(db, work, cutoff) if steady_heat else None
+        farmland = publication_farmland.NOTHING
+        if farmland_rule:
+            if not context_version:
+                raise ValueError("The farmland rule needs FIMRA_CONTEXT_REFERENCE_VERSION")
+            farmland = publication_farmland.moved_hotspots(
+                db, threshold, sites, mask, mask_version, context_version, steady, work)
+            steps("farmland rule")
+        inputs = day_inputs(db, min(input_start, min(archive, default=input_start)), last, policy, admin_version, farmland)
         download_first = first_observation_day(db, first, last) if next(iter(inputs), last) < first else first
         days = day_builds(db, root, {day: key for day, key in inputs.items() if day >= download_first},
-                          threshold, sites, mask, admin_version)
+                          threshold, sites, mask, admin_version, farmland)
         steps("days")
         later = [] if map_months else None
         months = month_builds(root, days, month_floor.isoformat()[:7], admin_version, later,
@@ -440,7 +460,6 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
         places = place_registry(db, admin_version)
         stationary = stationary_roots(db, archive)
-        steady = steady_places(db, work, cutoff) if steady_heat else None
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
         recurrence_seasons = season_coverage(archive, cutoff)
         covered = complete_archive_days(archive) if publish_briefs else set()
@@ -453,7 +472,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         area_inputs = {day.isoformat(): key for day, key in inputs.items() if day >= area_start}
         area_cache = stack.enter_context(refreshed_cache(
             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", db, area_inputs, data_cutoff, threshold=threshold,
-            sites=sites, mask=mask, admin_version=admin_version,
+            sites=sites, mask=mask, admin_version=admin_version, moved=farmland.hotspots,
         ))
         steps("area counts")
         state_data = {
@@ -475,6 +494,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["briefs"] = BRIEFS_SCHEMA
         if steady:
             state_data["steady_heat"] = steady.digest
+        if farmland_rule:
+            state_data["farmland"] = publication_farmland.VERSION
         if ogc_url:
             state_data["ogc"] = [OGC_LAYOUT, ogc_url, event_scope]
         sentinel_years = {year for path in days.values() for year in read_json(path / "sentinel-years.json")}
@@ -487,16 +508,17 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             state_data["agency_observations"] = 1
             catalogue, event_pointer, event_sources, event_years, event_progress = build_events(
                 db, root, cutoff, mask, sites, policy, state.get("event_catalogue"),
-                context_version=os.environ.get("FIMRA_CONTEXT_REFERENCE_VERSION") or None,
+                context_version=context_version,
                 publication_year=cutoff.year, crops=crops,
                 settlement_bands=os.environ.get("FIMRA_FIRE_SETTLEMENT_BANDS", "0") == "1",
                 limit=events_per_cycle, event_scope=event_scope, ground_reports=reports,
-                steady=steady,
+                steady=steady, moved=farmland.events,
             )
             state_data["event_catalogue"] = catalogue
             steps("fire pages")
             sentinel_years.update(event_years)
-            feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle, steady)
+            feed_release = build_feed(db, root, catalogue, cutoff, mask, mask_version, sites, events_per_cycle, steady,
+                                      publication_farmland.VERSION if farmland_rule else None)
             steps("change feed")
         if map_months:
             map_months.plan(inputs, days, places, state_data.get("event_catalogue"),
@@ -524,7 +546,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year,
                                  outlook_source=outlook_status.get("attribution") if outlook_status else None,
-                                 briefs=publish_briefs, priority=priority_seasons is not None, outside=outside)
+                                 briefs=publish_briefs, priority=priority_seasons is not None, outside=outside, farmland=farmland_rule)
         steps("outside data")
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
@@ -598,7 +620,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     if retain_map and AGENCY_POINTS in previous_files:
                         output.reuse(AGENCY_POINTS)
                     else:
-                        write_agency_observations(db, scratch / AGENCY_POINTS, data_cutoff, threshold, sites, mask)
+                        write_agency_observations(db, scratch / AGENCY_POINTS, data_cutoff, threshold, sites, mask,
+                                                  farmland.hotspots)
                         output.move(AGENCY_POINTS, scratch / AGENCY_POINTS)
                     steps("agency records")
                 write_recurrence(
@@ -607,6 +630,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     work, db, recurrence, archive, stationary, places, recurrence_seasons,
                     threshold=threshold, sites=sites,
                     mask=mask, admin_version=admin_version, priority_seasons=priority_seasons,
+                    moved=farmland.hotspots,
                 )
                 steps("season map")
                 if outlook_status:
@@ -793,6 +817,7 @@ def main():
     publish_briefs = os.environ.get("FIMRA_PUBLISH_BRIEFS", "0") == "1"
     publish_priority = os.environ.get("FIMRA_PUBLISH_BRIEF_PRIORITY", "0") == "1"
     steady_heat = os.environ.get("FIMRA_PUBLISH_STEADY_HEAT", "0") == "1"
+    farmland_rule = os.environ.get("FIMRA_PUBLISH_FARMLAND_RULE", "0") == "1"
     ogc_url = os.environ.get("FIMRA_PUBLISH_OGC_URL", OGC_URL) if os.environ.get("FIMRA_PUBLISH_OGC", "0") == "1" else None
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
@@ -833,7 +858,7 @@ def main():
                                   publish_events=publish_events, crop_options=crop_options,
                                   events_per_cycle=events_per_cycle, event_scope=event_scope,
                                   publish_briefs=publish_briefs, publish_priority=publish_priority,
-                                  steady_heat=steady_heat, map_months=map_months,
+                                  steady_heat=steady_heat, farmland_rule=farmland_rule, map_months=map_months,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   outside_cache=outside_cache, forest_file=forest_file,
                                   ground_registry=Path(ground_registry) if ground_registry else None, steps=steps)
