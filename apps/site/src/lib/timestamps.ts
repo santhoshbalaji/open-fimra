@@ -17,10 +17,23 @@ export function dayAndTime(date: string) {
   return [calendars.IST.format(instant), clocks.IST.format(instant)] as const;
 }
 
+const shortDay = new Intl.DateTimeFormat("en-IN", { timeZone: zones.IST, day: "numeric", month: "short" });
+/** The day and the clock time in India without the year, for recent times in a narrow place. */
+export const shortTime = (instant: Date) => `${shortDay.format(instant)}, ${clocks.IST.format(instant)}`;
+
 export function snapshotLabel(date: string) {
   const instant = new Date(date);
   const utc = calendars.IST.format(instant) === calendars.UTC.format(instant)
     ? clocks.UTC.format(instant) + " UTC"
     : timeLabel(date, "UTC");
   return `${timeLabel(date)} · ${utc}`;
+}
+
+/** An archive day or month in UTC, and the same time in India. */
+export function archiveTimes(date: string) {
+  const start = new Date(date.length === 7 ? date + "-01" : date);
+  const end = new Date(start);
+  if (date.length === 7) end.setUTCMonth(end.getUTCMonth() + 1); else end.setUTCDate(end.getUTCDate() + 1);
+  const last = new Date(+end - 86_400_000);
+  return `${+last === +start ? calendars.UTC.format(start) : `${calendars.UTC.format(start)} to ${calendars.UTC.format(last)}`} in UTC. In India this is 05:30 on ${calendars.UTC.format(start)} to 05:30 on ${calendars.UTC.format(end)}.`;
 }

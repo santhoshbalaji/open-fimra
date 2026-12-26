@@ -112,7 +112,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
       assert.equal(await count.innerText(), String(ids), query);
       assert.equal(await rows.count(), ids, `List of ${query}`);
       await button("Filters · 1").press("Enter");
-      await page.getByText(new RegExp(`^Showing ${ids} of `)).waitFor();
+      await page.getByText(new RegExp(` marks shown, ${ids} possible fires?\\.`)).waitFor();
     };
     await shows("?satellite=NOAA-21", 0);
     await shows("?window=7d&satellite=NOAA-21", 1);
@@ -233,6 +233,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.unroute("**/fire-groups.json");
     await picture.getByRole("button", { name: "Try the map again" }).press("Enter");
     await picture.locator("canvas").waitFor();
+    // A count that did not load is not zero.
+    assert.match(await page.locator("[data-districts] tbody tr").first().innerText(), /—/);
     await page.locator("[data-fires]").getByRole("button", { name: "Retry" }).press("Enter");
     await page.locator("[data-fires] li").first().waitFor();
     await done();
@@ -279,18 +281,19 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
 
   /** The pages of a place list every fire seen more than once in the chosen time. */
   async function seenAgain() {
-    const { page, change, done } = await start("");
+    const { page, change, fail, done } = await start("");
     // The short list stops at 24 KB, so it has one fire here. The marks on the map have twelve more.
     await change("*listing.json", data => {
       data.truncated = true;
       data.items = data.items.filter(({ tier }) => tier === "tracked");
     });
-    await change("fire-groups.json", data => {
+    const crowded = () => change("fire-groups.json", data => {
       const [first] = data.groups;
       data.groups.push(...[..."BCDEFGHIJKLM"].map((letter, i) => ({ ...first, id: `90${i}`, members: [`90${i}`], event: "IN-2026-" + letter.repeat(26),
         last: new Date(+fixtureTime - (i < 3 ? 3 : 50) * hour).toISOString(), large: false, day: i < 3 ? { hotspots: 1 } : undefined,
         ...(i === 11 && { district: "Still District", district_lgd_code: "98", state: "Synthetic Territory 9002", state_lgd_code: "9002" }) })));
     });
+    await crowded();
     const section = page.locator("[data-fires]"), rows = section.locator("li");
     await page.goto(url + "places/?place=demo-state-999");
     await section.getByText(/^4 possible fires in forest or tree cover, last seen in the last 24 hours\./).waitFor();
@@ -306,6 +309,28 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
     await section.getByText(/^12 possible fires .* This list does not reach back to the start of the season\.$/).waitFor();
 
+    // A district lists each possible fire of the week. The position tells two with the same time apart.
+    await page.goto(url + "places/?place=demo-state-999/demo-district-9999#7d");
+    const here = page.locator("[data-fires-here]"), links = here.locator("tbody a");
+    await here.getByRole("button", { name: /^See all \d+ possible fires$/ }).waitFor();
+    assert.equal(await links.count(), 6, "The first rows fit beside the map");
+    await here.getByRole("button", { name: /^See all/ }).press("Enter");
+    const names = await links.evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
+    assert.ok(names.length > 6 && names.every(name => /^\d+ \w+, \d\d:\d\d( Large| Seen more than once)?, \d+\.\d{3}° N, \d+\.\d{3}° E$/.test(name)), names.join("; "));
+    assert.equal(await links.nth(6).evaluate(row => row === document.activeElement), true, "The focus goes on to the new rows");
+    assert.equal(await page.locator("[data-fires]").isVisible(), false);
+    const above = await here.boundingBox(), weather = await page.locator("[data-forecast]").boundingBox();
+    assert.ok(above.y < weather.y, "Fires come before the weather");
+    const failed = page.locator("[data-fires-here]").getByRole("button", { name: "Retry" });
+    await page.unroute("**/fire-groups.json");
+    await fail("fire-groups.json");
+    await page.reload();
+    await failed.waitFor();
+    await page.unroute("**/fire-groups.json");
+    await failed.press("Enter");
+    await links.first().waitFor();
+    await crowded();
+
     // A district with the code of a state has its own fires. The state has none.
     await page.evaluate(() => localStorage.setItem("fimra-my-places", '["9002-98","98","999"]'));
     await page.goto(url + "places/#7d");
@@ -316,8 +341,28 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await done();
   }
 
+  /** India's total and the rows of the states agree. The rest has its own row, and zero is not the same as unknown. */
+  async function stateRows() {
+    const { page, change, fail, done } = await start("");
+    const rows = page.locator("[data-ranked] tbody tr");
+    const words = async row => (await row.innerText()).replace(/\s+/g, " ").trim();
+    await change("states.json", data => { data.rows.find(([place]) => place.lgd_code === "999")[1] -= 3; });
+    await change("fire-groups.json", data => { delete data.groups[0].state_lgd_code; });
+    await page.goto(url + "places/");
+    await rows.first().waitFor();
+    assert.equal(await words(rows.first()), "Demo State 22 0");
+    const rest = Number((await page.locator("[data-count]").innerText()).replace(",", "")) - 22;
+    assert.equal(await words(rows.last()), `State not known Counted for India only ${rest.toLocaleString("en-IN")} 1`);
+    assert.equal(await rows.last().getByRole("link").count(), 0);
+    await fail("fire-groups.json");
+    await page.reload();
+    await rows.first().waitFor();
+    assert.equal(await words(rows.first()), "Demo State 22 — Not available");
+    await done();
+  }
+
   // A name runs one of them alone.
-  const checks = { sharedCode, addresses, near, filters, failures, seenAgain };
+  const checks = { sharedCode, addresses, near, filters, failures, seenAgain, stateRows };
   // One map at a time: they share one software renderer, and a press waits for it.
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

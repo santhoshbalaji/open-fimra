@@ -3,6 +3,7 @@ import { formatCount, formatMeasurement } from "../numbers";
 import { openAreas, type Place } from "./areas";
 import { element, link, table } from "./dom";
 import { publishCutoff } from "./panels";
+import { archiveTimes } from "../timestamps";
 
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 const archiveLabels = {
@@ -113,6 +114,7 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
   const day = picker.querySelector<HTMLSelectElement>("#archive-day")!;
   const dayControl = picker.querySelector<HTMLElement>("[data-day-control]")!;
   const files = picker.querySelector("[data-archive-files]")!;
+  const when = picker.querySelector("[data-archive-when]")!;
   let loaded = false;
 
   button.hidden = false;
@@ -139,6 +141,7 @@ function enableArchive(panel: HTMLElement, version: PublishedVersion) {
       function showFiles() {
         const date = selectedKind() === "daily" ? day.value : month.value;
         const rows = periods[selectedKind()].get(date) ?? [];
+        when.textContent = date ? archiveTimes(date) : "";
         files.replaceChildren(...rows.map(({ label, href, bytes }) => fileRow(label, href, fileSize(bytes))));
       }
       function showDays() {

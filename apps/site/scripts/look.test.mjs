@@ -5,6 +5,8 @@ import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
 import { newestPasses } from "../src/look/newest.ts";
 import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
+import { largeFires, nearPosition, placeFires } from "../src/look/place-fires.ts";
+import { archiveTimes } from "../src/lib/timestamps.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
@@ -23,6 +25,25 @@ test("small seasons give both counts in place of a percentage", () => {
   assert.equal(compareSeasons(987, 1277).change, -23);
   assert.equal(compareSeasons(301, 282).change, 7);
   assert.equal(compareSeasons(500, 501).change, 0);
+});
+
+test("a fire in two districts keeps its whole count in both, and counts as large once", () => {
+  const mark = (id, district, last, hotspots, more = {}) => ({ id, event: "A", district_lgd_code: district, lon: 80 + Number(id), lat: 20,
+    last: `2026-04-1${last}T08:00:00Z`, hotspots, large: true, ...more });
+  const groups = [mark("1", "10", 2, 9), mark("2", "11", 3, 4), mark("3", "10", 1, 1, { event: undefined, large: false }),
+    mark("4", "10", 3, 50, { event: "B", steady: true })];
+  const inside = code => placeFires(groups, [], group => group.district_lgd_code === code);
+  assert.deepEqual(inside("11").map(({ id, hotspots, position }) => [id, hotspots, position]), [["A", 13, [82, 20]]]);
+  assert.deepEqual(inside("10").map(({ id, hotspots, large }) => [id, hotspots, large]), [["A", 13, true], ["3", 1, false]], "Steady heat is not a possible fire");
+  const byDistrict = since => Object.fromEntries(largeFires(groups, Date.parse(since), group => group.district_lgd_code));
+  assert.deepEqual(byDistrict("2026-04-10"), { 11: 1 }, "Where it was last seen");
+  assert.deepEqual(byDistrict("2026-04-14"), {});
+  assert.equal(nearPosition([80.0784, 20.08]), "20.080° N, 80.078° E");
+});
+
+test("an archive day in UTC is also said in Indian time", () => {
+  assert.equal(archiveTimes("2026-12-26"), "26 Dec 2026 in UTC. In India this is 05:30 on 26 Dec 2026 to 05:30 on 27 Dec 2026.");
+  assert.equal(archiveTimes("2026-02"), "1 Feb 2026 to 28 Feb 2026 in UTC. In India this is 05:30 on 1 Feb 2026 to 05:30 on 1 Mar 2026.");
 });
 
 test("a range of bearings is said in words", () => {

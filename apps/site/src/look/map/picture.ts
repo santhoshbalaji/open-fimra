@@ -173,7 +173,7 @@ export function openPicture(host: HTMLElement, options: {
       ctx.fillStyle = group.steady ? edge : colour;
       ctx.fill();
       ctx.lineWidth = group.steady ? 2.4 : 1.2;
-      ctx.strokeStyle = group.steady ? steady : edge;
+      ctx.strokeStyle = group.steady ? steady : age === 2 ? css("week-edge") : edge;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;

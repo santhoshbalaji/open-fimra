@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fixtureTime } from "./fire-map-fixture.mjs";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { starter } from "./check-map-facts.mjs";
 
@@ -89,7 +90,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
       const filters = page.getByRole("dialog", { name: "Filters" }), opener = button("Filters");
       const focused = () => page.evaluate(() => document.activeElement.getAttribute("name") ?? document.activeElement.textContent.trim());
       await opener.press("Enter");
-      await filters.getByText(/^Showing \d+ of \d+ on the map\.$/).waitFor();
+      await filters.getByText(/^\d+ of \d+ marks shown, \d+ possible fires?\./).waitFor();
       assert.equal(await focused(), "state", "The first field has the focus");
       const box = await filters.boundingBox();
       assert.equal(Math.round(box.y + box.height), viewport.height);
@@ -118,6 +119,44 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
       await filters.waitFor({ state: "hidden" });
       await part("filters-button").tap();
       await filters.waitFor();
+      await done();
+    }
+  }
+
+  /** Layers holds only what the map draws, and is the same kind of sheet. The kind of land sits beside the count. */
+  async function layers() {
+    for (const viewport of [sizes.phone, { width: 320, height: 568 }]) {
+      const { page, part, count, button, address, done } = await start("", { viewport, hasTouch: true });
+      const sheet = page.getByRole("dialog", { name: "Layers" }), opener = button("Layers");
+      await opener.press("Enter");
+      await sheet.waitFor();
+      assert.equal(await sheet.getByRole("radio").count(), 0);
+      assert.deepEqual(await sheet.getByRole("checkbox").evaluateAll(boxes => boxes.map(box => box.name)), ["steady", "trees", "districts", "alerts"]);
+      const box = await sheet.boundingBox();
+      assert.equal(Math.round(box.y + box.height), viewport.height, "The sheet sits at the bottom");
+      const last = await sheet.getByRole("button", { name: "Done" }).boundingBox();
+      assert.ok(last.height >= 44 && last.y + last.height <= viewport.height, "Done is in view");
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Tab");
+        assert.ok(await page.evaluate(() => document.activeElement === document.body || Boolean(document.activeElement.closest("[data-layers]"))), "The keyboard stays inside");
+      }
+      await axe(page, "layer sheet", "[data-layers]");
+      await sheet.getByRole("button", { name: "Done" }).press("Enter");
+      assert.equal(await sheet.isVisible(), false);
+      assert.equal(await opener.evaluate(node => node === document.activeElement), true, "The focus goes back to its button");
+      await opener.press("Enter");
+      await page.keyboard.press("Escape");
+      assert.equal(await sheet.isVisible(), false);
+      assert.equal(await opener.evaluate(node => node === document.activeElement), true);
+
+      const before = await count.innerText();
+      await part("swap").press("Enter");
+      await page.getByText("hotspots on other land", { exact: true }).waitFor();
+      assert.equal(await part("name").evaluate(node => node === document.activeElement), true, "The keyboard goes on from the place");
+      assert.match(address(), /land=other/);
+      await part("swap").press("Enter");
+      await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
+      assert.equal(await count.innerText(), before);
       await done();
     }
   }
@@ -166,7 +205,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
 
   /** Nothing in view moves far while a page loads on a slow line. */
   async function still() {
-    const paths = { map: "", week: "?window=7d", states: "places/", state, district, fires: "fires/", fire, large: "large-fires/", season: "season/" };
+    const paths = { map: "", week: "?window=7d", states: "places/", state, district, fires: "fires/", fire, large: "large-fires/", season: "season/", data: "data/" };
     for (const viewport of [sizes.phone, sizes.desktop]) {
       for (const [name, path] of Object.entries(paths)) {
         const { page, close } = await open("404.html", { viewport }, "h1");
@@ -184,7 +223,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
         await page.goto(url + path);
         await page.waitForLoadState("networkidle");
         const moved = await page.evaluate(() => window.moved);
-        assert.ok(moved <= .06, `${name} moves ${moved.toFixed(3)} at ${viewport.width} px`);
+        assert.ok(moved < .05, `${name} moves ${moved.toFixed(3)} at ${viewport.width} px`);
         await close();
       }
     }
@@ -251,7 +290,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await fail("basemap/india/latest.json");
     await page.route("**/areas/state/**", route => route.fulfill({ status: 503 }));
     await page.goto(url + "season/");
-    await part("big").waitFor();
+    await part("count").waitFor();
     await part("busiest").scrollIntoViewIfNeeded();
     const months = page.locator(".again").filter({ hasText: "Couldn’t load the months." });
     await months.waitFor();
@@ -262,7 +301,47 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await done();
   }
 
+  /** On a wall the number, five places, the date, the key and the age of old data are always in view. */
+  async function tvParts() {
+    for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720]]) {
+      const { page, part, change, done } = await start("", { viewport: { width, height } });
+      await page.addInitScript(() => {
+        window.moved = 0;
+        new PerformanceObserver(list => { for (const shift of list.getEntries()) window.moved += shift.value; }).observe({ type: "layout-shift", buffered: true });
+      });
+      await change("india/summary.json", data => {
+        for (const rows of Object.values(data.top_districts)) {
+          const [[place]] = rows;
+          rows.splice(0, rows.length, ...[5, 4, 3, 2, 1].map(count => [{ ...place, name: `${"Long Name ".repeat(count)}District` }, count]));
+        }
+      });
+      for (const [query, late] of [["?tv=1", 0], ["?tv=1&window=7d", 0], ["?tv=1&window=season", 0], ["?tv=1&window=season", 5]]) {
+        const name = `${query}, ${late} hours late, at ${width} px`;
+        await page.clock.setFixedTime(new Date(+fixtureTime + late * 3_600_000));
+        await page.goto("about:blank");
+        await page.goto(url + query);
+        await page.locator(mapReady).waitFor();
+        const rows = part("rows").locator("li");
+        await rows.nth(4).waitFor();
+        await page.waitForTimeout(600);
+        const foot = (await page.locator(".foot").boundingBox()).y;
+        for (const item of [part("count"), part("cutoff").first(), rows.nth(4), ...late ? [part("delay")] : []]) {
+          const { y, height: tall } = await item.boundingBox();
+          assert.ok(y >= 0 && y + tall <= foot + 1, `${name}: ${await item.innerText()} ends at ${y + tall}, above ${foot}`);
+        }
+        const key = await part("legend").boundingBox();
+        assert.ok(key.y > 0 && key.y + key.height <= height, `${name}: the key`);
+        const moved = await page.evaluate(() => window.moved);
+        assert.ok(moved < .05, `${name} moves ${moved.toFixed(3)}`);
+        // A part shows as a whole or not at all.
+        const [box, daily] = [await part("place-view").boundingBox(), await part("daily").boundingBox()];
+        if (daily && daily.x < box.x + box.width) assert.ok(daily.y + daily.height <= foot + 1, `${name}: the days are cut`);
+      }
+      await done();
+    }
+  }
+
   // A name runs one of them alone.
-  const checks = { severalFires, sharing, sheet, key, caution, still, again };
+  const checks = { severalFires, sharing, sheet, layers, key, caution, still, tvParts, again };
   for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
 }

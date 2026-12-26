@@ -1,4 +1,5 @@
 import { pageHref } from "./pages";
+import type { Areas } from "./portal/areas";
 
 export interface PlaceSearchResult {
   label: string;
@@ -29,30 +30,37 @@ export const fallbackPlaceIndex: PlaceSearchIndex = {
   },
 };
 
+/** The states come first, then the districts, then the places with another common name. */
+export async function findPlaces(index: Areas, query: string) {
+  const [{ areaPath, collect, words }, { commonlyCalled, matchesName }, { placeKey }] =
+    await Promise.all([import("./portal/areas"), import("./portal/names"), import("./portal/place-key")]);
+  const terms = words(query).filter(term => term.length >= 2 || /^\d$/.test(term));
+  if (!terms.length) return null;
+  const listed = await Promise.all([...new Set(terms.map(term => term.slice(0, 2)))].map(index.shard));
+  const found = new Map(listed.flat().filter(place => areaPath(place) && matchesName(query, place.name, place.lgd_code))
+    .map(place => [placeKey(place), place]));
+  const typed = query.trim();
+  const matches = [...found.values()].sort((a, b) =>
+    Number(b.lgd_code === typed) - Number(a.lgd_code === typed) ||
+    Number(Boolean(a.state_lgd_code)) - Number(Boolean(b.state_lgd_code)) ||
+    a.name.localeCompare(b.name, "en-IN")).map(place => ({ place, called: "" })).slice(0, 15);
+  const others = (await collect(commonlyCalled(query).slice(0, 15 - matches.length), async ([code, called]) => {
+    const place = (await index.shard(code.slice(0, 2))).find(item => item.state_lgd_code && item.lgd_code === code);
+    return { place, called };
+  })).flatMap(({ place, called }) => place && areaPath(place) && !found.has(placeKey(place)) ? [{ place, called }] : []);
+  return [...matches, ...others];
+}
+
 export function publishedPlaceIndex(endpoint: string): PlaceSearchIndex {
   if (!endpoint) return fallbackPlaceIndex;
   return {
     async search(query) {
       try {
-        const [{ areaPath, collect, pageAreas, placeHref, preparePlaceLinks, words }, { commonlyCalled, matchesName }, { placeKey }] =
-          await Promise.all([import("./portal/areas"), import("./portal/names"), import("./portal/place-key")]);
-        const terms = words(query).filter(term => term.length >= 2 || /^\d$/.test(term));
-        if (!terms.length) return fallbackPlaceIndex.search(query);
-        const index = await pageAreas(endpoint);
-        const listed = await Promise.all([...new Set(terms.map(term => term.slice(0, 2)))].map(index.shard));
-        const found = new Map(listed.flat().filter(place => areaPath(place) && matchesName(query, place.name, place.lgd_code))
-          .map(place => [placeKey(place), place]));
-        const typed = query.trim();
-        const matches = [...found.values()].sort((a, b) =>
-          Number(b.lgd_code === typed) - Number(a.lgd_code === typed) ||
-          Number(Boolean(a.state_lgd_code)) - Number(Boolean(b.state_lgd_code)) ||
-          a.name.localeCompare(b.name, "en-IN")).map(place => ({ place, called: "" })).slice(0, 15);
-        const others = (await collect(commonlyCalled(query).slice(0, 15 - matches.length), async ([code, called]) => {
-          const place = (await index.shard(code.slice(0, 2))).find(item => item.state_lgd_code && item.lgd_code === code);
-          return { place, called };
-        })).flatMap(({ place, called }) => place && areaPath(place) && !found.has(placeKey(place)) ? [{ place, called }] : []);
+        const { pageAreas, placeHref, preparePlaceLinks } = await import("./portal/areas");
+        const found = await findPlaces(await pageAreas(endpoint), query);
+        if (!found) return fallbackPlaceIndex.search(query);
         await preparePlaceLinks();
-        return [...matches, ...others].map(({ place, called }) => ({
+        return found.map(({ place, called }) => ({
           label: place.name,
           detail: [called && `Also called ${called}`, place.state_name || "State or union territory", `LGD ${place.lgd_code}`].filter(Boolean).join(" · "),
           href: placeHref(place),

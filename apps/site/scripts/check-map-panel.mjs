@@ -65,6 +65,8 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.match(await part("comparison").innerText(), /1 Nov to 5 Nov · 5 complete days.*NOAA-20 and NOAA-21.*2025\s+11.*2024\s+17/s);
   assert.doesNotMatch(await part("comparison").innerText(), /%/);
   assert.ok(await part("days").isVisible());
+  await part("day-numbers").getByText("See the numbers").press("Enter");
+  assert.match(await part("day-numbers").getByRole("row").nth(1).innerText(), /\d+ so far$/, "The bars are a table too");
   assert.equal(await part("large-line").isVisible(), false);
   await time("24 hours").click();
   await part("forecast-short").getByText(/34 °C/).waitFor();
@@ -139,7 +141,9 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.equal(await count.innerText(), "1");
   assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
   assert.equal(await part("last").innerText(), "Last seen 14:30 IST");
-  assert.equal(await part("swap").isVisible(), false);
+  assert.match(await part("swap").innerText(), /^[\d,]+ hotspots on other land$/, "The other land stays in reach and names its unit");
+  assert.equal(await part("filter-count").textContent(),
+    "3 of 3 marks shown, 1 possible fire. 1 mark is steady heat. 1 mark belongs to a large fire already counted.");
   await part("large-line").click();
   assert.equal(await part("large-list").locator("li").count(), 1);
   assert.match(await part("large-list").innerText(), /Demo State\s+14 Apr 2026, 14:30 IST/);

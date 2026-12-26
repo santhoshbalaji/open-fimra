@@ -26,6 +26,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
 ---
 <Look page="home" {title} {description} mainClass="map-main" bare>
   <PublicationHead slot="head" endpoint={publication} />
+  {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
+  <script is:inline slot="head">if (new URLSearchParams(location.search).get("tv") === "1") document.documentElement.dataset.tv = "";</script>
   <div class="map" data-fire-map={publication} data-title={title} data-credit={credit}
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
@@ -79,9 +81,12 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>Large fires<input type="checkbox" name="large" /></label>
             <label>Seen more than once<input type="checkbox" name="again" /></label>
             <label>Last seen<select name="seen"><option value="">Any time</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="72">3 days</option></select></label>
+          </fieldset>
+          <details data-filter-more>
+            <summary>More</summary>
             <label>Heat output<select name="heat"><option value="">Any</option>{[5, 10, 20].map(heat => <option value={heat}>{heat} MW or more</option>)}</select></label>
             <label>Satellite<select name="satellite"><option value="">Any</option></select></label>
-          </fieldset>
+          </details>
           <p class="hint">This browser remembers your choices. The link opens the same map on another device.</p>
           <div class="filters-foot">
             <p class="hint" role="status" data-filter-count></p>
@@ -92,18 +97,15 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
         </dialog>
-        <div class="float layers" id="map-layers" role="region" aria-label="Layers" data-layers hidden>
-          <fieldset><legend>Hotspots</legend>
-            <label>Forest or tree cover<input type="radio" name="land" value="tree" checked /></label>
-            <label>On other land<input type="radio" name="land" value="other" /></label>
-          </fieldset>
-          <fieldset><legend>Show</legend>
+        <dialog class="float layers" id="map-layers" aria-label="Layers" data-layers hidden>
+          <fieldset><legend>Show on the map</legend>
             <label>Steady heat<input type="checkbox" name="steady" checked /></label>
             <label>Tree cover<input type="checkbox" name="trees" checked /></label>
             <label>District lines<input type="checkbox" name="districts" checked /></label>
             <label>Official alerts<input type="checkbox" name="alerts" checked /></label>
           </fieldset>
-        </div>
+          <div class="ends"><button type="button" class="more" data-layers-done>Done</button></div>
+        </dialog>
         <button type="button" class="float near-button" data-near-button>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg><span>Near me</span>
         </button>
@@ -216,13 +218,16 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               <button type="button" class="more" data-another>See the last 7 days</button>
             </div>
             <div data-days-section hidden>
-              <h2>Same dates last season</h2>
-              <div data-comparison></div>
-              <a class="more" href={pageHref("season")}>See the season ↗</a>
+              <div data-against>
+                <h2>Same dates last season</h2>
+                <div data-comparison></div>
+                <a class="more" href={pageHref("season")}>See the season ↗</a>
+              </div>
               <div data-daily>
                 <h2>Hotspots by day</h2>
                 <div class="days" data-days></div>
                 <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+                <div data-day-numbers></div>
               </div>
             </div>
             <div data-weather hidden>
