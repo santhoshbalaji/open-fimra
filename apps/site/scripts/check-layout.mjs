@@ -166,7 +166,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
 
   /** Nothing in view moves far while a page loads on a slow line. */
   async function still() {
-    const paths = { map: "", week: "?window=7d", states: "places/", state, district, fires: "fires/", fire, large: "large-fires/", season: "season/" };
+    const paths = { map: "", week: "?window=7d", states: "places/", state, district, fires: "fires/", fire, large: "large-fires/", season: "season/", data: "data/" };
     for (const viewport of [sizes.phone, sizes.desktop]) {
       for (const [name, path] of Object.entries(paths)) {
         const { page, close } = await open("404.html", { viewport }, "h1");

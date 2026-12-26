@@ -4,6 +4,7 @@ import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { laterPasses, passDays, passStarts, seenBy, spanWords } from "../src/look/passes-time.ts";
 import { largeFires, nearPosition, placeFires } from "../src/look/place-fires.ts";
+import { archiveTimes } from "../src/lib/timestamps.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
 
@@ -36,6 +37,11 @@ test("a fire in two districts keeps its whole count in both, and counts as large
   assert.deepEqual(byDistrict("2026-04-10"), { 11: 1 }, "Where it was last seen");
   assert.deepEqual(byDistrict("2026-04-14"), {});
   assert.equal(nearPosition([80.0784, 20.08]), "20.080° N, 80.078° E");
+});
+
+test("an archive day in UTC is also said in Indian time", () => {
+  assert.equal(archiveTimes("2026-12-26"), "26 Dec 2026 in UTC. In India this is 05:30 on 26 Dec 2026 to 05:30 on 27 Dec 2026.");
+  assert.equal(archiveTimes("2026-02"), "1 Feb 2026 to 28 Feb 2026 in UTC. In India this is 05:30 on 1 Feb 2026 to 05:30 on 1 Mar 2026.");
 });
 
 test("a range of bearings is said in words", () => {

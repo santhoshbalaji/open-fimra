@@ -28,3 +28,12 @@ export function snapshotLabel(date: string) {
     : timeLabel(date, "UTC");
   return `${timeLabel(date)} · ${utc}`;
 }
+
+/** An archive day or month in UTC, and the same time in India. */
+export function archiveTimes(date: string) {
+  const start = new Date(date.length === 7 ? date + "-01" : date);
+  const end = new Date(start);
+  if (date.length === 7) end.setUTCMonth(end.getUTCMonth() + 1); else end.setUTCDate(end.getUTCDate() + 1);
+  const last = new Date(+end - 86_400_000);
+  return `${+last === +start ? calendars.UTC.format(start) : `${calendars.UTC.format(start)} to ${calendars.UTC.format(last)}`} in UTC. In India this is 05:30 on ${calendars.UTC.format(start)} to 05:30 on ${calendars.UTC.format(end)}.`;
+}
