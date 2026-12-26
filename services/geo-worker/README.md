@@ -1264,11 +1264,23 @@ points. The API and both Caddy configurations block hidden paths.
    verify that the old pointer still resolves. Restart the continuous
    publisher. The first run creates the stable URLs and reuses cached day and
    month artifacts and the event checkpoint.
-4. To warm common objects after promotion, set `FIMRA_PUBLISH_WARM_URL` to
-   the CDN URL ending in `/published/` in the private publisher environment.
-   Warming is off by default. It issues up to four concurrent GETs for newly
-   referenced common assets under 4 MiB with two-second socket timeouts.
-   Warming failures leave the published snapshot available.
+4. To let the CDN hold the first files of a version before readers know of
+   it, set `FIMRA_PUBLISH_WARM_URL` to the CDN URL ending in `/published/` in
+   the private publisher environment. Warming is off by default. When the
+   files are written and `latest.json` still names the version before, the
+   publisher asks for the area index, states, fire groups, the numbers for
+   India, official alerts and their areas, 24-hour points, freshness, the
+   forecast index, hotspot events and the fire lists. It makes at most three
+   requests at a time, leaves out files over 4 MiB and stops after ten
+   seconds in all. A failure or a slow answer writes one log line, and the
+   version comes out as usual. The step times show it as `warm cache`.
+   Cloudflare keeps a copy for each `Origin` header, so the requests name the
+   site in `FIMRA_PUBLISH_WARM_ORIGIN`. The public Compose file fills this
+   with the first entry of `FIMRA_PUBLIC_CORS_ORIGINS`. Without a site, the
+   copies are of no use to a browser on another host.
+   This fills only the Cloudflare location nearest to the publisher. The
+   first reader near another location still waits for the origin, unless
+   Tiered Cache is on.
 
 For rollback, leave the dual-format API and site running. Stop the new
 publisher and start the previous publisher against the saved legacy directory
