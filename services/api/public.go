@@ -165,7 +165,7 @@ func publishedFiles(root *os.Root, origins string) http.HandlerFunc {
 				return
 			}
 			etag = fmt.Sprintf(`"%x"`, digest.Sum(nil))
-			h.Set("Cache-Control", "public, max-age=60, stale-while-revalidate=30, stale-if-error=300")
+			h.Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300, stale-if-error=300")
 			// A timestamp rounded to seconds cannot distinguish atomic pointer replacements.
 			modified = time.Time{}
 		default:
