@@ -107,6 +107,57 @@ To drop a rule, unset its variable, recreate the enrichment service, delete the
 rows of `detection_recorded_forest` or `detection_steady_heat`, and run the
 recount and the event backfill again.
 
+### Heat mostly on farmland
+
+Recorded forest can contain fields. The optional farmland rule counts heat that
+is mostly on mapped cropland under other land, not on the map. It is off until
+the publisher has `FIMRA_PUBLISH_FARMLAND_RULE=1`, and off adds nothing to the
+public files.
+
+A VIIRS hotspot on the map is a field pixel when all of these are true of the
+record that stands for it:
+
+- Cropland (class 40 of ESA WorldCover 2021) covers at least 65% of its footprint.
+- The land cover map covers at least 99% of its footprint.
+- Its tree cover is below 50%.
+
+A fire moves to other land when each of its VIIRS hotspots on the map is a field
+pixel. Its size does not matter. A hotspot without a fire is judged alone. The
+whole fire stays when one of its VIIRS hotspots is within 1 km and 24 hours of
+another mapped VIIRS hotspot with at least 50% tree cover. Distances are between
+pixel centres, and both limits are included. The rules for steady heat come
+first. A pixel with unknown land data stays on the map. Hotspots of other
+sensors stay as they are, and they do not keep a fire's page.
+
+Nothing changes in the ledger, and nothing is deleted. The moved hotspots are
+published as `outside_tree_cover`, so the totals for all land stay the same. A
+moved fire has no page, no redirect and no line in a list. The publisher applies
+the rule again in each snapshot and keeps its decisions in
+`.publisher/farmland.json`. It judges a fire again when its hotspots, their
+copies, their land data or the hotspots of the days around it change. A later
+hotspot in tree cover can therefore bring a fire back, with its old ID.
+
+`detection_crop_share` holds the two land shares, only for VIIRS pixels on
+recorded forest with less than half tree cover. The live worker stores them for
+new pixels when `FIMRA_CONTEXT_REFERENCE_VERSION` is set. Store the past with the
+job below. It uses the land cover that a pixel already has, samples the rest,
+works in short statements and rests at least half of the time. You can stop it
+and start it again. It skips what is stored and prints the `--after-id` value
+that saves the scan. Run it again after each `place-marks` run.
+
+```sh
+enrich crop-share
+public_compose run --rm --no-deps public-publisher python farmland_report.py
+```
+
+The report is read only. It counts the old and the new map for each season,
+month, state, sensor, time of day and fire size, and lists each large fire that
+would move. `--json` lists every moved fire. Do not publish that list.
+
+Apply the runtime grants after the migration and before you recreate the
+enrichment service. Without them the live worker says so in its log and stores
+no crop shares.
+
 ### Run after the archive backfill
 
 From the repository root on the public host, set the existing public
@@ -2109,6 +2160,12 @@ and preserves the last feed state for a future re-enable.
 Run `make publisher-test` with an owned shared worktree database to check the
 static lookup, policy and checkpoint recovery, and to print raw and gzip sizes
 for the synthetic event fixture.
+
+When the [farmland rule](#heat-mostly-on-farmland) goes on or off, the feed
+starts a new epoch. Its checkpoint has a `withdrawn` record for each moved fire.
+Later, a fire can move or come back without a new revision. Its record then uses
+a sequence number that no other record of the feed has, so numbers still rise.
+The record waits for the next cycle when no number is free.
 
 ### Agency pull files
 

@@ -572,7 +572,9 @@ def alias_files(event_id, revision, target):
 
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
                *, policy=None, crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE,
-               full_scan=False, season_start=None, steady=None):
+               full_scan=False, season_start=None, steady=None, moved=None):
+    # Fires that the farmland rule counts as other land keep their ledger rows and have no page.
+    moved = moved or {}
     # A restored copy can predate retained history. Rebuild from the ledger
     # without carrying its cached dossiers or losing deletions.
     previous_mark = prior.get("watermark")
@@ -609,6 +611,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     else:
         prune = None
     wanted = dirty | pending.keys()
+    removals.update(moved.keys() & (saved_events.keys() | saved_aliases.keys()))
+    wanted.update(prior.get("farmland", {}).keys() - moved.keys())
     rebuild = prior.get("rebuild") if same_policy and "watermark" in prior else ""
     if previous_start is not None and (season_start is None or season_start < previous_start):
         # Earlier IDs may have been passed over under the narrower scope.
@@ -628,13 +632,14 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     if prior.get("crop_limit") != crop_limit or (not crops and "watermark" not in prior):
         wanted.update(event_id for event_id, entry in saved_events.items() if len(entry) > 6 and entry[6])
 
-    large_rows = list(db.execute(LARGE_ROWS, (season_start is not None,))) if crops else ()
+    large_rows = [row for row in db.execute(LARGE_ROWS, (season_start is not None,))
+                  if row["event_id"] not in moved] if crops else ()
     if rebuild is not None:
         # Keep the rolling listings useful while the archive is traversed.
         # Covered candidates still share the same per-cycle render budget.
         recent = db.execute(REBUILD_RECENT, (season_start, cutoff - timedelta(days=7), cutoff))
         priorities = (row for row in chain(large_rows, recent)
-                      if row.get("current", True) and row["footprint_key"] and publishable(row["summary"])
+                      if row.get("current", True) and row["event_id"] not in moved and row["footprint_key"] and publishable(row["summary"])
                       and saved_exclusions.get(row["event_id"]) != row["footprint_key"]
                       and (not same_policy or not (saved := saved_events.get(row["event_id"]))
                            or not saved[3] or saved[0] != row["sequence"]))
@@ -668,6 +673,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                 removals.add(event_id)
         wanted = in_scope
 
+    wanted -= moved.keys()
+
     # A survivor can withdraw, merge again, or become public after a render
     # deferral. Revisit aliases of those events, including ancestors of aliases.
     if wanted:
@@ -675,7 +682,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         if season_start is not None:
             dependents = {event_id for event_id, row in scope_rows(db, dependents, season_start).items()
                           if row["in_scope"]}
-        wanted.update(dependents)
+        wanted.update(dependents - moved.keys())
     rows = [row for batch in batches(sorted(wanted)) for row in db.execute(CANDIDATE_ROWS, (batch,))]
     rows.sort(key=lambda row: (row["summary"].get("last_seen") or "")
               if not crops or row["summary"]["tier"] == "large" else "", reverse=True)
@@ -752,8 +759,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                 continue
             core = event_core({**row, "summary": summaries[event_id]})
             context = contexts.get(event_id)
-            moved = mark_steady(core, public_shape, steady)
-            if moved:
+            steady_place = mark_steady(core, public_shape, steady)
+            if steady_place:
                 context = {key: value for key, value in (context or {}).items() if key != "settlement_band"}
                 manifest = None
                 if crops:
@@ -794,7 +801,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             key = objects.add(files, links)
             # The change feed reads the sequence and object key from this entry.
             entry = [row["sequence"], key, location, event_token(token, manifest, crops), sorted(used), sorted(years),
-                     manifest, directory_row(core), *([True] if moved else [])]
+                     manifest, directory_row(core), *([True] if steady_place else [])]
             cached[event_id] = entry
 
     merged = ({row["event_id"]: row["merged_into"] for row in db.execute(MERGE_TARGETS, (list(aliases),))}
@@ -850,6 +857,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         checkpoint["season_start"] = utc_text(season_start)
     if prune is not None:
         checkpoint["scope_prune"] = prune
+    if moved:
+        checkpoint["farmland"] = dict(sorted(moved.items()))
     if rebuild is not None:
         checkpoint["rebuild"] = rebuild
         if prior.get("archive_feed_hold", previous_mark is None):
@@ -878,7 +887,7 @@ def scoped_ground_reports(db, reports, current, season_start):
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
                  crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False,
-                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None, steady=None):
+                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None, steady=None, moved=None):
     season_start = event_season_start(cutoff, event_scope)
     versions = root / "v"
     versions.mkdir(exist_ok=True)
@@ -899,7 +908,7 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         public, current, aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint = event_rows(
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
             policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan,
-            season_start=season_start, steady=steady)
+            season_start=season_start, steady=steady, moved=moved)
         directory_start = event_season_start(cutoff, "season-large")
         lists = {"directory": directory_listing(current, versions, directory_start),
                  "listing": listing(recent, 128, LISTING_BYTES),

@@ -23,6 +23,10 @@ SELECTION = (
     "or lies on recorded forest. Hotspots at places that are hot all year, such as mines and factories, are counted as "
     "outside_tree_cover instead. The recorded forest areas and the list of places are not part of these files."
 )
+FARMLAND_SELECTION = (
+    " Hotspots mostly on mapped cropland (at least 65% of the pixel) are counted as outside_tree_cover too, "
+    "unless there is tree cover in the pixel or heat in tree cover close by."
+)
 MASK_VERSION = "natural-earth-5.1.2-india-pov"
 MASK_SHA256 = "3e67a5a6ddeff3247ca8400cd2514fd4a5ac6e5432823b25d610a7028597d45f"
 ADMIN_ASSIGNMENT = (
@@ -206,9 +210,13 @@ def event_credits(sources, sentinel_years, publication_year):
     return credits
 
 
-def download_readme(sentinel_years, admin_version=None):
+def selection(farmland=False):
+    return SELECTION + FARMLAND_SELECTION if farmland else SELECTION
+
+
+def download_readme(sentinel_years, admin_version=None, farmland=False):
     lines = [
-        CREDIT, "", NOTICE, "", SELECTION, "",
+        CREDIT, "", NOTICE, "", selection(farmland), "",
         f"Open FIMRA's own derived data are licensed under {LICENSE} ({CC_BY}).",
         f"Credit {CREDIT}, give the snapshot date or version, link to {RIGHTS_URL} and indicate any changes.",
         "Keep the credits for any upstream data you reuse. Their terms still apply.", "",
@@ -233,7 +241,7 @@ def download_readme(sentinel_years, admin_version=None):
 
 
 def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False,
-           outlook_source=None, briefs=False, priority=False, outside=None):
+           outlook_source=None, briefs=False, priority=False, outside=None, farmland=False):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -250,7 +258,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
     if ERA5_LAND_SOURCE["id"] in (event_sources or ()):
         upstream.append(dict(ERA5_LAND_SOURCE, credit=era5_land_credit(publication_year or datetime.now(UTC).year)))
     register = {
-        "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL, "selection": SELECTION,
+        "notice": NOTICE, "tree_cover_label": TREE_COVER_LABEL, "selection": selection(farmland),
         "derived_data": {"license": LICENSE, "url": CC_BY, "credit": CREDIT},
         "upstream": upstream,
         "administrative_assignment": {"source_version": admin_version, "note": ADMIN_ASSIGNMENT} if admin_version else None,

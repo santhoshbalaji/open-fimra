@@ -26,6 +26,7 @@ from pixel_footprints import (
     pixel_footprint,
 )
 from publication_event_inputs import add_event_scope_argument, event_season_start
+import crop_share
 import place_marks
 
 BOOTSTRAP = """
@@ -175,7 +176,7 @@ def active_threshold(conn, reference_version):
     """, (reference_version, SHARE_METHOD)).fetchone()
 
 
-def share_batch(conn, raster, reference_version, threshold, limit, layers=()):
+def share_batch(conn, raster, reference_version, threshold, limit, layers=(), crops=None):
     target = (reference_version, SHARE_METHOD, threshold["version"] if threshold else "")
     rows = []
     # Keep the version order while giving the index an equality prefix and a
@@ -201,6 +202,10 @@ def share_batch(conn, raster, reference_version, threshold, limit, layers=()):
                         "in_cover": share >= threshold["tree_cover_threshold"] if share is not None and threshold else None})
     # Mark new pixels before their shares make them ready to publish.
     place_marks.mark(conn, layers, rows)
+    if crops is not None:
+        crop_share.store_new(conn, *crops, [
+            row for row, update in zip(rows, updates)
+            if row["shape"] is not None and update["share"] is not None and update["share"] < crop_share.TREE_LIMIT])
     if updates:
         conn.execute(WRITE_SHARES, (*target[:2], target[2] or None, json.dumps(updates)))
     return len(updates)
@@ -267,7 +272,11 @@ def run_once(conn, args):
     with raster:
         if args.command == "shares":
             threshold, layers = active_threshold(conn, version), place_marks.open_layers()
-            run_batches(lambda: share_batch(conn, raster, version, threshold, args.batch_size, layers))
+            with ExitStack() as resources:
+                context = (resources.enter_context(ContextRasters(args.reference_dir, args.context_version))
+                           if args.context_version else None)
+                crops = crop_share.live_source(conn, context, args.context_version)
+                run_batches(lambda: share_batch(conn, raster, version, threshold, args.batch_size, layers, crops))
         elif args.command == "set-threshold":
             set_threshold(conn, version, args.version, args.threshold)
             print(f"Activated threshold {args.version} at {args.threshold:g}% for {version}")
@@ -286,10 +295,10 @@ def watch(conn, args):
     with ExitStack() as resources:
         context = (resources.enter_context(ContextRasters(args.reference_dir, args.context_version))
                    if args.context_version else None)
-        watch_batches(conn, args, context)
+        watch_batches(conn, args, context, crop_share.live_source(conn, context, args.context_version))
 
 
-def watch_batches(conn, args, context):
+def watch_batches(conn, args, context, crops=None):
     current_path, raster = None, None
     layers = place_marks.open_layers()
     next_context_batch = 0
@@ -311,7 +320,7 @@ def watch_batches(conn, args, context):
                     admin = (assign_admin_day(conn, args.admin_version)
                              if admin_available(conn, args.admin_version) else None)
                     threshold = active_threshold(conn, current)
-                    shares = share_batch(conn, raster, current, threshold, args.batch_size, layers)
+                    shares = share_batch(conn, raster, current, threshold, args.batch_size, layers, crops)
                     contextualized = 0
                     if context is not None and time.monotonic() >= next_context_batch:
                         started = time.monotonic()
@@ -377,6 +386,11 @@ def main():
     fixed = commands.add_parser("fixed-heat", help="refresh persistent low-tree-cover candidates")
     marks = commands.add_parser("place-marks", help="mark past detections on recorded forest and at places that are hot all year")
     marks.add_argument("--pause-seconds", type=float, default=2, help="wait between days")
+    crop = commands.add_parser("crop-share", help="store the cropland part of past pixels for the farmland rule")
+    crop.add_argument("--after-id", default=0, type=bounded_int(0, 2**63 - 1), help="go on after this detection")
+    crop.add_argument("--max-rows", type=bounded_int(1, 100_000_000), help="read at most this many marks")
+    crop.add_argument("--rate", default=crop_share.SCAN_RATE, type=bounded_int(1, 100_000),
+                      help="read at most this many marks per second")
     for command in (report, fixed, marks):
         command.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
         command.add_argument("--until", required=True, type=date.fromisoformat, help="exclusive UTC date")
@@ -390,7 +404,7 @@ def main():
     args = parser.parse_args()
     if args.command not in ("footprints", "admin", "place-marks") and not args.reference_dir:
         parser.error("set FIMRA_REFERENCE_DIR or pass --reference-dir")
-    if args.command == "context" and not args.context_version:
+    if args.command in ("context", "crop-share") and not args.context_version:
         parser.error("set FIMRA_CONTEXT_REFERENCE_VERSION")
     if args.command in ("calibrate", "fixed-heat", "place-marks") and args.start >= args.until:
         parser.error("--until must be after --from")
@@ -410,6 +424,11 @@ def main():
                     backfill(conn, rasters, args.context_version, args.batch_size, args.context_rate,
                              refresh_fixed_heat=args.refresh_fixed_heat, max_rows=args.max_rows,
                              season_start=event_season_start(datetime.now(UTC), args.event_scope))
+            elif args.command == "crop-share":
+                # No lock: it writes only the shares that are missing, in short statements.
+                with ContextRasters(args.reference_dir, args.context_version) as rasters:
+                    crop_share.backfill(conn, rasters, args.context_version, rate=args.rate,
+                                        after_id=args.after_id, max_rows=args.max_rows)
             elif args.command == "place-marks":
                 # Take the lock one day at a time, so new detections keep moving.
                 place_marks.backfill(conn, place_marks.open_layers(), args.start, args.until,
