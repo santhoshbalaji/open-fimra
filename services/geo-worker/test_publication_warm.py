@@ -16,7 +16,7 @@ POINTER = {
     "areas": "o/areas.json", "fire_groups": "o/groups.json", "state_directory": "o/states.json",
     "official_alerts": "o/alerts.json", "official_alert_areas": "o/alert-areas.json", "points_24h": "o/points.geojson",
     "freshness": "o/freshness.json", "weather_forecast": "o/forecast.json", "hotspot_events": "o/events.json",
-    "manifest": "v/new/manifest.json", "events": {"directory": "o/directory.json", "listing": None},
+    "manifest": "v/new/manifest.json", "briefs": "o/briefs.json", "events": {"directory": "o/directory.json", "listing": None},
 }
 
 
@@ -74,7 +74,7 @@ class WarmTests(unittest.TestCase):
 
     def test_asks_for_the_first_files_as_the_site_does(self):
         line, _ = self.run_warm()
-        self.assertEqual(line, "Fire Map cache warming: 11 of 11 ready")
+        self.assertEqual(line, "Fire Map cache warming: 12 of 12 ready")
         self.assertIn("/published/o/areas.json", self.seen[:AT_ONCE])
         self.assertEqual(len(self.seen), len(set(self.seen)))
         self.assertNotIn("/published/latest.json", self.seen)
@@ -87,12 +87,13 @@ class WarmTests(unittest.TestCase):
         (self.root / "o/alerts.json").unlink()
         names = first_files(self.root, POINTER)
         self.assertEqual(names[:4], ["o/areas.json", "o/groups.json", "o/states.json", "o/india.json"])
+        self.assertEqual(names[-1], "o/briefs.json", "A file for another page comes last")
         self.assertTrue({"o/points.geojson", "o/alerts.json"}.isdisjoint(names))
 
     def test_a_server_that_hangs_costs_only_the_limit(self):
         self.answer = lambda request: self.release.wait(20)
         line, seconds = self.run_warm(limit=.5)
-        self.assertEqual(line, "Fire Map cache warming: 0 of 11 ready")
+        self.assertEqual(line, "Fire Map cache warming: 0 of 12 ready")
         self.assertLess(seconds, 1.5)
         self.assertLessEqual(len(self.seen), AT_ONCE)
 
@@ -108,7 +109,7 @@ class WarmTests(unittest.TestCase):
 
     def test_a_failure_writes_one_line(self):
         self.answer = lambda request: WarmTests.answer(self, request, 503)
-        self.assertEqual(self.run_warm()[0], "Fire Map cache warming: 0 of 11 ready")
+        self.assertEqual(self.run_warm()[0], "Fire Map cache warming: 0 of 12 ready")
         for base in ("ftp://data.example/", "https://user:secret@data.example/"):
             self.assertEqual(self.run_warm(base=base)[0], "Fire Map cache warming skipped (ValueError)")
         (self.root / "o/areas.json").unlink()

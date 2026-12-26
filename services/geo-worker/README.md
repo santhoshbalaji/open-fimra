@@ -1270,7 +1270,8 @@ points. The API and both Caddy configurations block hidden paths.
    files are written and `latest.json` still names the version before, the
    publisher asks for the area index, states, fire groups, the numbers for
    India, official alerts and their areas, 24-hour points, freshness, the
-   forecast index, hotspot events and the fire lists. It makes at most three
+   forecast index, hotspot events and the fire lists. Files for other pages
+   come last, such as the manifest and the briefs. It makes at most three
    requests at a time, leaves out files over 4 MiB and stops after ten
    seconds in all. A failure or a slow answer writes one log line, and the
    version comes out as usual. The step times show it as `warm cache`.

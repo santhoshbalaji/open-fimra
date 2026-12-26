@@ -24,6 +24,9 @@ def first_files(root, pointer):
         pointer.get("official_alerts"), pointer.get("official_alert_areas"), pointer.get("points_24h"),
         pointer.get("freshness"), pointer.get("weather_forecast"), pointer.get("hotspot_events"),
         *(events.get(key) for key in ("id_index", "directory", "listing", "home")),
+        # Files for the pages behind the first view.
+        pointer.get("manifest"), pointer.get("briefs"), pointer.get("h3", {}).get("3"),
+        pointer.get("daily_points", {}).get(pointer.get("map_as_of", "")[:10]), pointer.get("rights"),
     ]
     return [name for name in dict.fromkeys(names)
             if name and (root / name).is_file() and (root / name).stat().st_size <= MAX_BYTES]
