@@ -159,6 +159,26 @@ cycle adds the state directory, download inventory and dossier lookup hints.
    off for the public site and data host. Review the privacy notice against
    the actual settings before enabling the map.
 
+### Keep the site quick on a busy host
+
+The public Compose file gives `public-web` and `public-api` a larger share of
+the processor than the usual 1024, and the publisher, enrichment and weather
+workers a smaller one. The shares count only while containers compete for the
+processor. An idle host runs every service at full speed. They do not help
+when the host is short of memory or the whole Docker machine stalls.
+
+| Service | `cpu_shares` | Why |
+| --- | --- | --- |
+| `public-web` | 4096 | Readers wait for it |
+| `public-api` | 2048 | It reads the published files, and also fetches the feeds |
+| `public-db` and the other workers | 1024 | The usual share |
+| `public-publisher` | 512 | A version has minutes to spare |
+| `public-enrichment`, weather workers | 256 | They work through queues |
+
+Set `FIMRA_PUBLISH_WARM_URL` to let Cloudflare hold the first files of a
+version before readers know of it. See step 4 of the
+[addressed publication guide](../services/geo-worker/README.md#publishing).
+
 ### Back up the database and test recovery
 
 Run these from the deployment checkout with Python 3.9 or later and Docker
