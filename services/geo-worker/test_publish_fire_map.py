@@ -674,13 +674,22 @@ class PublicationIntegration(unittest.TestCase):
                 FROM unnest(ARRAY['2024-02-10', '2024-02-15']::timestamptz[]) AS day
             """)
 
+            warmed = []
+
+            def warm_cache(folder, coming):
+                # The new files are in place while readers still get the version before.
+                self.assertTrue((folder / coming["fire_groups"]).is_file())
+                current = folder / "latest.json"
+                warmed.append((coming["version"], read_json(current)["version"] if current.is_file() else None))
+
             def run(cutoff):
-                return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2,
+                return root / "v" / publish(db, root, cutoff, MASK, POLICY, keep=2, warm_cache=warm_cache,
                                             ogc_url="https://gis.example.test/published/ogc",
                                             enabled_sources={"firms": True, "noaa_nodd": False, "cdse": False,
                                                              "lsasaf": False})
 
             v1 = run(NOW)
+            self.assertEqual(warmed, [(v1.name, None)])
             self.assertEqual(run(NOW), v1)
             pointer = read_json(root / "latest.json")
             self.assertEqual(root / pointer["manifest"], v1 / "manifest.json")

@@ -73,6 +73,8 @@ services:
 
   public-api:
     init: true
+    # It reads the files that public-web passes on, and it also fetches the feeds.
+    cpu_shares: 2048
     <<: *public-runtime
     depends_on:
       public-migrate:
@@ -120,6 +122,8 @@ services:
 
   public-enrichment:
     init: true
+    # It works through a queue, so it can wait for the readers.
+    cpu_shares: 256
     profiles: [enrichment]
     build: *public-geo-build
     depends_on:
@@ -218,6 +222,8 @@ services:
 
   public-fire-weather:
     init: true
+    # It works through a queue, so it can wait for the readers.
+    cpu_shares: 256
     profiles: [events]
     build: *public-geo-build
     depends_on:
@@ -288,6 +294,8 @@ services:
 
   public-publisher:
     init: true
+    # Each version has minutes to spare, and a reader does not.
+    cpu_shares: 512
     profiles: [publishing]
     build: *public-geo-build
     depends_on:
@@ -316,6 +324,7 @@ services:
       FIMRA_PUBLISH_KEEP_VERSIONS: ${FIMRA_PUBLISH_KEEP_VERSIONS:-12}
       FIMRA_PUBLISH_MARKER_ROOTS: ${FIMRA_PUBLISH_MARKER_ROOTS:-}
       FIMRA_PUBLISH_WARM_URL: ${FIMRA_PUBLISH_WARM_URL:-}
+      FIMRA_PUBLISH_WARM_ORIGIN: ${FIMRA_PUBLISH_WARM_ORIGIN:-${FIMRA_PUBLIC_CORS_ORIGINS:-}}
       FIMRA_PUBLISH_DAILY_DAYS: ${FIMRA_PUBLISH_DAILY_DAYS:-1096}
       FIMRA_PUBLISH_MONTHLY_MONTHS: ${FIMRA_PUBLISH_MONTHLY_MONTHS:-36}
       FIMRA_PUBLISH_OGC: ${FIMRA_PUBLISH_OGC:-1}
@@ -360,6 +369,8 @@ services:
 
   public-web:
     init: true
+    # Readers wait for this service, so it comes first when the processor is busy. The usual share is 1024.
+    cpu_shares: 4096
     image: caddy:2.10-alpine
     depends_on:
       public-api:

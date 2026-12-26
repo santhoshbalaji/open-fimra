@@ -8,14 +8,10 @@ import re
 import shutil
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
-from http.client import HTTPException
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
 
 import psycopg
 from psycopg.rows import dict_row
@@ -68,6 +64,7 @@ from publication_rows import (
     utc_text,
 )
 from publication_steps import StepTimes
+from publication_warm import site_origin, warm
 from steady_heat import steady_places
 
 # Bump when changing cached formats or publication selection.
@@ -391,7 +388,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             enabled_sources=None, admin_source_version=None, publish_events=False, crop_options=None,
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
-            publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, map_months=None, large_fires=None, steps=None):
+            publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, map_months=None,
+            large_fires=None, steps=None, warm_cache=None):
     steps = steps or StepTimes()
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
@@ -754,6 +752,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             alias.symlink_to("../latest.json")
             alias.replace(area_pointer)
             sync(area_pointer.parent)
+        if warm_cache:
+            # The files are in place and no reader knows of them yet, so the CDN can fetch them before the first reader does.
+            steps("pointer")
+            warm_cache(root, pointer)
+            steps("warm cache")
         temporary_pointer.replace(current_file)
         sync(root)
         if publish_events:
@@ -782,42 +785,6 @@ def configured_sources():
         source: os.environ[name] in ("1", "t", "T", "true", "TRUE", "True")
         for source, name in switches.items() if name in os.environ
     }
-
-
-def warm_targets(root, pointer):
-    targets = {pointer[key] for key in ("manifest", "freshness", "rights", "points_24h", "areas", "state_directory")}
-    targets.add(pointer["h3"]["3"])
-    targets.add(pointer.get("daily_points", {}).get(pointer["map_as_of"][:10]))
-    targets.add(pointer.get("briefs"))
-    areas = read_json(root / pointer["areas"])
-    targets.add(areas.get("objects", {}).get(areas["india"]))
-    events = pointer.get("events", {})
-    targets.update(events.get(key) for key in ("directory", "listing", "home", "id_index"))
-    return {path for path in targets if path and (root / path).is_file() and (root / path).stat().st_size <= 4 << 20}
-
-
-def warm_publication(base, root, before, version):
-    pointer = read_json(root / "latest.json")
-    if pointer["version"] != version:
-        return
-    url = urlsplit(base)
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.query or url.fragment:
-        raise ValueError("Invalid warming URL")
-    targets = warm_targets(root, pointer) - before
-
-    def warm(path):
-        request = Request(urljoin(base.rstrip("/") + "/", path), headers={"Accept-Encoding": "gzip"})
-        limit = 4 << 20
-        try:
-            with urlopen(request, timeout=2) as response:
-                return len(response.read(limit + 1)) <= limit
-        except (OSError, ValueError, HTTPException):
-            return False
-
-    if targets:
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            completed = sum(pool.map(warm, targets))
-        print(f"Fire Map cache warming: {completed} of {len(targets)} ready", flush=True)
 
 
 def after_update(map_months, large_fires, seconds):
@@ -854,6 +821,7 @@ def main():
     farmland_rule = os.environ.get("FIMRA_PUBLISH_FARMLAND_RULE", "0") == "1"
     ogc_url = os.environ.get("FIMRA_PUBLISH_OGC_URL", OGC_URL) if os.environ.get("FIMRA_PUBLISH_OGC", "0") == "1" else None
     warm_url = os.environ.get("FIMRA_PUBLISH_WARM_URL")
+    warm_cache = partial(warm, warm_url, site_origin(os.environ.get("FIMRA_PUBLISH_WARM_ORIGIN"))) if warm_url else None
     events_per_cycle = env_number("FIMRA_PUBLISH_EVENTS_PER_CYCLE", DEFAULT_EVENTS_PER_CYCLE, 1, 1_000_000)
     event_scope = os.environ.get("FIMRA_PUBLISH_EVENT_SCOPE", DEFAULT_EVENT_SCOPE)
     marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
@@ -883,12 +851,6 @@ def main():
         cutoff = datetime.fromtimestamp(int(time.time()) // interval * interval, UTC)
         started = time.monotonic()
         steps, result = StepTimes(), "failed"
-        before = set()
-        if warm_url and (root / "latest.json").is_file():
-            try:
-                before = warm_targets(root, read_json(root / "latest.json"))
-            except (OSError, KeyError, ValueError):
-                pass
         try:
             with psycopg.connect(os.environ["FIMRA_DATABASE_URL"], row_factory=dict_row) as db:
                 version = publish(db, root, cutoff, mask, MASK_VERSION, keep=keep, day_count=days, month_count=months,
@@ -899,7 +861,8 @@ def main():
                                   steady_heat=steady_heat, farmland_rule=farmland_rule, map_months=map_months, large_fires=large_fires,
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   outside_cache=outside_cache, forest_file=forest_file,
-                                  ground_registry=Path(ground_registry) if ground_registry else None, steps=steps)
+                                  ground_registry=Path(ground_registry) if ground_registry else None, steps=steps,
+                                  warm_cache=warm_cache)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])
@@ -926,12 +889,6 @@ def main():
             print(f"Fire Map publish failed: {type(error).__name__}{detail}", flush=True)
             if args.mode == "once":
                 return 1
-        else:
-            if warm_url:
-                try:
-                    warm_publication(warm_url, root, before, version)
-                except (OSError, KeyError, ValueError, RuntimeError):
-                    print("Fire Map cache warming skipped", flush=True)
         finally:
             try:
                 steps.save(root / ".publisher", cutoff, result)
