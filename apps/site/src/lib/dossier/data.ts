@@ -332,7 +332,7 @@ export async function publishedFireId(id: string) {
 }
 
 async function resolve(id: string, reload = false) {
-  const { index, splits } = await idIndex(reload);
+  const { index, splits, asOf, updatedAt } = await idIndex(reload);
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);
@@ -351,7 +351,7 @@ async function resolve(id: string, reload = false) {
       const reportPath = groundReportsEnabled ? shard?.ground_reports?.[id] : undefined;
       const reports = typeof reportPath === "string" && objectFilename(reportPath) === "ground-reports.json"
         ? readGroundReports(reportPath, id).catch(() => []) : undefined;
-      return { event, path, weather, reports, objectUrl: new URL(path, base).href };
+      return { event, path, weather, reports, objectUrl: new URL(path, base).href, asOf: asOf ?? updatedAt };
     }
     if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
     id = event.survivor;

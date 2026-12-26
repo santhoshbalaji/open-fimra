@@ -9,65 +9,101 @@ import Forecast from "./Forecast.astro";
 import Picture from "./Picture.astro";
 ---
 <div data-fire-board hidden>
-  <a class="back" href={pageHref("dossier")}><b aria-hidden="true">←</b><span>Fires</span></a>
+  <div class="fire-top">
+    <a class="back" href={pageHref("dossier")}><b aria-hidden="true">←</b><span>Fires</span></a>
+    <p class="sub" data-cutoff></p>
+  </div>
   <h1 data-title>Possible fire</h1>
-  <p class="sub" data-place>Satellite observations</p>
+  <p class="sub" data-place data-waiting>Satellite observations</p>
   <PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
     <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
     <div data-observations hidden>
-      <div class="hero">
+      {/* On a phone both columns become one, and each part has its place in it. */}
+      <div class="fire-columns">
         <div>
-          <div class="big ago" data-ago></div>
-          <p>last seen by satellite</p>
-          <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
-          <p class="note" data-notice hidden></p>
-          <button type="button" class="more" data-forecast-line hidden></button>
-          <dl class="facts" data-facts></dl>
-          <div class="position" data-position hidden>
-            <p class="note">The position is the middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
-            <div class="links">
-              <button type="button" class="more" data-copy-position>Copy position</button>
-              <button type="button" class="more" data-share>Share</button>
-              <a class="more" data-maps-app rel="noreferrer">Open in a maps app</a>
-            </div>
-            <p class="note" role="status" data-copied></p>
-          </div>
-          <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
-          <a class="more" data-district hidden></a>
-        </div>
-        <div class="fire-picture" data-picture-side>
-          <Picture>
-            <Fragment slot="over">
-              <p class="chosen" role="status" data-chosen hidden></p>
-              <button type="button" class="show-all" data-all-passes hidden>Show all</button>
-              {satelliteEnabled && <div class="background" data-background hidden>
-                <p role="status" data-background-status></p>
-                <p role="status" data-background-work></p>
-                <div role="group" aria-label="Background">
-                  <button type="button" value="map" aria-pressed="true">Map</button>
-                  <button type="button" value="satellite" aria-pressed="false">{detailedEnabled ? "Latest" : "Satellite"}</button>
-                  {detailedEnabled && <button type="button" value="detailed" aria-pressed="false">Detailed</button>}
-                </div>
-              </div>}
-            </Fragment>
-          </Picture>
-          <section class="timeline" data-passes hidden>
-            <div class="heading">
-              <h2 data-seen></h2>
-              <div data-steps>
-                <button type="button" aria-label="Earlier sighting" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-                <button type="button" aria-label="Later sighting" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-              </div>
-            </div>
-            <p class="sub" data-seen-by></p>
-            <div class="pass-days" role="group" aria-label="Day" data-days></div>
-            <div class="passes" role="group" aria-label="Passes on this day" data-day-passes></div>
-            <p class="marks-key"><span><i></i>One mark is one sighting</span> <span data-later-key hidden><i class="later"></i>Passed later, no hotspot. Cloud can hide a fire.</span> <span data-beside-key hidden><i class="later beside"></i>Passed later, hotspots beside this fire. They can be part of it or of another fire.</span></p>
+          <section class="newest" data-newest>
+            <h2 data-headline></h2>
+            <p data-headline-detail></p>
+            <dl class="facts" data-heat></dl>
+            <p class="note"><span data-sky></span> A satellite can miss a fire. Only people on the ground can confirm one.</p>
+            <p class="note" data-notice hidden></p>
+          </section>
+          <section class="timeline" data-passes>
+            <h2>Satellite passes by day</h2>
+            <p class="sub" data-seen></p>
+            <div data-days></div>
+            <p class="note" data-passes-note hidden></p>
+            <div class="under-days"><button type="button" class="more" data-every-pass hidden></button> <span class="sub" data-times-note>Times in IST</span></div>
             <p class="note" data-missed hidden></p>
           </section>
-          <p class="note" data-picture-note>Outlines are satellite pixels, not the burned edge. Faint lines are earlier passes. Times are in IST.</p>
+          <section class="mini" data-land-section>
+            <h2>Land under the pixels</h2>
+            <p data-land></p>
+            <p data-terrain hidden></p>
+            <p class="note">ESA WorldCover 2021. Tree cover can include plantations and orchards.</p>
+            <a class="more" data-district hidden></a>
+            <div data-forest hidden>
+              <h3>Forest names</h3>
+              <dl class="facts" data-forest-names></dl>
+              <p class="note" data-forest-source></p>
+            </div>
+          </section>
+        </div>
+        <div>
+          <div class="fire-picture" data-picture-side>
+            <Picture>
+              <Fragment slot="over">
+                <p class="chosen" role="status" data-chosen hidden></p>
+                <button type="button" class="show-all" data-all-passes hidden>Show all</button>
+                {satelliteEnabled && <div class="background" data-background hidden>
+                  <div class="background-words">
+                    <p role="status" data-background-status></p>
+                    <p role="status" data-background-work></p>
+                  </div>
+                  <div role="group" aria-label="Background">
+                    <button type="button" value="map" aria-pressed="true">Map</button>
+                    <button type="button" value="satellite" aria-pressed="false">{detailedEnabled ? "Latest" : "Satellite"}</button>
+                    {detailedEnabled && <button type="button" value="detailed" aria-pressed="false">Detailed</button>}
+                  </div>
+                </div>}
+                <div class="steps" data-steps hidden>
+                  <button type="button" aria-label="Earlier sighting" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+                  <button type="button" aria-label="Later sighting" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+                </div>
+              </Fragment>
+            </Picture>
+            <p class="note" data-picture-note></p>
+            <div class="under-map">
+              <div data-position hidden>
+                <code data-position-text></code>
+                <div class="links">
+                  <button type="button" class="more" data-copy-position>Copy position</button>
+                  <button type="button" class="more" data-share>Share</button>
+                  <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
+                  <a class="more" href="#details">All details</a>
+                </div>
+                <p class="note">The middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
+                <p class="note" role="status" data-copied></p>
+              </div>
+              <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
+            </div>
+          </div>
+          <section class="mini" data-nearby hidden>
+            <h2>Nearby fires</h2>
+            <p class="sub">These fires share a map mark with this one. Their hotspots are not counted here.</p>
+            <ul class="places is-single" data-nearby-rows></ul>
+            <button type="button" class="more" data-nearby-more hidden></button>
+          </section>
+          <div class="nearby-again"><Again name="nearby" words="Couldn’t check for nearby fires." /></div>
+          <section class="mini" data-weather-section>
+            <h2>Weather when it was seen</h2>
+            <p data-weather data-waiting>High 30 °C · Wind 10 km/h</p>
+            <p class="note" data-weather-source data-waiting>{copy.weatherSource}</p>
+            <button type="button" class="more" data-forecast-line hidden></button>
+          </section>
         </div>
       </div>
+      <div id="details" tabindex="-1">
       {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <section data-pictures hidden>
         <h2>Satellite pictures</h2>
         <p data-no-picture hidden><span>No clear picture yet.</span> A picture satellite passes every few days, and cloud can hide the ground.</p>
@@ -91,23 +127,6 @@ import Picture from "./Picture.astro";
           <p class="links" data-picture-files></p>
         </div>
       </section>}
-      <section class="pair">
-        <div>
-          <h2>The land</h2>
-          <dl class="facts" data-land></dl>
-          <p class="note">Tree cover can include plantations and orchards.</p>
-          <div data-forest hidden>
-            <h3>Forest names</h3>
-            <dl class="facts" data-forest-names></dl>
-            <p class="note" data-forest-source></p>
-          </div>
-        </div>
-        <div>
-          <h2>Weather when it was seen</h2>
-          <dl class="facts" data-weather></dl>
-          <p class="note" data-weather-source></p>
-        </div>
-      </section>
       <Forecast intro="A forecast of the weather here. It does not say where a fire will spread." />
       <section data-hospitals hidden>
         <h2>Public hospitals nearby</h2>
@@ -117,7 +136,7 @@ import Picture from "./Picture.astro";
       </section>
       <Again name="hospitals" words="Couldn’t load the hospitals nearby." />
       <section>
-        <h2>Full record</h2>
+        <h2>All details</h2>
         <div class="folds" data-record></div>
       </section>
       <section>
@@ -125,64 +144,108 @@ import Picture from "./Picture.astro";
         <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
         <a class="main-button" href="tel:112">Call 112</a>
       </section>
+      </div>
     </div>
   </PublicationPanel>
 </div>
 
 <style is:global>
+  /* Without a box of its own, the panel cannot move when a long name takes a second line. */
+  [data-fire-board] > [data-panel] { display: contents; }
+  .fire-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .fire-top .back { flex: none; }
+  .fire-top .sub { font-weight: 500; text-align: end; }
+  .fire-columns { display: grid; grid-template-columns: minmax(0, 23fr) minmax(0, 25fr); gap: 42px; align-items: start; margin-block-start: 18px; }
+  .fire-columns section { margin-block-start: 18px; }
+  .fire-columns .note { margin-block-start: 6px; font-size: .875rem; }
+  .fire-columns .more { min-block-size: 44px; }
+  .fire-columns :is(.timeline, .mini) h2 { font-size: 1.375rem; }
+  .fire-columns .mini { padding-block-start: 14px; border-block-start: 1px solid var(--site-divider); }
+  .fire-columns .mini h2 { font-size: 1.1875rem; }
+  .fire-columns .mini > p:not(.note) { max-inline-size: none; margin-block-start: 2px; color: var(--site-secondary); font-size: .9375rem; }
+  .fire-columns .newest { margin-block-start: 0; padding: 16px 20px; border-radius: 9px; background: var(--site-subtle); }
+  .newest > h2 + p { margin-block-start: 2px; font-size: .9375rem; }
+  .newest .facts { margin-block-start: 2px; }
+  .newest .facts div { padding-block: 6px; font-size: .9375rem; }
+  .newest .facts div:last-child { border: 0; }
+  .newest .facts dd { font-weight: 600; }
   [data-hospitals] b { text-align: end; }
   [data-forest] { margin-block-start: 24px; }
-  .position .links { margin-block-start: 4px; }
-  .position [data-copied] { margin-block-start: 0; }
-  .position [data-copied]:empty { display: none; }
-  .timeline { margin-block-start: 20px; }
-  .timeline .heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
-  .timeline .heading > div { display: flex; flex: none; }
-  .timeline .heading > [hidden] { display: none; }
-  .timeline .heading button { inline-size: 44px; block-size: 44px; margin-block-start: -4px; padding: 10px; border: 0; border-radius: 8px; background: none; }
-  .timeline .heading button:disabled { opacity: .3; cursor: default; }
-  .timeline .heading svg { display: block; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .timeline .sub { font-size: 1rem; }
+  .under-map { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; margin-block-start: 14px; }
+  .under-map [data-position] { display: contents; }
+  .under-map code { font-family: inherit; font-weight: 600; }
+  .under-map .links { gap: 0 16px; font-size: .9375rem; }
+  .under-map :is(.links, .note) { grid-column: 1 / -1; }
+  .under-map .main-button { grid-area: 1 / 2; inline-size: auto; min-block-size: 44px; margin: 0; padding-inline: 22px; font-size: .9375rem; }
+  .under-map .note { margin-block-start: 0; }
+  [data-copied]:empty { display: none; }
+  .fire-columns .places li > * { min-block-size: 44px; font-size: .9375rem; }
+  .fire-columns .places b { flex: none; font-weight: 500; }
+  .fire-columns .places b::after { content: "›"; margin-inline-start: 12px; }
   .timeline small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; line-height: 1.35; }
-  .pass-days { position: relative; display: flex; margin-block-start: 14px; overflow-x: auto; border-block-end: 1px solid var(--site-divider); }
-  .pass-days button { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: end; gap: 6px; min-inline-size: 3.75rem; min-block-size: 76px; padding: 10px 0 8px; border: 0; border-block-end: 3px solid transparent; background: none; color: var(--site-secondary); font-size: .875rem; font-weight: 500; white-space: nowrap; }
-  .pass-days.is-long button { min-inline-size: 44px; }
-  .pass-days button:hover { color: var(--site-ink); }
-  .pass-days button[aria-pressed=true] { border-color: var(--site-ink); background: var(--site-subtle); color: var(--site-ink); font-weight: 600; }
-  .pass-days button:focus-visible, .passes button:focus-visible { outline-offset: -3px; }
-  .pass-marks { display: grid; justify-items: center; gap: 4px; inline-size: 100%; }
-  .pass-marks i, .marks-key i { inline-size: min(26px, 70%); block-size: 7px; border-radius: 2px; background: var(--look-fire); }
-  .pass-marks .bare { border: 2px solid var(--look-fire); background: none; }
-  .timeline i.later { border: 1.5px dashed var(--look-lead); background: none; }
-  .timeline i.beside { border-color: var(--look-fire); }
-  .pass-marks .is-chosen { box-shadow: 0 0 0 2px var(--site-subtle), 0 0 0 4px var(--site-ink); }
-  .passes > * { display: grid; grid-template-columns: 52px 3.6rem minmax(0, 1fr) auto; align-items: center; gap: 14px; inline-size: 100%; max-inline-size: none; min-block-size: 64px; margin: 0; padding: 6px 10px 6px 6px; border: 0; border-block-end: 1px solid var(--site-divider); background: none; text-align: start; }
+  .under-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; }
+  .by-day.data-table { margin-block-start: 8px; border: 0; border-radius: 0; }
+  .by-day :is(th, td) { padding: 0; }
+  .by-day thead th { padding-block: 7px; color: var(--site-secondary); font-size: .875rem; font-weight: 500; }
+  .by-day :is(th, td).numeric-cell:not(:last-child) { inline-size: 16%; padding-inline-end: 6px; }
+  .by-day :is(th, td):last-child:not(:first-child) { inline-size: 32%; padding-inline: 14px 6px; }
+  .by-day tr > :first-child { padding-inline-start: 6px; }
+  .by-day tr:is(.is-newest, :has([aria-expanded=true])) { background: var(--site-subtle); }
+  .by-day tr > td { font-weight: 600; }
+  .by-day .quiet { color: var(--site-secondary); font-weight: 400; }
+  .by-day th button { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-align: start; white-space: nowrap; }
+  .by-day th button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .by-day th button::after { content: ""; flex: none; inline-size: 6px; block-size: 6px; margin-block-start: -3px; border: solid var(--site-secondary); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+  .by-day th button[aria-expanded=true]::after { margin-block-start: 3px; rotate: 225deg; }
+  .by-day .bar { display: flex; align-items: center; gap: 8px; }
+  .by-day .bar > :first-child { flex: 1; }
+  .by-day .bar i { display: block; min-inline-size: 3px; block-size: 8px; border-radius: 2px; background: var(--fire-age); }
+  .by-day tr > td[colspan] { padding: 0; }
+  /* The table can be wider than a small screen with large text. Its passes stay in view. */
+  [data-days] { container-type: inline-size; }
+  .passes { position: sticky; inset-inline-start: 0; inline-size: 100cqi; }
+  .passes > * { display: grid; grid-template-columns: 40px 3.2rem minmax(0, 1fr) auto; align-items: center; gap: 12px; inline-size: 100%; max-inline-size: none; min-block-size: 52px; margin: 0; padding: 5px 10px 5px 6px; border: 0; border-block-end: 1px solid var(--site-divider); background: none; text-align: start; }
+  .passes > :last-child { border: 0; }
   .passes button:hover { background: var(--site-subtle); }
   .passes button[aria-pressed=true] { padding-inline-start: 12px; background: var(--site-subtle); box-shadow: inset 4px 0 var(--site-ink); }
-  .passes time { font-weight: 600; }
+  .passes button:focus-visible { outline-offset: -3px; }
   .passes .who { font-weight: 500; line-height: 1.35; }
   .passes .count { font-weight: 600; line-height: 1.35; text-align: end; }
-  .passes .is-later { color: var(--site-secondary); }
-  .small-outline { display: grid; place-items: center; inline-size: 52px; block-size: 52px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--look-map-tree) 22%, var(--site-canvas)); text-align: center; }
+  .passes .is-later { color: var(--site-secondary); font-weight: 400; }
+  .small-outline { display: grid; place-items: center; inline-size: 40px; block-size: 40px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--look-map-tree) 22%, var(--site-canvas)); text-align: center; }
   .small-outline:empty { border: 1.5px dashed var(--look-lead); background: none; }
   .is-beside .small-outline { border-color: var(--look-fire); }
-  .small-outline small { font-size: .75rem; line-height: 1.2; }
-  .small-outline path { fill: var(--look-fire); fill-opacity: .35; fill-rule: evenodd; stroke: var(--look-fire); stroke-width: 1.6; stroke-linejoin: round; }
-  .marks-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-block-start: 12px; color: var(--site-secondary); font-size: .875rem; }
-  .marks-key span:not([hidden]) { display: flex; align-items: center; gap: 7px; }
-  .marks-key i { flex: none; inline-size: 20px; }
-  .is-heat { --look-fire: var(--look-steady); }
+  .small-outline small { font-size: .6875rem; line-height: 1.1; }
+  .small-outline path { fill: var(--fire-age); fill-opacity: .35; fill-rule: evenodd; stroke: var(--fire-age); stroke-width: 1.8; stroke-linejoin: round; }
+  /* The colour of the last sighting, the same as on the map. */
+  [data-observations] { --fire-age: var(--look-fire); }
+  [data-observations][data-age="1"] { --fire-age: var(--look-fire-days); }
+  [data-observations][data-age="2"] { --fire-age: var(--look-fire-week); }
+  [data-observations][data-age="3"] { --fire-age: var(--look-past); }
+  [data-observations][data-age=steady] { --fire-age: var(--look-steady); }
+  .key .square { border: 2.5px solid var(--fire-age); border-radius: 2px; }
+  .key .diamond { inline-size: 9px; block-size: 9px; border-radius: 1px; background: var(--look-fire); rotate: 45deg; }
+  .key .diamond[data-age="1"] { background: var(--look-fire-days); }
+  .key .diamond[data-age="2"] { background: var(--look-fire-week); }
   .fire-picture { container-type: inline-size; }
   .fire-picture .map-picture { display: contents; }
-  .fire-picture .picture-stage { position: relative; }
-  .fire-picture > .note { font-size: .875rem; }
-  .chosen, .show-all { position: absolute; z-index: 1; inset-block-start: 14px; font-weight: 600; }
-  .chosen { inset-inline-start: 14px; max-inline-size: calc(100% - 9rem); padding: 7px 12px; border-radius: 8px; background: var(--site-canvas); line-height: 1.3; }
+  /* The buttons lie under the map, because a fire fills it. What they say lies on it. */
+  .fire-picture .picture-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .fire-picture .picture-stage:has(.background) { grid-template-rows: auto minmax(52px, auto); }
+  .fire-picture .picture-stage .frame:not(.is-clear) { grid-area: 1 / 1 / 2 / -1; aspect-ratio: 32 / 15; margin-inline: 0; border-radius: 12px; }
+  .fire-picture figcaption { flex-direction: column; margin-block-start: 4px; }
+  .fire-picture figcaption .key { color: var(--site-ink); font-size: .875rem; }
+  .chosen, .show-all { z-index: 1; grid-area: 1 / 1 / 2 / -1; align-self: start; margin: 10px; border-radius: 8px; font-weight: 600; }
+  .chosen { justify-self: start; max-inline-size: calc(100% - 8rem); padding: 5px 10px; background: var(--site-canvas); font-size: .9375rem; line-height: 1.3; }
   .chosen small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; }
-  .show-all { inset-inline-end: 14px; min-block-size: 44px; padding-inline: 14px; border: 0; border-radius: 8px; background: var(--look-button); color: var(--look-button-ink); font-size: .9375rem; }
+  .show-all { justify-self: end; min-block-size: 44px; padding-inline: 14px; border: 0; background: var(--look-button); color: var(--look-button-ink); font-size: .9375rem; }
   .fire-picture .holder { position: absolute; inset: 0; }
-  .fire-picture .scale { position: absolute; inset: auto 14px 12px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
+  .fire-picture .scale { position: absolute; inset: auto 12px 10px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
   .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }
+  .steps { grid-area: 2 / 2; display: flex; align-self: center; }
+  .steps button { inline-size: 44px; block-size: 44px; padding: 10px; border: 0; border-radius: 8px; background: none; }
+  .steps button:disabled { opacity: .3; cursor: default; }
+  .steps svg { display: block; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .picture-choices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; max-inline-size: 800px; }
   .picture-choices .choice { display: flex; flex-wrap: wrap; }
   .two-dates { --at: 50%; position: relative; overflow: hidden; max-inline-size: 800px; aspect-ratio: 10 / 7; margin-block: 12px 8px; border-radius: 10px; background: var(--site-divider); }
@@ -194,31 +257,38 @@ import Picture from "./Picture.astro";
   .two-dates input { position: absolute; inset: 0; z-index: 2; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
   .two-dates:focus-within { outline: 3px solid var(--site-accent); outline-offset: 2px; }
   [data-picture-status]:empty { display: none; }
-  .background { position: absolute; z-index: 1; inset: auto auto 14px 14px; max-inline-size: calc(100% - 10rem); padding: 4px; border-radius: 10px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
-  .background > div { display: flex; flex-wrap: wrap; }
-  .background button { min-block-size: 44px; padding-inline: 16px; border: 0; border-radius: 7px; background: none; font-size: .9375rem; font-weight: 500; }
+  .background { display: contents; }
+  .background-words { z-index: 1; grid-area: 1 / 1 / 2 / -1; align-self: end; justify-self: start; max-inline-size: calc(100% - 9rem); margin: 10px; border-radius: 8px; background: var(--site-canvas); }
+  .background [role=group] { grid-area: 2 / 1; display: flex; flex-wrap: wrap; margin-inline-start: -4px; padding-block: 4px; }
+  .background button { min-block-size: 44px; padding-inline: 12px; border: 0; border-radius: 7px; background: none; font-size: .9375rem; font-weight: 500; }
   .background button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
-  .background p { max-inline-size: 15rem; padding: 6px 10px 4px; color: var(--site-secondary); font-size: .8125rem; }
+  .background p { max-inline-size: 15rem; padding: 5px 10px; color: var(--site-secondary); font-size: .8125rem; }
   .background p:empty { display: none; }
+  #details:focus { outline: 0; }
   @media (width < 960px) {
-    .fire-picture .picture-stage { margin-inline: -20px; }
-    .fire-picture .picture-stage .frame:not(.is-clear) { margin-inline: 0; aspect-ratio: 4 / 3; }
-  }
-  /* On a phone the map stays in view while the list below it changes the map. */
-  @media (width < 960px) and (height >= 700px) {
-    @container (width >= 16rem) {
-      .fire-picture .picture-stage { position: sticky; inset-block-start: 0; z-index: 2; }
-      .timeline button { scroll-margin-block-start: 80cqi; }
-    }
+    [data-fire-board] h1 { font-size: 1.9375rem; }
+    .fire-top .sub { font-size: .8125rem; }
+    .newest > h2 + p, .under-map .links { font-size: .875rem; }
+    .under-map .links { gap: 0 14px; }
+    .fire-columns { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin-block-start: 14px; }
+    .fire-columns > div { display: contents; }
+    .fire-columns .fire-picture { order: 1; margin-block-start: 20px; }
+    .fire-columns [data-nearby], .nearby-again { order: 2; }
+    .fire-columns [data-land-section] { order: 3; }
+    .fire-columns [data-weather-section] { order: 4; }
+    .fire-columns .newest { padding: 14px; }
+    .fire-columns .timeline { margin-block-start: 20px; }
+    .fire-picture .picture-stage .frame:not(.is-clear) { aspect-ratio: 3 / 2; }
   }
   /* Very large text has no room on top of the map. */
   @container (width < 16rem) {
-    .chosen, .show-all, .background { position: static; max-inline-size: none; margin-block-start: 8px; }
+    .chosen, .show-all, .background-words, .background [role=group], .steps { grid-area: auto / 1 / auto / -1; justify-self: start; max-inline-size: none; margin-inline: 0; }
     .chosen { padding-inline: 0; }
-    .fire-picture .picture-stage { margin-inline: 0; }
   }
-  @container (width < 20rem) {
-    .passes > * { grid-template-columns: 1fr auto; gap: 2px 14px; }
+  @media (width < 24rem) {
+    .under-map { grid-template-columns: minmax(0, 1fr); }
+    .under-map .main-button { grid-area: auto; justify-self: start; }
+    .passes > * { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; }
     .passes .small-outline { display: none; }
     .passes .who { grid-row: 2; }
     .passes .count { grid-row: span 2; }
@@ -233,7 +303,7 @@ import Picture from "./Picture.astro";
     :root:not([data-theme]) .dossier-relief-light { display: none; }
     :root:not([data-theme]) .dossier-relief-dark { display: block; }
   }
-  .dossier-outline-shape, .dossier-outline-earlier { fill: var(--look-fire); fill-opacity: .16; stroke: var(--look-fire); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .dossier-outline-shape, .dossier-outline-earlier { fill: var(--fire-age); fill-opacity: .16; stroke: var(--fire-age); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   .dossier-map-coordinate { display: none; }
   .dossier-map-scale { position: absolute; inset: auto auto 12px 12px; min-inline-size: max-content; padding: 2px 8px; border-block-end: 3px solid var(--site-ink); background: var(--site-canvas); font-size: .8125rem; text-align: center; }
   .dossier-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 8px; border-block-end: 1px solid var(--site-divider); }
@@ -246,5 +316,6 @@ import Picture from "./Picture.astro";
   .dossier-imagery-dates section { margin: 0; }
   .dossier-imagery-list { display: grid; gap: 8px; padding: 0; list-style: none; }
   .dossier-imagery img { max-inline-size: 100%; block-size: auto; border-radius: 8px; }
+  [data-record] { overflow-wrap: anywhere; }
   .folds .atlas-control { min-block-size: 44px; padding-inline: 14px; border: 1px solid var(--look-lead); border-radius: 8px; background: none; text-align: start; }
 </style>

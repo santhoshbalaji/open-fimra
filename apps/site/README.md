@@ -30,6 +30,12 @@ The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
 The static host's `404.html` also forwards `/fires/<event ID>` to the same lookup.
 It uses the configured publication root or `https://data.fimra.cloud/published/`.
 
+The page of one fire starts with the newest passes in its `summary.json`. It
+says “last N passes” only when the file lists every later pass and none is
+missing. Otherwise it gives a total with its dates. The list of nearby fires
+comes from `fire-groups.json`, `hotspot-events.json` and the seven-day points,
+which the page asks for after the fire itself has loaded.
+
 Agency ground reports are hidden by default. After wording approval, set
 `FIRE_GROUND_REPORTS=1` alongside `FIRE_DOSSIER=1` in the Public site workflow.
 For a local build use `PUBLIC_FIRE_GROUND_REPORTS=1`. The static dossier reads

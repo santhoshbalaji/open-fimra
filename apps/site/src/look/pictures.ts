@@ -93,7 +93,7 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
     const button = (event.target as Element).closest("button");
     if (button) { latest = button.value as Period; draw(); }
   };
-  get("picture-files").replaceChildren(link("Picture record (JSON)", url.href));
+  get("picture-files").replaceChildren(link("Picture details (JSON)", url.href));
   draw();
   part.hidden = false;
 }
