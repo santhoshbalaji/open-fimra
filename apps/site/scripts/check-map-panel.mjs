@@ -140,6 +140,8 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
   assert.equal(await part("last").innerText(), "Last seen 14:30 IST");
   assert.equal(await part("swap").isVisible(), false);
+  assert.equal(await part("filter-count").textContent(),
+    "3 of 3 marks shown, 1 possible fire. 1 mark is steady heat. 1 mark belongs to a large fire already counted.");
   await part("large-line").click();
   assert.equal(await part("large-list").locator("li").count(), 1);
   assert.match(await part("large-list").innerText(), /Demo State\s+14 Apr 2026, 14:30 IST/);

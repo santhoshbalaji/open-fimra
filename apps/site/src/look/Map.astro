@@ -81,9 +81,12 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>Large fires<input type="checkbox" name="large" /></label>
             <label>Seen more than once<input type="checkbox" name="again" /></label>
             <label>Last seen<select name="seen"><option value="">Any time</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="72">3 days</option></select></label>
+          </fieldset>
+          <details data-filter-more>
+            <summary>More</summary>
             <label>Heat output<select name="heat"><option value="">Any</option>{[5, 10, 20].map(heat => <option value={heat}>{heat} MW or more</option>)}</select></label>
             <label>Satellite<select name="satellite"><option value="">Any</option></select></label>
-          </fieldset>
+          </details>
           <p class="hint">This browser remembers your choices. The link opens the same map on another device.</p>
           <div class="filters-foot">
             <p class="hint" role="status" data-filter-count></p>

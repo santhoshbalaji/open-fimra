@@ -296,7 +296,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       : filtersApply() ? "Filters are unavailable. Showing all hotspots."
       : "Your filters work with 24 hours and 7 days, in forest or tree cover.";
     if (waiting()) panel.silent("Loading…");
-    else if (groupsAvailable && land === "tree" && time.key !== "season") panel.count(matching(place).length, timedGroups().filter(item => !place || inArea(item, place)).length);
+    else if (groupsAvailable && land === "tree" && time.key !== "season") {
+      const shown = matching(place);
+      panel.count(shown, timedGroups().filter(item => !place || inArea(item, place)).length, possibleFires(shown).length);
+    }
     else panel.silent("");
     void panel.showPlace(place).then(() => loaded("districts"), () => trouble("districts", showFilters));
   }

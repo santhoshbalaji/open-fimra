@@ -37,6 +37,7 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
 .filters .ends { margin: 0; }
 .filters .ends button { min-inline-size: 44px; }
 .filters select:disabled { opacity: .5; }
+.filters summary { min-block-size: 44px; align-content: center; color: var(--site-accent); font-size: .9375rem; font-weight: 500; cursor: pointer; }
 .filter-line { margin-block-start: 12px; padding: 10px 16px 2px; border-radius: 10px; background: var(--site-subtle); }
 .filter-line span { display: block; font-weight: 500; }
 .map fieldset { min-inline-size: 0; padding: 0; border: 0; }

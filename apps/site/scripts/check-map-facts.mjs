@@ -112,7 +112,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
       assert.equal(await count.innerText(), String(ids), query);
       assert.equal(await rows.count(), ids, `List of ${query}`);
       await button("Filters · 1").press("Enter");
-      await page.getByText(new RegExp(`^Showing ${ids} of `)).waitFor();
+      await page.getByText(new RegExp(` marks shown, ${ids} possible fires?\\.`)).waitFor();
     };
     await shows("?satellite=NOAA-21", 0);
     await shows("?window=7d&satellite=NOAA-21", 1);

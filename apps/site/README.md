@@ -227,7 +227,10 @@ change the unit to matching possible fires and rebuild the rankings, including
 saved places. Heat, satellite and "seen more than once" follow the chosen
 time. The groups hold these facts for the week only, so for 24 hours the map
 works them out from the 24-hour points, with the publisher's rules. If those
-points do not load, the map says so and shows everything. Official pre-fire alerts via NDMA and the forecast have their
+points do not load, the map says so and shows everything. The line beside Done
+names both units, marks and possible fires. They differ when marks share one
+large fire or are steady heat, and the line says so. Heat and satellite sit
+behind More, which opens by itself while one of them is in use. Official pre-fire alerts via NDMA and the forecast have their
 own scope. The app keeps official messages separate and honours district
 limits and expiry.
 

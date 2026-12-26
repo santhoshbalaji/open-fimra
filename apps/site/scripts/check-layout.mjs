@@ -90,7 +90,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
       const filters = page.getByRole("dialog", { name: "Filters" }), opener = button("Filters");
       const focused = () => page.evaluate(() => document.activeElement.getAttribute("name") ?? document.activeElement.textContent.trim());
       await opener.press("Enter");
-      await filters.getByText(/^Showing \d+ of \d+ on the map\.$/).waitFor();
+      await filters.getByText(/^\d+ of \d+ marks shown, \d+ possible fires?\./).waitFor();
       assert.equal(await focused(), "state", "The first field has the focus");
       const box = await filters.boundingBox();
       assert.equal(Math.round(box.y + box.height), viewport.height);
