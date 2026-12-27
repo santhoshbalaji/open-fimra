@@ -1841,6 +1841,59 @@ Repeat the backfill after an interruption. A current revision with stored
 products skips the backfill queue. The worker creates a new revision when
 a later correction changes the products.
 
+### Rehearse and prune old coverage revisions
+
+Use `prune_fire_coverage.py` for one-off maintenance after migration 00090.
+With `FIMRA_SHARED=1`, run `make worktree-db` and
+`make coverage-pruning-test` for the synthetic PostgreSQL rehearsal. For an
+archive rehearsal, point `FIMRA_DATABASE_URL` at a separate restored copy.
+Compare the event dossiers, recent listing and feed before and after apply,
+then restore and compare the event tables.
+
+Use the exclusive timestamp cutoff for `--before` and the current `floor`
+from `events/changes/latest.json` for `--below-sequence`. Pass
+`--publication-root` for each publication directory serving the ledger.
+The script reads the saved catalogue and pending sequences and protects the
+sequence ranges of retained feed batches, including batches from older epochs.
+Use fresh publication directories when starting or resuming a run. A
+synthetic database without a publisher can omit the directory.
+
+```sh
+cd services/geo-worker
+python prune_fire_coverage.py --before "$cutoff" --below-sequence "$floor" \
+  --publication-root "$published_root"
+python prune_fire_coverage.py --apply --before "$cutoff" --below-sequence "$floor" \
+  --publication-root "$published_root" --max-records 1000 --pause-seconds 1 \
+  --undo-file "$undo" --stop-file "$stop_file" --health-url "$health_url" --health-timeout 0.5
+python prune_fire_coverage.py --restore "$undo"
+```
+
+The default dry run reports eligible rows and estimated column bytes, excluding
+indexes and storage overhead. `history_kept` counts otherwise eligible rows
+saved by the latest-six rule. With publication directories supplied,
+`history_kept_without_page` reports how many of these are for fires absent from
+the current catalogues.
+
+Before an approved run, confirm the backup and rehearse writing and restoring
+the undo file on the intended filesystem. Use a private location with space
+for the archive and enough database space to restore. Start with the bounded
+apply above, check publication freshness and the sampled pages, and work
+outside weather arrival and backfill windows. The stop file and the health
+check stop the script between transactions. Resume with the printed
+`--after-event-id` value and a new undo path. An empty checkpoint starts at
+the beginning. Locked fires leave the checkpoint before the first skipped
+fire, so resuming also revisits them. Plain `VACUUM` makes freed space
+available for reuse within PostgreSQL.
+
+Every committed batch has a flushed undo frame. Restore accepts an archive
+that contains a batch rolled back after the file write, and verifies rows
+that are already present. Restore into the pruned database or a matching
+copy with the same schema and identity generator state. Inserts create normal
+publication markers. Any database session can set the custom parameter used
+during apply. Skipping a marker still requires DELETE privilege on a marked
+child table, which the routine service roles lack. The setting applies to
+those deletes only, and foreign keys stay active.
+
 ## Static fire event catalogue
 
 The publisher reads the committed ledger in the same read-only transaction as

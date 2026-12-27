@@ -581,7 +581,7 @@ else
 	@exit 2
 endif
 
-.PHONY: event-products-test event-worker-benchmark event-weather-test
+.PHONY: event-products-test event-worker-benchmark event-weather-test coverage-pruning-test
 event-products-test: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
 event-products-test: ## Test event ledger and pass products on the shared worktree database
 ifeq ($(FIMRA_SHARED),1)
@@ -607,6 +607,18 @@ ifeq ($(FIMRA_SHARED),1)
 	$(GEO_COMPOSE) run --rm --no-deps \
 		-e FIMRA_DATABASE_URL -e FIMRA_EVENT_WEATHER_TEST=1 \
 		geo-worker python -m unittest -v test_fire_event_weather test_fire_event_era5_weather
+else
+	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
+	@exit 2
+endif
+
+coverage-pruning-test: export FIMRA_DATABASE_URL := $(subst @127.0.0.1:$(FIMRA_DB_PORT)/,@db:5432/,$(FIMRA_DATABASE_URL))
+coverage-pruning-test: ## Rehearse coverage pruning and undo on the owned worktree database
+ifeq ($(FIMRA_SHARED),1)
+	install -d -m 700 "$(FIMRA_UPLOAD_DIR)" "$(FIMRA_EXPORT_DIR)"
+	$(GEO_COMPOSE) build geo-worker
+	$(GEO_COMPOSE) run --rm --no-deps -e FIMRA_DATABASE_URL -e FIMRA_COVERAGE_PRUNING_TEST=1 \
+		geo-worker python -m unittest -v test_prune_fire_coverage
 else
 	@echo 'Set FIMRA_SHARED=1 and use make worktree-db first.' >&2
 	@exit 2
