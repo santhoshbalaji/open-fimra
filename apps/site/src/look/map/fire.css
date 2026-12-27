@@ -57,6 +57,8 @@
 [data-fire-board] .passes button:focus-visible { outline-offset: -3px; }
 [data-fire-board] .passes .who { font-weight: 500; line-height: 1.35; }
 [data-fire-board] .passes .count { font-weight: 600; line-height: 1.35; text-align: end; }
+[data-fire-board] .passes .rest { display: flex; padding-inline-start: 36px; font-size: .875rem; }
+[data-fire-board] .passes > [hidden] { display: none; }
 [data-fire-board] .passes .is-later { color: var(--site-secondary); font-weight: 400; }
 [data-fire-board] .picture-choices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; max-inline-size: 800px; }
 [data-fire-board] .picture-choices .choice { display: flex; flex-wrap: wrap; }

@@ -274,6 +274,13 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       await page.addInitScript(size => addEventListener("DOMContentLoaded", () => { document.documentElement.style.setProperty("font-size", size, "important"); }), size);
       await go("large");
       await part("nearby-preview").filter({ hasText: /^1$/ }).waitFor();
+      // The open day says how many passes it leaves out, and shows them on one press.
+      const rest = page.getByRole("button", { name: /^See \d+ later pass(es)?$/ }), later = page.locator("[data-days] .is-later:visible");
+      assert.equal(await later.count(), 0);
+      const left = Number((await rest.innerText()).match(/\d+/)[0]);
+      await rest.press("Enter");
+      assert.equal(await later.count(), left);
+      assert.equal(await rest.count(), 0);
       await page.getByRole("button", { name: "See all 6 passes" }).press("Enter");
       await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
       const { wide, tops } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth,

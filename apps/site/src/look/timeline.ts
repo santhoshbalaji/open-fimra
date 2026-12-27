@@ -181,6 +181,18 @@ export function showTimeline(board: HTMLElement, event: EventSummary, newestFirs
       const lines = [...sightings, ...without, ...heard].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
       list.append(...lines.map(({ node }) => node));
       if (!lines.length) list.append(element("p", "No pass listed", "quiet-date"));
+      if (!quiet(index) && without.length) {
+        const rest = element("button", `See ${plural(without.length, "later pass", "later passes")}`, "more rest");
+        rest.type = "button";
+        rest.onclick = () => {
+          laterOpen.add(i);
+          update();
+          const first = without[0].node;
+          first.tabIndex = -1;
+          first.focus({ preventScroll: true });
+        };
+        list.append(rest);
+      }
     }
   }
 
@@ -202,7 +214,10 @@ export function showTimeline(board: HTMLElement, event: EventSummary, newestFirs
     groups.forEach((indices, i) => {
       const shown = all || indices.at(-1)! >= days.length - mostDays || (at !== undefined && passGroup(at) === i);
       if (open.has(i)) fill(i);
-      for (const row of lists[i].querySelectorAll<HTMLElement>(".is-later")) row.hidden = !quiet(indices[0]) && !laterOpen.has(i);
+      const short = !quiet(indices[0]) && !laterOpen.has(i);
+      for (const row of lists[i].querySelectorAll<HTMLElement>(".is-later")) row.hidden = short;
+      const rest = lists[i].querySelector<HTMLElement>(".rest");
+      if (rest) rest.hidden = !short;
       rows[i].hidden = !shown;
       lists[i].hidden = !shown || !open.has(i);
       buttons[i].setAttribute("aria-expanded", String(open.has(i)));
