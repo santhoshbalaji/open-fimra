@@ -16,25 +16,26 @@ NOTICE = "Independent satellite monitor. Not an official government service. In 
 WINDOW = timedelta(days=7)
 LIMIT = 20
 
+
+def notable_summary(revision):
+    return f"""{revision}.summary->>'tier' IN ('tracked', 'large')
+        AND {revision}.summary->>'lineage_state' = 'current'
+        AND {revision}.summary->'stationary_heat' = 'false'::jsonb
+        AND ({revision}.summary->>'viirs_count')::integer > 0
+        AND ({revision}.summary->>'tree_cover_count')::bigint * 2 >= ({revision}.summary->>'viirs_count')::integer"""
+
+
 # Select the first notable D2 revision for an ID. The current catalogue
 # supplies the additional footprint and fixed-heat checks before rendering.
-NOTABLE = """
+NOTABLE = f"""
 SELECT r.event_id, r.recorded_at
 FROM fire_event_revisions r
 WHERE r.recorded_at BETWEEN %s AND %s
-  AND r.summary->>'tier' IN ('tracked', 'large')
-  AND r.summary->>'lineage_state' = 'current'
-  AND r.summary->'stationary_heat' = 'false'::jsonb
-  AND (r.summary->>'viirs_count')::integer > 0
-  AND (r.summary->>'tree_cover_count')::bigint * 2 >= (r.summary->>'viirs_count')::integer
+  AND {notable_summary('r')}
   AND NOT EXISTS (
       SELECT FROM fire_event_revisions earlier
       WHERE earlier.event_id = r.event_id AND earlier.revision < r.revision
-        AND earlier.summary->>'tier' IN ('tracked', 'large')
-        AND earlier.summary->>'lineage_state' = 'current'
-        AND earlier.summary->'stationary_heat' = 'false'::jsonb
-        AND (earlier.summary->>'viirs_count')::integer > 0
-        AND (earlier.summary->>'tree_cover_count')::bigint * 2 >= (earlier.summary->>'viirs_count')::integer
+        AND {notable_summary('earlier')}
   )
 ORDER BY r.sequence DESC
 """
