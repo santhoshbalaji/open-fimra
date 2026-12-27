@@ -1,3 +1,4 @@
+import { handOver } from "./hand-over.ts";
 import { boxNames, type Dots, type MonthBox, type Months } from "../../lib/fire-map/months.ts";
 
 /** The width of the world at zoom 0, as MapLibre counts it. */
@@ -79,7 +80,7 @@ export async function monthTile(months: Months, key: string, zoom: number, x: nu
   const ctx = new OffscreenCanvas(2 * world, 2 * world).getContext("2d")!;
   ctx.scale(2, 2);
   draw(ctx, view, look);
-  return ctx.canvas.transferToImageBitmap();
+  return handOver(ctx.canvas);
 }
 
 export const kmBetween = ([lon, lat]: readonly [number, number], [x, y]: readonly [number, number]) =>
