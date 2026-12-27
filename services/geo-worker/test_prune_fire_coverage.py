@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from shutil import copytree
 from threading import Thread
 from unittest.mock import patch
 
@@ -20,8 +21,8 @@ import prune_fire_coverage as pruning
 from fire_clusters import VERSION
 from fire_event_state import allocation
 from publication_events import build_events
-from publication_feed import build_feed, promote_feed
-from publication_files import write_json
+from publication_feed import build_feed, previous_release, promote_feed
+from publication_files import read_json, write_json
 from test_publication_events import MASK, NOW, POLICY, STAMP, resolve, summary
 
 BEFORE = NOW - timedelta(hours=1)
@@ -315,48 +316,117 @@ class CoveragePruningTest(unittest.TestCase):
         self.assertNotEqual(old, self.markers())
 
     def test_publisher_bytes_and_first_notable_stay_the_same(self):
-        key = self.fire(changes={1: {"summary": summary(tier="sighting")}})
-
-        def publish(folder):
-            root = self.root / folder
-            root.mkdir()
-            (root / ".publisher").mkdir()
-            (root / "events").mkdir()
-            catalogue, pointer, *_ = build_events(self.db, root, NOW, MASK, [], POLICY, None,
-                                                  event_scope="all", full_scan=True)
+        def publish(root, cutoff, mask_version):
+            snapshot = root / "v/snapshot/.state.json"
+            previous = read_json(snapshot)["event_catalogue"] if snapshot.exists() else None
+            (root / ".publisher").mkdir(parents=True, exist_ok=True)
+            (root / "events").mkdir(exist_ok=True)
             with self.db.transaction():
-                release = build_feed(self.db, root, catalogue, NOW, MASK, "synthetic", [], 1000)
+                catalogue, pointer, *_ = build_events(self.db, root, cutoff, MASK, [], POLICY, previous,
+                                                      event_scope="all", full_scan=True)
+                release = build_feed(self.db, root, catalogue, cutoff, MASK, mask_version, [], 1000)
             promote_feed(root, release)
+            snapshot.parent.mkdir(exist_ok=True)
+            write_json(snapshot, {"event_catalogue": catalogue})
+            write_json(root / "latest.json", {"version": "snapshot"})
+            return release, pointer
+
+        def output(root, cycle):
+            release, pointer = publish(root, *cycle)
             dossier = resolve(root, {"events": pointer}, key)
             self.assertIsNotNone(dossier)
-            return (dossier.read_bytes(), (root / pointer["listing"]).read_bytes(),
+            # The release key hashes the pointer, Atom and private feed state.
+            # The pointer and state in turn name the content-addressed batches and checkpoints.
+            return (release, dossier.read_bytes(), (root / pointer["listing"]).read_bytes(),
                     (root / "events/changes/summary.atom").read_bytes())
 
-        first_output = publish("first")
-        self.assertIn(key.encode(), first_output[-1])
-        self.run_pruner("--apply", "--undo-file", self.root / "undo")
-        self.assertEqual(self.revisions(key), [1, 2, 7, 8, 9, 10, 11, 12])
-        self.assertEqual(first_output, publish("second"))
+        pruned, unpruned = self.root / "pruned", self.root / "unpruned"
+        publish(pruned, NOW, "first policy")
+        key = self.fire(changes={1: {"summary": summary(tier="sighting")}})
+        publish(pruned, NOW + timedelta(minutes=1), "first policy")
+        original = previous_release(pruned)
+        publish(pruned, NOW + timedelta(minutes=2), "second policy")
+        starting = previous_release(pruned)
+        self.assertNotEqual(starting["epoch"], original["epoch"])
+        self.assertIn(original["batches"][-1], starting["batches"])
+        batch = read_json(pruned / original["head"])
+        removed_sequence = self.sequence(key, 3)
+        self.assertLess(int(batch["after"]), removed_sequence)
+        self.assertLessEqual(removed_sequence, int(batch["through"]))
+        self.assertLess(removed_sequence, starting["floor"])
+        copytree(pruned, unpruned, symlinks=True)
 
-    def test_protects_catalogue_pending_and_retained_feed_sequences(self):
-        key = self.fire()
+        self.fire(1)
+        next_cycle = (NOW + timedelta(minutes=3), "second policy")
+        epoch_cycle = (NOW + timedelta(minutes=4), "third policy")
+        expected_next = output(unpruned, next_cycle)
+        advanced = previous_release(unpruned)
+        self.assertEqual(advanced["epoch"], starting["epoch"])
+        self.assertGreater(advanced["cursor"], starting["cursor"])
+        self.assertIsNotNone(advanced["head"])
+        expected_epoch = output(unpruned, epoch_cycle)
+        restarted = previous_release(unpruned)
+        self.assertNotEqual(restarted["epoch"], advanced["epoch"])
+        self.assertIsNone(restarted["head"])
+        self.assertIn(key.encode(), expected_next[-1])
+        self.assertIn(key.encode(), expected_epoch[-1])
+
+        reason, _ = self.run_pruner("--apply", "--undo-file", self.root / "undo", "--publication-root", pruned,
+                                    "--below-sequence", starting["floor"])
+        self.assertEqual(reason, "complete")
+        self.assertEqual(self.revisions(key), [1, 2, 7, 8, 9, 10, 11, 12])
+        self.assertEqual(expected_next, output(pruned, next_cycle))
+        self.assertEqual(expected_epoch, output(pruned, epoch_cycle))
+
+    def publication_files(self):
         root = self.root
-        (root / "events/changes").mkdir(parents=True)
+        feed = root / "events/changes/.feed-state.json"
+        feed.parent.mkdir(parents=True)
+        catalogue = root / "v/latest-catalogue/events/.refs.json"
+        catalogue.parent.mkdir(parents=True)
+        snapshot = root / "v/snapshot/.state.json"
+        snapshot.parent.mkdir()
+        write_json(root / "latest.json", {"version": "snapshot"})
+        write_json(snapshot, {"event_catalogue": "latest-catalogue"})
+        return feed, catalogue
+
+    def test_protects_current_and_pending_sequences_in_named_catalogues(self):
+        key = self.fire(16)
+        feed, latest = self.publication_files()
         floor = self.high_sequence()
-        batch = root / "v/batch/events/changes"
-        batch.mkdir(parents=True)
-        seq = self.sequence(key, 4)
-        write_json(batch / "batch.json", {"after": str(seq - 1), "through": str(seq)})
-        write_json(root / "events/changes/.feed-state.json",
-                   {"floor": floor, "batches": [{"key": "batch", "through": seq}]})
-        refs = root / "v/retained/events"
-        refs.mkdir(parents=True)
-        write_json(root / "latest.json", {"version": "retained"})
-        write_json(refs.parent / ".state.json", {"event_catalogue": "retained"})
-        write_json(refs / ".refs.json", {"current": {key: [self.sequence(key, 2)]},
-                                        "pending": {key: self.sequence(key, 3)}})
-        _, output = self.run_pruner("--apply", "--undo-file", root / "undo", "--publication-root", root)
+        write_json(feed, {"floor": floor, "cursor": floor - 1, "catalogue": "feed-catalogue",
+                          "checkpoints": [{"catalogue": "checkpoint-catalogue"}]})
+        checkpoint = self.root / "v/checkpoint-catalogue/events/.refs.json"
+        for refs, revision in ((latest, 2), (self.root / "v/feed-catalogue/events/.refs.json", 4), (checkpoint, 6)):
+            refs.parent.mkdir(parents=True, exist_ok=True)
+            write_json(refs, {"current": {key: [self.sequence(key, revision)]},
+                              "pending": {key: self.sequence(key, revision + 1), "unsequenced": None}})
+        unrelated = self.root / "v/unrelated/events/.refs.json"
+        unrelated.parent.mkdir(parents=True)
+        unrelated.write_text("invalid JSON", encoding="utf-8")
+
+        saved = checkpoint.rename(checkpoint.with_suffix(".saved"))
+        with self.assertRaisesRegex(ValueError, "Missing publication file .*checkpoint-catalogue/events/.refs.json"):
+            self.run_pruner("--apply", "--undo-file", self.root / "undo", "--publication-root", self.root)
+        saved.rename(checkpoint)
+        self.assertFalse((self.root / "undo").exists())
+        reason, output = self.run_pruner("--apply", "--undo-file", self.root / "undo", "--publication-root", self.root)
+        self.assertEqual(reason, "complete")
         self.assertIn("history_kept=5 history_kept_without_page=0", output)
-        self.assertEqual(self.revisions(key), [1, 2, 3, 4, 7, 8, 9, 10, 11, 12])
-        with self.assertRaisesRegex(ValueError, "feed floor"):
-            self.run_pruner("--dry-run", "--below-sequence", floor + 1, "--publication-root", root)
+        self.assertEqual(self.revisions(key), [*range(1, 8), *range(11, 17)])
+
+    def test_refuses_cutoff_above_any_publication_bound(self):
+        self.fire()
+        feed, refs = self.publication_files()
+        below = self.high_sequence()
+        cases = (("feed floor", below - 1, below - 1, None),
+                 (r"feed cursor \+ 1", below, below - 2, None),
+                 ("catalogue deferred_sequence", below, below - 1, below - 1))
+        for message, floor, cursor, deferred in cases:
+            with self.subTest(bound=message):
+                write_json(feed, {"floor": floor, "cursor": cursor, "catalogue": "latest-catalogue", "checkpoints": []})
+                write_json(refs, {"current": {}, "deferred_sequence": deferred})
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_pruner("--dry-run", "--publication-root", self.root)
+                self.assertEqual(self.run_pruner("--dry-run", "--publication-root", self.root,
+                                                 "--below-sequence", below - 1)[0], "complete")

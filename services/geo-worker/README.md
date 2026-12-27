@@ -1850,19 +1850,20 @@ archive rehearsal, point `FIMRA_DATABASE_URL` at a separate restored copy.
 Compare the event dossiers, recent listing and feed before and after apply,
 then restore and compare the event tables.
 
-Use the exclusive timestamp cutoff for `--before` and the current `floor`
-from `events/changes/latest.json` for `--below-sequence`. Pass
-`--publication-root` for each publication directory serving the ledger.
-The script reads the saved catalogue and pending sequences and protects the
-sequence ranges of retained feed batches, including batches from older epochs.
-Use fresh publication directories when starting or resuming a run. A
-synthetic database without a publisher can omit the directory.
+Use the exclusive timestamp cutoff for `--before`. Set `--below-sequence` at
+or below all applicable limits. Use the `floor` and the `cursor` plus one from
+`events/changes/latest.json`, and the latest catalogue's `deferred_sequence`
+when present. Pass `--publication-root` for each publication directory serving
+the ledger. The script protects current and pending sequences in the latest
+snapshot's catalogue, the feed's catalogue, and the retained checkpoint
+catalogues. Use fresh publication directories when starting or resuming a
+run. A synthetic database without a publisher can omit the directory.
 
 ```sh
 cd services/geo-worker
-python prune_fire_coverage.py --before "$cutoff" --below-sequence "$floor" \
+python prune_fire_coverage.py --before "$cutoff" --below-sequence "$sequence_cutoff" \
   --publication-root "$published_root"
-python prune_fire_coverage.py --apply --before "$cutoff" --below-sequence "$floor" \
+python prune_fire_coverage.py --apply --before "$cutoff" --below-sequence "$sequence_cutoff" \
   --publication-root "$published_root" --max-records 1000 --pause-seconds 1 \
   --undo-file "$undo" --stop-file "$stop_file" --health-url "$health_url" --health-timeout 0.5
 python prune_fire_coverage.py --restore "$undo"

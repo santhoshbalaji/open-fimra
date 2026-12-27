@@ -55,7 +55,6 @@ CANDIDATES = f"""
       AND r.changed_fields <@ ARRAY['status', 'pass_products']
       AND n.changed_fields <@ ARRAY['status', 'pass_products']
       AND r.recorded_at < %s AND r.sequence < %s AND r.sequence <> ALL(%s)
-      AND NOT (%s::int8multirange @> r.sequence)
       AND NOT EXISTS (SELECT FROM public.fire_event_lineage l WHERE l.predecessor_id = e.event_id)
       AND NOT EXISTS (SELECT FROM public.fire_event_lineage l WHERE l.successor_id = e.event_id)
       AND (({notable_summary('r')}) IS NOT TRUE OR EXISTS (
@@ -112,37 +111,40 @@ def schema(db):
     return columns
 
 
+def publication_state(path):
+    try:
+        return read_json(path)
+    except FileNotFoundError as error:
+        raise ValueError(f"Missing publication file {path}") from error
+
+
 def published_sequences(roots, below):
     protected = defaultdict(set)
     paged = set()
-    intervals = set()
     for root in roots:
-        feed = read_json(root / "events/changes/.feed-state.json")
-        floor = int(feed["floor"])
-        if below > floor:
-            raise ValueError("--below-sequence exceeds a published feed floor")
-        # Retained batches from an earlier feed epoch can precede today's floor.
-        for batch in feed["batches"]:
-            manifest = read_json(root / "v" / batch["key"] / "events/changes/batch.json")
-            start, end = int(manifest["after"]), min(int(manifest["through"]), below - 1)
-            if end > start:
-                intervals.add((start, end))
-        latest = read_json(root / "latest.json")["version"]
-        state = read_json(root / "v" / latest / ".state.json")
-        if catalogue := state.get("event_catalogue"):
-            current = read_json(root / "v" / catalogue / "events/.refs.json")["current"]
-            paged.update(current)
-            for event_id, entry in current.items():
-                protected[event_id].add(entry[0])
-        for manifest in (root / "v").glob("*/events/.refs.json"):
-            refs = read_json(manifest)
+        feed = publication_state(root / "events/changes/.feed-state.json")
+        if below > int(feed["floor"]):
+            raise ValueError(f"--below-sequence exceeds the published feed floor at {root}")
+        if below > int(feed["cursor"]) + 1:
+            raise ValueError(f"--below-sequence exceeds the published feed cursor + 1 at {root}")
+        latest = publication_state(root / "latest.json")["version"]
+        state = publication_state(root / "v" / latest / ".state.json")
+        latest_catalogue = state.get("event_catalogue")
+        catalogues = {feed["catalogue"], *(item["catalogue"] for item in feed["checkpoints"])}
+        if latest_catalogue:
+            catalogues.add(latest_catalogue)
+        for catalogue in sorted(catalogues):
+            refs = publication_state(root / "v" / catalogue / "events/.refs.json")
+            if catalogue == latest_catalogue:
+                if (deferred := refs.get("deferred_sequence")) is not None and below > int(deferred):
+                    raise ValueError(f"--below-sequence exceeds the catalogue deferred_sequence at {root}")
+                paged.update(refs["current"])
             for event_id, entry in refs["current"].items():
                 protected[event_id].add(entry[0])
             for event_id, seq in refs.get("pending", {}).items():
                 if seq is not None:
                     protected[event_id].add(seq)
-    ranges = "{" + ",".join(f"({start},{end}]" for start, end in sorted(intervals)) + "}"
-    return protected, ranges, paged if roots else None
+    return protected, paged if roots else None
 
 
 @contextmanager
@@ -235,7 +237,7 @@ def restore(db, path, columns, totals):
             totals.update(restored)
 
 
-def batch(db, args, columns, protected, ranges, after, revision, limit, archive):
+def batch(db, args, columns, protected, after, revision, limit, archive):
     with db.transaction():
         settings(db, dry_run=args.dry_run)
         comparator = SQL(">=" if revision else ">")
@@ -260,7 +262,7 @@ def batch(db, args, columns, protected, ranges, after, revision, limit, archive)
 
         sequences = [seq for event_id in ids for seq in protected.get(event_id, ())]
         rows = db.execute(CANDIDATES, (
-            MAX_HISTORY - 1, ids, after, revision, args.before, args.below_sequence, sequences, ranges, limit + 1,
+            MAX_HISTORY - 1, ids, after, revision, args.before, args.below_sequence, sequences, limit + 1,
         )).fetchall()
         seen = rows[:limit]
         work = [(r["event_id"], r["revision"]) for r in seen if not r["history_kept"]]
@@ -286,7 +288,7 @@ def stop_reason(args):
     return None
 
 
-def prune(db, args, columns, protected, ranges, paged, archive, totals, sizes, progress):
+def prune(db, args, columns, protected, paged, archive, totals, sizes, progress):
     after, revision = args.after_event_id, 0
     skipped_after = None
     while True:
@@ -299,7 +301,7 @@ def prune(db, args, columns, protected, ranges, paged, archive, totals, sizes, p
                 return "record limit"
         for attempt in range(3):
             try:
-                result = batch(db, args, columns, protected, ranges, after, revision, limit, archive)
+                result = batch(db, args, columns, protected, after, revision, limit, archive)
                 break
             except RETRY as error:
                 if attempt == 2 or (reason := stop_reason(args)):
@@ -404,9 +406,9 @@ def run(db, args):
             restore(db, args.restore, columns, totals)
             reason = "complete"
         else:
-            protected, ranges, paged = published_sequences(args.publication_root, args.below_sequence)
+            protected, paged = published_sequences(args.publication_root, args.below_sequence)
             with (nullcontext() if args.dry_run else new_archive(args.undo_file, columns)) as archive:
-                reason = prune(db, args, columns, protected, ranges, paged, archive, totals, sizes, progress)
+                reason = prune(db, args, columns, protected, paged, archive, totals, sizes, progress)
     except KeyboardInterrupt:
         reason = "interrupted"
     finally:
