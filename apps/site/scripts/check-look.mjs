@@ -969,10 +969,12 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.route("**/basemap/india/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
       await credit.getByText(/Tree cover: ESA WorldCover 2021/).waitFor();
+      await page.locator(mapReady).waitFor();
       assert.ok(await page.locator("[data-canvas] canvas").isVisible(), "The kept list of files still draws the shared map");
       await page.evaluate(() => localStorage.removeItem("fimra-india-map"));
       await page.reload();
       await page.locator("[data-fire-board] [data-headline]").waitFor();
+      await page.locator("[data-canvas] canvas").first().waitFor();
       assert.equal(await page.locator("[data-canvas] canvas").count(), 1, "An unavailable backdrop does not create a second map");
       await page.goto(url + state);
       await page.getByText("The map could not load. The numbers and lists still work.").waitFor();
