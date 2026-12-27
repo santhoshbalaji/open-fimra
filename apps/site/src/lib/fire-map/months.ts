@@ -89,11 +89,12 @@ export function boxNames([west, south, east, north]: readonly number[]) {
   return names;
 }
 
-/** Find the pixels with heat in a picture of one colour channel after another. */
+/** Find the pixels with heat in a picture of one colour channel after another. They are white on black.
+ * Safari gives back a black that is off by one step in many places, so only a bright pixel counts. */
 export function readDots(data: ArrayLike<number>, frame: DotFrame): Dots {
   const x: number[] = [], y: number[] = [];
   for (let i = 0; i < frame.width * frame.height; i++) {
-    if (!data[i * 4]) continue;
+    if (data[i * 4] < 128) continue;
     x.push(frame.left + i % frame.width);
     y.push(frame.top + Math.floor(i / frame.width));
   }

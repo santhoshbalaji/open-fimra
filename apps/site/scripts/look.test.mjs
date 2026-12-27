@@ -333,6 +333,7 @@ test("the dots of a month lie where the heat was", () => {
   const frame = { zoom: 5, left: 100, top: 200, width: 3, height: 2 };
   const picture = new Uint8Array(3 * 2 * 4);
   picture[4 * 4] = 255;
+  picture[0] = picture[2 * 4] = 1; // Safari's black
   const dots = readDots(picture, frame);
   assert.deepEqual([[...dots.x], [...dots.y]], [[101], [201]]);
   const drawn = [];

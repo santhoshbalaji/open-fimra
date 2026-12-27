@@ -1,3 +1,4 @@
+import { handOver } from "./hand-over.ts";
 import type { PMTiles } from "pmtiles";
 import type { IndiaMap } from "../../lib/fire-map/publication";
 
@@ -124,7 +125,7 @@ export function openIndiaMap(files: () => Promise<IndiaMap>, trouble: () => void
       }
     }
     ctx.putImageData(image, 0, 0);
-    return ctx.canvas.transferToImageBitmap();
+    return handOver(ctx.canvas);
   }
 
   /** Only the lines, to lie over a satellite picture. They keep their colour and get an edge, so they read on any ground. */
@@ -145,7 +146,7 @@ export function openIndiaMap(files: () => Promise<IndiaMap>, trouble: () => void
     draw(colours.edge, [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [3, -3], [-3, 3], [3, 3]]);
     ctx.globalAlpha = 1;
     draw(colours.line, [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]);
-    return ctx.canvas.transferToImageBitmap();
+    return handOver(ctx.canvas);
   }
 
   /** Colour each part of India by its state and district. Outside India, and without a colour, it stays clear. */
@@ -165,7 +166,7 @@ export function openIndiaMap(files: () => Promise<IndiaMap>, trouble: () => void
       data[i + 3] = colour ? strength : 0;
     }
     ctx.putImageData(image, 0, 0);
-    return ctx.canvas.transferToImageBitmap();
+    return handOver(ctx.canvas);
   }
 
   /** Quieten everything in India outside the chosen place. */
