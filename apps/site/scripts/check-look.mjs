@@ -626,10 +626,14 @@ export async function checkLook({ browser, axe, sizes }) {
       if (captures) await page.screenshot({ path: join(captures, "mine.png") });
       await mine.getByRole("button", { name: "Add a place" }).press("Enter");
       await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
-      await page.keyboard.press("Escape");
       // Closing gives the focus back a moment later, and would take the next key press.
-      await page.waitForFunction(() => document.activeElement?.textContent.includes("Add a place"));
+      const search = page.locator("#site-search-dialog");
+      await search.evaluate(dialog => dialog.addEventListener("close", () => { dialog.dataset.closed = ""; }, { once: true }));
+      await page.keyboard.press("Escape");
+      await page.locator("#site-search-dialog[data-closed]").waitFor({ state: "attached" });
+      assert.match(await page.evaluate(() => document.activeElement.closest("button")?.textContent ?? ""), /Add a place/);
       await saved.press("Enter");
+      await page.waitForURL(address => address.href.includes("demo-district"));
       await page.getByRole("button", { name: "Remove from My places: Demo District" }).press("Enter");
       await page.goto(url + routes.states);
       // Without a saved place there is only a button.
@@ -1310,6 +1314,14 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
     console.log("New look: map, filters, TV view, past months, week, near me, my places, places, season, fires, large fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
+  } catch (error) {
+    // A slow machine can fail where others pass. Say what the open pages show.
+    for (const page of browser.contexts().flatMap(context => context.pages())) {
+      const shown = await Promise.race([page.evaluate(() => ({ focus: document.activeElement?.outerHTML.slice(0, 160), dialogs: [...document.querySelectorAll("dialog[open]")].map(dialog => dialog.id),
+        text: document.querySelector("main")?.innerText.slice(0, 600) })), new Promise(done => setTimeout(done, 5_000, "no answer"))]).catch(String);
+      console.error("Open page:", page.url(), shown);
+    }
+    throw error;
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });
