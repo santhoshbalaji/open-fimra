@@ -876,7 +876,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.getByRole("link", { name: "Open the fire page" }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.olderLarge);
       await page.goto(url + "?large=1&window=7d");
-      await page.locator("[data-play-open]:enabled").press("Enter");
+      // The button is in the page, hidden, before the map is ready. A press on it then does nothing.
+      await page.locator("[data-play-open]:enabled").filter({ visible: true }).press("Enter");
       await page.getByRole("group", { name: "The last 7 days" }).waitFor();
       assert.match(await page.locator("[data-play-subject]").innerText(), /Large possible fires/);
       await button("Close").filter({ visible: true }).press("Enter");
