@@ -4,6 +4,7 @@ import { firePageHref } from "../lib/pages";
 import { displayPlace, type Areas, type Place } from "../lib/portal/areas";
 import { link } from "../lib/portal/dom";
 import { dayNumbers, drawDays, fillRows } from "./draw";
+import type { MonthSummary } from "../lib/fire-map/months";
 import { countPlaces, type Filters, type ListedFire } from "./fire-list";
 import { firesAtOnce } from "./month-view";
 
@@ -74,13 +75,16 @@ export function fireTotals(host: HTMLElement, areas: Areas, pick: (state?: strin
   const more = part("all-places");
   let turn = 0;
   return {
-    async places(fires: readonly ListedFire[], { state, district }: Filters) {
+    /** A busy month of India lists only its biggest fires. Its counts then come from the numbers of the whole month. */
+    async places(fires: readonly ListedFire[], { state, district }: Filters, whole?: MonthSummary) {
       const current = ++turn, places = state ? await areas.districts(state).catch(() => []) : areas.index.states;
       if (current !== turn) return;
       part("by-place").hidden = Boolean(district) || !fires.length;
       part("by-place-title").textContent = state ? "By district" : "By state";
-      const rows = countPlaces(fires, places, state).filter(({ count }) => count);
-      const missing = fires.length - rows.reduce((sum, { count }) => sum + count, 0);
+      const counted = new Map(whole?.states.map(([code, , , count]) => [code, count]));
+      const rows = (whole ? places.map(place => ({ place, count: counted.get(place.lgd_code) ?? 0 })).sort((a, b) => b.count - a.count || a.place.name.localeCompare(b.place.name))
+        : countPlaces(fires, places, state)).filter(({ count }) => count);
+      const missing = (whole?.large_fires ?? fires.length) - rows.reduce((sum, { count }) => sum + count, 0);
       part("unplaced").hidden = !missing;
       part("unplaced").textContent = `${formatCount(missing)} more ${missing === 1 ? "lies" : "lie"} where our boundaries name no ${state ? "district" : "state"}.`;
       const show = (all: boolean) => {

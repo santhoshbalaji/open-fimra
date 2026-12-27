@@ -5,6 +5,7 @@ import { placeKey } from "../lib/portal/place-key";
 import { displayPlace, placeHref, type Areas, type Place } from "../lib/portal/areas";
 import { shortTime } from "../lib/timestamps";
 import type { ListedFire } from "./fire-list";
+import { seenWords } from "./passes-time";
 import { drawBig, dayNumbers, drawDays, fillPlaces, peakDay, steps, type PlaceRow } from "./draw";
 import { marksPicture } from "./marks-picture";
 import { monthHref, monthWords } from "./month";
@@ -36,9 +37,9 @@ type Named = Omit<ListedFire, "at" | "large">;
 /** Name the districts of a few fires. A fire can lie where the boundaries name no district.
  * In the list of one district the time tells the fires apart. */
 export async function fireRows(areas: Areas, fires: readonly Named[], within: "india" | "state" | "district" = "state",
-  when = (fire: Named) => `Last seen ${shortTime(new Date(fire.last))}`): Promise<PlaceRow[]> {
+  when = (fire: Named) => seenWords(fire, shortTime(new Date(fire.last)))): Promise<PlaceRow[]> {
   return Promise.all(fires.map(async fire => {
-    const last = when(fire), link = { href: firePageHref(fire.id), count: fire.hotspots };
+    const last = when(fire), link = { href: firePageHref(fire.id, fire), count: fire.hotspots };
     if (within === "district") return { ...link, label: last, detail: `First seen ${shortTime(new Date(fire.first))}` };
     const state = areas.index.states.find(item => item.lgd_code === fire.state), stateName = state?.name ?? fire.stateName;
     const district = fire.districtName ?? (state && fire.district && (await areas.districts(state)).find(item => item.lgd_code === fire.district)?.name);
@@ -113,7 +114,7 @@ export function monthView(root: HTMLElement, { areas, months, place, picture }: 
       large.href = largeHref(key);
       large.textContent = `See the ${formatCount(numbers.largeFires)} large possible fires last seen in ${monthName(key)}`;
       part("month-fires-note").textContent = numbers.fires.length
-        ? `${formatCount(numbers.fires.length)} last seen in ${monthWords(months, key)}, the newest first. The number is all hotspots of that fire.${numbers.summary.until ? "" : " Past months list large fires only."}`
+        ? `${formatCount(numbers.fires.length)} last seen in ${monthWords(months, key)}, the biggest first. The number is all hotspots of that fire.${numbers.summary.until ? "" : " Past months list large fires only."}`
         : `None last seen in ${monthWords(months, key)}. A low number never means there was no fire.`;
       fires(numbers.fires);
       body.hidden = false;

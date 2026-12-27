@@ -19,7 +19,8 @@ const usable = (crop?: Crop) => Boolean(crop && Number.isFinite(Date.parse(crop.
 export async function showPictures(part: HTMLElement, event: EventSummary, objectUrl: string) {
   const path = event.dossier?.optical_imagery;
   const get = <T extends HTMLElement>(name: string) => part.querySelector<T>(`[data-${name}]`)!;
-  if (event.tier !== "large") return;
+  // Only fires that were seen in three passes or more get pictures.
+  if (!path && (event.tier !== "large" || (event.pass_count_by_sensor.VIIRS ?? 0) < 3)) return;
   // A clear scene can still arrive for some weeks.
   const waiting = Date.now() - Date.parse(event.last_seen) <= 45 * 86_400_000;
   if (!path || !/^imagery\/[0-9a-f]{64}\.json$/.test(path)) {

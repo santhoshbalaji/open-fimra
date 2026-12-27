@@ -4,7 +4,7 @@ import { firePageTitle } from "../pages";
 export const dossierCopy = {
   description: "Satellite observations, pass history and setting for a mapped event in India.",
   loading: "Loading satellite observations…",
-  missing: "No public fire page is available for this ID. We publish pages for current-season fires and large fires from any season. Detections still appear on the map and in place and season totals.",
+  missing: "There is no page for this fire ID. Each fire of this season has a page, and so do some large fires of past seasons. The lists of past months have the others. The heat of every fire still counts in the totals.",
   unavailable: "The dossier could not load. Try again in a moment.",
   merged: "The record you requested was merged into this one.",
   title: firePageTitle,

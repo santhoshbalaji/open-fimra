@@ -1,8 +1,9 @@
 import type { FireRow } from "../lib/dossier/data";
-import type { MonthFire } from "../lib/fire-map/months";
+import type { MonthFire, Months } from "../lib/fire-map/months";
 import type { Place } from "../lib/portal/areas";
 import { istDate, plusDays } from "../lib/timestamps.ts";
 import { words } from "../lib/portal/names.ts";
+import { formatCount } from "../lib/numbers.ts";
 
 /** One fire in a list. The files of a month name a place by its code, and the live list by its name. */
 export interface ListedFire extends Omit<MonthFire, "at"> {
@@ -26,6 +27,15 @@ export interface Filters { state?: Place; district?: Place; find: string }
 const inDistrict = (fire: ListedFire, { lgd_code, name }: Place) => fire.district ? fire.district === lgd_code : plain(fire.districtName) === plain(name);
 export const matches = (fire: ListedFire, { state, district, find }: Filters) =>
   (!state || fire.state === state.lgd_code) && (!district || inDistrict(fire, district)) && fire.id.includes(find);
+
+/** The large fires of a month for the chosen place. When only the biggest of India are here, `whole` has the counts of all. */
+export async function monthFires(months: Months, key: string, { state, find }: Filters) {
+  const [fires, summary] = await Promise.all([months.fires(key, state?.lgd_code, Boolean(find)), months.month(key)]);
+  const all = fires.map((fire): ListedFire => ({ ...fire, large: true }));
+  return { fires: all, summary, whole: !state && !find && all.length < summary.large_fires ? summary : undefined };
+}
+export const partWords = (shown: number, all: number) =>
+  `The ${formatCount(shown)} biggest of ${formatCount(all)}. Choose a state to see all of its fires.`;
 
 /** Count the fires of each place in the list. */
 export function countPlaces(fires: readonly ListedFire[], places: readonly Place[], within?: Place) {

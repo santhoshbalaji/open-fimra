@@ -7,9 +7,10 @@ import json
 import os
 import tempfile
 import unittest
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -129,7 +130,7 @@ class EventRebuildTests(unittest.TestCase):
         self.history = {}
 
     def rebuild(self, rows, previous=None, *, limit=1, context=None, dirty=(), cutoff=NOW, full_scan=False,
-                scope="all", context_dirty=(), floor="0", ground_reports=None, steady=None):
+                scope="all", context_dirty=(), floor="0", ground_reports=None, steady=None, large=None, crops=None):
         self.db.reset_mock()
         current = {(row["event_id"], row["sequence"]): row for row in rows}
         self.history.update(current)
@@ -155,7 +156,7 @@ class EventRebuildTests(unittest.TestCase):
             catalogue, pointer, sources, _, progress = events.build_events(
                 self.db, self.root, cutoff, MASK, [], POLICY, previous, context_version=context, limit=limit,
                 full_scan=full_scan, event_scope=scope, ground_reports=ground_reports,
-                steady=steady)
+                steady=steady, large=large, crops=crops)
         return catalogue, {"events": pointer}, sources, progress, render.call_count
 
     def ledger_rows(self):
@@ -259,6 +260,39 @@ class EventRebuildTests(unittest.TestCase):
         self.assertEqual(self.rebuild(rows, after, limit=3, steady=places)[::4], (after, 0))
         # Switching the rule off restores every list.
         self.assertEqual(self.rebuild(rows, after, limit=3)[1], listed)
+
+    def test_the_public_rule_for_large_fires_changes_every_page_in_one_update(self):
+        rows = self.ledger_rows()
+        ids = [row["event_id"] for row in rows]
+        rows[1]["summary"]["tier"] = rows[2]["summary"]["tier"] = "large"
+        before, listed, _, _, _ = self.rebuild(rows, limit=3)
+
+        def tiers(pointer):
+            pages = [read_json(resolve(self.root, pointer, event_id))["tier"] for event_id in ids]
+            for name in ("directory", "listing", "home"):
+                items = {row["id"]: row["tier"] for row in read_json(self.root / pointer["events"][name])["items"]}
+                self.assertEqual([items[event_id] for event_id in ids], pages, name)
+            return pages
+
+        self.assertEqual(tiers(listed), ["tracked", "large", "large"])
+        # Only the pages with another label are written again, also when no place is left in this update.
+        after, pointer, _, _, rendered = self.rebuild(rows, before, limit=0, large={ids[0], ids[1]})
+        self.assertEqual((tiers(pointer), rendered), (["large", "large", "tracked"], 2))
+        self.assertEqual(resolve(self.root, pointer, ids[1]), resolve(self.root, listed, ids[1]))
+        self.assertEqual(self.rebuild(rows, after, limit=3, large={ids[0], ids[1]})[::4], (after, 0))
+        # Steady heat goes first.
+        places = SteadyPlaces(cells_near(77.115, 22.125, reach=3))
+        _, hot, _, _, _ = self.rebuild(rows, after, limit=3, large={ids[0], ids[1]}, steady=places)
+        self.assertEqual(read_json(resolve(self.root, hot, ids[0]))["tier"], events.HEAT)
+        # Pictures follow the size in the ledger, and never the public label.
+        crops = Mock(event_limit=1, remaining=0, eligible=defaultdict(int), **{
+            "due.return_value": None, "check_signature.return_value": False, "update.return_value": None})
+        _, pictured, _, _, _ = self.rebuild(rows, before, limit=3, large={ids[0], ids[1]}, crops=crops)
+        self.assertEqual(tiers(pictured), ["large", "large", "tracked"])
+        self.assertEqual({call.args[0]["event_id"] for call in crops.due.call_args_list}, {ids[2]})
+        # Going back restores the older pages and lists.
+        back, pointer, _, _, rendered = self.rebuild(rows, after, limit=0)
+        self.assertEqual((back, pointer, rendered), (before, listed, 2))
 
     def test_directory_indexes_current_tracked_and_older_large_dossiers(self):
         rows = self.ledger_rows()

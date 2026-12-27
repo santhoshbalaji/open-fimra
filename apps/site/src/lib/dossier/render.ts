@@ -368,7 +368,7 @@ function renderDossier(root: HTMLElement, record: NonNullable<Awaited<ReturnType
   if (imagery) extras.append(section(c.imagery, imagery));
   else if (!isHeat(event)) missing.push({ name: c.imagery, description: c.imageryUnavailable });
   const series = event.dossier?.meteosat;
-  if (event.tier === "large" && series) {
+  if (series) {
     const credit = event.dossier?.credits.find(item => item.id === "lsasaf");
     extras.prepend(meteosat(series, credit));
   }

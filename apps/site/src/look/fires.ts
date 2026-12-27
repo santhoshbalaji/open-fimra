@@ -1,6 +1,6 @@
 import { listFires } from "../lib/dossier/data";
 import { dossierPublication } from "../lib/fire-map/config";
-import { newestFire, openMonths } from "../lib/fire-map/months";
+import { monthDays, newestFire, openMonths, type MonthSummary } from "../lib/fire-map/months";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
 import { pageHref } from "../lib/pages";
@@ -11,7 +11,9 @@ import { loadPanel } from "../lib/portal/panels";
 import { placeKey } from "../lib/portal/place-key";
 import { shortTime } from "../lib/timestamps";
 import { fireFilters, fireTotals, placeWords } from "./browse";
-import { countDays, liveFires, matches, type ListedFire } from "./fire-list";
+import { countDays, liveFires, matches, monthFires, partWords, type ListedFire } from "./fire-list";
+import { byForestSurveyRule } from "./large-rule";
+import { seenWords } from "./passes-time";
 import { ago, showCutoff } from "./cutoff";
 import { drawBig, fillPlaces, steps, timeChoice } from "./draw";
 import { india, type Mark } from "./map/view";
@@ -63,7 +65,7 @@ export function firesBoard(board: HTMLElement) {
     /** The page shows when the first list is there, so nothing moves. */
     let first: Promise<void> | undefined;
     let named = 0;
-    let when: (fire: Pick<ListedFire, "id" | "last">) => string = () => "";
+    let when: (fire: Pick<ListedFire, "id" | "first" | "last">) => string = () => "";
     const list = steps<ListedFire>(part("fire-list"), firesAtOnce, async rows => {
       const current = ++named, { state, district } = filters.chosen;
       const filled = await fireRows(areas, rows, district ? "district" : state ? "state" : "india", when).catch(() => []);
@@ -71,15 +73,15 @@ export function firesBoard(board: HTMLElement) {
     });
     const chosenFires = (fires: readonly ListedFire[]) => fires.filter(fire => matches(fire, filters.chosen));
     /** Show the fires that are left after the filters, with the words for their time. */
-    function show(fires: readonly ListedFire[], words: string, none: string) {
+    function show(fires: readonly ListedFire[], words: string, none: string, whole?: MonthSummary) {
       const place = placeWords(filters.chosen);
-      drawBig(part("count"), formatCount(fires.length));
+      drawBig(part("count"), formatCount(whole?.large_fires ?? fires.length));
       part("list-title").textContent = "S" + words.slice(1) + (place ? ` in ${place}` : "");
       list(fires);
       filters.lead(fires.length);
       part("none").hidden = fires.length > 0;
       part("none").textContent = `${none} A low number never means there is no fire.`;
-      void totals.places(fires, filters.chosen);
+      void totals.places(fires, filters.chosen, whole);
       problem.hidden = true;
       part("fire-list").hidden = part("totals").hidden = false;
       const onMap = new URL(pageHref("largeFires"), location.href);
@@ -111,12 +113,13 @@ export function firesBoard(board: HTMLElement) {
       const start = time.key === "season" ? Date.parse(first + "T00:00:00+05:30") : Date.parse(cutoff) - time.days * 86_400_000;
       const recent = fires.filter(fire => Date.parse(fire.last) >= start);
       const words = time.key === "season" ? "seen this season" : `seen in the ${time.words}`;
-      when = fire => `${(fire as ListedFire).large ? "Large · " : ""}${ago(fire.last)}`;
+      when = fire => `${(fire as ListedFire).large ? "Large · " : ""}${seenWords(fire, ago(fire.last))}`;
+      part("order-words").textContent = "Newest first.";
       draw = () => {
         const seen = chosenFires(recent), large = seen.filter(fire => fire.large), place = placeWords(filters.chosen);
         show(seen, words, "No tracked fires in this time.");
         part("unit").textContent = `${seen.length === 1 ? "possible fire" : "possible fires"}${place ? ` in ${place}` : ""} ${words}`;
-        part("meaning").textContent = "Not confirmed. At least two satellite passes saw each one.";
+        part("meaning").textContent = `Not confirmed. ${byForestSurveyRule(areas.version) ? "Each one is large or was seen in two satellite passes or more." : "At least two satellite passes saw each one."}`;
         const note = part("large");
         note.replaceChildren(element("b", `${formatCount(large.length)} ${large.length === 1 ? "is" : "are"} large`), ".");
         note.hidden = !large.length;
@@ -134,25 +137,32 @@ export function firesBoard(board: HTMLElement) {
       const current = ++turn;
       void source.month(months!, key);
       try {
-        const [summary, all] = await Promise.all([months!.month(key), months!.fires(key)]);
+        let { fires: inMonth, summary, whole } = await monthFires(months!, key, filters.chosen);
         if (current !== turn) return;
-        const inMonth = all.map((fire): ListedFire => ({ ...fire, large: true })), words = `last seen in ${monthWords(months!, key)}`;
-        when = fire => `Last seen ${shortTime(new Date(fire.last))}`;
-        draw = () => {
-          const seen = chosenFires(inMonth), place = placeWords(filters.chosen);
-          show(seen, words, "No large fires in this month and place.");
+        const words = `last seen in ${monthWords(months!, key)}`;
+        when = fire => seenWords(fire, shortTime(new Date(fire.last)));
+        const drawMonth = () => {
+          const seen = chosenFires(inMonth), place = placeWords(filters.chosen), number = whole?.large_fires ?? seen.length;
+          show(seen, words, "No large fires in this month and place.", whole);
+          part("order-words").textContent = whole ? partWords(seen.length, number) : "Biggest first.";
           part("list-title").textContent = `Large possible fires ${words}${place ? ` in ${place}` : ""}`;
-          part("unit").textContent = `large possible ${seen.length === 1 ? "fire" : "fires"}${place ? ` in ${place}` : ""} ${words}`;
+          part("unit").textContent = `large possible ${number === 1 ? "fire" : "fires"}${place ? ` in ${place}` : ""} ${words}`;
           part("meaning").textContent = "Not confirmed. Past months list large fires only, not every fire.";
           part("large").hidden = true;
           const first = summary.first_day, last = plusDays(first, summary.days.length - 1);
-          const days = countDays(seen.map(fire => fire.last), first, last);
+          const days = whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(seen.map(fire => fire.last), first, last);
           totals.days({ title: "Last seen each day", days, first: dayOf(first), last: summary.until ? "Today so far" : dayOf(last), running: Boolean(summary.until),
             note: "Each large fire counts once, on the day that a satellite last saw it.", subject: "Large possible fires last seen each day", since: `in ${monthWords(months!, key)}` });
           map.href = monthHref("map", key) + (filters.chosen.state ? `#place=${placeKey(filters.chosen.district ?? filters.chosen.state)}` : "");
           updatePicture.fires(monthMarks(seen), "Large possible fire", map.href);
         };
-        draw();
+        // Another state has a file of its own.
+        draw = () => void monthFires(months!, key, filters.chosen).then(found => {
+          if (current !== turn) return;
+          ({ fires: inMonth, summary, whole } = found);
+          drawMonth();
+        }).catch(() => { if (current === turn) failed(draw); });
+        drawMonth();
       } catch { if (current === turn) failed(() => dispatchEvent(new Event("hashchange"))); }
     };
     timeChoice(content, time => { const shown = showTime(time); first ??= shown; }, { months, show: key => { const shown = showMonth(key); first ??= shown; } });

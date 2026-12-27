@@ -240,13 +240,14 @@ def period_counts(totals, current, references, previous_week, events, groups):
     return states
 
 
-def write_briefs(output, root, db, area_cache, prior, places, cutoff, covered, catalogue):
+def write_briefs(output, root, db, area_cache, prior, places, cutoff, covered, catalogue, large_fires=None):
     if prior.get("schema_version") != SCHEMA:
         prior = {}
     today = cutoff.astimezone(IST).date()
     dirty = sorted(changed_days(area_cache))
     current = dict(sorted(current_counts(area_cache, cutoff).items()))
-    facts = read_events(db, root, catalogue, prior)
+    # The private list of large fires replaces the read of the catalogue, and is not copied into each version.
+    facts = read_events(db, root, catalogue, prior) if large_fires is None else large_fires
     events = largest_events(facts, cutoff)
     groups = group_areas(places)
     place_key = digest(groups)
@@ -293,4 +294,4 @@ def write_briefs(output, root, db, area_cache, prior, places, cutoff, covered, c
         "repeated_detections": output.files.get(PRIORITY_INDEX, {}).get("path"),
     })
     return {"schema_version": SCHEMA, "places": place_key, "periods": keys,
-            "catalogue": catalogue, "event_facts": facts}
+            **({"catalogue": catalogue, "event_facts": facts} if large_fires is None else {"catalogue": None})}

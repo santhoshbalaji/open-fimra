@@ -22,6 +22,8 @@ export const pages = {
 
 export type Page = keyof typeof pages;
 export const pageHref = (page: Page) => asset(pages[page].path);
-export const firePageHref = (id: string) => pageHref("dossier") + "?" + new URLSearchParams({ id });
+/** A large fire of a past season can have no page. Its month and state then lead to its facts. */
+export const firePageHref = (id: string, { month, state }: { month?: string; state?: string } = {}) =>
+  pageHref("dossier") + "?" + new URLSearchParams({ id, ...(month && { month, state: state ?? "none" }) });
 export const firePageTitle = (district: string | null) => district ? `Fire in ${district} district` : "Fire";
 export const primaryPages = ["home", "map", "places", "season", "data", "methods"] as const;

@@ -6,6 +6,7 @@ import { pageHref } from "../lib/pages";
 import Fire from "./Fire.astro";
 import FireFilters from "./FireFilters.astro";
 import FireTotals from "./FireTotals.astro";
+import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 import Picture from "./Picture.astro";
 import Steps from "./Steps.astro";
@@ -14,7 +15,7 @@ import { fireFeedUrl } from "../lib/fire-map/publication";
 
 const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 ---
-<Look page="dossier" title="Fires" description="Possible fires that satellites have seen more than once in India’s forest and tree cover." noindex>
+<Look page="dossier" title="Fires" description="Possible fires that satellites have seen in India’s forest and tree cover." noindex>
   <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
   <link slot="head" rel="alternate" type="application/atom+xml" title="New fires" href={feed} />
   <div data-fires-board hidden>
@@ -37,7 +38,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
       <FireTotals />
       <section data-fire-list>
         <h2 data-list-title></h2>
-        <p>Newest first. The number is all hotspots of the fire. <a data-prose-link data-on-map href={pageHref("largeFires")}>Large fires on a map</a></p>
+        <p><span data-order-words>Newest first.</span> The number is all hotspots of the fire. <a data-prose-link data-on-map href={pageHref("largeFires")}>Large fires on a map</a></p>
         <ul class="places" data-fire-rows></ul>
         <Steps label="Possible fires" />
         <p class="note" data-none hidden></p>
@@ -54,7 +55,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
       </section>
       <section>
         <h2>What we track</h2>
-        <p>We track a fire once two satellite passes see it. We call it large after three passes and eight VIIRS hotspots. Fires outside forest and tree cover are counted in totals only.</p>
+        <p>We track a fire once two satellite passes see it. <LargeRule /> Fires outside forest and tree cover are counted in totals only.</p>
       </section>
     </PublicationPanel>
   </div>

@@ -35,6 +35,8 @@ SCHEMA = 1
 INDEX = "months/index.json"
 FOLDER = "map-months"
 CURRENT = "current.json"
+# The months with the public rule for large fires. The others stay, so the rule can go off again at once.
+CURRENT_LARGE = "current-large-rule.json"
 # One pixel of the dot picture is one pixel of a map tile at this zoom, about 2.4 km.
 DOT_ZOOM = 5
 WORLD = 512 * 2 ** DOT_ZOOM
@@ -42,6 +44,8 @@ FRAME = (67.0, 6.0, 98.5, 38.0)
 # Points are stored for each square degree, as steps of about 10 metres.
 STEPS = 10_000
 TOP_DISTRICTS = 10
+# India lists this many of its biggest fires. A state lists them all.
+BIGGEST = 1000
 # A running month, and an old month that gets late data for days, changes with each update.
 MAP_AGAIN = timedelta(hours=1)
 DOWNLOADS_AGAIN = timedelta(hours=6)
@@ -185,6 +189,8 @@ def fire_rows(root, fires):
 
 
 FIRE_COLUMNS = ["id", "state", "district", "first_seen", "last_seen", "hotspots", "longitude", "latitude"]
+# By the public rule, each fire also has the most hotspots that one pass saw in it.
+RULE_COLUMNS = [*FIRE_COLUMNS, "most_in_one_pass"]
 
 
 def counts_table(places, counts, days):
@@ -216,7 +222,7 @@ def counts_table(places, counts, days):
     return file.getvalue().encode()
 
 
-def build_month(store, root, month, paths, cache, places, fires, as_of):
+def build_month(store, month, paths, cache, places, rows, as_of, by_rule=False):
     first, end = bounds(month)
     start, stop = instants(month)
     start = max(start, ARCHIVE_START)
@@ -236,7 +242,6 @@ def build_month(store, root, month, paths, cache, places, fires, as_of):
 
     if totals(INDIA)[0] != len(points):
         raise ValueError(f"The counts and points of {month} do not agree")
-    rows = fire_rows(root, fires)
     large = defaultdict(int)
     for _, state, district, *_ in rows:
         large[INDIA] += 1
@@ -244,6 +249,7 @@ def build_month(store, root, month, paths, cache, places, fires, as_of):
         if district:
             large[f"district/{district}"] += 1
     objects = []
+    columns = RULE_COLUMNS if by_rule else FIRE_COLUMNS
 
     def put(name, value):
         payload = value if isinstance(value, bytes) else json_bytes(value)
@@ -270,11 +276,11 @@ def build_month(store, root, month, paths, cache, places, fires, as_of):
             "district_columns": ["district", "hotspots", "other_land", "large_fires", "days"],
             "districts": [[places[district]["lgd_code"], *totals(district), large[district], series(district)]
                           for district in children[code] if large[district] or any(totals(district))],
-            "fire_columns": FIRE_COLUMNS, "fires": own,
+            "fire_columns": columns, "fires": own,
         })["path"]
     unnamed = [row for row in rows if not row[1] or f"state/{row[1]}" not in places]
     if unnamed:
-        files["none"] = put("state.json", {**head, "state": None, "fire_columns": FIRE_COLUMNS, "fires": unnamed})["path"]
+        files["none"] = put("state.json", {**head, "state": None, "fire_columns": columns, "fires": unnamed})["path"]
     ranked = sorted((-totals(area)[0], area) for area in places if area.startswith("district/") and totals(area)[0])
     known = [sum(values) for values in zip(*(totals(area) for area in states), strict=True)] if states else [0, 0]
     table = put(f"hotspot-counts-{month}.csv", counts_table(places, counts, days))
@@ -292,6 +298,8 @@ def build_month(store, root, month, paths, cache, places, fires, as_of):
         "dots": {**dot_frame(), "count": dots, "file": put("dots.png", picture)["path"]},
         "boxes": put("boxes.json", boxes)["path"], "state_files": files,
         "counts_file": {"path": table["path"], "bytes": table["bytes"]},
+        # A busy month has over 10,000 large fires, which is too much for a phone.
+        **({"biggest": put("biggest.json", {**head, "fire_columns": columns, "fires": rows[:BIGGEST]})["path"]} if by_rule else {}),
     })
     return {
         "row": {"month": month, "file": summary["path"], "hotspots": india[0], "other_land": india[1],
@@ -311,29 +319,46 @@ class Months:
     keys: dict = field(default_factory=dict)
     paths: dict = field(default_factory=dict)
     downloads: list = field(default_factory=list)
+    large_fires: object = None
+    moved: dict = field(default_factory=dict)
+    # The months that the public sees follow the public rule for large fires.
+    by_rule: bool = False
 
     @property
     def folder(self):
         return self.root / ".publisher" / FOLDER
 
-    def current(self):
+    def current(self, by_rule=None):
         """The newest finished files of each month."""
-        path = self.folder / CURRENT
+        path = self.folder / (CURRENT_LARGE if (self.by_rule if by_rule is None else by_rule) else CURRENT)
         return read_json(path) if path.is_file() else {}
 
     def record(self, name):
         return read_json(self.folder / f"{name}.json")
 
-    def plan(self, inputs, days, places, catalogue, cache, as_of, downloads):
-        self.places, self.catalogue, self.cache, self.as_of, self.downloads = places, catalogue, cache, as_of, downloads
-        self.keys, self.paths = {}, {}
-        today = as_of.astimezone(IST).date()
+    @staticmethod
+    def expected(inputs, days, as_of):
+        """The months with data, from the start of the archive to this one."""
         held = [day for day in inputs if day.isoformat() in days]
         if not held:
-            return
-        policy = digest([SCHEMA, places])
+            return []
         first = max(min(held), ARCHIVE_START.astimezone(IST).date())
-        for month in months_between(first, today):
+        return list(months_between(first, as_of.astimezone(IST).date()))
+
+    def complete(self, inputs, days, as_of, fires):
+        """Report whether each month is there by the public rule, with the large fires of now.
+
+        The running month and the one before it change all the time, so they only have to be there."""
+        months, current = self.expected(inputs, days, as_of), self.current(by_rule=True)
+        return (all(month in current for month in months)
+                and all(self.record(current[month])["fires"] == digest(fires[month]) for month in months[:-2]))
+
+    def plan(self, inputs, days, places, catalogue, cache, as_of, downloads, *, large_fires=None, moved=None, by_rule=False):
+        self.large_fires, self.moved, self.by_rule = large_fires, moved or {}, by_rule
+        self.places, self.catalogue, self.cache, self.as_of, self.downloads = places, catalogue, cache, as_of, downloads
+        self.keys, self.paths = {}, {}
+        policy = digest([SCHEMA, places])
+        for month in self.expected(inputs, days, as_of):
             own = [day for day in utc_days(month) if day.isoformat() in days]
             self.keys[month] = digest([policy, [inputs[day] for day in own]])
             self.paths[month] = [days[day.isoformat()] for day in own]
@@ -349,29 +374,38 @@ class Months:
 
     def waiting(self, now):
         """The months to build, with the missing ones and the newest first."""
-        fires, current = large_fires(self.root, self.catalogue), self.current()
+        work = self.waiting_by(self.by_rule, now)
+        if self.large_fires and not self.by_rule and self.large_fires.ready():
+            # Prepare the months for the public rule beside the ones that the public sees.
+            work += self.waiting_by(True, now)
+        return work
+
+    def waiting_by(self, by_rule, now):
+        fires = self.large_fires.months(IST, self.moved) if by_rule else large_fires(self.root, self.catalogue)
+        current = self.current(by_rule)
         work = []
         for month, key in self.keys.items():
-            key = digest([key, fires_key(fires[month])])
+            key = digest([key, "by rule", digest(fires[month])] if by_rule else [key, fires_key(fires[month])])
             record = self.record(current[month]) if month in current else None
             if record and (record["key"] == key or now - datetime.fromisoformat(record["built_at"]) < MAP_AGAIN):
                 continue
-            work.append((record is not None, month, key, fires[month]))
+            work.append((record is not None, month, key, fires[month], by_rule))
         work.sort(key=lambda item: item[1], reverse=True)
         return sorted(work, key=lambda item: item[0])
 
-    def build(self, month, key, fires, now):
+    def build(self, month, key, fires, by_rule, now):
         work = self.root / ".publisher"
         self.folder.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="stage-months-", dir=work) as stage, \
                 closing(sqlite3.connect(self.cache)) as cache:
             store = ObjectStore(self.root, Path(stage))
-            made = build_month(store, self.root, month, self.paths[month], cache, self.places, fires, self.as_of)
+            made = build_month(store, month, self.paths[month], cache, self.places,
+                               fires if by_rule else fire_rows(self.root, fires), self.as_of, by_rule)
             store.commit()
-        record = {**made, "key": key, "built_at": utc_text(now)}
+        record = {**made, "key": key, "built_at": utc_text(now), **({"fires": digest(fires)} if by_rule else {})}
         name = f"{month}-{digest(record)[:20]}"
         self.save(f"{name}.json", record)
-        self.save(CURRENT, {**self.current(), month: name})
+        self.save(CURRENT_LARGE if by_rule else CURRENT, {**self.current(by_rule), month: name})
 
     def save(self, name, value):
         temporary = self.folder / f".{name}.tmp"
@@ -384,8 +418,8 @@ class Months:
         """Build what is waiting until the time is over. The next update shows the result."""
         started, built, left, failed = time.monotonic(), [], 0, []
         now = datetime.now(UTC)
-        jobs = [(month, lambda item=(month, key, fires): self.build(*item, now))
-                for _, month, key, fires in self.waiting(now)]
+        jobs = [(month, lambda item=(month, key, fires, by_rule): self.build(*item, now))
+                for _, month, key, fires, by_rule in self.waiting(now)]
         jobs += [(f"{month} download", build) for month, build in self.downloads]
         for name, build in jobs:
             if time.monotonic() - started >= seconds:
@@ -407,10 +441,10 @@ class Months:
         """Forget the files of a month that no kept version shows. Return the objects that are still in use."""
         if not self.folder.is_dir():
             return set()
-        keep = {*used, *self.current().values()}
+        keep = {*used, *self.current(False).values(), *self.current(True).values()}
         objects = set()
         for path in self.folder.glob("*.json"):
-            if path.name == CURRENT:
+            if path.name in (CURRENT, CURRENT_LARGE):
                 continue
             if path.stem in keep:
                 objects.update(read_json(path)["objects"])

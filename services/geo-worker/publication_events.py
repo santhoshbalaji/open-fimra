@@ -48,6 +48,9 @@ DEFAULT_EVENTS_PER_CYCLE = 20_000
 MIN_REBUILD_PAGE = 256
 TIERS = ("sighting", "tracked", "large")
 HEAT = "persistent_stationary_heat"
+# The public name of the rule for large fires in publication_large_fires.py.
+LARGE_RULE = "fsi-3-viirs-one-pass"
+LARGE_HOTSPOTS = 3
 ID = re.compile(r"IN-[0-9]{4}-[A-Z2-7]{26}")
 HASH = re.compile(r"[0-9a-f]{64}")
 GRID_TO_WGS84 = Transformer.from_crs(6933, 4326, always_xy=True)
@@ -87,6 +90,13 @@ def in_page_scope(summary, season_start):
     except ValueError:
         return False
     return stamp.tzinfo is not None and stamp >= season_start
+
+
+def public_tier(tier, large):
+    """Name the size of a fire by the public rule. A tier of the ledger that is large by its older rule alone is tracked."""
+    if tier not in TIERS:
+        return tier
+    return "large" if large else "tracked" if tier == "large" else tier
 
 
 def mark_steady(core, shape, steady):
@@ -212,7 +222,7 @@ def directory_row(summary):
     )}
 
 
-def directory_listing(current, versions, season_start):
+def directory_listing(current, versions, season_start, large=None):
     rows = []
     for event_id, entry in current.items():
         if len(entry) < 8:
@@ -220,7 +230,8 @@ def directory_listing(current, versions, season_start):
             summary = read_json(versions / entry[1] / "events" / event_id / "summary.json")
             entry = [*entry, *([None] if len(entry) == 6 else []), directory_row(summary)]
             current[event_id] = entry
-        if entry[7] is not None and in_page_scope(entry[7], season_start):
+        # By the public rule, most large fires of past seasons have no page. The months list them all.
+        if entry[7] is not None and in_page_scope(entry[7] if large is None else {**entry[7], "tier": None}, season_start):
             rows.append({**entry[7], "location": entry[2]})
     return json_bytes({"schema_version": SCHEMA, "items": sorted(rows, key=lambda row: row["id"])})
 
@@ -450,7 +461,8 @@ def weather_product(row, publication_year):
     return None
 
 
-def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year, weather=None):
+def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, sources, years, publication_year, weather=None,
+                 tier=None):
     detail = {"version": DETAIL_VERSION, "history": [
         {"revision": revision, "reason": reason, "recorded_at": utc_text(datetime.fromisoformat(when))}
         for revision, reason, when in row["history"]
@@ -459,7 +471,8 @@ def event_detail(core, row, shape, public_shape, mask, fixed, catalog, context, 
     # them when the private extent exceeds the publication scope.
     if mask.covers(shape):
         if row["progression"] is not None:
-            detail.update(products_detail(row, core["tier"]))
+            # The ledger works out movement and Meteosat heat only for fires that are large by its own rule.
+            detail.update(products_detail(row, tier or core["tier"]))
         if "meteosat" in detail:
             sources.add("lsasaf")
         if weather:
@@ -541,7 +554,7 @@ def event_token(core_token, manifest, crops):
     return digest([core_token, manifest, crops.event_limit]) if manifest else core_token
 
 
-def recent_entries(db, cached, cutoff, season_start):
+def recent_entries(db, cached, cutoff, season_start, large=None):
     lower = cutoff - timedelta(days=7)
     recent = []
     for row in db.execute(RECENT_ROWS, (season_start, lower, cutoff)):
@@ -552,7 +565,8 @@ def recent_entries(db, cached, cutoff, season_start):
         seen = datetime.fromisoformat(summary["last_seen"])
         status = public_status(summary["status"])
         recent.append((seen, {
-            "id": event_id, "tier": summary["tier"], "last_seen": utc_text(seen),
+            "id": event_id, "tier": summary["tier"] if large is None else public_tier(summary["tier"], event_id in large),
+            "last_seen": utc_text(seen),
             **{key: text(summary[key]) for key in ("state_name", "district_name")},
             **{key: integer(summary[key]) for key in ("state_lgd_code", "district_lgd_code")},
             "location": entry[2],
@@ -572,7 +586,7 @@ def alias_files(event_id, revision, target):
 
 def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year,
                *, policy=None, crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE,
-               full_scan=False, season_start=None, steady=None, moved=None):
+               full_scan=False, season_start=None, steady=None, moved=None, large=None):
     # Fires that the farmland rule counts as other land keep their ledger rows and have no page.
     moved = moved or {}
     # A restored copy can predate retained history. Rebuild from the ledger
@@ -610,7 +624,17 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             prune = page[-1] if len(roster) > limit else None
     else:
         prune = None
-    wanted = dirty | pending.keys()
+    # The fires whose public size is not the one of the ledger, with the tier of the ledger.
+    renamed = dict(prior.get("large_rule", ()))
+    flips = set()
+    if large is not None:
+        shown = {event_id for event_id, entry in saved_events.items() if entry[7:] and entry[7] and entry[7]["tier"] == "large"}
+        flips = {event_id for event_id in shown ^ (large & saved_events.keys()) if not saved_events[event_id][8:]}
+    elif renamed:
+        flips = renamed.keys() & saved_events.keys()
+    # The rule changes all pages in one update, so these have a place outside the limit.
+    limit += len(flips)
+    wanted = dirty | pending.keys() | flips
     removals.update(moved.keys() & (saved_events.keys() | saved_aliases.keys()))
     wanted.update(prior.get("farmland", {}).keys() - moved.keys())
     rebuild = prior.get("rebuild") if same_policy and "watermark" in prior else ""
@@ -684,8 +708,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                           if row["in_scope"]}
         wanted.update(dependents - moved.keys())
     rows = [row for batch in batches(sorted(wanted)) for row in db.execute(CANDIDATE_ROWS, (batch,))]
-    rows.sort(key=lambda row: (row["summary"].get("last_seen") or "")
-              if not crops or row["summary"]["tier"] == "large" else "", reverse=True)
+    rows.sort(key=lambda row: (row["event_id"] in flips, (row["summary"].get("last_seen") or "")
+                               if not crops or row["summary"]["tier"] == "large" else ""), reverse=True)
     # Only requested IDs replace their saved entries. A missing ledger row
     # also drops the old entry.
     for event_id in wanted | removals:
@@ -715,17 +739,22 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         for row in inspect:
             event_id = row["event_id"]
             saved = saved_events.get(event_id)
-            large = crops and row["summary"]["tier"] == "large"
-            manifest = saved[6] if large and saved and len(saved) > 6 else None
-            due = crops.due(row) if large and limit else None
+            pictured = crops and row["summary"]["tier"] == "large"
+            manifest = saved[6] if pictured and saved and len(saved) > 6 else None
+            due = crops.due(row) if pictured and limit else None
             inputs = tokens[event_id]
             weather = weather_product(inputs, publication_year)
+            stored = row["summary"]["tier"]
+            tier = stored if large is None else public_tier(stored, event_id in large)
+            renamed.pop(event_id, None)
+            if tier != stored:
+                renamed[event_id] = stored
             token = digest([row["sequence"], inputs["input_digest"], contexts.get(event_id),
-                            publication_year if inputs["has_meteosat"] else None, weather])
+                            publication_year if inputs["has_meteosat"] else None, weather, *([tier] if tier != stored else [])])
             if same_policy and saved and not due and saved[3] == event_token(token, manifest, crops):
                 cached[event_id] = saved
             elif limit:
-                changed[event_id] = token, weather, manifest, due
+                changed[event_id] = token, weather, manifest, due, tier
                 limit -= 1
         changed_ids = list(changed)
         details = read_detail_rows(db, changed_ids)
@@ -749,7 +778,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                 if saved:
                     cached[event_id] = saved if same_policy else [*saved[:3], None, *saved[4:]]
                 continue
-            token, weather, manifest, due = changed[event_id]
+            token, weather, manifest, due, tier = changed[event_id]
             wkb = footprints[row["footprint_key"]]
             public_shape = scoped_footprint(wkb, mask, fixed)
             if public_shape is None:
@@ -758,6 +787,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
                     crops.checked(event_id, due, 30)
                 continue
             core = event_core({**row, "summary": summaries[event_id]})
+            stored, core["tier"] = core["tier"], tier
             context = contexts.get(event_id)
             steady_place = mark_steady(core, public_shape, steady)
             if steady_place:
@@ -782,9 +812,10 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
             if data:
                 files[f"{event_id}/outline.geojson"] = data
             core["dossier"] = event_detail(core, details[event_id], from_wkb(wkb), public_shape, mask, fixed,
-                                           catalog, context, used, years, publication_year, weather)
+                                           catalog, context, used, years, publication_year, weather,
+                                           HEAT if steady_place else stored)
             links = None
-            if crops and core["tier"] == "large":
+            if crops and stored == "large" and not steady_place:
                 manifest = crops.update(core, public_shape.bounds, manifest, due)
                 if manifest:
                     core["dossier"]["optical_imagery"] = f"imagery/{manifest}"
@@ -847,7 +878,7 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
     public_aliases = dict(sorted(public_aliases.items()))
     public = {event_id: entry[1] for event_id, entry in cached.items()}
     public.update({event_id: objects.key(alias_files(event_id, *entry)) for event_id, entry in public_aliases.items()})
-    recent = recent_entries(db, cached, cutoff, season_start)
+    recent = recent_entries(db, cached, cutoff, season_start, large)
     sources = {source for entry in cached.values() for source in entry[4]}
     sentinel_years = {year for entry in cached.values() for year in entry[5]}
     checkpoint = {"watermark": watermark, "publication_year": publication_year, "crop_limit": crop_limit}
@@ -859,6 +890,8 @@ def event_rows(db, prior, mask, fixed, catalog, objects, cutoff, context_version
         checkpoint["scope_prune"] = prune
     if moved:
         checkpoint["farmland"] = dict(sorted(moved.items()))
+    if large is not None:
+        checkpoint["large_rule"] = {event_id: tier for event_id, tier in sorted(renamed.items()) if event_id in cached}
     if rebuild is not None:
         checkpoint["rebuild"] = rebuild
         if prior.get("archive_feed_hold", previous_mark is None):
@@ -887,7 +920,7 @@ def scoped_ground_reports(db, reports, current, season_start):
 
 def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_version=None, publication_year=None,
                  crops=None, settlement_bands=False, limit=DEFAULT_EVENTS_PER_CYCLE, full_scan=False,
-                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None, steady=None, moved=None):
+                 event_scope=DEFAULT_EVENT_SCOPE, ground_reports=None, steady=None, moved=None, large=None):
     season_start = event_season_start(cutoff, event_scope)
     versions = root / "v"
     versions.mkdir(exist_ok=True)
@@ -908,9 +941,9 @@ def build_events(db, root, cutoff, mask, sites, policy, previous, *, context_ver
         public, current, aliases, recent, sources, sentinel_years, excluded, deferred, checkpoint = event_rows(
             db, prior, mask, fixed, catalog, objects, cutoff, context_version, publication_year or cutoff.year,
             policy=policy, crops=crops, settlement_bands=settlement_bands, limit=limit, full_scan=full_scan,
-            season_start=season_start, steady=steady, moved=moved)
+            season_start=season_start, steady=steady, moved=moved, large=large)
         directory_start = event_season_start(cutoff, "season-large")
-        lists = {"directory": directory_listing(current, versions, directory_start),
+        lists = {"directory": directory_listing(current, versions, directory_start, large),
                  "listing": listing(recent, 128, LISTING_BYTES),
                  "home": listing((item for item in recent if item["tier"] != "sighting"), 24, HOME_BYTES)}
         list_paths = {name: object_path(f"{name}.json", hashlib.sha256(data).hexdigest())

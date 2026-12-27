@@ -82,7 +82,7 @@ export function monthPanel(part: Part, choose: (place: Place) => void) {
         large.href = largeHref(key);
         large.querySelector("b")!.textContent = formatCount(numbers.largeFires);
         part("month-fires").hidden = !dossierEnabled || !place;
-        part("month-fires-note").textContent = numbers.fires.length ? `Last seen in ${words}, the newest first. The number is all hotspots of that fire.`
+        part("month-fires-note").textContent = numbers.fires.length ? `Last seen in ${words}, the biggest first. The number is all hotspots of that fire.`
           : `None last seen in ${words}. A low number never means there was no fire.`;
         fires(numbers.fires);
         body.hidden = false;
