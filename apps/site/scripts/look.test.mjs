@@ -338,24 +338,27 @@ test("the dots of a month lie where the heat was", () => {
   assert.deepEqual([[...dots.x], [...dots.y]], [[101], [201]]);
   const drawn = [];
   const ctx = { fillRect: (...box) => drawn.push(box), beginPath() {}, arc: (x, y, radius) => drawn.push([x, y, radius]), fill() {} };
-  drawDots(ctx, dots, { zoom: 5, left: 0, top: 0, width: 512, height: 512 }, { colour: "red", places: 10_000 });
-  drawDots(ctx, dots, { zoom: 7, left: 0, top: 0, width: 2048, height: 2048 }, { colour: "red", places: 10_000 });
+  drawDots(ctx, dots, { zoom: 5, left: 0, top: 0, width: 512, height: 512 }, { colour: "red", places: 20_000 });
+  drawDots(ctx, dots, { zoom: 7, left: 0, top: 0, width: 2048, height: 2048 }, { colour: "red", places: 20_000 });
   assert.equal(drawn.length, 2);
   for (const [i, step] of [1, 4].entries()) {
     const [x, y, size] = drawn[i], middle = i ? [x, y] : [x + size / 2, y + size / 2];
     assert.ok(middle[0] >= 101 * step && middle[0] <= 102 * step && middle[1] >= 201 * step && middle[1] <= 202 * step);
   }
-  drawDots(ctx, dots, { zoom: 5, left: 300, top: 0, width: 512, height: 512 }, { colour: "red", places: 10_000 });
+  drawDots(ctx, dots, { zoom: 5, left: 300, top: 0, width: 512, height: 512 }, { colour: "red", places: 20_000 });
   assert.equal(drawn.length, 2, "A dot outside the view is left out");
   assert.deepEqual(boxNames([78.2, 21.9, 79.1, 22.1]), ["78_21", "78_22", "79_21", "79_22"]);
   assert.ok(Math.abs(kmBetween([78, 22], [78, 23]) - 111.2) < .01 && dotSize(3) < dotSize(9) && dotSize(20) === dotSize(12));
 });
 
-test("sparse heat has more ink from afar while busy views and close points keep their size", () => {
-  const few = dotInk(4, 350), many = dotInk(4, 100_000);
-  assert.ok(few.radius > many.radius && few.alpha > many.alpha);
-  assert.deepEqual(many, { radius: dotSize(4), alpha: .45 });
-  assert.deepEqual(dotInk(8, 350), dotInk(8, 100_000));
+test("a quiet month or a young season has dots that are easy to see, and a busy month keeps fine dots", () => {
+  for (const zoom of [4, 5, 6, 7]) {
+    const quiet = dotInk(zoom, 350), season = dotInk(zoom, 5_000), many = dotInk(zoom, 50_000);
+    assert.deepEqual(quiet, season);
+    assert.ok(season.radius >= 1.5 && season.alpha >= .9, `zoom ${zoom}`);
+    assert.deepEqual(many, { radius: dotSize(zoom), alpha: zoom < 5.5 ? .45 : .8 });
+    assert.ok(dotInk(zoom, 12_000).radius < season.radius && dotInk(zoom, 12_000).radius > many.radius);
+  }
 });
 
 test("the live list and the files of a month go through the same filters", () => {

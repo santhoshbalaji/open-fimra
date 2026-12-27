@@ -23,12 +23,13 @@ export function dotSize(zoom: number) {
 }
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-const busy = 10_000;
-/** Give a few places more ink at country scale. Busy views and individual points keep their size. */
+/** Up to this many places all dots can be easy to see. A busy month needs the finest dots. */
+const few = 6_000, busy = 20_000;
+/** Give fewer places more ink, until the map shows each hotspot at its own position. */
 export function dotInk(zoom: number, places: number) {
-  const boost = Math.max(0, Math.min(1, Math.log10(busy / Math.max(1, places)) / 1.4))
-    * Math.max(0, Math.min(1, (7 - zoom) / 2));
-  return { radius: dotSize(zoom) + .65 * boost, alpha: Math.min(1, (zoom < 4 ? .35 : zoom < 5.5 ? .45 : .8) + .4 * boost) };
+  const boost = Math.max(0, Math.min(1, Math.log(busy / Math.max(1, places)) / Math.log(busy / few)));
+  const grow = 1.1 - .7 * Math.max(0, Math.min(1, (zoom - 6) / (exactZoom - 6)));
+  return { radius: dotSize(zoom) + grow * boost, alpha: Math.min(1, (zoom < 4 ? .35 : zoom < 5.5 ? .45 : .8) + .5 * boost) };
 }
 
 function firstRow(rows: Uint16Array, minimum: number) {
