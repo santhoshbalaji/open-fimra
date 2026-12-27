@@ -13,6 +13,7 @@ import { checkLayout } from "./check-layout.mjs";
 import { checkMonths } from "./check-months.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
+import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
 import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -35,6 +36,24 @@ async function buildLook(root) {
   const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
   assert.equal(code, 0, "New look build");
   return { dist, published };
+}
+
+export async function checkSeasonMap({ browser, webkit, sizes }) {
+  const root = await mkdtemp(join(tmpdir(), "season-map-"));
+  let site, safari;
+  try {
+    const { dist, published } = await buildLook(root);
+    site = await serveDist({ base: "/", directory: dist, published: () => published });
+    await checkSeasonAndHome(browser, site.url, sizes);
+    const start = performance.now();
+    safari = await webkit.launch();
+    await checkSafariMap(safari, site.url);
+    console.log(`WebKit hotspot pixels and selected place passed in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+  } finally {
+    await safari?.close();
+    if (site) await new Promise(resolve => site.server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
 /** Check the new design with a data host that is slow, hangs or fails. */
@@ -346,7 +365,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await page.locator("[data-legend]").innerText(), /Hotspots on other land are counted as a total only/);
       await button("Season").press("Enter");
       await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
-      assert.match(await page.locator("[data-legend]").innerText(), /Choose 24 hours or 7 days/, "A season has no marks");
+      await page.locator("[data-legend]").getByText("Heat since 1 Nov").waitFor();
       await button("7 days").press("Enter");
       await rows.getByRole("button", { name: /^Demo District/ }).press("Enter");
       await heading("Demo District");
@@ -386,7 +405,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.doesNotMatch(await page.locator("[data-legend]").innerText(), /Tree cover/, "The key names only what the map shows");
       await page.keyboard.press("Escape");
       assert.equal(await layers.evaluate(item => item === document.activeElement), true);
-      await button("Show all of India").press("Enter");
+      await page.locator("[data-navigation] [data-back]").press("Enter");
       await heading("India");
 
       await page.goto(url + "map/?window=7d&view=75.5,29.5,6.8#place=999");
@@ -588,7 +607,9 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await near.isVisible(), false, "Only the place the person is in names the nearest fire");
       await button("Save place: Demo District").press("Enter");
       await button("Saved: Demo District. Remove from My places").waitFor();
-      await button("Show all of India").press("Enter");
+      await page.locator("[data-navigation] [data-back]").press("Enter");
+      await page.getByRole("heading", { name: "Demo State", level: 1 }).waitFor();
+      await page.locator("[data-navigation] [data-back]").press("Enter");
       const mine = page.locator("[data-mine]");
       await page.getByRole("tab", { name: "My places" }).press("Enter");
       await page.getByRole("tabpanel", { name: "My places" }).getByRole("button", { name: /^Demo District/ }).waitFor();
@@ -981,7 +1002,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.reload();
       await count.waitFor();
       assert.equal(await count.innerText(), "0", "A reload keeps the season and the state");
-      await button("Show all of India").press("Enter");
+      await page.locator("[data-navigation] [data-back]").press("Enter");
       await page.locator("[data-fire-rows]").getByRole("button", { name: /^Example/ }).press("Enter");
       await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
       await page.locator("[data-fire-board] [data-headline]").getByText("Last seen 8 Jan 2025").waitFor();
@@ -1228,7 +1249,8 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.waitForFunction(() => location.hash.startsWith("#place="));
       assert.equal(await opened.isVisible(), false, "A hidden alert does not open");
       await switchLayer();
-      await page.getByRole("button", { name: "Show all of India" }).press("Enter");
+      await page.locator("[data-navigation] [data-back]").press("Enter");
+      if (new URL(page.url()).hash) await page.locator("[data-navigation] [data-back]").press("Enter");
       await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
       await page.goto(url);
       await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));

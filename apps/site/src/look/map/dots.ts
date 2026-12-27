@@ -6,7 +6,7 @@ const world = 512;
 /** From this zoom on, the map shows each hotspot at its own position. Before it, one dot stands for a place of about 2.4 km. */
 export const exactZoom = 7.5;
 export interface DotView { zoom: number; left: number; top: number; width: number; height: number }
-interface Look { colour: string; edge: string; scale?: number }
+interface Look { colour: string; edge: string; scale?: number; places?: number }
 
 const across = (lon: number) => (lon + 180) / 360;
 const down = (lat: number) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
@@ -23,12 +23,31 @@ export function dotSize(zoom: number) {
 }
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+const busy = 10_000;
+/** Give a few places more ink at country scale. Busy views and individual points keep their size. */
+export function dotInk(zoom: number, places: number) {
+  const boost = Math.max(0, Math.min(1, Math.log10(busy / Math.max(1, places)) / 1.4))
+    * Math.max(0, Math.min(1, (7 - zoom) / 2));
+  return { radius: dotSize(zoom) + .65 * boost, alpha: Math.min(1, (zoom < 4 ? .35 : zoom < 5.5 ? .45 : .8) + .4 * boost) };
+}
+
+function firstRow(rows: Uint16Array, minimum: number) {
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rows[mid] < minimum) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
 /** One dot for each place with heat. Many of them in one spot look darker. */
-export function drawDots(ctx: Context, { frame, x, y }: Dots, view: DotView, { colour, scale = 1 }: Look) {
-  const step = 2 ** (view.zoom - frame.zoom), radius = dotSize(view.zoom) * scale;
-  ctx.globalAlpha = view.zoom < 4 ? .35 : view.zoom < 5.5 ? .45 : .8;
+export function drawDots(ctx: Context, { frame, x, y }: Dots, view: DotView, { colour, scale = 1, places = x.length }: Look) {
+  const step = 2 ** (view.zoom - frame.zoom), ink = dotInk(view.zoom, places), radius = ink.radius * scale;
+  const first = firstRow(y, (view.top - radius) / step - 1);
+  const last = firstRow(y, (view.top + view.height + radius) / step + 1);
+  ctx.globalAlpha = ink.alpha;
   ctx.fillStyle = colour;
-  for (let i = 0; i < x.length; i++) {
+  for (let i = first; i < last; i++) {
     // The place is somewhere in its pixel. Without this the dots would stand in rows.
     const shift = (x[i] * 7919 ^ y[i] * 104729) >>> 0;
     const left = (x[i] + .2 + shift % 61 / 100) * step - view.left, top = (y[i] + .2 + shift % 59 / 97) * step - view.top;
@@ -69,17 +88,42 @@ export async function readMonth(months: Months, key: string, view: DotView) {
     const dots = await months.dots(key);
     return (ctx: Context, now: DotView, look: Look) => drawDots(ctx, dots, now, look);
   }
-  const boxes = (await Promise.all(boxNames(boundsOfView(view)).map(name => months.box(key, name)))).filter(box => box !== null);
+  const boxes = await readBoxes(months, key, boxNames(boundsOfView(view)));
   return (ctx: Context, now: DotView, look: Look) => drawHotspots(ctx, boxes, now, look);
 }
 
-/** Draw a map tile of the month. */
-export async function monthTile(months: Months, key: string, zoom: number, x: number, y: number, look: Look) {
+const density = new WeakMap<Months, Map<string, number>>();
+function placesIn(months: Months, keys: readonly string[], pictures: readonly Dots[]) {
+  if (pictures.length === 1) return pictures[0].x.length;
+  let counts = density.get(months);
+  if (!counts) density.set(months, counts = new Map());
+  const key = keys.join(), known = counts.get(key);
+  if (known !== undefined) return known;
+  const cells = new Set<number>();
+  for (const { x, y, frame } of pictures) {
+    const step = 2 ** (5 - frame.zoom);
+    for (let i = 0; i < x.length && cells.size < busy; i++) {
+      cells.add(Math.floor(x[i] * step) * 65_536 + Math.floor(y[i] * step));
+    }
+    if (cells.size >= busy) break;
+  }
+  counts.set(key, cells.size);
+  return cells.size;
+}
+
+/** Draw a tile of the selected month or season. */
+export async function monthTile(months: Months, keys: readonly string[], zoom: number, x: number, y: number, look: Look) {
   const view = { zoom, left: x * world, top: y * world, width: world, height: world };
-  const draw = await readMonth(months, key, view);
   const ctx = new OffscreenCanvas(2 * world, 2 * world).getContext("2d")!;
   ctx.scale(2, 2);
-  draw(ctx, view, look);
+  if (zoom < exactZoom) {
+    const pictures = await Promise.all(keys.map(key => months.dots(key)));
+    const places = placesIn(months, keys, pictures);
+    for (const dots of pictures) drawDots(ctx, dots, view, { ...look, places });
+  } else {
+    const names = boxNames(boundsOfView(view));
+    for (const boxes of await Promise.all(keys.map(key => readBoxes(months, key, names)))) drawHotspots(ctx, boxes, view, look);
+  }
   return handOver(ctx.canvas);
 }
 
@@ -92,8 +136,12 @@ export function hotspotsNear(boxes: readonly MonthBox[], at: readonly [number, n
   return boxes.flatMap(({ lon, lat, time, satellite }) => Array.from(lon, (x, i): Seen => ({ time: time[i], satellite: satellite[i], at: [x, lat[i]] })))
     .filter(seen => kmBetween(at, seen.at) <= km).sort((a, b) => b.time - a.time || a.satellite.localeCompare(b.satellite));
 }
-export async function readNear(months: Months, key: string, at: readonly [number, number], km: number) {
+async function readBoxes(months: Months, key: string, names: readonly string[]) {
+  return (await Promise.all(names.map(name => months.box(key, name)))).filter(box => box !== null);
+}
+export async function readNear(months: Months, key: string | readonly string[], at: readonly [number, number], km: number) {
   const room = km / 90;
   const names = boxNames([at[0] - room, at[1] - room, at[0] + room, at[1] + room]);
-  return hotspotsNear((await Promise.all(names.map(name => months.box(key, name)))).filter(box => box !== null), at, km);
+  const keys = typeof key === "string" ? [key] : key;
+  return hotspotsNear((await Promise.all(keys.map(month => readBoxes(months, month, names)))).flat(), at, km);
 }

@@ -12,7 +12,7 @@ import { collect, displayPlace, openAreas, openPage, placeHref, preparePlaceLink
   from "../../lib/portal/areas";
 import { element, link } from "../../lib/portal/dom";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
-import { timeLabel } from "../../lib/timestamps";
+import { istDate, timeLabel } from "../../lib/timestamps";
 import { ago, lookingWords } from "../cutoff";
 import { ask } from "../again";
 import { choice, drawBig, fillRows, pages, type Row } from "../draw";
@@ -38,7 +38,7 @@ import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
 import { filterPanel, filterWords, matches, needsDay, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
-import { ageAt, closeZoom, inArea, india, keyItem, noSeasonMarks, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
+import { ageAt, closeZoom, inArea, india, keyItem, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
 
 export function fireMap(root: HTMLElement, endpoint: string) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
@@ -168,7 +168,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const steadyShown = () => layer("steady").checked;
   const isDistrict = (item: Place) => Boolean(item.state_lgd_code);
   const stateOf = (item: Place) => isDistrict(item) ? areas.index.states.find(state => state.lgd_code === item.state_lgd_code) : item;
-  /** The season has no marks. Its lists still show where heat was seen this week. */
+  /** The season's local lists show where heat was seen this week. */
   const timedGroups = () => time.key === "24h" ? groups.filter(item => item.day) : groups;
   /** The filters choose between marks, so they need a time and a kind of land that has them. */
   const filtersApply = () => !month && extra().length > 0 && land === "tree" && time.key !== "season";
@@ -497,6 +497,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     fire.panel.remove();
     fire = undefined;
     root.removeAttribute("data-one-fire");
+    labelHome();
     dockFireKey();
     part("pass-control").replaceChildren();
     fireLayer?.show();
@@ -514,6 +515,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const panel = fireTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const record: OpenFire = { id, panel, seed: seed ?? fireSeeds.get(id), restored: Boolean(history.state?.camera) };
     fire = record;
+    labelHome();
     part("panel").append(panel);
     root.setAttribute("data-one-fire", "");
     delete document.documentElement.dataset.coldFire;
@@ -682,7 +684,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       return;
     }
     if (waiting()) { part("near-rows").replaceChildren(); return; }
-    // The season has no marks, so its closest fire is from this week.
+    // The nearby fire list uses this week's groups even when the map shows the season.
     const inTime = time.key === "season" ? undefined : nearestFire(spot, matching());
     const nearest = inTime ?? nearestFire(spot, groups.filter(item => passes(item, false)));
     const rough = within > 5 ? `, give or take ${Math.round(within)} km` : "";
@@ -819,15 +821,23 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const groupBounds = (item: FireGroup) => roomAround(item.outline?.flat(2) ?? [[item.lon, item.lat]]);
   const showCloser = () => { part("closer").hidden = !canvas || canvas.map.getZoom() >= closeZoom; };
 
-  /** List what the satellites saw around a point of the chosen month. */
+  const seasonHeat = () => !month && time.key === "season" && !largeMode() && land === "tree";
+  function heatMonths() {
+    if (month) return [month];
+    if (!seasonHeat() || !months) return [];
+    const from = `${areas.index.current_season}-11`, to = istDate(Date.parse(areas.index.as_of)).slice(0, 7);
+    return months.rows.filter(row => row.month >= from && row.month <= to).map(row => row.month);
+  }
+
+  /** List what the satellites saw around a point in the chosen period. */
   function openSpot(next: Spot) {
     spot = next;
     ++turn;
     placeView.hidden = groupView.hidden = alertView.hidden = true;
     spotView.hidden = false;
     part("spot-back").querySelector("span")!.textContent = place ? displayPlace(place.name) : "Back to the map";
-    const key = month!, files = months!;
-    void archivePanels().then(({ spots }) => { if (spot === next && !fire) void spots.show(areas, files, key, next); },
+    const keys = heatMonths(), files = months!, season = seasonHeat();
+    void archivePanels().then(({ spots }) => { if (spot === next && !fire) void spots.show(areas, files, keys, season, next); },
       () => trouble("month", () => openSpot(next)));
   }
   function closeSpot() {
@@ -836,14 +846,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   let monthDrawn = "";
-  /** Give the map the dots of the chosen month. */
+  /** Give the map the dots of the chosen period. */
   function drawMonth() {
     if (!canvas) return;
-    const row = largeMode() || fire ? undefined : months?.rows.find(item => item.month === month), wanted = row?.file ?? "";
+    const keys = largeMode() || fire || !months ? [] : heatMonths();
+    const wanted = months?.rows.filter(item => keys.includes(item.month)).map(item => item.file).join() ?? "";
     if (wanted === monthDrawn) return;
     monthDrawn = wanted;
-    const from = months!, key = month!;
-    canvas.setMonth(wanted ? (zoom, x, y) => monthTile(from, key, zoom, x, y,
+    const from = months!;
+    canvas.setMonth(wanted ? (zoom, x, y) => monthTile(from, keys, zoom, x, y,
       { colour: css("past"), edge: css("map-edge"), scale: tv.on() ? 1.4 : 1 }) : undefined);
   }
 
@@ -851,7 +862,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function render(push = false, open?: OfficialAlert) {
     sheets.close();
     alert = month ? undefined : open;
-    if (!spot || !month) closeSpot();
+    if (!spot || (!month && !seasonHeat())) closeSpot();
     if (monthNumbers?.summary.month !== month || !month) monthNumbers = undefined;
     root.toggleAttribute("data-past", Boolean(month));
     root.toggleAttribute("data-large", largeMode());
@@ -861,6 +872,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     monthPick.show(month, askedMonth);
     showBackground();
     drawMarks();
+    labelHome();
     if (fire) {
       nameFireBack();
       showFilters();
@@ -985,7 +997,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         ["past", month ? monthWords(months!, month) : "Earlier"]];
       key.replaceChildren(...entries.flatMap(([kind, word], at) => ages.has(at as Mark["age"]) ? [keyItem(kind, word)] : []));
       if (steady.length) key.append(keyItem("steady", "Steady heat"));
-    } else if (time.key === "season") key.replaceChildren(element("span", noSeasonMarks));
+    } else if (time.key === "season") key.replaceChildren(...(heatMonths().length
+      ? [keyItem("past", "Heat since 1 Nov"), element("span", "Dots can overlap", "several")]
+      : [element("span", "The hotspot map for this season is unavailable.")]));
     else if (land === "other") key.replaceChildren(element("span", "Hotspots on other land are counted as a total only."));
     else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
@@ -1291,11 +1305,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         if (found) chooseGroup(found);
       },
       ground: async (at, km) => {
-        const from = months, key = month;
+        const from = months, keys = heatMonths();
         // Far out a press chooses a place, because it would mean too many hotspots.
-        if (fire || largeMode() || !from || !key || made.map.getZoom() < exactZoom) return false;
-        const [seen, spotPlace] = await Promise.all([readNear(from, key, at, km), made.placeAt(...at)]);
-        if (!seen.length || month !== key || fire) return false;
+        if (fire || largeMode() || !from || !keys.length || made.map.getZoom() < exactZoom) return false;
+        const [seen, spotPlace] = await Promise.all([readNear(from, keys, at, km), made.placeAt(...at)]);
+        if (!seen.length || keys.join() !== heatMonths().join() || months !== from || fire || largeMode()) return false;
         openSpot({ at, km, fires: [], state: spotPlace?.state });
         resetScroll();
         return true;
@@ -1501,7 +1515,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         useAlerts(late);
         if (group) drawMarks(); else render(false, alert);
       }, missing);
-      void past.then(late => { if (areas === next && !months) useMonths(late); }, missing);
+      void past.then(late => {
+        if (areas !== next || months) return;
+        useMonths(late);
+        if (seasonHeat()) drawMarks();
+      }, missing);
       if (!counts) void readCounts(next).then(late => { if (areas === next) states ??= late; }, () => { /* The list of states asks again. */ });
       void newest?.then(async ({ areas: newer }) => {
         if (areas !== next) return;
@@ -1517,6 +1535,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   const showTime = choice(part("times"), key => {
+    closeSpot();
     month = askedMonth = largeFire = largeYear = undefined;
     time = times.find(item => item.key === key)!;
     if (time.key === "season" && land === "other") land = "tree";
@@ -1698,11 +1717,22 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     address(false);
     remember();
   });
+  function labelHome() {
+    const label = fire || largeFire ? "Show the whole fire" : alert ? "Show the whole alert area"
+      : group ? "Show all of this heat" : `Show all of ${place ? displayPlace(place.name) : "India"}`;
+    const home = root.querySelector("[data-zoom=home]")!;
+    home.setAttribute("aria-label", label);
+    home.setAttribute("title", label);
+  }
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
-    if (button.dataset.zoom === "india") {
-      if (fire || place || group || alert || spot) void choosePlace(undefined);
-      else fitPlace();
-    } else canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1);
+    if (button.dataset.zoom !== "home") { canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1); return; }
+    const selected = largeFire ? large?.selected()?.at : undefined;
+    if (fire?.bounds) fitOpenFire(fire.bounds);
+    else if (fire?.seed?.point) fitFire(fire.seed.point);
+    else if (alert) void fitAlert(alert);
+    else if (group) { ownMove = true; canvas?.fit(groupBounds(group)); }
+    else if (selected) fitFire(selected);
+    else fitPlace();
   });
   const onHistory = async () => {
     const id = fireId();

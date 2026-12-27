@@ -284,9 +284,11 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
   function showMonth(shown = true) {
     if (map.getLayer("month")) map.removeLayer("month");
     if (map.getSource("month")) map.removeSource("month");
-    if (!shown) return;
-    map.addSource("month", raster("month", 14));
-    map.addLayer({ id: "month", type: "raster", source: "month", paint: { "raster-fade-duration": 0 } }, "names");
+    if (shown) {
+      map.addSource("month", raster("month", 14));
+      map.addLayer({ id: "month", type: "raster", source: "month", paint: { "raster-fade-duration": 0 } }, "names");
+    }
+    if (focus) showFocus();
   }
 
   function showFocus() {
@@ -295,7 +297,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     if (!focus) return;
     map.addSource("focus", raster(focus, 7, 256));
     map.addLayer({ id: "focus", type: "raster", source: "focus", paint: { "raster-fade-duration": 0,
-      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 10.5, 0] } }, satellite ? "lines" : "alert-area");
+      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 10.5, 0] } },
+    map.getLayer("month") ? "names" : satellite ? "lines" : "alert-area");
   }
 
   const reach = (event: { originalEvent: Event }) => (event.originalEvent as PointerEvent).pointerType === "mouse" ? 6 : 16;

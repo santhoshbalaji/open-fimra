@@ -173,12 +173,12 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
   [data-fire-map] .legend > span { gap: 5px; }
   [data-fire-map] .credit { position: static; padding: 4px 14px 6px; }
   [data-expand] { inset: 6px auto auto 6px; display: grid; place-items: center; inline-size: 44px; block-size: 44px; padding: 0; border: 0; }
-  [data-satellite]:not([hidden]) ~ [data-expand] { inset-block-start: calc(var(--map) - 72px); }
+  [data-satellite]:not([hidden]) ~ [data-expand] { inset-block-start: calc(var(--map) - 100px); }
   [data-fire-map] .corner { inset: 2px 6px auto auto; gap: 2px; }
   [data-fire-map] .corner button, [data-fire-map] .near-button { padding-inline: 12px; }
   [data-fire-map] :is(.corner, .near-button) span { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; }
-  [data-fire-map] .near-button { inset: calc(var(--map) - 153px) 6px auto auto; }
-  [data-fire-map] .zoom { inset: calc(var(--map) - 107px) 6px auto auto; }
+  [data-fire-map] .near-button { inset: calc(var(--map) - 52px) auto auto 6px; }
+  [data-fire-map] .zoom { inset: calc(var(--map) - 140px) 6px auto auto; }
   [data-fire-map] .look { max-inline-size: calc(100% - 72px); max-block-size: calc(var(--map) - 90px); overflow: auto; }
   [data-fire-map] .layers label, [data-fire-map] .filters-foot .ends { flex-wrap: wrap; }
   [data-fire-map] .filters select { max-inline-size: 100%; }
@@ -294,8 +294,8 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
   [data-one-fire] .credit { max-inline-size: none; border: 0; }
   [data-one-fire] .legend { inline-size: auto; padding-block-start: 2px; }
   [data-one-fire] .corner { inset: 8px 8px auto auto; gap: 6px; }
-  [data-one-fire] .zoom { inset: calc(var(--map) - 96px) 8px auto auto; }
-  [data-one-fire] .near-button { inset: calc(var(--map) - 144px) 8px auto auto; }
+  [data-one-fire] .zoom { inset: calc(var(--map) - 140px) 8px auto auto; }
+  [data-one-fire] .near-button { inset: calc(var(--map) - 52px) auto auto 8px; }
   [data-one-fire] .near-button span { display: none; }
   [data-one-fire] .near-button { inline-size: 44px; justify-content: center; }
   [data-one-fire] .message[data-no-map] { inset-block-start: calc(var(--map) / 2); }

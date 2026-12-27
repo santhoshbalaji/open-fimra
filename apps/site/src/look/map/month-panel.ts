@@ -118,17 +118,19 @@ export function spotPanel(part: Part) {
   const list = part("spot-fires").querySelector<HTMLElement>("[data-rows]")!;
   const fires = steps<PlaceRow>(part("spot-fires"), firesAtOnce, rows => fillPlaces(list, rows, false));
   return {
-    async show(areas: Areas, months: Months, key: string, { at, km, fires: pressed, state }: Spot) {
+    async show(areas: Areas, months: Months, keys: readonly string[], season: boolean, { at, km, fires: pressed, state }: Spot) {
       const current = ++turn, line = part("spot-state");
       const near = km < 1 ? `${Math.round(km * 10) * 100} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
-      part("spot-where").textContent = `${monthWords(months, key)} · within ${near} of ${positionText(at)}`;
+      part("spot-where").textContent = `${season ? "Since 1 Nov" : monthWords(months, keys[0])} · within ${near} of ${positionText(at)}`;
       part("spot-fires").hidden = part("spot-heat").hidden = true;
       line.hidden = false;
       line.textContent = "Loading what is here…";
       try {
-        const [seen, known] = await Promise.all([readNear(months, key, at, km), dossierEnabled && state ? months.fires(key, state) : []]);
+        const [seen, known] = await Promise.all([readNear(months, keys, at, km),
+          dossierEnabled && state ? Promise.all(keys.map(key => months.fires(key, state))).then(lists => lists.flat()) : []]);
         if (current !== turn) return;
-        const found = known.filter(fire => pressed.includes(fire.id) || kmBetween(at, fire.at) <= Math.max(km, fireReach));
+        const found = [...new Map(known.filter(fire => pressed.includes(fire.id) || kmBetween(at, fire.at) <= Math.max(km, fireReach))
+          .map(fire => [fire.id, fire])).values()];
         const rows = await fireRows(areas, found).catch(() => []);
         if (current !== turn) return;
         part("spot-fires").hidden = !rows.length;
@@ -138,7 +140,7 @@ export function spotPanel(part: Part) {
         part("spot-heat").querySelector("h2")!.textContent = `${formatCount(seen.length)} hotspot${seen.length === 1 ? "" : "s"} here`;
         heat(seen);
         line.hidden = rows.length + seen.length > 0;
-        line.textContent = `No hotspots here in ${monthName(key)}. This does not rule out fire.`;
+        line.textContent = `No hotspots here ${season ? "since 1 Nov" : `in ${monthName(keys[0])}`}. This does not rule out fire.`;
         part("status").textContent = rows.length + seen.length ? `${part("spot-heat").querySelector("h2")!.textContent}, ${rows.length} large possible fires` : line.textContent;
       } catch {
         if (current === turn) line.textContent = "Couldn’t load what is here. Press the map to try again.";
