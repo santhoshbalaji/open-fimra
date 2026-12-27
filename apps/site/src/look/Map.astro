@@ -11,6 +11,7 @@ import Again from "./Again.astro";
 import LargePanel from "./LargePanel.astro";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./map/map.css";
 import "./map/panel.css";
 import Times from "./Times.astro";
@@ -404,7 +405,6 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
 </Look>
 
 <script>
-  import "maplibre-gl/dist/maplibre-gl.css";
   import { fireMap } from "./map/board";
   const root = document.querySelector<HTMLElement>("[data-fire-map]")!;
   if (root.dataset.fireMap) fireMap(root, root.dataset.fireMap);
