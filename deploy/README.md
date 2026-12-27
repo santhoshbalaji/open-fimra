@@ -221,12 +221,28 @@ python3 deploy/scripts/public-ops.py --env-file .env.public --backup-dir /srv/fi
 ```
 
 The restore drill picks the newest completed dump of either format and uses
-the running database's PostGIS image. When the newest dump is encrypted, the
-drill requires its key and streams the decrypted data into the restore. It
-restores into a uniquely named container with fresh storage and no network.
-It checks the migrations, PostGIS extension, absence of agency workspaces,
-and counts for detections, enrichment and ingest runs. The drill removes the
-container and its data volume. Run it before launch and after database upgrades.
+the running database's PostGIS image. Before starting a container, it checks
+the free space on the Docker database disk and measures the live database
+size with a read-only query. A full restore requires free space for the live
+database size plus a 20 GiB reserve. To change the reserve, use
+`restore-test --restore-reserve-gib 30`. On a host running Docker in a VM,
+set `FIMRA_PUBLIC_DOCKER_DATA_PATH` in the scheduler's environment to the
+absolute path of the VM disk image or its directory on the host. The drill
+then uses the smaller of the host and Docker free-space figures. If a
+required measurement fails, the drill skips the restore and exits with an error.
+
+If space is too low, the drill streams the whole dump through `pg_restore`
+to `/dev/null` in a container with no network or live credentials. It exits
+with an error that gives the free and required space and says whether the
+backup could be read to the end. Free space and rerun `restore-test` to
+complete the database restore and checks.
+
+An encrypted dump requires its key, and the drill streams the decrypted data
+directly into `pg_restore`. A full restore uses a uniquely named container
+with fresh storage and no network. It checks the migrations, PostGIS extension,
+absence of agency workspaces, and counts for detections, enrichment and ingest
+runs. The drill removes the container and its data volume. Run it before
+launch and after database upgrades.
 
 To restore an encrypted dump manually, use the OpenSSL executable selected
 for backups and stream into `pg_restore` against an empty recovery database.

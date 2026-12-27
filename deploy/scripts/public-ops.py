@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -21,6 +22,7 @@ DUMP_PREFIX = "fire-map-"
 DUMP_STAMP = "%Y%m%dT%H%M%S.%fZ"
 DUMP_NAME = re.compile(rf"{DUMP_PREFIX}([0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z)\.dump(?:\.enc)?")
 SOURCES = ("firms", "noaa_nodd", "cdse", "lsasaf")
+GIB = 1024 ** 3
 
 
 class CheckError(Exception):
@@ -83,6 +85,16 @@ def compose(args):
     # backup uses it inside the database container, with no host shell expansion.
     return ["docker", "compose", "--project-name", args.project, "--env-file", str(args.env_file),
             "--file", str(DEPLOY / "compose/compose.public.yml")]
+
+
+def disk_free_bytes(probe, step, *, timeout):
+    result = run(probe, step, timeout=timeout)
+    try:
+        _, row = result.splitlines()
+        _, _, _, available, _, _ = row.split(maxsplit=5)
+        return int(available) * 1024
+    except ValueError:
+        raise CheckError(f"{step} returned invalid output") from None
 
 
 def backups(directory):
@@ -154,19 +166,102 @@ def restore_test(args):
         if not dated:
             raise CheckError("no completed backup found")
         _, newest = dated[0]
-        dump = newest.open("rb")
+        try:
+            free, needed = restore_space(args)
+        except CheckError as error:
+            raise CheckError(f"Full restore skipped. {error}.") from None
+        try:
+            dump = newest.open("rb")
+        except OSError:
+            if free < needed:
+                raise skipped_restore(free, needed, "The backup file could not be opened or read to the end.") from None
+            raise
     with dump:
+        if free < needed:
+            status = backup_read_status(args, newest.name, dump)
+            raise skipped_restore(free, needed, status)
         restore_dump(args, newest.name, dump)
 
 
-def restore_dump(args, filename, dump):
-    decrypt = openssl_command(args, decrypt=True) if filename.endswith(".enc") else None
+def restore_space(args):
+    db = compose(args) + ["exec", "-T", "public-db", "sh", "-ec"]
+    free = disk_free_bytes(db + ['df -Pk "$PGDATA"'], "Docker disk free space check", timeout=15)
+    host_data = os.environ.get("FIMRA_PUBLIC_DOCKER_DATA_PATH")
+    if host_data:
+        try:
+            free = min(free, shutil.disk_usage(host_data).free)
+        except (OSError, ValueError):
+            raise CheckError("Could not measure free space at FIMRA_PUBLIC_DOCKER_DATA_PATH") from None
+    result = run(db + ['PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=5 '
+                       'PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=5000" '
+                       'exec psql -XAtw -v ON_ERROR_STOP=1 -h 127.0.0.1 '
+                       '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
+                       '-c "SELECT pg_database_size(current_database())"'],
+                 "Live database size check", timeout=15)
+    if not re.fullmatch(rb"[1-9][0-9]*", result.strip()):
+        raise CheckError("Live database size check returned invalid output")
+    return free, int(result) + args.restore_reserve_gib * GIB
+
+
+def skipped_restore(free, needed, status):
+    return CheckError(f"Full restore skipped. {free / GIB:.2f} GiB free, {needed / GIB:.2f} GiB needed. {status}"
+                      " Next: Free space on the Mac, then run restore-test again.")
+
+
+def restore_image(args):
     service = run(compose(args) + ["ps", "-q", "public-db"], "find public-db", timeout=15).decode().strip()
     if not re.fullmatch(r"[0-9a-f]{12,64}", service):
         raise CheckError("running public-db container unavailable")
     image = run(["docker", "inspect", "--format", "{{.Image}}", service], "find PostGIS image", timeout=15).decode().strip()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise CheckError("invalid PostGIS image identifier")
+    return image
+
+
+def remove_container(name):
+    run(["docker", "rm", "--force", "--volumes", name],
+        f"remove isolated container {name}", timeout=30)
+
+
+def backup_read_status(args, filename, dump):
+    name = None
+    created = False
+    cleanup_error = ""
+    try:
+        decrypt = openssl_command(args, decrypt=True) if filename.endswith(".enc") else None
+        image = restore_image(args)
+        name = f"fimra-public-backup-read-{uuid4().hex}"
+        # Bypass the database entrypoint. Send the decoded SQL to /dev/null.
+        run(["docker", "create", "--interactive", "--network", "none", "--read-only",
+             "--log-driver", "none", "--tmpfs", "/var/lib/postgresql/data", "--name", name,
+             "--entrypoint", "pg_restore", image, "--exit-on-error", "--file=/dev/null"],
+            "create isolated backup reader", timeout=30)
+        created = True
+        run_dump_reader(["docker", "start", "--attach", "--interactive", name],
+                        "read newest backup", dump, decrypt=decrypt, stdout=subprocess.DEVNULL)
+        if decrypt is None:
+            # pg_restore can finish at the last archive entry before EOF.
+            while dump.read(1024 * 1024):
+                pass
+    except CheckError as error:
+        status = f"The backup file could not be read to the end ({error})."
+    except OSError:
+        status = "The backup file could not be read to the end (storage read failed)."
+    else:
+        status = "The backup file could be read to the end."
+    finally:
+        if name is not None:
+            try:
+                remove_container(name)
+            except CheckError:
+                if created:
+                    cleanup_error = f" Could not remove the backup reader container {name}."
+    return status + cleanup_error
+
+
+def restore_dump(args, filename, dump):
+    decrypt = openssl_command(args, decrypt=True) if filename.endswith(".enc") else None
+    image = restore_image(args)
 
     name = f"fimra-public-restore-{uuid4().hex}"
     db = ["docker", "exec", "-i", name]
@@ -206,9 +301,8 @@ def restore_dump(args, filename, dump):
             raise CheckError("restore checks failed: expected migrations, PostGIS and zero workspaces")
     finally:
         # Docker removes the image's anonymous data volume with the container.
-        cleanup = ["docker", "rm", "--force", "--volumes", name]
         try:
-            run(cleanup, f"remove isolated PostGIS container {name}", timeout=30)
+            remove_container(name)
         except CheckError:
             if started:
                 raise
@@ -295,8 +389,7 @@ def health(args):
         return True, "freshness file readable"
 
     def disk(probe):
-        result = run(probe, "check disk space", timeout=args.timeout)
-        free = int(result.splitlines()[-1].split()[3]) / (1024 * 1024)
+        free = disk_free_bytes(probe, "check disk space", timeout=args.timeout) / GIB
         return free >= args.min_free_gib, f"{free:.2f} GiB free, minimum {args.min_free_gib} GiB"
 
     def recent_backup():
@@ -355,7 +448,9 @@ def main():
     parser.add_argument("--openssl", default="openssl", help="OpenSSL executable (default: openssl from PATH)")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("backup", help="take and verify a custom-format PostgreSQL dump")
-    commands.add_parser("restore-test", help="restore the newest dump in isolated PostGIS")
+    restore = commands.add_parser("restore-test", help="test the newest dump in isolation")
+    restore.add_argument("--restore-reserve-gib", type=nonnegative, default=20,
+                         help="free space to reserve in addition to the database size (default: 20)")
     probe = commands.add_parser("health", help="check the running deployment and backups")
     probe.add_argument("--timeout", type=positive, default=os.environ.get("FIMRA_PUBLIC_HEALTH_TIMEOUT_SECONDS", "45"),
                        help="seconds per Docker command (default: 45 or FIMRA_PUBLIC_HEALTH_TIMEOUT_SECONDS)")
