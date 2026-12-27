@@ -6,6 +6,7 @@ const designs = {
   "@page/fires": ["components/fires/FiresPage.astro", "look/Fires.astro"],
   "@page/home": ["components/portal/HomePage.astro", "look/Map.astro"],
   "@page/layout": ["layouts/AtlasPage.astro", "look/Page.astro"],
+  "@page/large-fires": ["look/LargeFiresLegacy.astro", "look/LargeFires.astro"],
   "@page/map": ["components/map/MapPage.astro", "look/MapMoved.astro"],
   "@page/methods": ["components/portal/MethodsPage.astro", "look/About.astro"],
   "@page/season": ["components/portal/SeasonPage.astro", "look/Season.astro"],

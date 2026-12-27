@@ -1,14 +1,14 @@
-import type { HotspotFeature } from "../../lib/fire-map/publication";
 import { formatCount } from "../../lib/numbers";
 import { dateLabel } from "../../lib/portal/charts";
 import { element } from "../../lib/portal/dom";
-import type { FireMapCanvas } from "./canvas";
+import type { FireMapCanvas, PlaybackPoint } from "./canvas";
 import { weekDays, type WeekDay } from "./day";
 
 /** Play the last seven days on the map, one day at a time. The seven days start and end during a day, so they touch eight dates. */
 export function weekPlayer(root: HTMLElement, options: {
   cutoff: () => number;
-  points: () => Promise<HotspotFeature[]>;
+  points: () => Promise<PlaybackPoint[]>;
+  large: () => boolean;
   draw: FireMapCanvas["setDay"];
   playing: (on: boolean) => void;
 }) {
@@ -50,13 +50,14 @@ export function weekPlayer(root: HTMLElement, options: {
     }, 1000);
   }
   function drawBars() {
+    part("play-subject").textContent = options.large() ? "Large possible fires in forest or tree cover." : "Hotspots in forest or tree cover.";
     part("play-part").textContent = days[0].from ? ` The first day starts at ${days[0].from} IST.` : "";
     const largest = Math.max(1, ...days.map(({ points }) => points.length));
     bars.replaceChildren(...days.map(({ day, points, from }, i) => {
       const button = element("button"), bar = element("i");
       button.type = "button";
       button.toggleAttribute("data-part-day", Boolean(from));
-      button.setAttribute("aria-label", `${dateLabel(day)}${partOf(i)}, ${formatCount(points.length)} hotspots`);
+      button.setAttribute("aria-label", `${dateLabel(day)}${partOf(i)}, ${formatCount(points.length)} ${options.large() ? "large possible fires" : "hotspots"}`);
       bar.style.blockSize = `${100 * points.length / largest}%`;
       button.append(bar, element("span", String(Number(day.slice(8)))));
       button.addEventListener("click", () => { pause(); show(i); });
@@ -110,7 +111,7 @@ export function weekPlayer(root: HTMLElement, options: {
       what = next;
       root.hidden = !next;
       if (!next) close();
-      else if (!panel.hidden) void load();
+      else if (!panel.hidden && ready) void load();
       else close();
     },
   };

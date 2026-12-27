@@ -1,3 +1,4 @@
+import { largeMapHref } from "../../lib/pages";
 import { monthName, type MonthFire, type MonthNumbers, type Months } from "../../lib/fire-map/months";
 import { dossierEnabled } from "../../lib/fire-map/config";
 import { formatCount } from "../../lib/numbers";
@@ -7,7 +8,7 @@ import { placeKey } from "../../lib/portal/place-key";
 import { shortTime } from "../../lib/timestamps";
 import { choice, fillPlaces, fillRows, steps, type PlaceRow, type Row } from "../draw";
 import { monthSpan, monthWords } from "../month";
-import { fillMonth, fireRows, firesAtOnce, largeHref } from "../month-view";
+import { fillMonth, fireRows, firesAtOnce } from "../month-view";
 import { positionText } from "../position";
 import { satelliteName } from "./day";
 import { kmBetween, readNear, type Seen } from "./dots";
@@ -79,7 +80,7 @@ export function monthPanel(part: Part, choose: (place: Place) => void) {
         part("month-span").textContent = monthSpan(numbers.summary);
         const large = part<HTMLAnchorElement>("month-large"), words = monthWords(months, key);
         large.hidden = !dossierEnabled || !numbers.largeFires || Boolean(place);
-        large.href = largeHref(key);
+        large.href = largeMapHref(key);
         large.querySelector("b")!.textContent = formatCount(numbers.largeFires);
         part("month-fires").hidden = !dossierEnabled || !place;
         part("month-fires-note").textContent = numbers.fires.length ? `Last seen in ${words}, the biggest first. The number is all hotspots of that fire.`

@@ -1,4 +1,5 @@
 import type { FireGroup, HotspotFeature } from "../../lib/fire-map/publication";
+import type { PlaybackPoint } from "./canvas";
 import { passStarts } from "../passes-time.ts";
 
 /** What the satellites saw of a group in one period. A group itself covers the last seven days. */
@@ -33,9 +34,9 @@ export function seenIn(points: readonly HotspotFeature[], groupOf: ReadonlyMap<s
 
 const dayMs = 86_400_000;
 const indiaDay = (time: number) => new Date(time + 19_800_000).toISOString().slice(0, 10);
-export interface WeekDay { day: string; points: HotspotFeature[]; from?: string }
+export interface WeekDay { day: string; points: PlaybackPoint[]; from?: string }
 /** Share the last seven days out over the dates in India. The first date starts at the hour of the cutoff. */
-export function weekDays(points: readonly HotspotFeature[], cutoff: number): WeekDay[] {
+export function weekDays(points: readonly PlaybackPoint[], cutoff: number): WeekDay[] {
   // A cutoff at midnight ends the day before it.
   const start = cutoff - 7 * dayMs, last = cutoff - 1;
   const byDay = Map.groupBy(points, point => indiaDay(Math.min(last, Math.max(start, Date.parse(point.properties.observed_at)))));

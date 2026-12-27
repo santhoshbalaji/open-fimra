@@ -1,0 +1,67 @@
+---
+import { pageHref } from "../lib/pages";
+import FireTotals from "./FireTotals.astro";
+import LargeRule from "./LargeRule.astro";
+import Steps from "./Steps.astro";
+---
+<div data-large-panel hidden>
+  <label class="season-pick" data-season-room hidden>Season<select data-season></select></label>
+  <p class="note" role="status" data-loading-fires>Loading fires…</p>
+  <button type="button" class="more" data-retry-fires hidden>Try again</button>
+  <div data-large-list hidden>
+    <div class="total">
+      <div class="big" data-large-count></div>
+      <p data-large-unit></p>
+    </div>
+    <p class="sub">Possible fires, not confirmed.<span data-recent></span></p>
+    <div class="between detail-line">
+      <button type="button" class="more" data-large-coverage aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
+        <span data-large-last></span>
+      </button>
+      <div data-large-week></div>
+    </div>
+    <p class="note" role="status" data-elsewhere hidden></p>
+    <p class="note" data-large-none hidden>No large fires in this time and place. A low number never means there is no fire.</p>
+    <div data-fire-list>
+      <div class="between list-head">
+        <div class="choice" role="group" aria-label="Order" data-order>
+          <button type="button" value="big" aria-pressed="true">Biggest</button>
+          <button type="button" value="new" aria-pressed="false">Newest</button>
+          <button type="button" value="places" aria-pressed="false" data-large-places>States</button>
+        </div>
+        <small data-fire-list-unit>Hotspots</small>
+      </div>
+      <p class="sub" data-part-note hidden></p>
+      <div data-fire-results>
+        <ul class="places" data-fire-rows></ul>
+        <Steps label="Large possible fires" />
+      </div>
+    </div>
+    <div class="between">
+      <a class="more" data-large-numbers href={pageHref("dossier")}>See the numbers</a>
+      <small data-listed-number></small>
+    </div>
+    <FireTotals />
+    <div data-large-official></div>
+    <p class="note"><LargeRule /> Steady heat, such as a factory, is left out.</p>
+  </div>
+  <div data-here-view hidden>
+    <button type="button" class="back" data-here-back><b aria-hidden="true">←</b><span>All large fires</span></button>
+    <h2 tabindex="-1" data-here-title></h2>
+    <p class="sub">Their dots lie on top of each other. The number is all hotspots of the fire.</p>
+    <ul class="places" data-here-rows></ul>
+    <Steps label="Large possible fires here" />
+  </div>
+  <div data-fire-view hidden>
+    <button type="button" class="back" data-large-back><b aria-hidden="true">←</b><span>All large fires</span></button>
+    <h2 tabindex="-1" data-fire-title></h2>
+    <p class="sub" data-fire-state></p>
+    <div class="big ago" data-fire-ago></div>
+    <p>last seen by satellite</p>
+    <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
+    <a class="main-button" data-fire-link>Open the fire page</a>
+    <dl class="facts" data-fire-facts></dl>
+    <p class="note" data-page-note>The page has its outline, satellite passes and weather.</p>
+  </div>
+</div>

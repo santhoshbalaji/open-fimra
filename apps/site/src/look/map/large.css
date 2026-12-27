@@ -1,0 +1,27 @@
+[data-large-panel] [data-by-place-title] { margin-block-start: 12px; }
+[data-large-panel] [data-by-day] { margin-block: 16px; }
+[data-large-panel] [data-by-day-note] { font-size: .875rem; color: var(--site-secondary); }
+[data-large-panel] .season-pick { display: block; margin-block-start: 8px; font-weight: 500; }
+[data-large-panel] select { min-block-size: 44px; margin-inline-start: 8px; padding-inline: 8px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
+[data-large-panel] :is([data-fire-rows], [data-here-rows]) li button::after {
+  content: "›"; color: var(--site-secondary); margin-inline-start: 4px;
+}
+[data-large-panel] .places span { margin-inline-end: auto; }
+[data-large-panel] .places i { display: none; }
+[data-large-panel] .places b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-large-panel] :is([data-fire-rows], [data-here-rows]) li button { gap: 8px; min-block-size: 53px; }
+[data-large-panel] .paging { margin-block: 0; }
+[data-large-panel] .places small { display: block; }
+[data-large-panel] [data-large-week] { flex-basis: 100%; }
+[data-large-panel] .detail-line { border: 0; }
+[data-large-panel] [data-large-week]:has(.week:not([hidden])) { border-block-start: 1px solid var(--site-divider); }
+[data-large-panel] .list-head { margin-block-start: 12px; }
+[data-large-panel] :is([data-fire-title], [data-here-title]) { font-size: 1.4rem; }
+[data-large-panel] .season-pick[hidden] { display: none; }
+[data-tv] [data-large-panel] :is([data-by-day], [data-large-numbers]) { display: none; }
+@media (width < 960px) {
+  [data-large-panel] [data-large-week]:has(.play-open:not([hidden])) { flex-basis: auto; border: 0; }
+  [data-large-panel] [data-large-week] .week { padding: 0; }
+  [data-large-panel] .play-open { color: var(--site-accent); font-size: .89rem; }
+  [data-large-panel] .detail-line { border-block-end: 1px solid var(--site-divider); }
+}

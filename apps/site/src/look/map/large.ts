@@ -1,430 +1,295 @@
-import { listFires } from "../../lib/dossier/data";
-import { biggestFire, isMonth, monthDays, newestFire, openMonths, type Months, type MonthSummary } from "../../lib/fire-map/months";
-import { patientFetch } from "../../lib/fire-map/patience";
-import { openPublication, type FireGroup } from "../../lib/fire-map/publication";
+import "./large.css";
+import { validId } from "../../lib/dossier/data";
+import { monthDays, newestFire, type Months, type MonthSummary } from "../../lib/fire-map/months";
 import { formatCount } from "../../lib/numbers";
-import { firePageHref } from "../../lib/pages";
-import { displayPlace, pageAreas, type Areas } from "../../lib/portal/areas";
-import { dateLabel, istDate, plusDays, seasonLabel } from "../../lib/portal/charts";
-import { element } from "../../lib/portal/dom";
-import { fireFilters, fireTotals, placeWords } from "../browse";
-import { countDays, liveFires, matches, monthFires, partWords, type ListedFire } from "../fire-list";
-import { byForestSurveyRule } from "../large-rule";
-import { seenOver, seenWords } from "../passes-time";
+import { firePageHref, pageHref } from "../../lib/pages";
+import { displayPlace, type Areas, type Place } from "../../lib/portal/areas";
+import { dateLabel, istDate, seasonLabel } from "../../lib/portal/charts";
+import { element, link } from "../../lib/portal/dom";
 import { sayWhenSlow } from "../../lib/slow";
-import { ago, showCutoff } from "../cutoff";
-import { choice, drawBig, fillRows, steps, type Row } from "../draw";
-import { monthChoice, monthWords, sourceLine } from "../month";
+import { fireTotals } from "../browse";
+import { ago } from "../cutoff";
+import { choice, drawBig, fillRows, steps } from "../draw";
+import { countDays, monthFires, partWords, type ListedFire } from "../fire-list";
+import { largeDirectory, inFirePlace, inLastDays } from "../large-directory";
+import { byForestSurveyRule, showRule } from "../large-rule";
+import { monthWords } from "../month";
 import { dayOf, fireRows, firesAtOnce } from "../month-view";
-import { times } from "../times";
-import type { FireMapCanvas } from "./canvas";
-import { nameFontReady, onTheme } from "./colours";
-import { india, placeCard, roomAround, type Bounds, type Labels, type Mark } from "./view";
+import { seenOver, seenWords } from "../passes-time";
+import type { Time } from "../times";
+import { ageAt, type Mark } from "./view";
 
 const dayMs = 86_400_000;
-const recentDays = 3;
 /** The files of past months start in this season. */
 const firstSeason = 2023;
-
-/** The year a season starts in. A season runs from 1 November. */
-export function seasonOf(date: string) {
-  const [year, month] = istDate(Date.parse(date)).split("-").map(Number);
+const day = (date: string) => dateLabel(istDate(Date.parse(date)));
+const point = ({ id, at }: ListedFire) => at && { id, lon: at[0], lat: at[1] };
+const seasonOf = (cutoff: number) => {
+  const [year, month] = istDate(cutoff).split("-").map(Number);
   return month < 11 ? year - 1 : year;
+};
+
+interface View {
+  areas: Areas;
+  place?: Place;
+  time: Time;
+  months: Months | null;
+  month?: string;
+  year?: number;
+  find: string;
+  fire?: string;
+  accept?: (item: ListedFire) => boolean;
 }
 
-/** The large fires of the last days, of a season or of a past month on a map. */
-export function largeFires(root: HTMLElement, endpoint: string) {
-  const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
-  const seasonPick = part<HTMLSelectElement>("season");
+/** Directory data and the Large fires content of the shared map panel. */
+export function largePanel(host: HTMLElement, options: {
+  choose: (fire?: string, fit?: ListedFire) => void;
+  season: (year: number) => void;
+  place: (state?: string, district?: string) => void;
+  showed: (result: { count: number; last?: string; date: string }) => void;
+}) {
+  const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
+  const seasonPick = part<HTMLSelectElement>("season"), loading = part("loading-fires"), retry = part("retry-fires");
+  const results = part("fire-results"), list = part("large-list"), hereView = part("here-view"), fireView = part("fire-view");
+  let view: View | undefined;
+  let data: ReturnType<typeof largeDirectory> | undefined, version: Areas["version"] | undefined, tries = 0;
+  let inWindow: ListedFire[] = [], shown: ListedFire[] = [], here: ListedFire[] = [];
+  let selected: ListedFire | undefined;
+  let cutoff = 0, year = 0, current = 0, turn = 0, whole: MonthSummary | undefined, summary: MonthSummary | undefined;
+  let order = "big";
+  let totals: ReturnType<typeof fireTotals> | undefined;
+  let fitOnRead = false;
+  const seen = (item: ListedFire) => !view?.month && cutoff - Date.parse(item.last) < 14 * dayMs ? ago(item.last) : day(item.last);
   const phone = matchMedia("(width < 960px)");
-  const day = (date: string) => dateLabel(istDate(Date.parse(date)));
-  const count = (fire: ListedFire) => `${formatCount(fire.hotspots)} hotspot${fire.hotspots === 1 ? "" : "s"}`;
-  let areas: Areas;
-  let months: Months | null = null;
-  let filters: ReturnType<typeof fireFilters> | undefined;
-  let totals: ReturnType<typeof fireTotals>;
-  let source: ReturnType<typeof sourceLine>;
-  /** Every large fire with a page, or only the ones of the chosen month and state. */
-  let live: Promise<{ fires: ListedFire[]; asOf: string }> | undefined;
-  let listed: ReturnType<typeof listFires> | undefined;
-  let fires: ListedFire[] = [];
-  let summary: MonthSummary | undefined;
-  /** The numbers of a busy month in India, when the list has only its biggest fires. */
-  let whole: MonthSummary | undefined;
-  let labels: Labels | undefined;
-  let cutoff = 0, current = 0, season = 0, order = "big", tries = 0, turn = 0;
-  /** A key of the recent times, or a month such as 2025-03. */
-  let time = "season";
-  let fire: ListedFire | undefined;
-  let here: ListedFire[] = [];
-  let canvas: FireMapCanvas | undefined;
+  const focus = (where: HTMLElement) => where.focus({ preventScroll: !phone.matches });
 
-  const isRecent = (item: ListedFire) => cutoff - Date.parse(item.last) <= recentDays * dayMs;
-  const running = () => time !== "season" || season === current;
-  const inTime = () => {
-    if (isMonth(time)) return fires;
-    const span = times.find(({ key }) => key === time)!.days;
-    return time === "season" ? fires.filter(item => seasonOf(item.first) === season) : fires.filter(item => cutoff - Date.parse(item.last) <= span * dayMs);
-  };
-  /** An old fire shows its date, and a past month has no fire "3 hours ago". */
-  const seen = (item: ListedFire) => !isMonth(time) && cutoff - Date.parse(item.last) < 14 * dayMs ? ago(item.last) : day(item.last);
-
-  function address(push: boolean) {
-    const url = new URL(location.href), query = url.searchParams;
-    const set = (key: string, value: string | false | undefined) => { if (value) query.set(key, value); else query.delete(key); };
-    set("window", time !== "season" && time);
-    set("season", time === "season" && season !== current && String(season));
-    filters?.write(query);
-    set("fire", fire?.id);
-    if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
-  }
-  const readList = () => listed ??= listFires(tries++ > 0).catch(error => { listed = undefined; throw error; });
-  /** Read the fires of a time. The whole list is large, so a past month does not load it. */
-  async function readTime(key: string) {
-    if (months?.has(key)) {
-      return monthFires(months, key, filters!.chosen);
-    }
-    live ??= readList().then(({ items, asOf, updatedAt }) => {
-      const time = asOf ?? updatedAt;
-      if (!time || !Number.isFinite(Date.parse(time))) throw new Error("The fire list has no time");
-      return { fires: liveFires(items.filter(item => item.tier === "large"), areas.index.states).sort(biggestFire), asOf: time };
-    }).catch(error => { live = listed = undefined; throw error; });
-    const { fires, asOf } = await live;
-    updated(asOf);
-    return { fires, summary: undefined, whole: undefined };
-  }
-  /** The times end with the newest data. */
-  function updated(asOf: string) {
-    cutoff = Date.parse(asOf);
-    current = seasonOf(asOf);
-  }
-  async function readAddress() {
-    const query = new URLSearchParams(location.search), asked = query.get("window") ?? "", wanted = query.get("fire");
-    const own = ++turn;
-    // The place comes first, because a month reads the fires of the chosen state only.
-    if (!await filters!.read(query)) return false;
-    let next = months?.has(asked) || times.some(({ key }) => key === asked) ? asked : "season";
-    let found = await readTime(next), open = found.fires.find(item => item.id === wanted);
-    if (wanted && !open && found.whole) {
-      const every = await monthFires(months!, next, { find: wanted });
-      open = every.fires.find(item => item.id === wanted);
-      if (open) found.fires.push(open);
-    }
-    if (wanted && !open && isMonth(next)) {
-      // A shared link to one fire works also when its month has changed.
-      const all = await readTime("season");
-      open = all.fires.find(item => item.id === wanted);
-      if (open) [next, found] = ["season", all];
-    }
-    if (own !== turn) return false;
-    const year = open && next === "season" ? seasonOf(open.first) : Number(query.get("season"));
-    [time, fires, summary, whole, fire, here] = [next, found.fires, found.summary, found.whole, open, []];
-    listSeasons();
-    season = [...seasonPick.options].some(option => option.value === String(year)) ? year : current;
-    return true;
-  }
-  function listSeasons() {
-    // By the rule of the Forest Survey of India a past season has too many fires for one list. Its months have them.
-    const rule = byForestSurveyRule(areas.version);
-    const years = new Set([current, ...isMonth(time) || rule ? [] : fires.map(item => seasonOf(item.first))]);
-    if (months?.rows.length && !rule) for (let year = firstSeason; year < current; year++) years.add(year);
-    seasonPick.replaceChildren(...[...years].sort((a, b) => b - a)
-      .map(year => new Option(year === current ? "This season" : seasonLabel(year), String(year))));
-  }
-
-  const pickTime = choice(part("times"), value => void goTo(value));
-  const pickMonth = monthChoice(root, month => void goTo(month ?? "season"));
-  async function goTo(next: string) {
-    const own = ++turn;
-    part("trouble").hidden = true;
-    try {
-      const found = await readTime(next);
-      if (own !== turn) return;
-      [time, fires, summary, whole, season, fire, here] = [next, found.fires, found.summary, found.whole, current, undefined, []];
-      listSeasons();
-      render(true);
-    } catch {
-      if (own !== turn) return;
-      // The earlier time stays, with its numbers.
-      showTime();
-      part("list-problem").hidden = false;
-    }
-  }
-  function showTime() {
-    pickTime(isMonth(time) ? "" : time);
-    pickMonth.show(isMonth(time) ? time : undefined, new URLSearchParams(location.search).get("window") ?? undefined);
-    part("season-room").hidden = time !== "season" || seasonPick.options.length < 2;
-    seasonPick.value = String(season);
-  }
-
-  const rowOf = (item: ListedFire): Row => ({ label: "", count: item.hotspots, choose: () => choose(item, true) });
-  /** Six fires at a time, with the names of their districts. */
-  const list = (section: string, rows: string) => {
+  const fill = (section: HTMLElement, rows: string, pageSize: number) => {
     let named = 0;
-    return steps<ListedFire>(part(section), firesAtOnce, async items => {
-      const own = ++named, { state, district } = filters!.chosen;
-      const texts = await fireRows(areas, items, district ? "district" : state ? "state" : "india", item => seenWords(item, isMonth(time) ? dayOf(istDate(Date.parse(item.last))) : seen(item as ListedFire))).catch(() => []);
-      if (own === named) fillRows(part(rows), texts.map(({ label, detail }, i) => ({ ...rowOf(items[i]), label, detail })));
+    return steps<ListedFire>(section, pageSize, async items => {
+      const own = ++named;
+      const active = view!;
+      const { place } = active;
+      const text = await fireRows(active.areas, items, place?.state_lgd_code ? "district" : place ? "state" : "india",
+        item => seenWords(item, active.month ? dayOf(istDate(Date.parse(item.last))) : seen(item as ListedFire))).catch(() => []);
+      if (own !== named || view !== active) return;
+      fillRows(part(rows), text.map(({ label, detail }, i) => ({ label, detail, count: items[i].hotspots,
+        choose: () => { fitOnRead = true; options.choose(items[i].id, items[i]); } })));
     });
   };
-  const fillFires = list("fire-list", "fire-rows"), fillHere = list("here-view", "here-rows");
+  const fillFires = fill(part("fire-list"), "fire-rows", 5), fillHere = fill(hereView, "here-rows", firesAtOnce);
 
-  function showList() {
-    if (!filters) return;
-    const { chosen } = filters, all = inTime().filter(item => matches(item, chosen)), place = placeWords(chosen);
-    const words = isMonth(time) ? `last seen in ${monthWords(months!, time)}` : time !== "season" ? `last seen in the ${times.find(({ key }) => key === time)!.words}`
-      : `first seen ${season === current ? "this season" : `in ${seasonLabel(season)}`}`;
-    showTime();
-    if (isMonth(time)) void source.month(months!, time); else { source.today(); showCutoff(part("cutoff"), new Date(cutoff).toISOString()); }
-    const number = whole?.large_fires ?? all.length;
-    drawBig(part("count"), formatCount(number));
-    part("unit").textContent = `large possible fire${number === 1 ? "" : "s"}${place ? ` in ${place}` : ""} ${words}`;
-    part("status").textContent = `${formatCount(number)} ${part("unit").textContent}`;
-    document.title = `${place ? `Large fires in ${place}` : "Large fires"} | Open FIMRA`;
-    const recent = all.filter(isRecent).length;
-    part("recent").textContent = time === "season" && season === current ? ` Seen in the last 3 days: ${formatCount(recent)}.` : "";
-    part("list-problem").hidden = true;
-    part("fire-list").hidden = !all.length;
-    part("none").hidden = all.length > 0;
-    filters.lead(all.length);
-    // The newest of the biggest fires would not be the newest fires.
-    part("order").hidden = Boolean(whole);
-    part("part-note").hidden = !whole;
-    part("part-note").textContent = whole ? partWords(all.length, number) : "";
-    fillFires(order === "new" && !whole ? [...all].sort(newestFire) : all);
-    void totals.places(all, chosen, whole);
-    part("by-day").hidden = time === "24h";
-    if (summary) {
-      const first = summary.first_day, last = plusDays(first, summary.days.length - 1), until = Boolean(summary.until);
-      totals.days({ title: "Last seen each day", note: "Each fire counts once, on the day that a satellite last saw it.", running: until,
-        days: whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(all.map(item => item.last), first, last), first: dayOf(first), last: until ? "Today so far" : dayOf(last),
-        subject: "Large possible fires last seen each day", since: `in ${monthWords(months!, time)}` });
-    } else if (time === "season") {
-      const first = `${season}-11-01`, end = `${season + 1}-06-30`, last = season === current ? istDate(cutoff) : end;
-      totals.days({ title: "First seen each day", note: "Each fire counts once, on the day that a satellite first saw it.", running: season === current,
-        days: countDays(all.map(item => item.first), first, last), first: "1 Nov", last: season === current ? "Today so far" : "30 Jun",
-        subject: "Large possible fires first seen each day", since: `since ${dateLabel(first)}` });
-    } else {
-      const last = istDate(cutoff), first = istDate(cutoff - 7 * dayMs);
-      totals.days({ title: "Last seen each day", note: "Each fire counts once, on the day that a satellite last saw it.", running: true,
-        days: countDays(all.map(item => item.last), first, last), first: dayOf(first), last: "Today so far",
-        subject: "Large possible fires last seen each day", since: "in the last 7 days" });
-    }
+  function showOrder() {
+    if (!view) return;
+    const byPlace = order === "places";
+    results.hidden = byPlace;
+    part("by-place").hidden = !byPlace || !shown.length || Boolean(view.place?.state_lgd_code);
+    part("fire-list-unit").textContent = byPlace ? "Large possible fires" : "Hotspots";
+    if (!byPlace) fillFires(order === "new" && !whole ? [...shown].sort(newestFire) : shown);
   }
+  results.after(part("by-place"));
+  const selectOrder = choice(part("order"), value => { order = value; showOrder(); });
+
+  function showDays() {
+    const { month, months, time } = view!;
+    part("by-day").hidden = time.key === "24h" && !month;
+    const firstSeen = !month && time.key === "season";
+    const running = summary ? Boolean(summary.until) : !firstSeen || year === current;
+    const last = summary ? summary.last_day : running ? istDate(cutoff) : `${year + 1}-06-30`;
+    const first = summary ? summary.first_day : firstSeen ? `${year}-11-01` : istDate(cutoff - 7 * dayMs);
+    const event = firstSeen ? "First" : "Last", field = firstSeen ? "first" : "last";
+    totals!.days({ title: `${event} seen each day`, note: `Each fire counts once, on the day that a satellite ${event.toLowerCase()} saw it.`,
+      days: whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(shown.map(item => item[field]), first, last),
+      first: dayOf(first), last: running ? "Today so far" : dayOf(last), subject: `Large possible fires ${event.toLowerCase()} seen each day`,
+      since: month ? `in ${monthWords(months!, month)}` : firstSeen ? `since ${dateLabel(first)}` : "in the last 7 days", running });
+  }
+
   function showHere() {
-    part("here-title").textContent = `${formatCount(here.length)} large possible fires here`;
+    list.hidden = fireView.hidden = true;
+    hereView.hidden = false;
+    const title = part("here-title");
+    title.textContent = `${formatCount(here.length)} large possible fires here`;
     fillHere(here);
-    part("status").textContent = part("here-title").textContent;
+    focus(title);
   }
-  async function showFire(item: ListedFire) {
-    const [{ label }] = await fireRows(areas, [item]).catch(() => [{ label: "a district we could not name" }]);
-    if (fire !== item) return;
+  async function showFire(item: ListedFire, own: number) {
+    const { areas, month } = view!;
+    const title = part("fire-title");
+    title.textContent = `Large possible fire in ${item.districtName ? displayPlace(item.districtName) : "a district we could not name"}`;
     const state = areas.index.states.find(place => place.lgd_code === item.state)?.name ?? item.stateName;
-    part("fire-title").textContent = `Large possible fire in ${label === "District not known" ? "a district we could not name" : label}`;
     part("fire-state").textContent = [state && displayPlace(state), seenOver(item.first, item.last)].filter(Boolean).join(" · ");
     drawBig(part("fire-ago"), seen(item));
     part<HTMLAnchorElement>("fire-link").href = firePageHref(item.id, item);
-    // A large fire of a past season can have a page with the same facts only.
-    part("page-note").hidden = isMonth(time);
+    part("page-note").hidden = Boolean(month);
+    part("large-back").querySelector("span")!.textContent = here.length ? `${formatCount(here.length)} fires here` : "All large fires";
     const facts = [["First seen", day(item.first)], ["Last seen", day(item.last)], ["VIIRS hotspots", formatCount(item.hotspots)],
       ...item.most ? [["Most in one pass", formatCount(item.most)]] : []];
-    part("facts").replaceChildren(...facts.map(([label, value]) => {
+    part("fire-facts").replaceChildren(...facts.map(([label, value]) => {
       const line = element("div");
       line.append(element("dt", label), element("dd", value));
       return line;
     }));
-    part("status").textContent = `${part("fire-title").textContent}, last seen ${seen(item)}`;
-    document.title = `${part("fire-title").textContent} | Open FIMRA`;
+    fireView.hidden = false;
+    if (fitOnRead) focus(title);
+    fitOnRead = false;
+    const [{ label }] = await fireRows(areas, [item]).catch(() => [{ label: "District not known" }]);
+    if (own === turn && label !== "District not known") title.textContent = `Large possible fire in ${label}`;
   }
 
-  function drawMarks() {
-    // The map can be ready while the page still reads its first fires.
-    if (!filters || !season) return;
-    const { chosen } = filters;
-    // A full season or a busy month has thousands of large fires, so its dots are smaller.
-    const share = running() && !isMonth(time) ? 1 : 12;
-    canvas?.setMarks(inTime().filter(item => matches(item, chosen) || item === fire).flatMap((item): Mark[] => item.at
-      ? [{ count: Math.max(1, item.hotspots / share), age: !isMonth(time) && isRecent(item) ? 0 : 3,
-        group: { id: item.id, lon: item.at[0], lat: item.at[1] } as FireGroup }] : []), false);
-    canvas?.choose(fire?.id ?? "");
-    const { state, district } = chosen;
-    canvas?.setFocus(district ? `district-${district.lgd_code}` : state ? `state-${state.lgd_code}` : "");
-    part("day-key").hidden = !running() || isMonth(time);
-    part("past-key").textContent = whole ? `The ${formatCount(fires.length)} biggest` : isMonth(time) ? monthWords(months!, time) : running() ? "Earlier" : seasonLabel(season);
-  }
-  function render(push = false) {
-    part("start").hidden = true;
-    part("list-view").hidden = Boolean(fire) || here.length > 0;
-    part("here-view").hidden = Boolean(fire) || !here.length;
-    part("fire-view").hidden = !fire;
-    part("back").querySelector("span")!.textContent = here.length ? `${formatCount(here.length)} fires here` : "All large fires";
-    showList();
-    if (fire) void showFire(fire); else if (here.length) showHere();
-    drawMarks();
-    address(push);
-  }
-  const bounds = () => fire?.at ? roomAround([[...fire.at]]) : (filters?.chosen.district ?? filters?.chosen.state)?.map_bounds ?? india;
-
-  function choose(item: ListedFire | undefined, fromList = false) {
-    fire = item;
-    render(true);
-    part("panel").scrollTop = 0;
-    if (fromList) {
-      if (item || !here.length) canvas?.fit(bounds());
-      part(item ? "fire-title" : here.length ? "here-title" : "title").focus({ preventScroll: !phone.matches });
+  function readDirectory(areas: Areas) {
+    if (version !== areas.version) {
+      version = areas.version;
+      data = undefined;
     }
+    const reading = data ??= largeDirectory(areas.index.states, tries++ > 0);
+    void reading.catch(() => { if (reading === data) data = undefined; });
+    return reading;
   }
-  /** One press can mean several dots that lie on top of each other. */
-  function press(ids: readonly string[]) {
-    here = ids.length > 1 ? fires.filter(item => ids.includes(item.id)) : [];
-    choose(here.length ? undefined : fires.find(item => item.id === ids[0]));
-    if (here.length) part("here-title").focus({ preventScroll: !phone.matches });
-  }
-  async function changed(push: boolean) {
-    if (isMonth(time)) {
-      const own = ++turn, found = await readTime(time).catch(() => undefined);
-      if (own !== turn) return;
-      if (!found) { part("list-problem").hidden = false; return; }
-      ({ fires, summary, whole } = found);
+
+  async function show(next: View) {
+    const own = ++turn;
+    if (view && (next.place !== view.place || next.time !== view.time || next.month !== view.month || next.year !== view.year || next.find !== view.find)) {
+      here = [];
+      list.hidden = fireView.hidden = hereView.hidden = true;
     }
-    [fire, here] = [undefined, []];
-    render(push);
-    if (push) canvas?.fit(bounds());
-  }
-
-  const card = part("hover");
-  function hover(what: string | null, x: number, y: number) {
-    card.hidden = true;
-    const [kind, code] = what?.split(" ") ?? [];
-    let title: string | undefined, note = "";
-    if (kind === "group") {
-      const item = fires.find(({ id }) => id === code);
-      if (item) { title = item.districtName ? displayPlace(item.districtName) : "Large possible fire"; note = `${count(item)}. ${seenWords(item, seen(item))}`; }
-    } else if (kind) {
-      const name = (kind === "state" ? labels?.states : labels?.districts)?.find(([id]) => String(id) === code)?.[1];
-      title = name && displayPlace(name);
-    }
-    if (!title) return;
-    card.replaceChildren(element("b", title), ...(note ? [element("span", note)] : []));
-    placeCard(card, part("stage"), x, y);
-  }
-
-  /** Where the map went when it started. The address can name a state or a fire that comes later. */
-  let at: Bounds | undefined;
-  function follow() {
-    drawMarks();
-    const wanted = bounds();
-    if (canvas && areas && String(at) !== String(wanted)) canvas.fit(wanted, true);
-    at = wanted;
-  }
-
-  /** Asks again for the parts of the map that did not load. */
-  let mend: (() => void) | undefined;
-  /** While the list has failed as well, its own message and button are enough. */
-  function showTrouble() {
-    part("trouble").hidden = !mend || !part("failed").hidden;
-  }
-
-  let starting: Promise<void> | undefined;
-  async function startCanvas() {
-    const { indiaMap } = openPublication(endpoint, location.href);
-    const trouble = () => {
-      mend = () => {
-        canvas!.redraw();
-        if (!labels) readNames().catch(trouble);
-      };
-      showTrouble();
-    };
-    async function readNames() {
-      const response = await patientFetch((await indiaMap()).labels);
-      if (!response.ok) throw new Error("Names unavailable");
-      labels = await response.json() as Labels;
-      canvas?.setLabels(labels);
-    }
-    const names = readNames();
-    names.catch(() => { /* Said once the map is there. */ });
-    const [{ makeMap }] = await Promise.all([import("./canvas"), nameFontReady()]);
-    canvas = await makeMap(part("canvas"), indiaMap, {
-      bounds: at = bounds(), hover, moved: () => {},
-      mark: (_, all) => press(all),
-      place: (code, district) => {
-        if (!filters) return;
-        const { state } = filters.chosen;
-        // The first press chooses the state, and the next one a district in it.
-        void filters.pick(code, state?.lgd_code === code ? district ?? undefined : undefined);
-      },
-      trouble,
-    });
-    part("tools").hidden = !areas;
-    part("stage").dataset.ready = "";
-    canvas.map.on("movestart", () => { card.hidden = true; });
-    follow();
-    onTheme(() => canvas!.setTheme());
-    if (labels) canvas.setLabels(labels);
-    names.catch(trouble);
-  }
-
-  async function openMap() {
-    part("no-map").hidden = true;
-    if (canvas) return;
-    await (starting ??= startCanvas().catch(() => { part("no-map").hidden = false; }).finally(() => { starting = undefined; }));
-  }
-  part("start-again").addEventListener("click", () => void openMap());
-  function mendMap() {
-    const again = mend;
-    mend = undefined;
-    showTrouble();
-    again?.();
-  }
-  part("trouble-retry").addEventListener("click", mendMap);
-
-  async function load() {
-    part("failed").hidden = true;
-    part("start").hidden = false;
-    const done = sayWhenSlow(part("loading"));
-    // The map does not wait for the fires.
-    void openMap();
-    mendMap();
+    if (!view || view.areas !== next.areas) totals = fireTotals(host, next.areas, options.place);
+    view = next;
+    showRule(host, next.areas.version);
+    host.hidden = false;
+    retry.hidden = true;
+    loading.hidden = !list.hidden || !fireView.hidden || !hereView.hidden;
+    loading.textContent = "Loading fires…";
+    const done = sayWhenSlow(loading);
+    const { areas, place, month, months, time, find, fire, accept } = next;
+    const state = place?.state_lgd_code ? areas.index.states.find(item => item.lgd_code === place.state_lgd_code) : place;
+    const district = place?.state_lgd_code ? place : undefined;
     try {
-      // The months keep their fires apart, so only the other times need the whole list.
-      if (!isMonth(new URLSearchParams(location.search).get("window"))) readList().catch(() => { /* Said below. */ });
-      areas = await pageAreas(endpoint);
-      months = await openMonths(areas.version).catch(() => null);
-      updated(areas.index.as_of);
-      source ??= sourceLine(part("cutoff"));
-      filters ??= fireFilters(part("filters"), areas, changed);
-      totals ??= fireTotals(part("totals"), areas, (state, district) => void filters!.pick(state, district));
-      pickMonth.fill(months);
-      await readAddress();
-      render();
-      follow();
-      part("tools").hidden = !canvas;
+      const date = areas.index.as_of;
+      const live = month ? undefined : await readDirectory(areas);
+      const archive = month ? await monthFires(months!, month, { state, find }) : undefined;
+      if (own !== turn) return;
+      cutoff = live?.cutoff ?? Date.parse(date);
+      current = seasonOf(cutoff);
+      const years = new Set([current]);
+      if (live && !byForestSurveyRule(areas.version)) {
+        for (const item of live.fires) years.add(seasonOf(Date.parse(item.first)));
+        if (months?.rows.length) for (let at = firstSeason; at < current; at++) years.add(at);
+      }
+      const open = fire && (archive?.fires ?? live?.fires)?.find(item => item.id === fire) || undefined;
+      const asked = next.year ?? (open && seasonOf(Date.parse(open.first)));
+      year = asked && years.has(asked) ? asked : current;
+      seasonPick.replaceChildren(...[...years].sort((a, b) => b - a).map(at => new Option(at === current ? "This season" : seasonLabel(at), String(at))));
+      seasonPick.value = String(year);
+      part("season-room").hidden = Boolean(month) || time.key !== "season" || years.size < 2;
+      const fires = archive?.fires ?? (time.key === "season"
+        ? live!.fires.filter(item => seasonOf(Date.parse(item.first)) === year) : inLastDays(live!, time.days));
+      let chosen = open;
+      if (fire && !chosen && month) {
+        // A link may name a fire beyond the first page of the national archive, or one published since that month.
+        if (archive?.whole) chosen = (await monthFires(months!, month, { state, find: fire })).fires.find(item => item.id === fire);
+        if (!chosen) chosen = (await readDirectory(areas)).fires.find(item => item.id === fire);
+        if (own !== turn) return;
+      }
+      selected = chosen;
+      summary = archive?.summary;
+      whole = archive?.whole;
+      inWindow = fires.filter(item => item.id.includes(find) && (!accept || accept(item)));
+      shown = inWindow.filter(item => inFirePlace(item, place));
+      const count = whole?.large_fires ?? shown.length;
+      const last = shown.reduce<string | undefined>((latest, item) => !latest || Date.parse(item.last) > Date.parse(latest) ? item.last : latest, undefined);
+      drawBig(part("large-count"), formatCount(count));
+      const words = month ? `last seen in ${monthWords(months!, month)}` : time.key !== "season" ? `seen in the ${time.words}`
+        : `first seen ${year === current ? "this season" : `in ${seasonLabel(year)}`}`;
+      part("large-unit").textContent = `large possible fire${count === 1 ? "" : "s"} ${words}`;
+      part("recent").textContent = !month && time.key === "season" && year === current
+        ? ` Seen in the last 3 days: ${formatCount(shown.filter(item => cutoff - Date.parse(item.last) <= 3 * dayMs).length)}.` : "";
+      part("large-none").hidden = count > 0;
+      const elsewhere = part("elsewhere"), missing = fire && !selected ? fire : find;
+      elsewhere.hidden = !(validId(missing) && (Boolean(fire) && !selected || !count));
+      if (!elsewhere.hidden) {
+        const page = link("Open its page", firePageHref(missing));
+        page.dataset.proseLink = "";
+        elsewhere.replaceChildren("This fire is not in the time and place that you chose. ", page);
+      }
+      const placesButton = part("large-places");
+      placesButton.hidden = Boolean(district);
+      placesButton.textContent = state ? "Districts" : "States";
+      if (order === "places" && district || order === "new" && whole) order = "big";
+      part("order").querySelector<HTMLButtonElement>('[value="new"]')!.hidden = Boolean(whole);
+      selectOrder(order);
+      part("part-note").hidden = !whole;
+      part("part-note").textContent = whole ? partWords(shown.length, count) : "";
+      part("fire-list").hidden = !shown.length;
+      const numbers = new URL(pageHref("dossier"), location.href);
+      if (state) numbers.searchParams.set("state", state.lgd_code);
+      if (district) numbers.searchParams.set("district", district.lgd_code);
+      numbers.hash = month ?? time.key;
+      part<HTMLAnchorElement>("large-numbers").href = numbers.pathname + numbers.search + numbers.hash;
+      part("listed-number").textContent = count ? `All ${formatCount(count)} large fires` : "";
+      showOrder();
+      void totals!.places(shown, { state, district, find }, whole).then(() => {
+        if (turn === own) part("by-place").hidden = order !== "places" || Boolean(district) || !shown.length;
+      });
+      showDays();
+      loading.hidden = true;
+      list.hidden = Boolean(selected) || Boolean(here.length);
+      hereView.hidden = Boolean(selected) || !here.length;
+      fireView.hidden = !selected;
+      if (selected) void showFire(selected, own);
+      else if (here.length) showHere();
+      options.showed({ count, last, date: live?.date ?? date });
     } catch {
-      part("start").hidden = true;
-      part("failed").hidden = false;
-      showTrouble();
+      if (own !== turn) return;
+      inWindow = shown = [];
+      selected = undefined;
+      list.hidden = hereView.hidden = fireView.hidden = true;
+      loading.textContent = "Couldn’t load the fires.";
+      loading.hidden = retry.hidden = false;
+      throw new Error("Large fires unavailable");
     } finally {
       done();
     }
   }
+  retry.addEventListener("click", () => { if (view) void show(view).catch(() => {}); });
+  seasonPick.addEventListener("change", () => options.season(Number(seasonPick.value)));
+  part("large-back").addEventListener("click", () => { options.choose(); });
+  part("here-back").addEventListener("click", () => { here = []; options.choose(); });
 
-  choice(part("order"), value => { order = value; showList(); });
-  seasonPick.addEventListener("change", () => {
-    [season, fire, here] = [Number(seasonPick.value), undefined, []];
-    render(true);
-  });
-  part("back").addEventListener("click", () => choose(undefined, true));
-  part("here-back").addEventListener("click", () => { here = []; choose(undefined, true); });
-  part("retry").addEventListener("click", () => void load());
-  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
-    if (button.dataset.zoom !== "india") canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1);
-    else if (filters?.chosen.state || filters && fire) void filters.pick();
-    else canvas?.fit(india);
-  });
-  addEventListener("popstate", async () => {
-    if (!filters || !await readAddress().catch(() => false)) return;
-    render();
-    canvas?.fit(bounds());
-  });
-  void load();
+  return {
+    show,
+    hide() {
+      turn++;
+      view = undefined;
+      inWindow = shown = here = [];
+      selected = undefined;
+      host.hidden = list.hidden = fireView.hidden = hereView.hidden = true;
+    },
+    marks(): Mark[] {
+      const items = selected && !shown.includes(selected) ? [...shown, selected] : shown;
+      return items.flatMap(item => {
+        const group = point(item);
+        return group ? [{ group, count: 1, age: view?.month || cutoff - Date.parse(item.last) > 7 * dayMs ? 3 : ageAt(cutoff, item.last) }] : [];
+      });
+    },
+    positions() { return inWindow.flatMap(item => point(item) ?? []); },
+    /** The TV tour ranks states across India, even while it is showing just one of them. */
+    topStates() {
+      const counts = new Map(summary?.states.map(([code, , , count]) => [code, count] as const)
+        ?? [...Map.groupBy(inWindow, item => item.state)].map(([code, items]) => [code, items.length] as const));
+      return (view?.areas.index.states ?? []).map(item => ({ item, count: counts.get(item.lgd_code) ?? 0 }))
+        .filter(({ count }) => count).sort((a, b) => b.count - a.count).slice(0, 5).map(({ item }) => item);
+    },
+    series() { return { cutoff, fires: shown }; },
+    selected: () => selected,
+    mark(id: string, ids: readonly string[]) {
+      here = ids.length > 1 ? shown.filter(item => ids.includes(item.id)) : [];
+      if (here.length > 1) { options.choose(); return; }
+      here = [];
+      options.choose(id);
+    },
+    hover(id: string) {
+      const item = id === selected?.id ? selected : shown.find(fire => fire.id === id);
+      return item && { title: item.districtName ? displayPlace(item.districtName) : "Large possible fire",
+        note: `${formatCount(item.hotspots)} hotspots. ${seenWords(item, seen(item))}` };
+    },
+  };
 }

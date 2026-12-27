@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dossierIds } from "./dossier-fixture.mjs";
 import { fixtureTime } from "./fire-map-fixture.mjs";
 
 const hour = 3_600_000;
@@ -78,7 +79,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     // The page of the district opens the same map, and My places names the district.
     await part("page").press("Enter");
     await heading("Still District");
-    await page.locator("[data-map]").press("Enter");
+    await page.locator("[data-map][href$='#place=9002-98']").press("Enter");
     await page.waitForURL(target => target.hash === "#place=9002-98" && !target.search);
     await heading("Still District");
     await page.goto(url + "places/");
@@ -199,7 +200,10 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await returns("official-alerts.json", "", loads("official-alerts.json"));
     await returns("labels.json", "", loads("labels.json"));
     await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
-    await returns("h3-r5.json", "?land=other", loads("h3-r5.json"));
+    await go("?land=other");
+    await part("unit").getByText("hotspots on other land", { exact: true }).waitFor();
+    assert.match(await part("legend").innerText(), /counted as a total only/);
+    assert.ok(!asked.some(address => /h3-r[56]\.json$/.test(address)), "Other land needs totals only");
     await returns("hotspots-24h.geojson", "?view=78.38,22.46,11", loads("hotspots-24h.geojson"));
 
     // The drawn map comes in parts, when the reader moves.
@@ -226,6 +230,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
 
     // The picture of a page can be asked for again too.
     await fail("fire-groups.json");
+    await fail("*-directory.json");
     await page.goto(url + "places/?place=demo-state-999");
     const picture = page.locator("[data-map-picture]");
     await picture.getByText("The map could not load. The numbers and lists still work.").waitFor();
@@ -234,7 +239,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await picture.getByRole("button", { name: "Try the map again" }).press("Enter");
     await picture.locator("canvas").waitFor();
     // A count that did not load is not zero.
-    assert.match(await page.locator("[data-districts] tbody tr").first().innerText(), /—/);
+    await page.locator("[data-districts] tbody tr").first().getByRole("cell", { name: /Not available/ }).waitFor();
+    await page.unroute("**/*-directory.json");
     await page.locator("[data-fires]").getByRole("button", { name: "Retry" }).press("Enter");
     await page.locator("[data-fires] li").first().waitFor();
     await done();
@@ -347,14 +353,17 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     const rows = page.locator("[data-ranked] tbody tr");
     const words = async row => (await row.innerText()).replace(/\s+/g, " ").trim();
     await change("states.json", data => { data.rows.find(([place]) => place.lgd_code === "999")[1] -= 3; });
-    await change("fire-groups.json", data => { delete data.groups[0].state_lgd_code; });
+    await change("*-directory.json", data => {
+      const fire = data.items.find(item => item.id === dossierIds.large);
+      Object.assign(fire, { state_name: null, last_seen: "2026-11-19T07:23:00Z" });
+    });
     await page.goto(url + "places/");
-    await rows.first().waitFor();
+    await rows.first().getByRole("cell", { name: "0", exact: true }).waitFor();
     assert.equal(await words(rows.first()), "Demo State 22 0");
     const rest = Number((await page.locator("[data-count]").innerText()).replace(",", "")) - 22;
     assert.equal(await words(rows.last()), `State not known Counted for India only ${rest.toLocaleString("en-IN")} 1`);
     assert.equal(await rows.last().getByRole("link").count(), 0);
-    await fail("fire-groups.json");
+    await fail("*-directory.json");
     await page.reload();
     // The page asks a few more times first.
     await rows.first().filter({ hasText: "Not available" }).waitFor();

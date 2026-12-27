@@ -1,7 +1,7 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
-import { pageHref } from "../lib/pages";
+import { largeMapHref, pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
@@ -51,7 +51,7 @@ const place = district ?? state;
               <div data-rows></div>
               <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
               <button type="button" class="more" data-more hidden></button>
-              <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={pageHref("largeFires")}>the Large fires page</a>.</p>
+              <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={largeMapHref("season")}>the large fires map</a>.</p>
             </section>
             <section data-fires-here hidden>
               <h2>Possible fires</h2>

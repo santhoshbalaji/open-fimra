@@ -1,4 +1,4 @@
-import { cameraBounds } from "./map-view";
+import { cameraBounds } from "./map-camera";
 import { openAreas } from "../portal/areas";
 import { initialDataBytes, type PublishedVersion } from "./publication";
 

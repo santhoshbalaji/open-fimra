@@ -21,7 +21,12 @@ export const pages = {
 } as const;
 
 export type Page = keyof typeof pages;
-export const pageHref = (page: Page) => asset(pages[page].path);
+export const pageHref = (page: Page) => page === "largeFires" ? largeMapHref() : asset(pages[page].path);
+/** A large-fire link opens the shared Map with the same time and place. */
+export function largeMapHref(window = "7d", state?: string, district?: string) {
+  if (!newLook) return asset(pages.largeFires.path) + "?" + new URLSearchParams({ window, ...(state && { state }), ...(district && { district }) });
+  return asset("") + "?" + new URLSearchParams({ large: "1", window }) + (state ? "#place=" + (district ? `${state}-${district}` : state) : "");
+}
 /** A large fire of a past season can have no page. Its month and state then lead to its facts. */
 export const firePageHref = (id: string, { month, state }: { month?: string; state?: string } = {}) =>
   pageHref("dossier") + "?" + new URLSearchParams({ id, ...(month && { month, state: state ?? "none" }) });
