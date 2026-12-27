@@ -1,6 +1,6 @@
 ---
 import PublicationHead from "../components/PublicationHead.astro";
-import { detailedEnabled, satelliteEnabled, publication } from "../lib/fire-map/config";
+import { detailedEnabled, dossierEnabled, dossierPublication, satelliteEnabled, publication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import { shortIndependence, source } from "../lib/credits";
@@ -8,13 +8,15 @@ import { displayPlace } from "../lib/portal/areas";
 import { builtMapFiles } from "../lib/portal/build-map";
 import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
-import LargeRule from "./LargeRule.astro";
+import LargePanel from "./LargePanel.astro";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
 import "./map/map.css";
 import "./map/panel.css";
 import Times from "./Times.astro";
 
+const { legacyLarge = false } = Astro.props;
+const endpoint = legacyLarge ? dossierPublication : publication;
 const title = "Satellite fire map of India | Open FIMRA";
 const description = "See where satellites spotted heat in India’s forest and tree cover in the last 24 hours, 7 days and this season. Possible fires, not confirmed.";
 // The names are in the page, so every state can be reached before the map loads.
@@ -29,11 +31,11 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   ["india", "Show all of India", "M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"]];
 ---
 <Look page="home" {title} {description} mainClass="map-main" bare>
-  <PublicationHead slot="head" endpoint={publication} />
+  <PublicationHead slot="head" endpoint={endpoint} />
   {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
   {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
   <script is:inline slot="head">if (new URLSearchParams(location.search).get("tv") === "1") document.documentElement.dataset.tv = "";</script>
-  <div class="map" data-fire-map={publication} data-title={title} data-credit={credit}
+  <div class="map" data-fire-map={endpoint} data-legacy-large={legacyLarge || undefined} data-title={title} data-credit={credit}
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
       <div class="canvas" data-canvas></div>
@@ -92,6 +94,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>Heat output<select name="heat"><option value="">Any</option>{[5, 10, 20].map(heat => <option value={heat}>{heat} MW or more</option>)}</select></label>
             <label>Satellite<select name="satellite"><option value="">Any</option></select></label>
           </details>
+          {(dossierEnabled || legacyLarge) && <label data-find-fire hidden>Fire ID<input type="search" name="find" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>}
           <p class="hint">This browser remembers your choices. The link opens the same map on another device.</p>
           <div class="filters-foot">
             <p class="hint" role="status" data-filter-count></p>
@@ -143,7 +146,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" class="close" data-play-close>Close</button>
           </div>
           <div class="week-days" data-play-days></div>
-          <p class="hint">Hotspots in forest or tree cover. Possible fires, not confirmed.<span data-play-part></span></p>
+          <p class="hint"><span data-play-subject>Hotspots in forest or tree cover.</span> Possible fires, not confirmed.<span data-play-part></span></p>
           <p class="sr-only" role="status" data-play-said></p>
         </div>
       </div>
@@ -190,6 +193,10 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <ul class="places" data-near-rows></ul>
             <p class="hint">Your location stays on this device. We never receive it. Satellites miss small and short fires.</p>
           </div>
+          {(dossierEnabled || legacyLarge) && <div class="map-mode" role="group" aria-label="Map view" data-mode>
+            <button type="button" value="hotspots" aria-pressed="true">All hotspots</button>
+            <button type="button" value="large" aria-pressed="false">Large fires</button>
+          </div>}
           <Times />
           <div class="filter-line" data-filter-line hidden><span></span><p class="hint" data-scope hidden>Filters apply to fire groups. NDMA alerts, forecasts and feed checks are unfiltered.<span data-time-scope hidden>Times include hotspots in matching groups.</span></p><button type="button" class="more" data-clear>Clear filters</button></div>
           <p class="note" data-loading-count hidden>Loading hotspots…</p>
@@ -207,16 +214,15 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               </button>
               <button type="button" class="more" data-swap></button>
             </div>
-            <button type="button" class="notice-row" data-official-line aria-haspopup="dialog" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12zM12 8v4m0 3v.2" /></svg>
-              <span>Official pre-fire alerts</span><small>via NDMA</small><b></b>
-            </button>
-            <p class="hint" data-official-missing hidden>Official pre-fire alerts via NDMA are unavailable.</p>
-            <button type="button" class="notice-row" data-large-line aria-haspopup="dialog" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></svg>
-              <span>Large possible fires</span><b></b>
-            </button>
-            <a class="more" data-large-link href={pageHref("largeFires")} hidden>Open the large fires map</a>
+            <div data-hotspot-official>
+              <div data-official-summary>
+                <button type="button" class="notice-row" data-official-line aria-haspopup="dialog" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12zM12 8v4m0 3v.2" /></svg>
+                  <span>Official pre-fire alerts</span><small>via NDMA</small><b></b>
+                </button>
+                <p class="hint" data-official-missing hidden>Official pre-fire alerts via NDMA are unavailable.</p>
+              </div>
+            </div>
             <div data-quiet hidden>
               <h2>Check another time</h2>
               <p class="sub">Satellites can miss small or short fires. Clouds can hide heat, and data can arrive late.</p>
@@ -309,6 +315,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
           <a class="main-button" data-page hidden></a>
+          {(dossierEnabled || legacyLarge) && <LargePanel />}
         </div>
         <div data-spot-view hidden>
           <button type="button" class="back" data-spot-back><b aria-hidden="true">←</b><span></span></button>
@@ -391,12 +398,6 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
       <div data-alert-list data-official hidden>
         <p>Issued through NDMA’s SACHET service. These are warnings about fire risk.</p>
         <ul class="places"></ul>
-      </div>
-      <div data-large-list hidden>
-        <p>Possible fires, not confirmed, the biggest first. The number is the hotspots in this time. Open a fire to see all of them.</p>
-        <ul class="places"></ul>
-        <p class="hint"><LargeRule /></p>
-        <a class="more" href={pageHref("largeFires")}>Open the large fires map ↗</a>
       </div>
     </dialog>
   </div>

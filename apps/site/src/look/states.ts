@@ -2,7 +2,7 @@ import { openPage, collect, displayPlace, placeHref, preparePlaceLinks, type Per
 import { loadPanel } from "../lib/portal/panels";
 import { matchesName } from "../lib/portal/names";
 import { formatCount } from "../lib/numbers";
-import { pageHref } from "../lib/pages";
+import { largeMapHref, pageHref } from "../lib/pages";
 import { findPlaces } from "../lib/place-search";
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
@@ -11,12 +11,12 @@ import type { FireGroup } from "../lib/fire-map/publication";
 import { myPlaces, readMine } from "./my-places";
 import { drawBig, fillPlaces, timeChoice } from "./draw";
 import { largeFires } from "./place-fires";
+import { inFirePlace, inLastDays, largeDirectory } from "./large-directory";
 import { linkTable, type LinkRow } from "./rows";
 import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { times, type Time } from "./times";
 import { showCutoff } from "./cutoff";
 import { keepMonthRoom, sourceLine } from "./month";
-import { largeHref } from "./month-view";
 
 interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
 const firstRows = 10;
@@ -59,10 +59,16 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
     let again: SeenAgain[] = [];
     // Null means that the marks did not load, which is not the same as none.
     let marks: FireGroup[] | null | undefined;
+    let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
     const link = (place: Place) => placeHref(place) + (month ? "#" + month.month : time === times[0] ? "" : "#" + time.key);
     const inMonth = (place: Place) => month!.states.find(([code]) => code === place.lgd_code) ?? [place.lgd_code, 0, 0, 0];
     const largeOf = () => {
       if (month) return (place?: Place) => [!place ? month!.no_state[2] : place.state_lgd_code ? largeIn.get(place) ?? "" : inMonth(place)[3]];
+      if (dossierEnabled) {
+        const fires = directory && inLastDays(directory, time.days);
+        return (place?: Place) => time.key === "season" ? [] : [fires
+          ? fires.filter(fire => place ? inFirePlace(fire, place) : !fire.state).length : fires === null ? null : ""];
+      }
       const count = (placeOf: (group: FireGroup) => string | undefined) => marks && largeFires(marks, cutoff - time.days * 86_400_000, placeOf);
       const states = count(group => group.state_lgd_code), districts = count(group => `${group.state_lgd_code}-${group.district_lgd_code}`);
       const read = (found: typeof states, key: string | undefined) => marks === undefined ? "" : found ? found.get(key) ?? 0 : null;
@@ -163,7 +169,9 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       list.querySelectorAll("a")[firstRows]?.focus();
     });
 
-    const reading = areas.version.fireGroups("groups").then(found => { marks = found; }, () => { marks = null; });
+    const reading = dossierEnabled
+      ? largeDirectory(areas.index.states).then(found => { directory = found; }, () => { directory = null; })
+      : areas.version.fireGroups("groups").then(found => { marks = found; }, () => { marks = null; });
     // The count of large fires widens the table a little, so give it a moment.
     await Promise.race([reading, new Promise(resolve => setTimeout(resolve, 1500))]);
     const months = await past, source = sourceLine(part("cutoff"));
@@ -192,7 +200,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
         showCount(month.hotspots);
         const see = document.createElement("a");
         see.dataset.proseLink = "";
-        see.href = largeHref(key);
+        see.href = largeMapHref(key);
         see.textContent = `See the ${formatCount(month.large_fires)} large possible fires`;
         largeNote.replaceChildren(see, " last seen in this month.");
         largeNote.hidden = !month.large_fires || !dossierEnabled;

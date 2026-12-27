@@ -1,115 +1,27 @@
 ---
-import PublicationHead from "../components/PublicationHead.astro";
-import { dossierPublication } from "../lib/fire-map/config";
 import { shortIndependence } from "../lib/credits";
 import { pageHref } from "../lib/pages";
-import FireFilters from "./FireFilters.astro";
-import FireTotals from "./FireTotals.astro";
-import LargeRule from "./LargeRule.astro";
-import { builtMapFiles } from "../lib/portal/build-map";
-import Look from "./Look.astro";
-import Steps from "./Steps.astro";
-import Times from "./Times.astro";
-import "./map/map.css";
 
-const mapFiles = await builtMapFiles(Astro.site);
-const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12h14"],
-  ["india", "Show all of India", "M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"]];
+const home = pageHref("home");
 ---
-<Look page="largeFires" title="Large fires" description="Large possible fires in India’s forest and tree cover on a map, for the last days, a season or a past month." mainClass="map-main" bare>
-  <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
-  {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
-  <div class="map" data-large-map={dossierPublication}>
-    <section class="stage" aria-label="Map of large fires" data-stage>
-      <div class="canvas" data-canvas></div>
-      <div class="float message" data-no-map hidden>
-        <p>The map could not start. The lists still work.</p>
-        <button type="button" class="more" data-start-again>Try again</button>
-      </div>
-      <div class="float message" role="status" data-trouble hidden>
-        <p>Part of the map could not load. The lists still work.</p>
-        <button type="button" class="more" data-trouble-retry>Try again</button>
-      </div>
-      <div class="float zoom" role="group" aria-label="Zoom" data-tools hidden>
-        {zooms.map(([value, label, path]) => <button type="button" data-zoom={value} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>)}
-      </div>
-      <div class="legend key" data-legend><span data-day-key><i class="day"></i>Last 3 days</span><span><i class="past"></i><span data-past-key>Earlier</span></span><span>Dots can overlap</span></div>
-      <p class="credit" data-credit-line>Boundaries: Survey of India · Tree cover: ESA WorldCover 2021</p>
-      <div class="float hover" aria-hidden="true" data-hover hidden></div>
-    </section>
-    <section class="side" aria-label="Large fires">
-      <div class="panel" data-panel>
-        <p class="sr-only" role="status" data-status></p>
-        <div data-start>
-          <h1>Large fires</h1>
-          <p class="sub" data-loading>Loading fires…</p>
-          <noscript><p class="note">This page needs JavaScript.</p></noscript>
-        </div>
-        <div data-failed hidden>
-          <h1>Large fires</h1>
-          <p class="note">Couldn’t load the fires.</p>
-          <button type="button" class="main-button" data-retry>Try again</button>
-        </div>
-        <div data-list-view hidden>
-          <h1 tabindex="-1" data-title>Large fires</h1>
-          <p class="sub" data-cutoff></p>
-          <Times />
-          <p class="note" role="status" data-list-problem hidden>Couldn’t load the fires of that time. Choose it again to try once more.</p>
-          <label class="season-pick" data-season-room>Season<select data-season></select></label>
-          <div class="big" data-count></div>
-          <p data-unit></p>
-          <p class="sub">Possible fires, not confirmed.<span data-recent></span></p>
-          <FireFilters />
-          <FireTotals />
-          <div data-fire-list>
-            <h2>The fires</h2>
-            <div class="choice" role="group" aria-label="Order" data-order>
-              <button type="button" value="big" aria-pressed="true">Biggest</button>
-              <button type="button" value="new" aria-pressed="false">Newest</button>
-            </div>
-            <p class="sub" data-part-note hidden></p>
-            <ul class="places" data-fire-rows></ul>
-            <Steps label="Large possible fires" />
-          </div>
-          <p class="note" data-none hidden>No large fires in this time and place. A low number never means there is no fire.</p>
-          <p class="note"><LargeRule /> Steady heat, such as a factory, is left out.</p>
-        </div>
-        <div data-here-view hidden>
-          <button type="button" class="back" data-here-back><b aria-hidden="true">←</b><span>All large fires</span></button>
-          <h1 tabindex="-1" data-here-title></h1>
-          <p class="sub">Their dots lie on top of each other. The number is all hotspots of the fire.</p>
-          <ul class="places" data-here-rows></ul>
-          <Steps label="Large possible fires here" />
-        </div>
-        <div data-fire-view hidden>
-          <button type="button" class="back" data-back><b aria-hidden="true">←</b><span>All large fires</span></button>
-          <h1 tabindex="-1" data-fire-title></h1>
-          <p class="sub" data-fire-state></p>
-          <div class="big ago" data-fire-ago></div>
-          <p>last seen by satellite</p>
-          <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
-          <a class="main-button" data-fire-link>Open the fire page</a>
-          <dl class="facts" data-facts></dl>
-          <p class="note" data-page-note>The page has its outline, satellite passes and weather.</p>
-        </div>
-      </div>
-      <div class="foot">
-        <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>
-        <nav aria-label="Footer"><a href={pageHref("data")}>Data</a><a href={pageHref("privacy")}>Privacy</a><a href={pageHref("terms")}>Terms</a></nav>
-      </div>
-    </section>
-  </div>
-</Look>
-
-<script>
-  import "maplibre-gl/dist/maplibre-gl.css";
-  import { largeFires } from "./map/large";
-  const root = document.querySelector<HTMLElement>("[data-large-map]")!;
-  if (root.dataset.largeMap) largeFires(root, root.dataset.largeMap);
-</script>
-
-<style>
-  .season-pick { display: block; margin-block-start: 8px; font-size: .875rem; font-weight: 500; }
-  .season-pick[hidden] { display: none; }
-  .season-pick select { display: block; inline-size: 100%; min-block-size: 44px; margin-block-start: 4px; padding-inline: 10px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); font-size: .9375rem; }
-</style>
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Large fires on the Open FIMRA map</title>
+    <link rel="canonical" href={Astro.site ? new URL(home, Astro.site).href : home} />
+    <script is:inline define:vars={{ home }}>
+      const query = new URLSearchParams(location.search);
+      query.set("large", "1");
+      if (!query.has("window")) query.set("window", "season");
+      location.replace(home + "?" + query + location.hash);
+    </script>
+    <noscript><meta http-equiv="refresh" content={`0; url=${pageHref("largeFires")}`} /></noscript>
+  </head>
+  <body>
+    <p>Large fires are on the fire map. <a href={pageHref("largeFires")}>Open the fire map</a></p>
+    <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>
+  </body>
+</html>

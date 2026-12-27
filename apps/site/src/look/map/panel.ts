@@ -2,10 +2,9 @@ import { feedLabels } from "../../lib/fire-map/feed-status";
 import { hour, publicSources, type FireGroup, type HotspotFeature, type OfficialAlert } from "../../lib/fire-map/publication";
 import { sourceLabels } from "../../lib/map-symbols";
 import { formatCount } from "../../lib/numbers";
-import { firePageHref } from "../../lib/pages";
-import { displayPlace, type Areas, type Place, type Summary } from "../../lib/portal/areas";
+import type { Areas, Place, Summary } from "../../lib/portal/areas";
 import { dailySeries, istDate, plusDays } from "../../lib/portal/charts";
-import { element, link } from "../../lib/portal/dom";
+import { element } from "../../lib/portal/dom";
 import { feedAges } from "../../lib/portal/methods";
 import { dayAndTime, timeLabel } from "../../lib/timestamps";
 import { dayNumbers, drawDays, fillRows } from "../draw";
@@ -38,7 +37,7 @@ export function details(part: Part, choose: (item: OfficialAlert) => void) {
   const dialog = part<HTMLDialogElement>("details");
   part("close").onclick = () => dialog.close();
   function open(title: string, body: string) {
-    for (const name of ["info-details", "alert-list", "large-list"]) part(name).hidden = name !== body;
+    for (const name of ["info-details", "alert-list"]) part(name).hidden = name !== body;
     dialog.querySelector("h2")!.textContent = title;
     dialog.showModal();
     dialog.scrollTop = 0;
@@ -89,34 +88,11 @@ export function details(part: Part, choose: (item: OfficialAlert) => void) {
     };
   }
 
-  function large(fires: FireGroup[] | undefined, enabled: boolean) {
-    const button = part("large-line");
-    const rows = fires?.filter(item => item.large).sort((a, b) => b.hotspots - a.hotspots || Date.parse(b.last) - Date.parse(a.last));
-    const incomplete = !rows || rows.some(item => !item.event);
-    part("large-link").hidden = !enabled || !incomplete;
-    button.hidden = !enabled || incomplete || !rows?.length;
-    if (!rows || button.hidden) return;
-    const title = rows.length === 1 ? "Large possible fire" : "Large possible fires";
-    button.querySelector("span")!.textContent = title;
-    button.querySelector("b")!.textContent = formatCount(rows.length);
-    button.onclick = () => {
-      part("large-list").querySelector("ul")!.replaceChildren(...rows.map(item => {
-        const li = element("li");
-        const anchor = link("", firePageHref(item.event!));
-        const name = element("span", displayPlace(item.state || "India"));
-        name.append(element("small", `Last seen ${timeLabel(item.last)}`));
-        anchor.append(name, element("b", formatCount(item.hotspots)));
-        li.append(anchor);
-        return li;
-      }));
-      open(title, "large-list");
-    };
-  }
-  return { info, official, large, close: () => dialog.close() };
+  return { info, official, close: () => dialog.close() };
 }
 
-export function lastSeen(part: Part, time: Time, when?: string) {
-  const line = part("last"), latest = part("latest");
+export function lastSeen(part: Part, time: Time, when?: string, line = part("last")) {
+  const latest = part("latest");
   latest.hidden = true;
   line.textContent = time.key === "season" ? "Since 1 Nov" : "Data coverage";
   if (!when || !Number.isFinite(Date.parse(when))) return;

@@ -61,6 +61,28 @@ async function checkSize({ browser, directory, published, captures, name: size, 
     await done();
   }
 
+  async function largeDirectory() {
+    const { page, part, go, done } = await start({ colorScheme: "dark" });
+    host.set({ wait: Infinity, only: "-directory.json" });
+    await go("?window=7d");
+    await part("count").waitFor();
+    const mode = page.getByRole("group", { name: "Map view" });
+    await mode.getByRole("button", { name: "Large fires" }).press("Enter");
+    await part("loading-fires").getByText(slow).waitFor();
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    await filters.press("Enter");
+    await page.getByRole("combobox", { name: "State" }).selectOption("999");
+    await page.getByRole("button", { name: "Done", exact: true }).filter({ visible: true }).press("Enter");
+    await mode.getByRole("button", { name: "All hotspots" }).press("Enter");
+    await part("count").waitFor();
+    assert.equal(new URL(page.url()).hash, "#place=999");
+    host.set({});
+    await mode.getByRole("button", { name: "Large fires" }).press("Enter");
+    await part("large-count").waitFor();
+    assert.equal(await part("large-count").innerText(), "0", "The directory shows an empty week after recovering");
+    await done();
+  }
+
   /** The address still decides where the map goes, whichever of the map and the data comes first. */
   async function addresses() {
     const { page, part, go, done } = await start();
@@ -96,7 +118,7 @@ async function checkSize({ browser, directory, published, captures, name: size, 
     host.set({});
     for (const path of ["", place, "large-fires/"]) {
       await go(path);
-      await part("count").waitFor();
+      await part(path === "large-fires/" ? "large-count" : "count").waitFor();
     }
     await page.waitForFunction(() => localStorage.getItem("fimra-last-map"));
     await publishNewer(root, .5);
@@ -167,7 +189,7 @@ async function checkSize({ browser, directory, published, captures, name: size, 
     for (const [i, { page, part, done }] of open.entries()) {
       assert.equal(await page.getByText("still work.").filter({ visible: true }).count(), 0, "One message is enough");
       await page.getByRole("button", { name: list[i][2], exact: true }).filter({ visible: true }).press("Enter");
-      await (list[i][3] === "9-fire" ? part("headline") : part("count")).waitFor().catch(async error => {
+      await (list[i][3] === "9-fire" ? part("headline") : list[i][3] === "8-large-fires" ? part("large-count") : part("count")).waitFor().catch(async error => {
         throw new Error(`${list[i][3]} did not come back: ${(await page.locator("main").innerText()).slice(0, 300)}`, { cause: error });
       });
       await done();
@@ -176,7 +198,7 @@ async function checkSize({ browser, directory, published, captures, name: size, 
 
   try {
     const only = process.env.SLOW_ONLY;
-    const checks = { firstVisit, ...(size === "desktop" ? { addresses } : {}), pages, lastPublication };
+    const checks = { firstVisit, largeDirectory, ...(size === "desktop" ? { addresses } : {}), pages, lastPublication };
     for (const [name, check] of Object.entries(checks)) {
       if (only && only !== name) continue;
       await rm(root, { recursive: true, force: true });

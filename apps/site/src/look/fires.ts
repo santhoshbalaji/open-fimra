@@ -3,7 +3,7 @@ import { dossierPublication } from "../lib/fire-map/config";
 import { monthDays, newestFire, openMonths, type MonthSummary } from "../lib/fire-map/months";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
-import { pageHref } from "../lib/pages";
+import { largeMapHref, pageHref } from "../lib/pages";
 import { pageAreas } from "../lib/portal/areas";
 import { istDate, plusDays } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
@@ -18,7 +18,7 @@ import { ago, showCutoff } from "./cutoff";
 import { drawBig, fillPlaces, steps, timeChoice } from "./draw";
 import { india, type Mark } from "./map/view";
 import { marksPicture } from "./marks-picture";
-import type { Time } from "./times";
+import { times, type Time } from "./times";
 import { monthHref, monthWords, sourceLine } from "./month";
 import { dayOf, fireRows, firesAtOnce } from "./month-view";
 
@@ -84,11 +84,10 @@ export function firesBoard(board: HTMLElement) {
       void totals.places(fires, filters.chosen, whole);
       problem.hidden = true;
       part("fire-list").hidden = part("totals").hidden = false;
-      const onMap = new URL(pageHref("largeFires"), location.href);
-      filters.write(onMap.searchParams);
-      onMap.searchParams.delete("find");
-      if (months?.has(location.hash.slice(1))) onMap.searchParams.set("window", location.hash.slice(1));
-      part<HTMLAnchorElement>("on-map").href = onMap.pathname + onMap.search;
+      const key = location.hash.slice(1);
+      const time = months?.has(key) || times.some(item => item.key === key) ? key : "24h";
+      const { state, district } = filters.chosen;
+      part<HTMLAnchorElement>("on-map").href = largeMapHref(time, state?.lgd_code, district?.lgd_code);
     }
     const failed = (retry: () => void) => {
       drawBig(part("count"), "–");

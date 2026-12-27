@@ -16,6 +16,7 @@ import { stateNames } from "../lib/place-search";
 import { shortTime } from "../lib/timestamps";
 import { dayNumbers, drawBig, drawDays, drawMonths, pages, peakDay, timeChoice } from "./draw";
 import { saveButton } from "./my-places";
+import { inFirePlace, inLastDays, largeDirectory } from "./large-directory";
 import { largeFires, nearPosition, placeFires, type PlaceFire } from "./place-fires";
 import { linkTable } from "./rows";
 import { showSteady, type Labels } from "./map/view";
@@ -52,6 +53,7 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
   const cutoff = Date.parse(areas.version.snapshot.map_as_of);
   let everyDistrict: { place: Place; summary: Summary }[] | null = null;
   let marks: FireGroup[] | null | undefined;
+  let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
   let time: Time = times[0];
   function show(next: Time) {
     time = next;
@@ -64,17 +66,21 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
       });
     // The marks reach back seven days, so a season has no count of large fires here.
     const seasonal = time.key === "season";
+    const fires = !seasonal && directory && inLastDays(directory, time.days);
     const large = marks && largeFires(marks, cutoff - time.days * 86_400_000,
       group => group.state_lgd_code === state.lgd_code ? group.district_lgd_code : undefined);
     list.replaceChildren(...rows.length ? [linkTable("Districts", ["District", "Hotspots", ...seasonal ? [] : ["Large possible fires"]],
       rows.map(({ place, count }) => ({
         label: displayPlace(place.name), href: placeHref(place) + (time === times[0] ? "" : "#" + time.key),
-        cells: [count, ...seasonal ? [] : [marks === undefined ? "" : large ? large.get(place.lgd_code) ?? 0 : null]],
+        cells: [count, ...seasonal ? [] : [dossierEnabled
+          ? fires ? fires.filter(fire => inFirePlace(fire, { ...place, state_lgd_code: state.lgd_code })).length : directory === null ? null : ""
+          : marks === undefined ? "" : large ? large.get(place.lgd_code) ?? 0 : null]],
       })), [1, 2])] : []);
     none.hidden = rows.length > 0;
     note.hidden = !seasonal || !dossierEnabled;
   }
-  void groups.then(found => { marks = found; show(time); }, () => { marks = null; show(time); });
+  if (dossierEnabled) void largeDirectory(areas.index.states).then(found => { directory = found; show(time); }, () => { directory = null; show(time); });
+  else void groups.then(found => { marks = found; show(time); }, () => { marks = null; show(time); });
   more.textContent = `See all ${districts.length} districts`;
   more.hidden = districts.length < 2;
   more.addEventListener("click", async () => {

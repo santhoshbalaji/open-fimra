@@ -21,9 +21,9 @@ export function wayTo(from: Spot, to: Spot) {
 }
 
 /** Find the closest possible fire. Places that are hot all year are not fires. */
-export function nearestFire(from: Spot, groups: readonly FireGroup[]) {
-  const away = (group: FireGroup) => kilometres(from, [group.lon, group.lat]);
-  return groups.filter(group => !group.steady).reduce<FireGroup | undefined>((best, group) =>
+export function nearestFire<T extends Pick<FireGroup, "lon" | "lat" | "steady">>(from: Spot, groups: readonly T[]) {
+  const away = (group: T) => kilometres(from, [group.lon, group.lat]);
+  return groups.filter(group => !group.steady).reduce<T | undefined>((best, group) =>
     best && away(best) <= away(group) ? best : group, undefined);
 }
 

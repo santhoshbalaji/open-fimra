@@ -8,7 +8,7 @@ import type { Seen } from "./day";
 export interface Filters { large: boolean; again: boolean; satellite: string; heat: number; seen: number }
 const kept = "fimra-map";
 /** Parts of the address that belong to one visit, not to a person’s settings. */
-const passing = ["hotspot", "alert", "view", "background", "tv", "tour"];
+const passing = ["hotspot", "fire", "alert", "view", "background", "tv", "tour"];
 
 export function readFilters(query: URLSearchParams): Filters {
   const number = (key: string) => { const value = Number(query.get(key)); return value > 0 && value < 1000 ? value : 0; };
@@ -63,7 +63,8 @@ export function filterPanel(panel: HTMLElement, options: {
     else if (target === district) {
       const found = districts.find(item => item.lgd_code === district.value);
       options.choose(found ? { ...found, state_lgd_code: state.value } : options.areas().index.states.find(item => item.lgd_code === state.value));
-    } else options.change({ large: large.checked, again: again.checked, satellite: satellite.value,
+    } else if (target instanceof HTMLInputElement && target.name === "find") return;
+    else options.change({ large: large.checked, again: again.checked, satellite: satellite.value,
       heat: Number(heat.value), seen: Number(seen.value) });
   });
   panel.querySelector("[data-copy-map]")!.addEventListener("click", () => void copyText(location.href, said, "Link copied."));

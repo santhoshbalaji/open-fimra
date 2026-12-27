@@ -259,7 +259,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await pick("District").selectOption({ label: "Second District" });
       await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "1");
       assert.equal(new URL(page.url()).search + new URL(page.url()).hash, "?state=999&district=10000#2026-03");
-      assert.equal(await part("on-map").getAttribute("href"), "/large-fires/?state=999&district=10000&window=2026-03");
+      assert.equal(await part("on-map").getAttribute("href"), "/?large=1&window=2026-03#place=999-10000");
       await page.reload();
       await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "1");
       assert.equal(await pick("District").inputValue(), "10000", "A reload keeps the filters");
@@ -286,17 +286,20 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     for (const viewport of [sizes.desktop, sizes.phone]) {
       const { page, errors, close } = await open("large-fires/?window=2026-03", { viewport }, mapReady);
       const part = name => page.locator(`[data-${name}]`);
-      await part("unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
-      assert.equal(await part("count").innerText(), "11");
+      await part("large-unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
+      assert.equal(await part("large-count").innerText(), "11");
       assert.equal(await part("season-room").isVisible(), false);
-      assert.match(await words(part("legend")), /^March 2026 ?Dots can overlap$/);
-      assert.doesNotMatch(await part("list-view").innerText(), /\bago\b/, "An archive shows nothing live");
+      assert.match(await words(part("legend")), /^March 2026.*Dots can overlap$/);
+      assert.doesNotMatch(await part("large-list").innerText(), /\bago\b/, "An archive shows nothing live");
       await axe(page, `large fires of a past month at ${viewport.width} px`);
+      await part("order").getByRole("button", { name: "States" }).press("Enter");
       await part("place-rows").getByRole("button", { name: /Demo State/ }).press("Enter");
-      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
-      assert.equal(new URL(page.url()).search, "?window=2026-03&state=999");
+      await page.waitForFunction(() => document.querySelector("[data-large-count]").textContent === "10");
+      assert.equal(new URL(page.url()).hash, "#place=999");
+      await page.getByRole("button", { name: "Filters" }).press("Enter");
       await page.getByRole("combobox", { name: "District" }).selectOption({ label: "Demo District" });
-      await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "9");
+      await page.waitForFunction(() => document.querySelector("[data-large-count]").textContent === "9");
+      await page.getByRole("button", { name: "Done", exact: true }).filter({ visible: true }).press("Enter");
       // One press lists the fires whose dots lie on top of each other.
       const at = await findMark(page, /\D(8|9|1[0-5]) hotspots\. Seen over/);
       await page.mouse.click(at.x, at.y);
@@ -311,9 +314,9 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       assert.match(new URL(page.url()).search, /&fire=IN-2026-/);
       await page.reload();
       await page.getByRole("heading", { name: "Large possible fire in Demo District" }).waitFor();
-      await part("back").press("Enter");
+      await part("large-back").press("Enter");
       await page.getByRole("button", { name: "Back to today" }).press("Enter");
-      await part("unit").getByText("this season").waitFor();
+      await part("large-unit").getByText("this season").waitFor();
       assert.equal(await part("season-room").isVisible(), true);
       assert.deepEqual(errors, []);
       await close();
@@ -343,21 +346,23 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
 
     await page.goto(url + "large-fires/");
     await page.locator(mapReady).waitFor();
-    assert.match(await words(part("list-view")), newer);
-    assert.doesNotMatch(await words(part("list-view")), /eight VIIRS/);
+    await part("large-count").waitFor();
+    assert.match(await words(part("large-list")), newer);
+    assert.doesNotMatch(await words(part("large-list")), /eight VIIRS/);
     assert.equal(await part("season-room").isVisible(), false, "A past season is read by its months");
     await pick("Month").selectOption("2026-03");
-    await part("unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
-    assert.equal(await part("count").innerText(), "11", "The number is every fire");
+    await part("large-unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
+    assert.equal(await part("large-count").innerText(), "11", "The number is every fire");
     assert.equal(await part("part-note").innerText(), "The 3 biggest of 11. Choose a state to see all of its fires.");
-    assert.equal(await part("order").isVisible(), false);
+    assert.equal(await part("order").getByRole("button", { name: "Newest" }).isVisible(), false);
     assert.equal(await part("fire-rows").locator("li").count(), 3);
+    await part("order").getByRole("button", { name: "States" }).press("Enter");
     assert.match(await words(part("by-place")), /By state Demo State 10 1 more lies where our boundaries name no state\./);
     await axe(page, "large fires by the rule of the Forest Survey of India");
     await part("place-rows").getByRole("button", { name: /Demo State/ }).press("Enter");
-    await page.waitForFunction(() => document.querySelector("[data-count]").textContent === "10");
+    await page.waitForFunction(() => document.querySelector("[data-large-count]").textContent === "10");
     assert.equal(await part("part-note").isVisible(), false);
-    assert.equal(await part("order").getByRole("button", { pressed: true }).innerText(), "Biggest");
+    await part("order").getByRole("button", { name: "Biggest" }).press("Enter");
     assert.match(await words(part("fire-rows").locator("li").first()), /^Demo District Seen over 11 days, last 31 Mar 21$/);
     await part("order").getByRole("button", { name: "Newest" }).press("Enter");
     await part("fire-rows").locator("li button").nth(1).press("Enter");
@@ -407,7 +412,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       assert.match(await part("cutoff").innerText(), /1 Mar 2026 to 31 Mar 2026/);
       assert.match(await words(part("month-view")), /Top districts .*Demo District/);
       assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "March 2026");
-      assert.equal(await part("month-large").getAttribute("href"), "/large-fires/?window=2026-03");
+      assert.equal(await part("month-large").getAttribute("href"), "/?large=1&window=2026-03");
       assert.equal(await part("month-data").getAttribute("href"), "/data/?month=2026-03");
       await axe(page, `a past month of the season page at ${viewport.width} px`);
       await page.getByRole("button", { name: "Back to today" }).press("Enter");

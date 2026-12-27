@@ -9,12 +9,13 @@ export interface Labels {
   states: [code: number, name: string, lng: number, lat: number][];
   districts: [code: number, name: string, lng: number, lat: number, state: number][];
 }
-export interface Mark { group: FireGroup; count: number; age: 0 | 1 | 2 | 3 }
+type MapGroup = Pick<FireGroup, "id" | "lon" | "lat" | "state_lgd_code" | "district_lgd_code" | "steady" | "day" | "outline">;
+export interface Mark { group: MapGroup; count: number; age: 0 | 1 | 2 | 3 }
 export const india: Bounds = [68, 6.5, 97.5, 37.2];
 /** From here on, a group shows as an outline with its hotspots inside. */
 export const closeZoom = 9.6;
 /** The outline for the chosen time. A day seen only by a coarse sensor has none. */
-export const outlineFor = (group: FireGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
+export const outlineFor = (group: MapGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
 export const shortName = (name: string) => displayPlace(name).replace(" and ", " & ");
 
 export function boundsOf(points: readonly Position[]): Bounds {

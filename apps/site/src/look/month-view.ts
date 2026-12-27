@@ -1,6 +1,6 @@
 import { monthDays, monthName, type MonthFire, type MonthNumbers, type Months } from "../lib/fire-map/months";
 import { formatCount, formatMeasurement } from "../lib/numbers";
-import { firePageHref, pageHref } from "../lib/pages";
+import { firePageHref, largeMapHref } from "../lib/pages";
 import { placeKey } from "../lib/portal/place-key";
 import { displayPlace, placeHref, type Areas, type Place } from "../lib/portal/areas";
 import { shortTime } from "../lib/timestamps";
@@ -111,7 +111,7 @@ export function monthView(root: HTMLElement, { areas, months, place, picture }: 
       const large = part<HTMLAnchorElement>("month-large"), section = part("month-fires");
       section.hidden = !place;
       large.hidden = Boolean(place) || !numbers.largeFires;
-      large.href = largeHref(key);
+      large.href = largeMapHref(key);
       large.textContent = `See the ${formatCount(numbers.largeFires)} large possible fires last seen in ${monthName(key)}`;
       part("month-fires-note").textContent = numbers.fires.length
         ? `${formatCount(numbers.fires.length)} last seen in ${monthWords(months, key)}, the biggest first. The number is all hotspots of that fire.${numbers.summary.until ? "" : " Past months list large fires only."}`
@@ -133,8 +133,3 @@ export function monthView(root: HTMLElement, { areas, months, place, picture }: 
     hide() { turn++; root.hidden = true; },
   };
 }
-
-export const largeHref = (key: string, state?: string, district?: string) => {
-  const query = new URLSearchParams({ window: key, ...(state && { state }), ...(district && { district }) });
-  return `${pageHref("largeFires")}?${query}`;
-};

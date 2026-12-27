@@ -13,10 +13,10 @@ export function monthSpan({ first_day, last_day, until }: { first_day: string; l
 }
 
 /** The address of a page with the month chosen. */
-export const monthHref = (page: "map" | "places" | "season" | "dossier" | "largeFires" | "data", key?: string) => pageHref(page)
-  + (!key ? "" : page === "map" || page === "largeFires" ? `?window=${key}` : page === "data" ? `?month=${key}` : `#${key}`);
+export const monthHref = (page: "map" | "places" | "season" | "dossier" | "data", key?: string) => pageHref(page)
+  + (!key ? "" : page === "map" ? `?window=${key}` : page === "data" ? `?month=${key}` : `#${key}`);
 
-const carriers = ["map", "places", "season", "dossier", "largeFires"] as const;
+const carriers = ["map", "places", "season", "dossier"] as const;
 /** Let the main links and the search keep the chosen month. */
 export function carryMonth(key?: string) {
   const root = document.documentElement;

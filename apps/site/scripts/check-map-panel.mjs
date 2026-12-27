@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dossierIds } from "./dossier-fixture.mjs";
 import { fixtureTime } from "./fire-map-fixture.mjs";
 
 /** The interactive map uses the same synthetic publication as the place pages. */
@@ -30,6 +31,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.equal(await tab("Top districts").getAttribute("aria-selected"), "true");
   assert.match(await rows.first().innerText(), /Demo District\s+Demo State\s+19/);
   assert.equal(await part("days-section").isVisible(), false);
+  assert.ok(!requests.some(path => /events\/latest|large\.[^/]+\.js/.test(path)), "The opening Map leaves the fire directory and Large fires module unloaded");
   assert.ok(!requests.some(path => /forecast\/|freshness\.json|hotspots-24h|hotspots-7d|\/seasons\/|\/district\/|\/search\//.test(path)),
     "No points, saved summaries, feed checks, weather or comparison on entry");
   await tab("Top districts").press("ArrowLeft");
@@ -64,10 +66,9 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await part("comparison").getByText("17", { exact: true }).waitFor();
   assert.match(await part("comparison").innerText(), /1 Nov to 5 Nov · 5 complete days.*NOAA-20 and NOAA-21.*2025\s+11.*2024\s+17/s);
   assert.doesNotMatch(await part("comparison").innerText(), /%/);
-  assert.ok(await part("days").isVisible());
-  await part("day-numbers").getByText("See the numbers").press("Enter");
-  assert.match(await part("day-numbers").getByRole("row").nth(1).innerText(), /\d+ so far$/, "The bars are a table too");
-  assert.equal(await part("large-line").isVisible(), false);
+  assert.ok(await part("daily").locator("[data-days]").isVisible());
+  await part("daily").locator("[data-day-numbers]").getByText("See the numbers").press("Enter");
+  assert.match(await part("daily").locator("[data-day-numbers]").getByRole("row").nth(1).innerText(), /\d+ so far$/, "The bars are a table too");
   await time("24 hours").click();
   await part("forecast-short").getByText(/34 °C/).waitFor();
   await bins.first().waitFor();
@@ -95,14 +96,17 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await page.locator(mapReady).waitFor();
   await rows.nth(4).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  // On a phone the map is high enough to show tree cover and state names, so the second row starts at the edge.
-  for (const [width, height, minimum] of [[1360, 820, 5], [390, 844, 1]]) {
+  // The phone shows the start of the ranking beneath the map controls and the mode switch.
+  for (const [width, height] of [[1360, 820], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const visible = await rows.evaluateAll(items => {
       const bottom = Math.min(innerHeight, document.querySelector("[data-panel]").getBoundingClientRect().bottom);
       return items.filter(item => item.getBoundingClientRect().bottom <= bottom && item.querySelector("i").offsetWidth > 0).length;
     });
-    assert.ok(visible >= minimum, `Only ${visible} complete rows with bars at ${width}px`);
+    if (width === 390) {
+      const first = await rows.first().boundingBox();
+      assert.ok(first.y < height, "The first ranked row starts in view on a phone");
+    } else assert.ok(visible >= 5, `Only ${visible} complete rows with bars at ${width}px`);
     for (const button of await part("place-view").locator("button:visible").all()) {
       const box = await button.boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, `Small target: ${await button.innerText()}`);
@@ -131,31 +135,59 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.doesNotMatch(await part("last").innerText(), /Last seen/);
   await part("weather").getByText("No current forecast is available.").waitFor();
 
-  await change("fire-groups.json", data => {
-    const [first, second, third] = data.groups;
-    Object.assign(second, { large: true, event: first.event, state: "Different State" });
-    Object.assign(third, { large: true, steady: true, event: "synthetic-heat" });
+  // Two fires of the same district share a point. Only one appears in the Map's fire groups.
+  await page.route("**/*-directory.json", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const large = data.items.find(item => item.id === dossierIds.large);
+    Object.assign(large, { district_name: "Demo District", last_seen: "2026-11-18T08:23:00Z" });
+    data.items.push({ ...large, id: dossierIds.absent });
+    await route.fulfill({ json: data });
   });
-  await go("?large=1");
-  await rows.first().waitFor();
-  assert.equal(await count.innerText(), "1");
-  assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
-  assert.equal(await part("last").innerText(), "Last seen 14:30 IST");
-  assert.match(await part("swap").innerText(), /^[\d,]+ hotspots on other land$/, "The other land stays in reach and names its unit");
-  assert.equal(await part("filter-count").textContent(),
-    "3 of 3 marks shown, 1 possible fire. 1 mark is steady heat. 1 mark belongs to a large fire already counted.");
-  await part("large-line").click();
-  assert.equal(await part("large-list").locator("li").count(), 1);
-  assert.match(await part("large-list").innerText(), /Demo State\s+Last seen 14 Apr 2026, 14:30 IST\s+\d+/);
-  await page.keyboard.press("Escape");
-  for (const name of ["States", "My places"]) {
-    await tab(name).click();
-    await rows.first().waitFor();
-    assert.equal(await rows.first().locator("b").textContent(), "1 possible fire");
-  }
+  const largeCount = part("large-count"), mode = part("mode");
+  await go("?window=7d#place=999-9999");
+  const before = await part("canvas").locator("canvas").elementHandle();
+  await mode.getByRole("button", { name: "Large fires" }).press("Enter");
+  await largeCount.waitFor();
+  assert.equal(await largeCount.innerText(), "2");
+  assert.equal(await before.evaluate(canvas => canvas === document.querySelector("[data-canvas] canvas")), true);
+  assert.equal(new URL(page.url()).hash, "#place=999-9999");
+  assert.match(await part("legend").innerText(), /Dots can overlap/);
+  await part("fire-rows").locator("li").nth(1).waitFor();
+  assert.equal(await part("fire-rows").locator("li").count(), 2);
+  await mode.getByRole("button", { name: "All hotspots" }).press("Enter");
+  await count.waitFor();
+  await page.goBack();
+  await largeCount.waitFor();
+  await page.goto(url + "large-fires/?window=7d&state=999&district=9999");
+  await largeCount.waitFor();
+  assert.equal(await largeCount.innerText(), "2");
+  assert.equal(new URL(page.url()).pathname, "/");
+  assert.equal(new URL(page.url()).hash, "#place=999-9999");
+  assert.equal(new URL(page.url()).searchParams.has("district"), false);
+  await page.goto(url + "fires/?state=999&district=9999#7d");
+  await part("large").getByText("2 are large").waitFor();
+  await part("on-map").press("Enter");
+  await largeCount.waitFor();
+  assert.equal(await largeCount.innerText(), "2");
+  await page.goto(url + "places/?place=demo-state-999#7d");
+  await page.locator("[data-districts]").getByRole("row", { name: /^Demo District/ }).getByRole("cell", { name: "2", exact: true }).waitFor();
+  await page.goto(url + "places/#7d");
+  await page.getByRole("row", { name: /^Demo State/ }).getByRole("cell", { name: "2", exact: true }).waitFor();
+  await page.unroute("**/*-directory.json");
+
+  await page.goto(url + "map/?window=7d&hotspot=1#place=999");
+  await part("group-title").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("hotspot"), "1");
+  assert.equal(new URL(page.url()).hash, "#place=999");
+  await page.goto(url + "?large=1&window=7d&view=78.3800,22.4600,7.00&background=satellite");
+  await largeCount.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("large"), "1");
+  assert.match(new URL(page.url()).searchParams.get("view"), /^78\.38/);
+  assert.equal(new URL(page.url()).searchParams.get("background"), "satellite");
+  await change("fire-groups.json", data => { data.groups.find(item => item.id === "3").steady = true; });
   await go("?satellite=Sentinel-3A#place=9999");
   assert.equal(await count.innerText(), "0", "Matching steady heat is separate");
-  assert.equal(await part("large-line").isVisible(), false);
   assert.doesNotMatch(await part("last").innerText(), /Last seen/);
   await page.unroute("**/fire-groups.json");
   await page.evaluate(() => localStorage.clear());

@@ -1,10 +1,9 @@
 import { addProtocol, Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
-import { cellToBoundary, isValidCell } from "h3-js";
 import type { Place } from "../../lib/portal/areas";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
-import { cameraBounds, maxZoom } from "../../lib/fire-map/map-view";
+import { cameraBounds, maxZoom } from "../../lib/fire-map/map-camera";
 import { satelliteZoom } from "../../lib/fire-map/satellite";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
@@ -16,6 +15,7 @@ const alertSign = "alert-sign";
 const collection = (features: Feature[] = []): FeatureCollection => ({ type: "FeatureCollection", features });
 const shape = (geometry: Geometry, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", geometry, properties });
 /** Draws the dots of a past month in one tile. */
+export type PlaybackPoint = { geometry: HotspotFeature["geometry"] | null; properties: Pick<HotspotFeature["properties"], "observed_at" | "hotspot_id"> };
 export type MonthTiles = (zoom: number, x: number, y: number) => Promise<ImageBitmap | null>;
 /** Let the map ask for each tile. Addresses change with the view, so it draws them again. */
 function serveTiles(india: IndiaTiles) {
@@ -95,7 +95,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       sources: {
         world: { type: "geojson", data: asset("fire-map/physical.json") },
         base: raster("base", 12),
-        cells: { type: "geojson", data: collection() },
         outlines: { type: "geojson", data: collection() },
         marks: { type: "geojson", data: collection(), promoteId: "id" },
         points: { type: "geojson", data: collection() },
@@ -111,8 +110,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
         { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
         baseLayer,
-        { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": .82,
-          "fill-color": ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")] } },
         { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": .2 } },
         { id: "alert-line", type: "line", source: "alerts", minzoom: 6, layout: { "line-join": "round" },
           paint: { "line-width": 2, "line-dasharray": [2.5, 1.5] } },
@@ -149,7 +146,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
 
   function padding() {
     const { width, height } = container.getBoundingClientRect();
-    if (width < 700 && height < 390 && container.closest("[data-fire-map]")) return { top: 8, right: 42, bottom: 22, left: 8 };
+    if (width < 700 && height < 390 && container.closest("[data-fire-map]")) return { top: 2, right: 38, bottom: 4, left: 6 };
     return width < 700 ? { top: 16, right: 8, bottom: 16, left: 8 } : { top: 36, right: 72, bottom: 48, left: 36 };
   }
 
@@ -175,8 +172,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     const mark: ExpressionSpecification = ["case", ["get", "steady"], steady, ages()];
     map.setPaintProperty("sea", "background-color", css("map-sea"));
     map.setPaintProperty("world", "fill-color", css("map-land"));
-    map.setPaintProperty("cells", "fill-color",
-      ["interpolate", ["linear"], ["sqrt", ["get", "count"]], 1, css("cell-few"), 7, css("cell-many")]);
     map.setPaintProperty("outline", "fill-color", mark);
     map.setPaintProperty("outline-edge", "line-color", edge);
     map.setPaintProperty("outline-line", "line-color", mark);
@@ -269,7 +264,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     if (map.getSource("lines")) map.removeSource("lines");
     if (!satellite) return;
     map.addSource("lines", raster("lines", 12));
-    map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "cells");
+    map.addLayer({ id: "lines", type: "raster", source: "lines", minzoom: satelliteZoom, paint: { "raster-fade-duration": 0, "raster-opacity": lineOpacity } }, "alert-area");
   }
 
   function setMonth(next?: MonthTiles) {
@@ -290,7 +285,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     if (!focus) return;
     map.addSource("focus", raster(focus, 7, 256));
     map.addLayer({ id: "focus", type: "raster", source: "focus", paint: { "raster-fade-duration": 0,
-      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 10.5, 0] } }, satellite ? "lines" : "cells");
+      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 10.5, 0] } }, satellite ? "lines" : "alert-area");
   }
 
   const reach = (event: { originalEvent: Event }) => (event.originalEvent as PointerEvent).pointerType === "mouse" ? 6 : 16;
@@ -404,9 +399,9 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       })));
     },
     /** Show one day on its own, with the day before it faded. Without a day, the usual marks come back. */
-    setDay(points?: readonly HotspotFeature[], before: readonly HotspotFeature[] = [], steady: (id: string) => boolean = () => false) {
-      const dots = (list: readonly HotspotFeature[], faded: boolean) => list.map(({ geometry, properties }) =>
-        shape(geometry, { before: faded, steady: steady(properties.hotspot_id) }));
+    setDay(points?: readonly PlaybackPoint[], before: readonly PlaybackPoint[] = [], steady: (id: string) => boolean = () => false) {
+      const dots = (list: readonly PlaybackPoint[], faded: boolean) => list.flatMap(({ geometry, properties }) => geometry
+        ? [shape(geometry, { before: faded, steady: steady(properties.hotspot_id) })] : []);
       (map.getSource("day") as GeoJSONSource).setData(collection([...dots(before, true), ...dots(points ?? [], false)]));
       for (const id of [...interactive, "outline-edge", "outline-line", "chosen"]) {
         map.setLayoutProperty(id, "visibility", points ? "none" : "visible");
@@ -427,10 +422,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       })));
     },
     placeAt: (lng: number, lat: number) => india.placeAt(lng, lat),
-    setCells(cells: ReadonlyMap<string, number>) {
-      (map.getSource("cells") as GeoJSONSource).setData(collection(Array.from(cells).filter(([id]) => isValidCell(id)).map(([id, count]) =>
-        shape({ type: "Polygon", coordinates: [cellToBoundary(id, true)] }, { count }))));
-    },
     /** Draw names and marks larger, to read from across a room. */
     setScale(next: number) {
       if (next === scale) return;

@@ -267,7 +267,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await page.unroute("**/published/**");
     await part("weather").getByRole("button", { name: "Try again" }).press("Enter");
     await part("weather").getByText(/Wind up to/).waitFor();
-    for (const [path, lists] of [["", "numbers and lists"], ["large-fires/", "lists"]]) {
+    for (const [path, lists] of [["", "numbers and lists"], ["large-fires/", "numbers and lists"]]) {
       await fail("basemap/india/latest.json");
       // The browser keeps the last list of pictures, so take that away too.
       await page.evaluate(() => localStorage.clear());
@@ -283,7 +283,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     }
     await fail("labels.json");
     await page.reload();
-    await part("trouble").getByText("Part of the map could not load. The lists still work.").waitFor();
+    await part("trouble").getByText("Part of the map could not load. The numbers and lists still work.").waitFor();
     await page.unroute("**/labels.json");
     const names = page.waitForResponse(response => response.url().endsWith("labels.json") && response.ok());
     await part("trouble-retry").press("Enter");
