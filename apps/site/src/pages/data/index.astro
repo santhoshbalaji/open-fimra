@@ -45,7 +45,7 @@ const fields: [string[], string][] = [
   <section id="downloads" class="download-grid" aria-label="Downloads" data-downloads={publication}>
     <SurfaceCard as="article" class="download-card is-first">
       <h2>A day or month</h2>
-      <p>Every hotspot in forest or tree cover, with all its fields, in CSV and GeoParquet. H3 counts come with it. Each day and month is in UTC, so a day starts and ends at 05:30 in India.</p>
+      <p>Every hotspot in forest or tree cover, with all its fields, in CSV and GeoParquet. H3 counts come with it. Each day and month is in UTC, so a day starts and ends at 05:30 in India. For a month, the count in Indian time is beside it.</p>
       <p class="reference-meta"><strong>Best for</strong> · Spreadsheets: CSV · GIS: GeoParquet</p>
       <Button data-browse aria-expanded="false" aria-controls="download-picker" hidden>Browse daily and monthly downloads</Button>
       <div id="download-picker" hidden>
@@ -56,6 +56,12 @@ const fields: [string[], string][] = [
         </div>
         <p class="reference-meta" data-archive-when></p>
         <ul class="download-files" data-archive-files></ul>
+        <div class="indian-month" data-indian-month hidden>
+          <h3>The same month in Indian time</h3>
+          <p data-indian-count></p>
+          <ul class="download-files" data-indian-files></ul>
+          <p class="reference-meta">The pages of Open FIMRA start and end a month at midnight in India. The files above start and end 5 hours 30 minutes later, so their number of hotspots is a little different. <Link data-prose-link data-indian-map href={pageHref("map")}>See this month on the map</Link></p>
+        </div>
       </div>
       <p class="reference-meta" data-archive-state role="status">{publication && "Reading the publication index…"}</p>
       <p class="download-credit"><Link href={ccBy}>CC BY 4.0</Link> · <Link href="#rights">Source credits</Link></p>
@@ -188,6 +194,7 @@ const fields: [string[], string][] = [
   .download-card > p { color: var(--site-secondary); }
   .download-card > button { align-self: start; }
   .download-credit { margin-block-start: auto; padding-block-start: var(--space-8); border-block-start: var(--site-rule) solid var(--site-divider); font-size: var(--type-control-size); }
+  .indian-month { margin-block-start: var(--space-16); }
   .save-state { grid-column: 1 / -1; }
   .download-controls { display: flex; gap: var(--space-8); flex-wrap: wrap; }
   .download-controls > :global(div) { flex: 1 1 6rem; min-inline-size: 0; }

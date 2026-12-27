@@ -79,8 +79,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await part("page").press("Enter");
     await heading("Still District");
     await page.locator("[data-map]").press("Enter");
+    await page.waitForURL(target => target.hash === "#place=9002-98" && !target.search);
     await heading("Still District");
-    assert.equal(address(), "#place=9002-98");
     await page.goto(url + "places/");
     const mine = page.locator("[data-mine]").getByRole("link");
     await mine.waitFor();

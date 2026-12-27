@@ -1138,6 +1138,7 @@ switching database installations or restoring a database to an earlier point.
 | `downloads.json` | Daily and monthly logical names with byte lengths and checksums. The pointer exposes its URL as `downloads`. Resolve an archive download using its checksum and logical basename. |
 | `rights.json` and `freshness.json` | Data terms, attribution, feed status, observation times, delays and known gaps. Both URLs are on the pointer. |
 | `hotspots-24h.geojson`, `hotspots-7d.fgb` and `h3-r{3,4,5,6}.json` | Point and grid products. Use byte ranges against the original FlatGeobuf encoding or GET the full file with gzip. |
+| `months/index.json` | Calendar months in India with their hotspots, large fires and `month.json` file. The pointer exposes it as `months`. See [Prepare past months](#prepare-past-months-after-the-live-update). |
 | `daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and `README.txt`. Days and months start at midnight UTC. The pointer's `daily_points` gives the recent UTC-day CSV URLs for map details. |
 | `changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. Resolve `manifest.changes.file` through `manifest.files`, or use the pointer's `changes` URL. |
 | `fire-groups.json` | Tree-cover hotspots of the last 7 days, joined where their satellite pixels touch or lie within 100 m. Each group has its hotspot IDs, times, place, pixel outline and linked fire page. Groups seen in the same place many times carry `steady`. The pointer exposes it as `fire_groups`. |
@@ -1994,6 +1995,39 @@ publisher reports it in the log and rebuilds from the ledger with the usual
 per-cycle limit. The change feed starts a new epoch. Older event pages can
 take several cycles to return. Restore the paired database backup if you
 need to run a publisher binary that predates marker retention.
+
+### Prepare past months after the live update
+
+Set `FIMRA_PUBLISH_MONTHS=1` to give the site a map, counts and large fires for
+each calendar month since February 2024. A month here starts at midnight in
+India, which is 18:30 UTC of the day before. The files under `monthly/` start at
+midnight UTC, so their totals differ.
+
+An update only points to finished months. The publisher builds months after the
+new map is public, one at a time, for at most `FIMRA_PUBLISH_MONTHS_SECONDS`
+(120) and never into the last minute before the next update. The next update
+shows them. Missing months come first, the newest before the older ones. To
+stop, set the value back to 0 and recreate the publisher. Finished months stay
+in `.publisher/map-months/`, and the work goes on from there.
+
+A month is built again when its days, its large fires or the places change. That
+includes late standard data and a new land or steady heat rule, because the
+months read the same day files and counts as the live map. The running month is
+built at most once an hour.
+
+With this setting the UTC files under `monthly/` are also built after the
+update, at most every six hours, and hold full UTC days only. `download_days` in
+the index names the last day in a file that still grows.
+
+| File | Content |
+|---|---|
+| `month.json` | Totals for India, each day and each state, the ten districts with the most hotspots, and links to the files below. `until` holds the time of the newest data in a running month. |
+| `dots.png` | One pixel for each place of about 2.4 km with heat. The site draws a small dot there. |
+| `boxes.json` and `points.json` | Position, minute and satellite of each hotspot, in one file for each square degree. |
+| `state.json` | Totals and days of each district, and the large fires last seen in the month, the newest first. Fires without a state are under `none`. |
+| `hotspot-counts-YYYY-MM.csv` | Hotspots for each day, state and district. |
+
+Hotspots on other land appear as totals only, never with a position.
 
 ### List places that are hot all year as steady heat
 

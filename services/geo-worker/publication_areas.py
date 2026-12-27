@@ -427,7 +427,7 @@ def write_areas(output, prior, cache, places, cutoff, feeds):
             }
             if area == INDIA:
                 value["top_districts"] = {
-                    name: [[places[child], -count] for count, child in rank(district_areas, index, name, 5)]
+                    name: [[places[child], -count] for count, child in rank(district_areas, index, name, 6)]
                     for index, name in enumerate(PERIODS)
                 }
         output.put(summary_path(area), 15_000, value)

@@ -4,7 +4,9 @@ import { farmlandRule, publication } from "../lib/fire-map/config";
 import { months } from "../lib/portal/charts";
 import Again from "./Again.astro";
 import Look from "./Look.astro";
+import MonthView from "./MonthView.astro";
 import Picture from "./Picture.astro";
+import Times from "./Times.astro";
 import Weeks from "./Weeks.astro";
 ---
 <Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
@@ -12,6 +14,8 @@ import Weeks from "./Weeks.astro";
     <h1>This season</h1>
     <p class="sub" data-cutoff>1 November to 30 June</p>
     <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
+      <Times only="This season" />
+      <div data-live>
       <div class="hero beside">
         <div>
           <div class="count">
@@ -71,6 +75,8 @@ import Weeks from "./Weeks.astro";
         </div>
         <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
       </section>
+      </div>
+      <MonthView />
     </PublicationPanel>
   </div>
 </Look>

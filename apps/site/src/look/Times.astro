@@ -1,6 +1,16 @@
 ---
 import { times } from "./times";
+
+/** A page about the season has no other times beside the months. */
+interface Props { only?: string }
+const { only } = Astro.props;
 ---
 <div class="choice" role="group" aria-label="Time" data-times>
-  {times.map(({ key, label }, i) => <button type="button" value={key} aria-pressed={i === 0 ? "true" : "false"}>{label}</button>)}
+  {!only && times.map(({ key, label }, i) => <button type="button" value={key} aria-pressed={i === 0 ? "true" : "false"}>{label}</button>)}
+  <label class:list={["month-pick", { "is-alone": only }]} data-month-pick hidden><span class="sr-only">Month</span><select data-month><option value="">{only ?? "Month"}</option></select></label>
 </div>
+<div class="archive" data-archive hidden>
+  <p><b>Archive</b> <span data-archive-words></span></p>
+  <button type="button" class="more" data-today>Back to today</button>
+</div>
+<p class="note" role="status" data-no-month hidden></p>

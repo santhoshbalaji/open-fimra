@@ -27,7 +27,8 @@ export function total(summary: Summary, period: Period, other: boolean) {
   return other ? validCount(all) && all >= tree ? all - tree : undefined : tree;
 }
 
-const limit = 5;
+/** A wall screen has room for one more row. */
+const limit = () => document.documentElement.dataset.tv === undefined ? 5 : 6;
 const order = (a: Row, b: Row) => b.count! - a.count! || a.label.localeCompare(b.label);
 
 /** Use the summaries for hotspot counts. Filtered counts instead describe
@@ -117,7 +118,7 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
         item => placeKey({ lgd_code: item.district_lgd_code!, state_lgd_code: item.state_lgd_code }));
       const ranked = [...byCode].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
       size = ranked.length;
-      rows = await collect(expanded ? ranked : ranked.slice(0, limit), async ([code, found]) => {
+      rows = await collect(expanded ? ranked : ranked.slice(0, limit()), async ([code, found]) => {
         const item = await placeByCode(areas, code);
         if (!item) throw new Error("District unavailable");
         return row(item, found.length);
@@ -165,7 +166,7 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
       const { rows, size, locations } = await rowsFor(view);
       if (current !== turn) return;
       const saving = !place && tab === saved;
-      const visible = expanded ? rows : rows.filter(item => saving || item.count !== 0).slice(0, limit);
+      const visible = expanded ? rows : rows.filter(item => saving || item.count !== 0).slice(0, limit());
       fillRows(list, visible);
       list.classList.toggle("ranked", !district);
       list.querySelectorAll("button").forEach((button, i) => {

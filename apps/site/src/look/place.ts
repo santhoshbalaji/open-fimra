@@ -1,6 +1,7 @@
 import { ask } from "./again";
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
+import { openMonths } from "../lib/fire-map/months";
 import { patientFetch } from "../lib/fire-map/patience";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
@@ -20,6 +21,8 @@ import { linkTable } from "./rows";
 import { showSteady, type Labels } from "./map/view";
 import { marksPicture } from "./marks-picture";
 import { readForecast } from "./forecast";
+import { keepMonthRoom, sourceLine } from "./month";
+import { monthView } from "./month-view";
 import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
@@ -183,6 +186,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
   const part = (name: string) => board.querySelector<HTMLElement>(`[data-${name}]`)!;
   if (!board.dataset.path) part("name").textContent = stateNames.find(name => name === legacy) ?? "Place";
   board.hidden = false;
+  keepMonthRoom(board);
   void loadPanel(board, "place", async content => {
     const links = preparePlaceLinks();
     const { areas, files: found } = await openPage(endpoint, "place", async (_, opened) => {
@@ -190,6 +194,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       return place && { ...place, summary: await all.summary(place.place) };
     });
     if (found === undefined) throw new Error("The numbers did not load");
+    const past = openMonths(areas.version).catch(() => null);
     await links;
     if (!found) {
       part("missing").hidden = false;
@@ -236,20 +241,26 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     let updatePicture: ReturnType<typeof marksPicture> | undefined;
     let chosen: Time = times[0];
     const wide = matchMedia("(width >= 960px)");
+    const frame = place.map_bounds && { bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code };
     const openPicture = () => {
-      if (!wide.matches || updatePicture) return;
-      updatePicture = marksPicture(part("map-picture"), areas, place.map_bounds && {
-        bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code,
-        inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
+      // A hidden picture has no size yet.
+      if (live.hidden || !wide.matches || updatePicture) return;
+      updatePicture = marksPicture(part("map-picture"), areas, frame && {
+        ...frame, inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
       });
-      updatePicture(chosen, map.href);
+      updatePicture.show(chosen, map.href);
     };
     const updateFires = dossierEnabled && !isDistrict ? showFires(part("fires"), endpoint, areas, place) : undefined;
-    await shown;
+    const live = part("live"), source = sourceLine(part("cutoff"));
+    const [months] = await Promise.all([past, shown]);
+    const archive = months && monthView(part("month-view"), { areas, months, place, picture: frame });
     part("observations").hidden = false;
     delete part("times-room").dataset.waiting;
     timeChoice(board, time => {
       chosen = time;
+      archive?.hide();
+      live.hidden = false;
+      source.today();
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
       back.href = above + (time === times[0] ? "" : "#" + time.key);
       drawBig(part("count"), formatCount(tree));
@@ -259,13 +270,18 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       part("caution").hidden = tree > 0;
       part("other").textContent = formatCount(all - tree);
       map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${placeKey(place)}`;
-      updatePicture?.(time, map.href);
+      updatePicture?.show(time, map.href);
+      openPicture();
       markDays(time);
       updateDistricts?.(time);
       firesHere?.show(time);
       updateFires?.(time);
-    });
-    openPicture();
+    }, { months, show: month => {
+      back.href = `${above}#${month}`;
+      live.hidden = true;
+      void source.month(months!, month);
+      void archive!.show(month);
+    } });
     wide.addEventListener("change", openPicture);
 
     void loadPanel(content, "months", async section => {
