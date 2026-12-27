@@ -266,6 +266,28 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     await done();
   }
 
+  async function laterPasses() {
+    const { page, part, go, done } = await starter(fire("sighting"));
+    await recent(page, { coverage: {
+      not_seen_passes: [[april(13, "14:30"), "NOAA-21"], [april(14, "07:10"), "NOAA-21"]],
+      beside_passes: [[april(13, "15:30"), "NOAA-20"]],
+    } });
+    await go("large");
+    const table = part("days").getByRole("table");
+    const heat = table.getByRole("group", { name: "Passes on 13 Apr" });
+    const rest = heat.getByRole("button", { name: "See 2 later passes" });
+    const later = heat.locator(".is-later:visible");
+    assert.equal(await heat.locator("[data-pass]:visible").count(), 1);
+    assert.equal(await later.count(), 0);
+    await rest.press("Enter");
+    assert.equal(await later.count(), 2);
+    assert.equal(await rest.count(), 0);
+    assert.ok(await later.first().evaluate(row => row === document.activeElement));
+    for (const day of ["12 Apr", "14 Apr"]) await table.getByRole("button", { name: day, exact: true }).press("Enter");
+    assert.equal(await table.getByRole("button", { name: /See .* later pass/ }).count(), 0);
+    await done();
+  }
+
   /** On a phone the answer, the days and the map follow each other. Long names and large text stay inside. */
   async function small() {
     for (const [width, size] of [[sizes.phone.width, "100%"], [320, "100%"], [320, "200%"]]) {
@@ -274,13 +296,6 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       await page.addInitScript(size => addEventListener("DOMContentLoaded", () => { document.documentElement.style.setProperty("font-size", size, "important"); }), size);
       await go("large");
       await part("nearby-preview").filter({ hasText: /^1$/ }).waitFor();
-      // The open day says how many passes it leaves out, and shows them on one press.
-      const rest = page.getByRole("button", { name: /^See \d+ later pass(es)?$/ }), later = page.locator("[data-days] .is-later:visible");
-      assert.equal(await later.count(), 0);
-      const left = Number((await rest.innerText()).match(/\d+/)[0]);
-      await rest.press("Enter");
-      assert.equal(await later.count(), left);
-      assert.equal(await rest.count(), 0);
       await page.getByRole("button", { name: "See all 6 passes" }).press("Enter");
       await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
       const { wide, tops } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth,
@@ -323,6 +338,6 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     }
   }
 
-  const checks = { answer, days, headlines, nearby, small, still };
+  const checks = { answer, days, headlines, nearby, laterPasses, small, still };
   await Promise.all(Object.entries(checks).map(([name, check]) => !only || only.includes(name) ? check() : undefined));
 }
