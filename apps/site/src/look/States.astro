@@ -39,7 +39,7 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
       <div data-rows></div>
       <p class="note" role="status" data-none hidden>No state or district matches.</p>
       <button type="button" class="more" data-more></button>
-      <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={largeMapHref("season")}>the Large fires page</a>.</p>
+      <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={largeMapHref("season")}>the large fires map</a>.</p>
       <p class="note">A low number never means there is no fire. Larger states often show more.</p>
     </section>
   </PublicationPanel>

@@ -603,7 +603,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await row(), "Demo District 19 0", "Hotspots, then large possible fires");
       await time("Season").click();
       assert.doesNotMatch(await page.locator("[data-districts] thead").innerText(), /Large/, "The marks do not reach back to November");
-      assert.ok(await page.getByText("Large possible fires of the season are on the Large fires page.").isVisible());
+      assert.ok(await page.getByText("Large possible fires of the season are on the large fires map.").isVisible());
       await time("24 hours").click();
       // The bars have the same counts as a table.
       const daily = page.locator("[data-day-numbers]");
