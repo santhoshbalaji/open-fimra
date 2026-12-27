@@ -130,6 +130,12 @@ export async function checkLook({ browser, axe, sizes }) {
 
     const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
 
+    const mapPatch = async (page, size, dx = 0, dy = 0) => {
+      const { x, y, width, height } = await page.locator("[data-canvas]").boundingBox();
+      return page.screenshot({ scale: "css", clip: { x: Math.round(x + width / 2 + dx - size / 2),
+        y: Math.round(y + height / 2 + dy - size / 2), width: size, height: size } });
+    };
+
     await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
       for (const colorScheme of ["light", "dark"]) {
         const { page, errors, close } = await open(path, { viewport, colorScheme });
@@ -878,6 +884,28 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open(`large-fires/?window=7d&fire=${dossierIds.large}`,
+        { viewport: sizes.phone, colorScheme: "dark" }, mapReady);
+      await page.getByRole("link", { name: "Open the fire page" }).waitFor();
+      await page.waitForLoadState("networkidle");
+      // The fire is centred between the controls, with a narrow ring around its usual dot.
+      const patch = await mapPatch(page, 32, -24, 40);
+      const ring = await page.evaluate(async png => {
+        const picture = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+        const ctx = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+        ctx.drawImage(picture, 0, 0);
+        const ink = getComputedStyle(document.documentElement).getPropertyValue("--look-map-line").trim();
+        const isInk = (x, y) => "#" + Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3),
+          value => value.toString(16).padStart(2, "0")).join("") === ink;
+        return [15, 16, 17].some(y => [3, 4, 5].some(x => isInk(x, y)) &&
+          [27, 28, 29].some(x => isInk(x, y)) && !isInk(16, y));
+      }, patch.toString("base64"));
+      assert.ok(ring, "The chosen fire has a map-ink ring in the free part of the phone map");
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    {
       const { page, errors, close } = await open("methods/", {}, "main");
       assert.match(await page.locator("#tree-cover").textContent(), /Heat mostly on mapped cropland is counted under “On other land”/);
       assert.deepEqual(await page.getByRole("heading", { level: 2 }).allInnerTexts(),
@@ -1093,6 +1121,17 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-alert-list] button").first().click();
       await opened.getByRole("link", { name: "Open the Demo State page" }).click();
       await official.locator("blockquote").first().waitFor();
+
+      for (const mode of ["", "&large=1"]) {
+        // This small patch lies well inside the second alert polygon.
+        await page.goto(url + "?view=78.665,23.537,13" + mode);
+        await page.locator("[data-legend]").getByText("Official pre-fire alert").waitFor();
+        await page.waitForLoadState("networkidle");
+        const withAlert = await mapPatch(page, 24);
+        await switchLayer();
+        await page.waitForLoadState("networkidle");
+        assert.deepEqual(await mapPatch(page, 24), withAlert, "The alert leaves the ground inside its edge unchanged");
+      }
       assert.deepEqual(errors, []);
       await close();
     }

@@ -51,11 +51,16 @@ const pointOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom
 // The same holds for boundaries, which are drawn for a far wider view.
 const lineOpacity: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 13, 1, 14, 0];
 const signSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"], 2, .65 * scale, 3, scale];
-const markSize = (scale = 1): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"],
-  2, ["*", scale, ["min", 5, ["+", 1.5, ["*", .6, ["sqrt", ["get", "count"]]]]]],
-  3, ["*", scale, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]]],
-  5, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]],
-  9, ["*", scale, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]]];
+const markSize = (scale = 1, gap = 0): ExpressionSpecification => ["interpolate", ["linear"], ["zoom"],
+  2, ["+", gap, ["*", scale, ["min", 5, ["+", 1.5, ["*", .6, ["sqrt", ["get", "count"]]]]]]],
+  3, ["+", gap, ["*", scale, ["min", 8, ["+", 2.6, ["*", .8, ["sqrt", ["get", "count"]]]]]]],
+  5, ["+", gap, ["*", scale, ["min", 11, ["+", 3.8, ["sqrt", ["get", "count"]]]]]],
+  9, ["+", gap, ["*", scale, ["min", 18, ["+", 5.5, ["*", 1.7, ["sqrt", ["get", "count"]]]]]]]];
+
+const chosenRing = (radius: ExpressionSpecification, opacity: ExpressionSpecification | number) => ({
+  "circle-radius": radius, "circle-opacity": 0, "circle-stroke-width": 2,
+  "circle-stroke-color": css("map-line"), "circle-stroke-opacity": opacity,
+});
 
 export async function makeMap(container: HTMLElement, files: () => Promise<IndiaMap>, options: {
   bounds: Bounds;
@@ -110,7 +115,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
         { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
         baseLayer,
-        { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": .2 } },
+        // A transparent area still opens the alert when pressed. Only the edge colours the ground.
+        { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": 0 } },
         { id: "alert-line", type: "line", source: "alerts", minzoom: 6, layout: { "line-join": "round" },
           paint: { "line-width": 2, "line-dasharray": [2.5, 1.5] } },
         { id: "names", type: "symbol", source: "names", layout: {
@@ -123,11 +129,14 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
           paint: { "line-width": 2.2, "line-opacity": near } },
         { id: "points", type: "circle", source: "points", minzoom: closeZoom - .4, paint: { "circle-radius": 5,
           "circle-stroke-width": 1.2, "circle-opacity": pointOpacity, "circle-stroke-opacity": pointOpacity } },
-        { id: "chosen", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""], paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], "circle-color": css("map-line"), "circle-opacity": 0,
-          "circle-stroke-width": 2, "circle-stroke-color": css("map-line"), "circle-stroke-opacity": far } },
+        { id: "chosen", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""],
+          paint: chosenRing(["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], far) },
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
           paint: { "circle-radius": markSize(), "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
+        { id: "chosen-fire-ring", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""],
+          paint: chosenRing(markSize(1, 4), 1) },
+        { id: "chosen-fire", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""],
+          paint: { "circle-radius": markSize() } },
         { id: "alert-signs", type: "symbol", source: "alert-signs", maxzoom: 8, layout: {
           "icon-image": alertSign, "icon-size": signSize(), "icon-allow-overlap": true, "icon-ignore-placement": true } },
         { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
@@ -181,14 +190,15 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     map.setPaintProperty("day", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
     map.setPaintProperty("here", "circle-color", css("here"));
     map.setPaintProperty("here", "circle-stroke-color", edge);
-    map.setPaintProperty("chosen", "circle-color", css("map-line"));
-    map.setPaintProperty("chosen", "circle-stroke-color", css("map-line"));
-    for (const [id, property] of [["alert-area", "fill-color"], ["alert-line", "line-color"]]) map.setPaintProperty(id, property, css("alert"));
+    for (const id of ["chosen", "chosen-fire-ring"]) map.setPaintProperty(id, "circle-stroke-color", css("map-line"));
+    map.setPaintProperty("alert-line", "line-color", css("alert"));
     drawAlertSign();
     // Steady heat is a hollow ring, so it never looks like a new fire.
-    map.setPaintProperty("marks", "circle-color", ["case", ["get", "steady"], edge, ages()]);
-    map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, rim()]);
-    map.setPaintProperty("marks", "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
+    for (const id of ["marks", "chosen-fire"]) {
+      map.setPaintProperty(id, "circle-color", ["case", ["get", "steady"], edge, ages()]);
+      map.setPaintProperty(id, "circle-stroke-color", ["case", ["get", "steady"], steady, rim()]);
+      map.setPaintProperty(id, "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
+    }
   }
   colour();
 
@@ -372,8 +382,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     setSatellite(shown: boolean) {
       if (shown === satellite) return;
       satellite = shown;
-      // The line of an official alert is enough here. A tint would hide the ground.
-      map.setPaintProperty("alert-area", "fill-opacity", shown ? 0 : .2);
       showLines();
       showFocus();
     },
@@ -403,7 +411,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       const dots = (list: readonly PlaybackPoint[], faded: boolean) => list.flatMap(({ geometry, properties }) => geometry
         ? [shape(geometry, { before: faded, steady: steady(properties.hotspot_id) })] : []);
       (map.getSource("day") as GeoJSONSource).setData(collection([...dots(before, true), ...dots(points ?? [], false)]));
-      for (const id of [...interactive, "outline-edge", "outline-line", "chosen"]) {
+      for (const id of [...interactive, "outline-edge", "outline-line", "chosen", "chosen-fire-ring", "chosen-fire"]) {
         map.setLayoutProperty(id, "visibility", points ? "none" : "visible");
       }
     },
@@ -426,7 +434,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     setScale(next: number) {
       if (next === scale) return;
       scale = next;
-      map.setPaintProperty("marks", "circle-radius", markSize(scale));
+      for (const id of ["marks", "chosen-fire"]) map.setPaintProperty(id, "circle-radius", markSize(scale));
+      map.setPaintProperty("chosen-fire-ring", "circle-radius", markSize(scale, 4));
       map.setLayoutProperty("alert-signs", "icon-size", signSize(scale));
       for (const id of text.keys()) if (map.hasImage(id)) map.removeImage(id);
       text.clear();
@@ -436,7 +445,10 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     highlight(place?: Place) {
       map.setFilter("chosen", ["==", ["get", place?.state_lgd_code ? "district" : "state"], place?.lgd_code ?? ""]);
     },
-    choose(id: string) { map.setFilter("chosen", ["==", ["get", "id"], id]); },
+    choose(group = "", fire = "") {
+      map.setFilter("chosen", ["==", ["get", "id"], group]);
+      for (const layer of ["chosen-fire-ring", "chosen-fire"]) map.setFilter(layer, ["==", ["get", "id"], group ? "" : fire]);
+    },
     setFocus(next: string) {
       if (next === focus) return;
       focus = next;
@@ -444,8 +456,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       showFocus();
       drawNames();
     },
-    fit([west, south, east, north]: Bounds, instant = false) {
-      map.fitBounds([[west, south], [east, north]], { padding: padding(), maxZoom: 12.5, duration: instant ? 0 : duration() });
+    fit([west, south, east, north]: Bounds, instant = false, room = padding()) {
+      map.fitBounds([[west, south], [east, north]], { padding: room, maxZoom: 12.5, duration: instant ? 0 : duration() });
     },
     /** Go back to a view the reader chose by hand. */
     jump({ lng, lat, zoom }: { lng: number; lat: number; zoom: number }) { map.jumpTo({ center: [lng, lat], zoom }); },

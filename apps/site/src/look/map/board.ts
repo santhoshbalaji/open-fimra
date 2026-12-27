@@ -389,10 +389,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
           part("large-coverage").hidden = Boolean(month);
           showNear();
           drawMarks();
-          if (fitLarge && selected?.at && canvas) {
-            ownMove = true;
-            canvas.fit(roomAround([selected.at]), true);
-          }
+          if (fitLarge && selected?.at) fitFire(selected.at, true);
           fitLarge = false;
         },
       });
@@ -412,15 +409,21 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
   }
 
+  function fitFire(at: [number, number], instant = false) {
+    if (!canvas) return;
+    ownMove = true;
+    // On a phone the picture selector sits at the top and the tools sit along the right edge.
+    const room = phone.matches ? { top: 92, right: 64, bottom: 12, left: 16 } : undefined;
+    canvas.fit(roomAround([at]), instant, room);
+  }
+
   function chooseLarge(id?: string, item?: ListedFire) {
     const from = largeFire;
     largeFire = id;
     render(true);
     resetScroll();
-    if (item?.at && canvas) {
-      ownMove = true;
-      canvas.fit(roomAround([item.at]));
-    } else if (from && !id) {
+    if (item?.at) fitFire(item.at);
+    else if (from && !id) {
       fitPlace();
       part("name").focus({ preventScroll: true });
     }
@@ -637,7 +640,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showBackground();
     drawMarks();
     canvas?.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
-    canvas?.choose(group?.id ?? largeFire ?? "");
+    canvas?.choose(group?.id, largeFire);
     if (spot) openSpot(spot);
     else if (group) showGroup();
     else if (alert) void showAlert().then(() => loaded("alert"), () => trouble("alert", () => render(false, alert)));
@@ -969,15 +972,16 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("tools").hidden = false;
     drawMarks();
     canvas.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
-    canvas.choose(group?.id ?? largeFire ?? "");
+    canvas.choose(group?.id, largeFire);
     canvas.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
     showCloser();
     if (settled) return;
     settled = true;
+    const fire = large?.selected()?.at;
     if (alert) void fitAlert(alert);
+    else if (fire) fitFire(fire, true);
     else if (startedAt) return;
     else if (group) canvas.fit(groupBounds(group), true);
-    else if (large?.selected()?.at) canvas.fit(roomAround([large.selected()!.at!]), true);
     else if (place) fitPlace(true);
   }
   async function startCanvas() {
@@ -1389,7 +1393,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const expanded = stage.toggleAttribute("data-expanded");
     part("expand").setAttribute("aria-pressed", String(expanded));
     canvas?.map.resize();
-    if (!group && !alert && !startingView()) fitPlace(true);
+    const fire = large?.selected()?.at;
+    if (fire) fitFire(fire, true);
+    else if (!group && !alert && !startingView()) fitPlace(true);
   };
   const layers = part("layers");
   const closeLayers = popup(layers, part("layers-button"), phone);
