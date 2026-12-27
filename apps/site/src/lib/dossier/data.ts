@@ -342,7 +342,8 @@ async function resolve(id: string, reload = false, last?: Pointer) {
   const visited = new Set<string>();
   while (visited.size < 8 && !visited.has(id)) {
     visited.add(id);
-    const shard = await lookupShard(index, id, splits);
+    // Refresh the pointer before treating a missing legacy shard as an empty prefix.
+    const shard = await lookupShard(index, id, splits, reload);
     const key = shard?.ids?.[id];
     const hasWeather = Array.isArray(shard?.weather) && shard.weather.includes(id);
     if (key === undefined) {
@@ -353,15 +354,17 @@ async function resolve(id: string, reload = false, last?: Pointer) {
     if (!hash.test(key)) throw new Error("Invalid event object");
     const path = `v/${key}/events/${id}/`;
     const summary = read<EventSummary | Tombstone>(path + "summary.json");
-    const weather = hasWeather ? read<Weather>(path + "weather.json", true).catch(() => null) : undefined;
+    const weather = hasWeather ? read<Weather>(path + "weather.json", true) : undefined;
+    void weather?.catch(() => {}); // The panel handles weather separately once the summary has loaded.
     const event = await summary;
     if (!event || event.id !== id || event.schema_version !== 1) throw new Error("Invalid event summary");
     if (event.kind === "event") {
       if (event.dossier?.version !== 1) delete event.dossier;
       const reportPath = groundReportsEnabled ? shard?.ground_reports?.[id] : undefined;
-      const reports = typeof reportPath === "string" && objectFilename(reportPath) === "ground-reports.json"
-        ? readGroundReports(reportPath, id).catch(() => []) : undefined;
-      return { pointer, fire: { event, path, weather, reports, objectUrl: new URL(path, base).href, asOf: asOf ?? updatedAt } };
+      const validReport = typeof reportPath === "string" && objectFilename(reportPath) === "ground-reports.json";
+      const reports = validReport ? readGroundReports(reportPath, id).catch(() => []) : undefined;
+      const reportsUrl = validReport ? new URL(reportPath, base).href : undefined;
+      return { pointer, fire: { event, path, weather, reports, reportsUrl, objectUrl: new URL(path, base).href, asOf: asOf ?? updatedAt } };
     }
     if (event.kind !== "merged" || !validId(event.survivor)) throw new Error("Invalid merge record");
     id = event.survivor;
@@ -384,8 +387,8 @@ async function findIn(id: string, reload: boolean, last?: Pointer) {
   }
 }
 
-export function readWeather(path: string, detail?: Detail) {
-  return detail?.weather_file === "weather.json" ? read<Weather>(path + "weather.json", true) : null;
+export function readWeather(path: string, detail?: Detail, advertised = false) {
+  return advertised || detail?.weather_file === "weather.json" ? read<Weather>(path + "weather.json", true) : null;
 }
 
 export function readLegacyOutline(path: string, event: EventSummary) {

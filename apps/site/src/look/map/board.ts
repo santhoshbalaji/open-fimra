@@ -25,18 +25,19 @@ import { rankings, total, type StateCounts } from "./rankings";
 import { times, type Time } from "../times";
 import type { ListedFire } from "../fire-list";
 import type { FireMapCanvas, PlaybackPoint } from "./canvas";
+import type { FireDrawing } from "./fire-layer";
+import { copyText } from "../copy";
+import { sayWhenSlow } from "../../lib/slow";
 import { css, nameFontReady, onTheme } from "./colours";
 import { exactZoom, monthTile, readNear } from "./dots";
-import { monthPanel, spotPanel, type Spot } from "./month-panel";
+import type { Spot } from "./month-panel";
 import { saveButton, myPlaces } from "../my-places";
 import { openPublication, pointerUrl } from "../../lib/fire-map/publication";
-import { sayWhenSlow } from "../../lib/slow";
 import { agency, coverage, inForce, quoteOf } from "../official";
 import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
 import { filterPanel, filterWords, matches, needsDay, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
-import { weekPlayer } from "./week";
 import { ageAt, closeZoom, inArea, india, keyItem, noSeasonMarks, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
 
 export function fireMap(root: HTMLElement, endpoint: string) {
@@ -57,6 +58,18 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let groupOf = new Map<string, FireGroup>();
   let cutoff = 0;
   let canvas: FireMapCanvas | undefined;
+  const fireTemplate = part<HTMLTemplateElement>("fire-template");
+  type Camera = { lng: number; lat: number; zoom: number };
+  type Seed = { title?: string; where?: string; point?: [number, number] };
+  type OpenFire = { id: string; panel: HTMLElement; seed?: Seed; drawing?: FireDrawing; bounds?: Bounds;
+    restored?: boolean; overviewChanged?: boolean; up?: { state: string; label: string } };
+  let fire: OpenFire | undefined;
+  let fireModule: Promise<typeof import("../fire")> | undefined;
+  let fireTools: typeof import("../fire") | undefined;
+  let fireLayer: ReturnType<typeof import("../fire")["fireLayer"]> | undefined;
+  const fireSeeds = new Map<string, Seed>();
+  const returns = new Map<number, { focus?: HTMLElement; view?: HTMLElement; top: number; sideTop: number; url: string }>();
+  let returnId = 0;
   let labels: Labels | undefined;
   let time: Time = times[0];
   const legacyLarge = root.hasAttribute("data-legacy-large");
@@ -86,7 +99,14 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const lists = rankings(part, item => void choosePlace(item, true), item => {
     if (!group) canvas?.highlight(item);
   }, async () => states ??= await readCounts(areas).catch(() => undefined));
-  const monthView = monthPanel(part, item => void choosePlace(item, true)), spots = spotPanel(part);
+  let monthView: ReturnType<typeof import("./month-panel")["monthPanel"]> | undefined;
+  let spots: ReturnType<typeof import("./month-panel")["spotPanel"]> | undefined;
+  async function archivePanels() {
+    const { monthPanel, spotPanel } = await import("./month-panel");
+    monthView ??= monthPanel(part, item => void choosePlace(item, true));
+    spots ??= spotPanel(part);
+    return { monthView, spots };
+  }
   const monthPick = monthChoice(placeView, next => {
     [month, askedMonth, group, spot, land] = [next, undefined, undefined, undefined, "tree"];
     largeFire = largeYear = undefined;
@@ -180,20 +200,20 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     set("seen", filters.seen > 0 && String(filters.seen));
     set("hide", layerNames.filter(name => !layer(name).checked).join(","));
     set("hotspot", group?.id);
-    set("fire", largeMode() && largeFire);
+    set("fire", fire ? fire.id : largeMode() && largeFire);
     set("season", largeMode() && !month && time.key === "season" && largeYear !== undefined && String(largeYear));
     set("find", largeMode() && find);
-    if (largeMode()) for (const old of ["state", "district"]) query.delete(old);
+    if (largeMode() && !fire) for (const old of ["state", "district"]) query.delete(old);
     set("alert", alert?.id);
     const center = canvas?.map.getCenter();
     // Until the map is there, the view in the address is still to come.
-    if (center || place || group || alert) set("view", !ownMove && !place && !group && !alert && !largeFire && center && canvas!.map.getZoom() > 6 &&
+    if (!fire && (center || place || group || alert)) set("view", !ownMove && !place && !group && !alert && !largeFire && center && canvas!.map.getZoom() > 6 &&
       [center.lng.toFixed(4), center.lat.toFixed(4), canvas!.map.getZoom().toFixed(2)].join(","));
     set("tv", tv.on() && "1");
     set("tour", tv.on() && tour);
     for (const old of ["hexagons", "age", "source", "confidence", "layers", "recurrence", "outlook", "metric"]) query.delete(old);
     url.hash = place ? `place=${placeKey(place)}` : "";
-    if (url.href.replace(/#$/, "") !== location.href.replace(/#$/, "")) history[push ? "pushState" : "replaceState"](null, "", url);
+    if (url.href.replace(/#$/, "") !== location.href.replace(/#$/, "")) history[push ? "pushState" : "replaceState"](push ? null : history.state, "", url);
     if (push && !tv.on()) remember();
   }
 
@@ -205,7 +225,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function groupRow(item: FireGroup): Row {
     const number = hotspots(item);
     return { label: item.steady ? "Steady heat" : `${formatCount(number)} hotspot${number === 1 ? "" : "s"}`,
-      note: ago(item.last), choose: () => chooseGroup(item, true) };
+      note: ago(item.last), choose: button => chooseGroup(item, button) };
   }
 
   /** Whole degrees, so close views read the same points. */
@@ -265,7 +285,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       if (official.parentElement !== host) host.append(official);
     }
     if (largeMode()) {
-      monthView.hide();
+      monthView?.hide();
       part("summary").hidden = part("loading-count").hidden = true;
       part("tv-line").textContent = words ? `Archive · ${words}` : time.key === "season" ? "This season" : `The ${time.words}`;
       showFilters();
@@ -277,13 +297,17 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (month) {
       part("summary").hidden = part("loading-count").hidden = true;
       part("tv-line").textContent = `Archive · ${words}`;
-      const numbers = await monthView.show(areas, months!, month, area);
+      const key = month, files = months!;
+      const view = await archivePanels().catch(() => undefined);
+      if (!current()) return;
+      if (!view) { trouble("month", () => showPlace()); return; }
+      const numbers = await view.monthView.show(areas, files, key, area);
       if (!numbers || !current()) return;
       monthNumbers = numbers;
       drawMarks();
       return;
     }
-    monthView.hide();
+    monthView?.hide();
     showFilters();
     showNear();
     const other = land === "other", seasonal = time.key === "season", filtered = filtering();
@@ -417,7 +441,202 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     canvas.fit(roomAround([at]), instant, room);
   }
 
-  function chooseLarge(id?: string, item?: ListedFire) {
+  const fireId = () => fireTemplate ? new URLSearchParams(location.search).get("fire")?.trim().toUpperCase() : undefined;
+  const overview = [placeView, groupView, alertView, spotView];
+
+  function fitOpenFire(bounds: Bounds, instant = false) {
+    if (!canvas) return;
+    const [west, south, east, north] = bounds;
+    const middle: [number, number] = [(west + east) / 2, (south + north) / 2];
+    const margin = Math.max(.005, (east - west) * .2, (north - south) * .2);
+    ownMove = true;
+    canvas.fit(west === east && south === north ? roomAround([middle])
+      : [west - margin, south - margin, east + margin, north + margin], instant,
+    phone.matches ? { top: 14, right: 72, bottom: 14, left: 16 } : { top: 72, right: 92, bottom: 118, left: 20 });
+  }
+
+  function nameFireBack() {
+    if (!fire) return;
+    const back = fire.panel.querySelector("[data-fire-back] span")!;
+    const where = fire.panel.querySelector("[data-fire-state]")!;
+    if (!where.textContent && !where.nextSibling && place) where.textContent = displayPlace(place.name);
+    back.textContent = history.state?.fromFire ? "Previous fire" : place ? displayPlace(place.name)
+      : history.state?.fireBack ? group ? "Hotspots here" : spot ? "Fires here" : "India"
+        : fire.up?.label ?? "India";
+    fire.panel.toggleAttribute("data-state-in-back", back.textContent === (fire.up?.label ?? where.textContent));
+  }
+
+  function drawFire() {
+    if (!fire) return;
+    const official = alertsShown();
+    const key = part("legend");
+    keyTrees = treeCoverShown();
+    if (fire.drawing) fireTools?.fireKey(key, fire.drawing, official.some(item => item.shapes), Boolean(here), keyTrees);
+    else key.replaceChildren();
+    if (!canvas) return;
+    if (fire.drawing && fireTools) (fireLayer ??= fireTools.fireLayer(canvas.map)).show(fire.drawing);
+    void drawAlerts(official);
+  }
+
+  function dockFireKey() {
+    const fold = part<HTMLDetailsElement>("fire-key-summary");
+    const key = part("legend"), credit = part("credit-line");
+    if (fire && phone.matches) {
+      fold.append(key, credit);
+      fold.hidden = false;
+    } else {
+      part("map-key").append(key);
+      stage.append(credit);
+      fold.open = false;
+      fold.hidden = true;
+    }
+  }
+
+  function leaveFire() {
+    if (!fire) return;
+    fire.panel.remove();
+    fire = undefined;
+    root.removeAttribute("data-one-fire");
+    dockFireKey();
+    part("pass-control").replaceChildren();
+    fireLayer?.show();
+    if (canvas) {
+      canvas.map.resize();
+      canvas.map.setLayoutProperty("alert-signs", "visibility", "visible");
+    }
+  }
+
+  function showFire(id: string, seed?: Seed, returnTo?: string) {
+    if (fire?.id === id) return;
+    leaveFire();
+    ++turn;
+    sheets.close();
+    const panel = fireTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const record: OpenFire = { id, panel, seed: seed ?? fireSeeds.get(id), restored: Boolean(history.state?.camera) };
+    fire = record;
+    part("panel").append(panel);
+    root.setAttribute("data-one-fire", "");
+    delete document.documentElement.dataset.coldFire;
+    dockFireKey();
+    const heading = panel.querySelector<HTMLElement>("h1")!;
+    heading.textContent = record.seed?.title ?? "Possible fire";
+    panel.querySelector("[data-fire-state]")!.textContent = record.seed?.where ?? "";
+    nameFireBack();
+    for (const view of overview) view.hidden = true;
+    part("start").hidden = part("failed").hidden = true;
+    const back = panel.querySelector<HTMLButtonElement>("[data-fire-back]")!;
+    back.onclick = () => {
+      if (history.state?.fireBack) history.back();
+      else {
+        const url = new URL(location.href);
+        url.searchParams.delete("fire");
+        if (!url.hash && record.up) url.hash = `place=${record.up.state}`;
+        history.replaceState(null, "", url);
+        void onHistory();
+      }
+    };
+    const share = panel.querySelector<HTMLButtonElement>("[data-fire-share]")!;
+    share.onclick = () => void copyText(location.href, panel.querySelector("[data-share-status]")!, "Address copied.");
+    resetScroll();
+    heading.focus({ preventScroll: true });
+    document.title = `${heading.textContent} | Open FIMRA`;
+    if (phone.matches && stage.getBoundingClientRect().bottom <= 0) stage.scrollIntoView();
+    clearFireMap();
+    if (record.seed?.point && !record.restored) {
+      const [lng, lat] = record.seed.point;
+      fitOpenFire([lng, lat, lng, lat]);
+    }
+    drawFire();
+
+    const current = () => fire === record;
+    const wait = panel.querySelector<HTMLElement>("[data-fire-wait]")!;
+    const retry = panel.querySelector<HTMLButtonElement>("[data-fire-retry]")!;
+    async function loadFire() {
+      retry.hidden = true;
+      wait.textContent = "Loading this fire…";
+      const done = sayWhenSlow(wait);
+      try {
+        const module = await (fireModule ??= import("../fire").catch(error => { fireModule = undefined; throw error; }));
+        if (!current()) return;
+        fireTools = module;
+        const url = new URL(location.href);
+        const key = new URLSearchParams(url.hash.slice(1)).get("place");
+        await module.fireBoard(panel, id, { current, share, stage, returnTo, steps: part("pass-control"),
+          month: url.searchParams.get("window") ?? undefined,
+          state: url.searchParams.get("state") ?? (key?.split("-")[0] || undefined),
+          window: url.searchParams.get("window") ?? "24h",
+          point: record.seed?.point,
+          parent: (state, label) => { record.up = { state, label }; nameFireBack(); },
+          merged: next => {
+            record.id = next;
+            const canonical = new URL(location.href);
+            canonical.searchParams.set("fire", next);
+            history.replaceState(history.state, "", canonical);
+          },
+          fit: bounds => {
+            record.bounds = bounds;
+            if (!record.restored) fitOpenFire(bounds, true);
+          },
+          draw: drawing => { record.drawing = drawing; drawFire(); },
+        });
+      } catch {
+        if (!current()) return;
+        wait.textContent = "Couldn’t load this fire.";
+        retry.hidden = false;
+      } finally { done(); }
+    }
+    retry.onclick = () => void loadFire();
+    void loadFire();
+  }
+
+  function clearFireMap() {
+    offerWeek("", Boolean(canvas));
+    drawMonth();
+    pointView = "";
+    if (!canvas) return;
+    canvas.map.resize();
+    canvas.setMarks([], false);
+    canvas.setPoints([], () => undefined, age);
+    canvas.choose();
+    canvas.map.setLayoutProperty("alert-signs", "visibility", "none");
+  }
+
+  function chooseFire(id: string, seed?: Seed, trigger?: HTMLElement) {
+    if (fire?.id === id) return;
+    const map = canvas?.map, center = map?.getCenter();
+    const camera = center && { lng: center.lng, lat: center.lat, zoom: map!.getZoom() };
+    if (seed) fireSeeds.set(id, seed);
+    const idToReturn = ++returnId;
+    const panel = part("panel");
+    returns.set(idToReturn, { focus: trigger, view: overview.find(view => !view.hidden), top: panel.scrollTop,
+      sideTop: panel.parentElement!.scrollTop, url: location.href });
+    history.replaceState({ ...history.state, fireReturn: idToReturn, camera }, "", location.href);
+    const url = new URL(location.href);
+    url.searchParams.set("fire", id);
+    history.pushState({ fireBack: true, fromFire: Boolean(fire) }, "", url);
+    showFire(id, seed);
+  }
+
+  function openFireLink(event: MouseEvent) {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (!anchor || anchor.target) return;
+    const url = new URL(anchor.href);
+    const id = url.searchParams.get("fire");
+    if (!id || url.origin !== location.origin || url.pathname !== location.pathname) return;
+    event.preventDefault();
+    // A mark in a past month may have only that month's facts.
+    const title = anchor.dataset.fireName;
+    chooseFire(id, title ? { title } : undefined, anchor);
+  }
+
+  function chooseLarge(id?: string, item?: ListedFire, button?: HTMLButtonElement) {
+    if (fireTemplate && id) {
+      item ??= large?.item(id);
+      chooseFire(id, item && { title: item.districtName ? `Possible fire in ${displayPlace(item.districtName)}` : undefined,
+        where: item.stateName ? displayPlace(item.stateName) : place && displayPlace(place.name), point: item.at }, button);
+      return;
+    }
     const from = largeFire;
     largeFire = id;
     render(true);
@@ -459,7 +678,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (largeMode()) {
       const nearest = nearestFire(spot, large?.positions() ?? []);
       fillRows(part("near-rows"), nearest ? [{ label: "Nearest large possible fire in forest or tree cover",
-        note: wayTo(spot, [nearest.lon, nearest.lat]), choose: () => chooseLarge(nearest.id) }] : []);
+        note: wayTo(spot, [nearest.lon, nearest.lat]), choose: button => chooseLarge(nearest.id, undefined, button) }] : []);
       return;
     }
     if (waiting()) { part("near-rows").replaceChildren(); return; }
@@ -469,7 +688,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const rough = within > 5 ? `, give or take ${Math.round(within)} km` : "";
     fillRows(part("near-rows"), nearest ? [{ label: inTime ? "Nearest possible fire in forest or tree cover"
         : `${time.key === "24h" ? "None in the last 24 hours. " : ""}Nearest this week, in forest or tree cover`,
-      note: `${wayTo(spot, [nearest.lon, nearest.lat])}${rough}, seen ${ago(nearest.last)}`, choose: () => chooseGroup(nearest, true) }] : []);
+      note: `${wayTo(spot, [nearest.lon, nearest.lat])}${rough}, seen ${ago(nearest.last)}`, choose: button => chooseGroup(nearest, button) }] : []);
   }
 
   function showGroup() {
@@ -588,6 +807,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   function chooseAlert(item: OfficialAlert, fromList = false) {
+    leaveFire();
     group = largeFire = undefined;
     layer("alerts").checked = true;
     render(true, item);
@@ -606,18 +826,20 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     placeView.hidden = groupView.hidden = alertView.hidden = true;
     spotView.hidden = false;
     part("spot-back").querySelector("span")!.textContent = place ? displayPlace(place.name) : "Back to the map";
-    void spots.show(areas, months!, month!, next);
+    const key = month!, files = months!;
+    void archivePanels().then(({ spots }) => { if (spot === next && !fire) void spots.show(areas, files, key, next); },
+      () => trouble("month", () => openSpot(next)));
   }
   function closeSpot() {
     spot = undefined;
-    spots.hide();
+    spots?.hide();
   }
 
   let monthDrawn = "";
   /** Give the map the dots of the chosen month. */
   function drawMonth() {
     if (!canvas) return;
-    const row = largeMode() ? undefined : months?.rows.find(item => item.month === month), wanted = row?.file ?? "";
+    const row = largeMode() || fire ? undefined : months?.rows.find(item => item.month === month), wanted = row?.file ?? "";
     if (wanted === monthDrawn) return;
     monthDrawn = wanted;
     const from = months!, key = month!;
@@ -639,6 +861,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     monthPick.show(month, askedMonth);
     showBackground();
     drawMarks();
+    if (fire) {
+      nameFireBack();
+      showFilters();
+      address(false);
+      return;
+    }
     canvas?.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
     canvas?.choose(group?.id, largeFire);
     if (spot) openSpot(spot);
@@ -670,25 +898,51 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const inPlace = (point: HotspotFeature) => !place
     || (isDistrict(place) ? point.properties.district_lgd_code : point.properties.state_lgd_code) === place.lgd_code;
   const isSteady = (id: string) => Boolean(groupOf.get(id)?.steady);
-  const week = weekPlayer(part("week"), {
-    cutoff: () => largeMode() ? large?.series().cutoff ?? cutoff : cutoff,
-    large: largeMode,
-    points: async (): Promise<PlaybackPoint[]> => {
-      if (largeMode()) return (large?.series().fires ?? []).map(item => ({
-        geometry: item.at ? { type: "Point", coordinates: item.at } : null,
-        properties: { observed_at: item.last, hotspot_id: item.id },
-      }));
+  const weekHost = part("week"), play = part<HTMLButtonElement>("play-open");
+  let week: ReturnType<typeof import("./week")["weekPlayer"]> | undefined;
+  let weekView = "", weekReady = false, readingWeek = false;
+  function offerWeek(next: string, ready: boolean) {
+    weekView = next;
+    weekReady = ready;
+    if (week) week.offer(next, ready);
+    else {
+      weekHost.hidden = !next;
+      play.disabled = !ready || readingWeek;
+    }
+  }
+  play.onclick = async () => {
+    if (week || !weekReady || readingWeek) return;
+    play.disabled = readingWeek = true;
+    try {
+      const { weekPlayer } = await import("./week");
+      week = weekPlayer(weekHost, {
+        cutoff: () => largeMode() ? large?.series().cutoff ?? cutoff : cutoff,
+        large: largeMode,
+        points: async (): Promise<PlaybackPoint[]> => {
+          if (largeMode()) return (large?.series().fires ?? []).map(item => ({
+            geometry: item.at ? { type: "Point", coordinates: item.at } : null,
+            properties: { observed_at: item.last, hotspot_id: item.id },
+          }));
 
-      const points = await areas.version.weekPoints(weekBox(place));
-      return points.filter(point => inPlace(point) && pointPasses(point.properties.hotspot_id));
-    },
-    draw: (points, before) => canvas?.setDay(points, before, isSteady),
-    playing: on => {
-      playing = on;
-      if (!on) canvas?.setDay();
-      drawMarks();
-    },
-  });
+          const points = await areas.version.weekPoints(weekBox(place));
+          return points.filter(point => inPlace(point) && pointPasses(point.properties.hotspot_id));
+        },
+        draw: (points, before) => canvas?.setDay(points, before, isSteady),
+        playing: on => {
+          playing = on;
+          if (!on) canvas?.setDay();
+          drawMarks();
+        },
+      });
+
+      play.onclick = null;
+      week.offer(weekView, weekReady);
+      if (weekView && weekReady) void week.load();
+    } catch {
+      play.querySelector("span")!.textContent = "Couldn’t load the week. Try again";
+      play.disabled = !weekReady;
+    } finally { readingWeek = false; }
+  };
 
   // On a phone the player sits under the map. On a wide screen it would cover the south, so it goes in the panel.
   const placeWeek = () => {
@@ -697,8 +951,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const host = part("large-week");
       if (player.parentElement !== host) host.append(player);
     } else if (phone.matches) {
-      const legend = part("legend");
-      if (legend.nextElementSibling !== player) legend.after(player);
+      const key = part("map-key");
+      if (key.nextElementSibling !== player) key.after(player);
     } else {
       const days = part("days-section");
       if (days.previousElementSibling !== player) days.before(player);
@@ -708,7 +962,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   phone.addEventListener("change", placeWeek);
 
   let keyTrees = false, noMap = false;
+  const treeCoverShown = () => layer("trees").checked && !pictureShown && (canvas?.treesShown() ?? true);
   function drawMarks() {
+    if (fire) { drawFire(); return; }
     if (!areas) return;
     drawMonth();
     placeWeek();
@@ -718,7 +974,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const steady = directory && !month && time.key !== "season" && steadyShown()
       ? timedGroups().filter(item => item.steady) : [];
     const fires = directory ? large?.marks() ?? [] : [];
-    week.offer(timed ? `${directory ? "large" : "hotspots"} ${place ? placeKey(place) : "india"} ${find} ${choices()}` : "",
+    offerWeek(timed ? `${directory ? "large" : "hotspots"} ${place ? placeKey(place) : "india"} ${find} ${choices()}` : "",
       Boolean(canvas && (!directory || largeReady)));
     const key = part("legend");
     if (playing) key.replaceChildren(keyItem("day", "This day"), keyItem("before", "The day before"),
@@ -739,7 +995,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       sign.dataset.official = "";
       key.append(sign);
     }
-    keyTrees = layer("trees").checked && !pictureShown && (canvas?.treesShown() ?? true);
+    keyTrees = treeCoverShown();
     if (keyTrees) key.append(keyItem("trees", "Tree cover"));
     if (here) key.append(keyItem("here", "You"));
     if (directory) key.append(element("span", "Dots can overlap", "several"));
@@ -758,9 +1014,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   /** The large fires of the chosen state or district stand above the dots of the month. */
   function drawMonthMarks() {
-    week.offer("", Boolean(canvas));
+    offerWeek("", Boolean(canvas));
     const fires = dossierEnabled && place && monthNumbers?.fires || [];
-    keyTrees = layer("trees").checked && !pictureShown && (canvas?.treesShown() ?? true);
+    keyTrees = treeCoverShown();
     part("legend").replaceChildren(keyItem("past", `Heat in ${monthWords(months!, month!)}`), ...(fires.length ? [keyItem("large", "Large possible fire")] : []),
       ...(keyTrees ? [keyItem("trees", "Tree cover")] : []), ...(here ? [keyItem("here", "You")] : []), element("span", "Dots can overlap", "several"));
     if (!canvas) return;
@@ -793,7 +1049,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   let pointView = "";
   async function drawPoints() {
-    if (!canvas || !areas || waiting() && !largeMode()) return;
+    if (fire || !canvas || !areas || waiting() && !largeMode()) return;
     const near = (!largeMode() || Boolean(group)) && !month && canvas.map.getZoom() >= closeZoom - .4 && land === "tree" && time.key !== "season";
     const bounds = canvas.map.getBounds();
     const box = [Math.floor(bounds.getWest()), Math.floor(bounds.getSouth()), Math.ceil(bounds.getEast()), Math.ceil(bounds.getNorth())].join(",");
@@ -821,6 +1077,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   async function choosePlace(next: Place | undefined, fromList = false) {
+    leaveFire();
     place = next;
     group = spot = largeFire = undefined;
     if (land === "other" && time.key === "season") land = "tree";
@@ -830,7 +1087,13 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (fromList) part("name").focus({ preventScroll: !phone.matches });
   }
 
-  function chooseGroup(next: FireGroup, fromList = false) {
+  function chooseGroup(next: FireGroup, button?: HTMLButtonElement) {
+    if (fireTemplate && next.event) {
+      const where = next.district ? displayPlace(next.district) : next.state ? displayPlace(next.state) : "India";
+      chooseFire(next.event, { title: `${next.steady ? "Steady heat" : "Possible fire"} in ${where}`,
+        where: next.state && displayPlace(next.state), point: markOf(next) }, button);
+      return;
+    }
     group = next;
     largeFire = undefined;
     if (time.key === "24h" && !next.day) { time = times[1]; showTime(time.key); }
@@ -838,7 +1101,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     resetScroll();
     if (!canvas) return;
     const [lon, lat] = markOf(next);
-    if (fromList) {
+    if (button) {
       ownMove = true;
       canvas.fit(groupBounds(next));
       part("group-title").focus({ preventScroll: !phone.matches });
@@ -853,6 +1116,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     // The first tap opens the state. The next one opens a district in it.
     if (districtCode && (current === stateCode || canvas!.map.getZoom() >= 7.4)) {
       const district = (await areas.districts(state)).find(item => item.lgd_code === districtCode);
+      if (fire) return;
       if (district) {
         const next = { ...district, state_lgd_code: stateCode };
         if (!place || placeKey(next) !== placeKey(place) || group || spot || largeFire) await choosePlace(next);
@@ -865,7 +1129,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const card = part("hover");
   function hover(what: string | null, x: number, y: number) {
     card.hidden = true;
-    if (!what) return;
+    if (!what || fire) return;
     const [kind, code] = what.split(" ");
     let title = "", note = "";
     if (kind === "alert") {
@@ -908,8 +1172,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   function failed(show: boolean) {
-    part("failed").hidden = !show;
-    if (show) part("failed").querySelector("p")!.textContent = largeMode() ? "Couldn’t load the fires." : "Couldn’t load the hotspots.";
+    part("failed").hidden = !show || Boolean(fire);
+    if (show && !fire) part("failed").querySelector("p")!.textContent = largeMode() ? "Couldn’t load the fires." : "Couldn’t load the hotspots.";
     if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = spotView.hidden = true;
     // Without the TV bar the usual page has the way out.
     if (show && !tv.on()) delete document.documentElement.dataset.tv;
@@ -929,8 +1193,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (tour !== "top" && !isPlaceList(tour)) tour = "";
     showTour();
     filters = readFilters(query);
-    if (largeHost && (query.has("fire") || legacyLarge && !query.has("large") && !query.has("hotspots"))) filters.large = true;
-    largeFire = largeMode() ? query.get("fire") ?? undefined : undefined;
+    if (legacyLarge && !query.has("large") && !query.has("hotspots")) filters.large = true;
+    largeFire = legacyLarge && largeMode() ? query.get("fire") ?? undefined : undefined;
     largeYear = largeMode() && /^\d{4}$/.test(query.get("season") ?? "") ? Number(query.get("season")) : undefined;
     find = largeMode() ? (query.get("find") ?? "").trim().toUpperCase().slice(0, 64) : "";
     const findInput = part("find-fire")?.querySelector("input");
@@ -941,7 +1205,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const hidden = query.get("hide")?.split(",") ?? [];
     for (const name of layerNames) layer(name).checked = !hidden.includes(name);
     readBackground();
-    const oldState = largeMode() && query.get("state"), oldDistrict = query.get("district");
+    const oldState = query.get("state"), oldDistrict = query.get("district");
     const code = new URLSearchParams(location.hash.slice(1)).get("place") ?? (oldState ? oldDistrict ? `${oldState}-${oldDistrict}` : oldState : null);
     const id = query.get("hotspot");
     group = id && !month ? groupOf.get(id) : undefined;
@@ -956,6 +1220,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   function startingView() {
+    if (history.state?.camera) return history.state.camera as Camera;
     const values = (new URLSearchParams(location.search).get("view") ?? "").split(",").map(Number);
     return values.length === 3 && values.every(Number.isFinite) && Math.abs(values[1]) < 85 && !group && !place
       ? { lng: values[0], lat: values[1], zoom: Math.min(closest() ?? 13, Math.max(2.5, values[2])) } : undefined;
@@ -970,6 +1235,20 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   function settle() {
     if (!canvas || !areas) return;
     part("tools").hidden = false;
+    if (fire) {
+      if (!settled) {
+        const bounds = fire.bounds;
+        const point = fire.seed?.point;
+        const view = startingView();
+        if (fire.restored && view) canvas.jump(view);
+        else if (bounds) fitOpenFire(bounds, true);
+        else if (point) fitOpenFire([point[0], point[1], point[0], point[1]], true);
+      }
+      clearFireMap();
+      drawFire();
+      settled = true;
+      return;
+    }
     drawMarks();
     canvas.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
     canvas.choose(group?.id, largeFire);
@@ -977,9 +1256,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showCloser();
     if (settled) return;
     settled = true;
-    const fire = large?.selected()?.at;
+    const selected = large?.selected()?.at;
     if (alert) void fitAlert(alert);
-    else if (fire) fitFire(fire, true);
+    else if (selected) fitFire(selected, true);
     else if (startedAt) return;
     else if (group) canvas.fit(groupBounds(group), true);
     else if (place) fitPlace(true);
@@ -993,13 +1272,18 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       view: startedAt ? undefined : view,
       closest: closest(),
       mark: (id, all, at, km) => {
+        if (fire) return;
         if (largeMode() && !group && !groupOf.get(id)?.steady) {
           large?.mark(id, all.filter(item => !groupOf.get(item)?.steady));
           return;
         }
         if (month) {
-          const fire = monthNumbers?.fires.find(item => item.id === id);
-          openSpot({ at: fire?.at ?? at, km, fires: all, state: fire?.state });
+          const found = monthNumbers?.fires.find(item => item.id === id);
+          if (found && fireTemplate && all.length === 1) {
+            chooseFire(id, { point: found.at });
+            return;
+          }
+          openSpot({ at: found?.at ?? at, km, fires: all, state: found?.state });
           resetScroll();
           return;
         }
@@ -1009,21 +1293,21 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       ground: async (at, km) => {
         const from = months, key = month;
         // Far out a press chooses a place, because it would mean too many hotspots.
-        if (largeMode() || !from || !key || made.map.getZoom() < exactZoom) return false;
+        if (fire || largeMode() || !from || !key || made.map.getZoom() < exactZoom) return false;
         const [seen, spotPlace] = await Promise.all([readNear(from, key, at, km), made.placeAt(...at)]);
-        if (!seen.length || month !== key) return false;
+        if (!seen.length || month !== key || fire) return false;
         openSpot({ at, km, fires: [], state: spotPlace?.state });
         resetScroll();
         return true;
       },
-      alert: order => void chooseAlert(alerts[order]),
-      place: (state, district) => void chooseAt(state, district).catch(() => failed(true)),
+      alert: order => { if (!fire) void chooseAlert(alerts[order]); },
+      place: (state, district) => { if (!fire) void chooseAt(state, district).catch(() => failed(true)); },
       moved: byHand => {
         if (byHand) ownMove = false;
         void drawPoints();
-            showCloser();
+        showCloser();
         // Far out the map has no tree cover, and the key follows.
-        if (keyTrees !== (layer("trees").checked && !pictureShown && canvas!.treesShown())) drawMarks();
+        if (keyTrees !== treeCoverShown()) drawMarks();
         if (!ownMove) address(false);
         ownMove = false;
       },
@@ -1051,16 +1335,17 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       let backgroundShown: string | undefined;
       showBackground = () => {
         // The pictures are from now, so a past month keeps the drawn map.
-        const wanted = month ? "" : background;
+        const wanted = month && !fire ? "" : background;
         if (wanted === backgroundShown) return;
         backgroundShown = wanted;
-        made.setClosest(month ? undefined : closest());
+        made.setClosest(month && !fire ? undefined : closest());
         picture.set(pictureFor(wanted));
       };
       showBackground();
       control.addEventListener("change", event => {
         const { value } = event.target as HTMLInputElement;
         background = value === "map" ? "" : value;
+        if (fire) fire.overviewChanged = true;
         address(false);
         showBackground();
       });
@@ -1184,7 +1469,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   async function load() {
     failed(false);
     noTrouble();
-    if (!areas) {
+    if (!areas && !fire) {
       part("start").hidden = false;
       if (largeMode()) part("loading").textContent = "Loading fires…";
     }
@@ -1308,9 +1593,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     void load();
   });
   function setFilters(next: Filters) {
+    if (fire) fire.overviewChanged = true;
     if (filters.large !== next.large) {
       largeYear = undefined;
-      week.offer("", Boolean(canvas));
+      offerWeek("", Boolean(canvas));
     }
     filters = next;
     largeFire = undefined;
@@ -1321,7 +1607,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
     group = undefined;
     panel.show(next);
-    render(true);
+    render(!fire);
   }
   const noFilters = () => readFilters(new URLSearchParams());
   part("clear").addEventListener("click", () => { setFilters(noFilters()); part("name").focus({ preventScroll: true }); });
@@ -1393,9 +1679,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const expanded = stage.toggleAttribute("data-expanded");
     part("expand").setAttribute("aria-pressed", String(expanded));
     canvas?.map.resize();
-    const fire = large?.selected()?.at;
-    if (fire) fitFire(fire, true);
-    else if (!group && !alert && !startingView()) fitPlace(true);
+    const selected = large?.selected()?.at;
+    if (fire?.bounds) fitOpenFire(fire.bounds, true);
+    else if (selected) fitFire(selected, true);
+    else if (!fire && !group && !alert && !startingView()) fitPlace(true);
   };
   const layers = part("layers");
   const closeLayers = popup(layers, part("layers-button"), phone);
@@ -1405,6 +1692,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   part("layers-button").addEventListener("click", () => closeFilters());
   part("filters-button").addEventListener("click", () => closeLayers());
   layers.addEventListener("change", () => {
+    if (fire) fire.overviewChanged = true;
     canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
     if (group || alert && layer("alerts").checked) drawMarks(); else render();
     address(false);
@@ -1412,20 +1700,62 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   });
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.addEventListener("click", () => {
     if (button.dataset.zoom === "india") {
-      if (place || group || alert || spot) void choosePlace(undefined);
+      if (fire || place || group || alert || spot) void choosePlace(undefined);
       else fitPlace();
     } else canvas?.zoom(button.dataset.zoom === "in" ? 1 : -1);
   });
-  const follow = async () => {
-    if (!areas) return;
-    const { open, view } = await readAddress();
-    canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
-    render(false, open);
-    if (group) canvas?.fit(groupBounds(group));
-    else if (open) await fitAlert(open);
-    else if (view) canvas?.jump(view);
-    else fitPlace();
+  const onHistory = async () => {
+    const id = fireId();
+    const prior = fire;
+    const back = returns.get(history.state?.fireReturn);
+    const camera = history.state?.camera as Camera | undefined;
+    if (id !== undefined) {
+      showFire(id, undefined, back?.focus instanceof HTMLAnchorElement ? back.focus.href : undefined);
+      if (camera) canvas?.jump(camera);
+      if (prior && back?.focus instanceof HTMLElement && back.focus.isConnected) back.focus.focus();
+      return;
+    }
+    leaveFire();
+    if (prior && !prior.overviewChanged && back?.view && back.url === location.href) {
+      back.view.hidden = false;
+      const name = back.view.querySelector("h1");
+      if (name) document.title = `${name.textContent} | Open FIMRA`;
+      showBackground();
+      drawMarks();
+      failed(false);
+    } else if (areas) {
+      const { open, view } = await readAddress();
+      if (fire) return;
+      canvas?.setLayers({ trees: layer("trees").checked, districts: layer("districts").checked });
+      render(false, open);
+      if (!camera) {
+        if (group) canvas?.fit(groupBounds(group));
+        else if (open) await fitAlert(open);
+        else if (view) canvas?.jump(view);
+        else fitPlace();
+      }
+    } else if (prior) {
+      part("start").hidden = false;
+    }
+    if (camera) canvas?.jump(camera);
+    if (prior) requestAnimationFrame(() => {
+      if (fire || returns.get(history.state?.fireReturn) !== back) return;
+      if (back) {
+        const panel = part("panel");
+        panel.scrollTop = back.top;
+        panel.parentElement!.scrollTop = back.sideTop;
+      }
+      if (back?.focus?.isConnected && back.focus.getClientRects().length) {
+        back.focus.focus({ preventScroll: !phone.matches });
+      } else (overview.find(view => !view.hidden)?.querySelector("h1") ?? part("no-map").querySelector("button"))?.focus({ preventScroll: !phone.matches });
+    });
   };
-  addEventListener("popstate", () => void follow().catch(() => failed(true)));
+  if (fireTemplate) {
+    phone.addEventListener("change", () => { if (fire) dockFireKey(); });
+    part("panel").addEventListener("click", openFireLink);
+    const id = fireId();
+    if (id !== undefined) showFire(id);
+  }
+  addEventListener("popstate", () => void onHistory().catch(() => failed(true)));
   void load();
 }

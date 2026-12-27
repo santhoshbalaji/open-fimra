@@ -31,12 +31,14 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
   }
   const url = new URL(path, objectUrl);
   const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) return;
+  if (!response.ok) throw new Error("Satellite pictures unavailable");
   const manifest: Manifest = await response.json();
   if (manifest.schema_version !== 2) return;
   const crops = manifest.crops;
   const found = periods.filter(period => usable(crops[period]));
   if (!found.length) return;
+  get("picture-preview").textContent = found.includes("before") && found.includes("after") ? "Before and after"
+    : found.includes("before") && found.includes("during") ? "Before and during" : names[found[0]];
 
   if (!found.includes("after")) {
     get("no-picture").hidden = false;

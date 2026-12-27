@@ -1,4 +1,5 @@
 ---
+import { shortIndependence } from "../lib/credits";
 import { pageHref } from "../lib/pages";
 
 // The map is the home page now. Older links keep their place, time and view.
@@ -15,5 +16,8 @@ const home = pageHref("home");
     <script is:inline define:vars={{ home }}>location.replace(home + location.search + location.hash);</script>
     <noscript><meta http-equiv="refresh" content={`0; url=${home}`} /></noscript>
   </head>
-  <body><p>The fire map is on the home page now. <a href={home}>Open the fire map</a></p></body>
+  <body>
+    <p>The fire map is on the home page now. <a href={home}>Open the fire map</a></p>
+    <p data-public-notice><span>{shortIndependence}</span> <span>Emergency <a href="tel:112">112</a></span></p>
+  </body>
 </html>

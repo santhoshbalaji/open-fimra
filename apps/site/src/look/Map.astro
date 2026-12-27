@@ -35,7 +35,11 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   <PublicationHead slot="head" endpoint={endpoint} />
   {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
   {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
-  <script is:inline slot="head">if (new URLSearchParams(location.search).get("tv") === "1") document.documentElement.dataset.tv = "";</script>
+  <script is:inline slot="head" define:vars={{ hasFirePanel: dossierEnabled && !legacyLarge }}>
+    const query = new URLSearchParams(location.search);
+    if (query.get("tv") === "1") document.documentElement.dataset.tv = "";
+    if (hasFirePanel && query.has("fire")) document.documentElement.dataset.coldFire = "";
+  </script>
   <div class="map" data-fire-map={endpoint} data-legacy-large={legacyLarge || undefined} data-title={title} data-credit={credit}
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
@@ -115,7 +119,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           </fieldset>
           <div class="ends"><button type="button" class="more" data-layers-done>Done</button></div>
         </dialog>
-        <button type="button" class="float near-button" data-near-button>
+        <button type="button" class="float near-button" aria-label="Near me" data-near-button>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg><span>Near me</span>
         </button>
         <div class="float zoom" role="group" aria-label="Zoom">
@@ -134,8 +138,11 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <button type="button" data-tv-exit>Exit TV view</button>
         </div>
       </div>
-      <div class="legend key" data-legend>{publication && <><span><i class="day"></i>Last 24 hours</span><span><i class="steady"></i>Steady heat</span>
+      <div data-map-key>
+        <div data-pass-control></div>
+        <div class="legend key" data-legend>{publication && <><span><i class="day"></i>Last 24 hours</span><span><i class="steady"></i>Steady heat</span>
         <span><i class="trees"></i>Tree cover</span><span class="several">A mark can hold several hotspots</span></>}</div>
+      </div>
       <div class="week" data-week hidden>
         <button type="button" class="play-open" data-play-open>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg><span>Play the week</span>
@@ -151,6 +158,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           <p class="sr-only" role="status" data-play-said></p>
         </div>
       </div>
+      <details data-fire-key-summary hidden><summary>Map key · Boundaries: Survey of India</summary></details>
       <p class="credit" data-credit-line><span data-credit>{credit}</span></p>
       <div class="float hover" aria-hidden="true" data-hover hidden></div>
     </section>
@@ -316,8 +324,20 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
           <a class="main-button" data-page hidden></a>
-          {(dossierEnabled || legacyLarge) && <LargePanel />}
+          {(dossierEnabled || legacyLarge) && <LargePanel legacy={legacyLarge} />}
         </div>
+        {dossierEnabled && !legacyLarge && <template data-fire-template><div data-fire-board>
+          <div class="between">
+            <button type="button" class="back" data-fire-back><b aria-hidden="true">←</b><span>India</span></button>
+            <button type="button" class="more" data-fire-share>Share</button>
+          </div>
+          <h1 tabindex="-1" aria-live="polite" data-title>Possible fire</h1>
+          <p class="sub" data-place><span data-fire-state></span></p>
+          <p class="note" role="status" data-share-status></p>
+          <p class="note" role="status" data-fire-wait>Loading this fire…</p>
+          <button type="button" class="more" data-fire-retry hidden>Try again</button>
+          <div data-fire-body></div>
+        </div></template>}
         <div data-spot-view hidden>
           <button type="button" class="back" data-spot-back><b aria-hidden="true">←</b><span></span></button>
           <h1 tabindex="-1" data-spot-title>Heat near this point</h1>

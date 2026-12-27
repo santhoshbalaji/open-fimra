@@ -43,7 +43,7 @@ interface View {
 
 /** Directory data and the Large fires content of the shared map panel. */
 export function largePanel(host: HTMLElement, options: {
-  choose: (fire?: string, fit?: ListedFire) => void;
+  choose: (fire?: string, fit?: ListedFire, button?: HTMLButtonElement) => void;
   season: (year: number) => void;
   place: (state?: string, district?: string) => void;
   showed: (result: { count: number; last?: string; date: string }) => void;
@@ -51,6 +51,7 @@ export function largePanel(host: HTMLElement, options: {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
   const seasonPick = part<HTMLSelectElement>("season"), loading = part("loading-fires"), retry = part("retry-fires");
   const results = part("fire-results"), list = part("large-list"), hereView = part("here-view"), fireView = part("fire-view");
+  const hideFire = () => { if (fireView) fireView.hidden = true; };
   let view: View | undefined;
   let data: ReturnType<typeof largeDirectory> | undefined, version: Areas["version"] | undefined, tries = 0;
   let inWindow: ListedFire[] = [], shown: ListedFire[] = [], here: ListedFire[] = [];
@@ -73,7 +74,11 @@ export function largePanel(host: HTMLElement, options: {
         item => seenWords(item, active.month ? dayOf(istDate(Date.parse(item.last))) : seen(item as ListedFire))).catch(() => []);
       if (own !== named || view !== active) return;
       fillRows(part(rows), text.map(({ label, detail }, i) => ({ label, detail, count: items[i].hotspots,
-        choose: () => { fitOnRead = true; options.choose(items[i].id, items[i]); } })));
+        choose: button => {
+          fitOnRead = true;
+          const item = items[i];
+          options.choose(item.id, { ...item, districtName: place?.state_lgd_code ? place.name : label }, button);
+        } })));
     });
   };
   const fillFires = fill(part("fire-list"), "fire-rows", 5), fillHere = fill(hereView, "here-rows", firesAtOnce);
@@ -104,7 +109,8 @@ export function largePanel(host: HTMLElement, options: {
   }
 
   function showHere() {
-    list.hidden = fireView.hidden = true;
+    list.hidden = true;
+    hideFire();
     hereView.hidden = false;
     const title = part("here-title");
     title.textContent = `${formatCount(here.length)} large possible fires here`;
@@ -149,14 +155,15 @@ export function largePanel(host: HTMLElement, options: {
     const own = ++turn;
     if (view && (next.place !== view.place || next.time !== view.time || next.month !== view.month || next.year !== view.year || next.find !== view.find)) {
       here = [];
-      list.hidden = fireView.hidden = hereView.hidden = true;
+      list.hidden = hereView.hidden = true;
+      hideFire();
     }
     if (!view || view.areas !== next.areas) totals = fireTotals(host, next.areas, options.place);
     view = next;
     showRule(host, next.areas.version);
     host.hidden = false;
     retry.hidden = true;
-    loading.hidden = !list.hidden || !fireView.hidden || !hereView.hidden;
+    loading.hidden = !list.hidden || Boolean(fireView && !fireView.hidden) || !hereView.hidden;
     loading.textContent = "Loading fires…";
     const done = sayWhenSlow(loading);
     const { areas, place, month, months, time, find, fire, accept } = next;
@@ -233,15 +240,16 @@ export function largePanel(host: HTMLElement, options: {
       loading.hidden = true;
       list.hidden = Boolean(selected) || Boolean(here.length);
       hereView.hidden = Boolean(selected) || !here.length;
-      fireView.hidden = !selected;
-      if (selected) void showFire(selected, own);
+      if (fireView) fireView.hidden = !selected;
+      if (selected && fireView) void showFire(selected, own);
       else if (here.length) showHere();
       options.showed({ count, last, date: live?.date ?? date });
     } catch {
       if (own !== turn) return;
       inWindow = shown = [];
       selected = undefined;
-      list.hidden = hereView.hidden = fireView.hidden = true;
+      list.hidden = hereView.hidden = true;
+      hideFire();
       loading.textContent = "Couldn’t load the fires.";
       loading.hidden = retry.hidden = false;
       throw new Error("Large fires unavailable");
@@ -251,7 +259,7 @@ export function largePanel(host: HTMLElement, options: {
   }
   retry.addEventListener("click", () => { if (view) void show(view).catch(() => {}); });
   seasonPick.addEventListener("change", () => options.season(Number(seasonPick.value)));
-  part("large-back").addEventListener("click", () => { options.choose(); });
+  part("large-back")?.addEventListener("click", () => { options.choose(); });
   part("here-back").addEventListener("click", () => { here = []; options.choose(); });
 
   return {
@@ -261,7 +269,8 @@ export function largePanel(host: HTMLElement, options: {
       view = undefined;
       inWindow = shown = here = [];
       selected = undefined;
-      host.hidden = list.hidden = fireView.hidden = hereView.hidden = true;
+      host.hidden = list.hidden = hereView.hidden = true;
+      hideFire();
     },
     marks(): Mark[] {
       const items = selected && !shown.includes(selected) ? [...shown, selected] : shown;
@@ -280,6 +289,7 @@ export function largePanel(host: HTMLElement, options: {
     },
     series() { return { cutoff, fires: shown }; },
     selected: () => selected,
+    item: (id: string) => shown.find(item => item.id === id),
     mark(id: string, ids: readonly string[]) {
       here = ids.length > 1 ? shown.filter(item => ids.includes(item.id)) : [];
       if (here.length > 1) { options.choose(); return; }

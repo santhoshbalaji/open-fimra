@@ -269,7 +269,7 @@ test("nearby fires are the others on the same marks, and their hotspots stay the
   assert.deepEqual(found.fires.map(({ event, hotspots, last }) => [event, hotspots, last]),
     [["second", 2, times[3]], ["third", 1, times[5]]], "Newest first, without this fire");
   assert.deepEqual(spotsAt(found, "2026-12-25T07:18:00Z"), [[78.41, 22.4]], "Only hotspots of another public fire on that pass");
-  assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [] }, "A mark that rolled away leaves nothing");
+  assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [], outlines: [] }, "A mark that rolled away leaves nothing");
 });
 
 test("a past month keeps its days and hotspots in Indian time", async () => {

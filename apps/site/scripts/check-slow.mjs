@@ -167,7 +167,7 @@ async function checkSize({ browser, directory, published, captures, name: size, 
   async function pages() {
     const list = [["", "Couldn’t load the hotspots.", "Try again", "5-map"], [place, "Couldn’t load the hotspots for this place.", "Retry", "6-state"],
       [district, "Couldn’t load the hotspots for this place.", "Retry", "7-district"], ["large-fires/", "Couldn’t load the fires.", "Try again", "8-large-fires"],
-      ["fires/?id=" + dossierIds.large, "Couldn’t load", "Retry", "9-fire"], ["places/", "Couldn’t load hotspots by state.", "Retry", "10-states"]];
+      ["fires/?id=" + dossierIds.large, "Couldn’t load this fire.", "Retry", "9-fire"], ["places/", "Couldn’t load hotspots by state.", "Retry", "10-states"]];
     const open = [];
     host.set({ wait: Infinity });
     for (const [path] of list) {

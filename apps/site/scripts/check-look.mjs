@@ -18,7 +18,7 @@ import { serveDist } from "./serve-dist.mjs";
 
 const state = "places/?place=demo-state-999";
 const district = state + "/demo-district-9999";
-const fire = name => "fires/?id=" + dossierIds[name];
+const fire = name => "?fire=" + dossierIds[name];
 const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", fire: fire("large"), heat: fire("heat"),
   about: "methods/#fire-feed-methods" };
 // These pages keep their parts and take the new header, footer, type and colours.
@@ -68,7 +68,12 @@ export async function checkLook({ browser, axe, sizes }) {
       page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("blob:")) errors.push(request.url()); });
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.goto(url + path);
-      await page.locator(ready).filter({ visible: true }).first().waitFor();
+      try {
+        await page.locator(ready).filter({ visible: true }).first().waitFor();
+      } catch (cause) {
+        const status = await page.locator("[data-async=error]:visible, [data-fire-wait]:visible").allTextContents();
+        throw new Error(`${path || "/"} did not show ${ready}. ${[...status, ...errors].join(" ")}`, { cause });
+      }
       return { page, errors, close: () => context.close() };
     }
 
@@ -136,32 +141,37 @@ export async function checkLook({ browser, axe, sizes }) {
         y: Math.round(y + height / 2 + dy - size / 2), width: size, height: size } });
     };
 
-    await Promise.all(Object.entries(routes).flatMap(([name, path]) => Object.entries(sizes).map(async ([size, viewport]) => {
-      for (const colorScheme of ["light", "dark"]) {
-        const { page, errors, close } = await open(path, { viewport, colorScheme });
-        await page.waitForLoadState("networkidle");
-        const notice = page.locator("[data-public-notice]");
-        assert.match(await notice.innerText(), /Not an official government service\./);
-        assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
-        assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
-        // On a phone a place has a button to the map, and does not load a picture.
-        const button = ["state", "district"].includes(name) && size === "phone";
-        if (button) assert.equal(await page.locator("[data-map-picture] canvas").count(), 0);
-        else if (["state", "district", "fires", "fire", "heat"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
-        if (name === "season") {
-          await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
-          await page.locator("[data-drawn] canvas").waitFor();
+    // Each open fire runs the full map. Check one route at a time to limit the number of live maps.
+    for (const [name, path] of Object.entries(routes)) {
+      const viewports = ["fire", "heat"].includes(name) ? { ...sizes, laptop: { width: 1024, height: 768 } } : sizes;
+      await Promise.all(Object.entries(viewports).map(async ([size, viewport]) => {
+        for (const colorScheme of ["light", "dark"]) {
+          const { page, errors, close } = await open(path, { viewport, colorScheme });
+          await page.waitForLoadState("networkidle");
+          const notice = page.locator("[data-public-notice]");
+          assert.match(await notice.innerText(), /Not an official government service\./);
+          assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
+          assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
+          // On a phone a place has a button to the map, and does not load a picture.
+          const button = ["state", "district"].includes(name) && size === "phone";
+          if (button) assert.equal(await page.locator("[data-map-picture] canvas").count(), 0);
+          else if (["state", "district", "fires"].includes(name)) await page.locator("[data-drawn] canvas").waitFor();
+          else if (["fire", "heat"].includes(name)) await page.locator("[data-canvas] canvas").waitFor();
+          if (name === "season") {
+            await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
+            await page.locator("[data-drawn] canvas").waitFor();
+          }
+          for (const numbers of await page.locator("summary").filter({ hasText: /^See the numbers$/ }).all()) await numbers.press("Enter");
+          // Closed rows hold links and tables too.
+          await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
+          await page.waitForLoadState("networkidle");
+          await axe(page, `new ${name} ${size} ${colorScheme}`);
+          if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
+          assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
+          await close();
         }
-        for (const numbers of await page.getByText("See the numbers", { exact: true }).all()) await numbers.press("Enter");
-        // Closed rows hold links and tables too.
-        await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
-        await page.waitForLoadState("networkidle");
-        await axe(page, `new ${name} ${size} ${colorScheme}`);
-        if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
-        assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
-        await close();
-      }
-    })));
+      }));
+    }
 
     await Promise.all([[sizes.desktop, "light"], [sizes.phone, "dark"]].map(async ([viewport, colorScheme]) => {
       for (const [name, path] of Object.entries(kept)) {
@@ -181,6 +191,108 @@ export async function checkLook({ browser, axe, sizes }) {
     await checkMapFacts({ open, url, mapReady, sizes });
     await checkLayout({ open, url, axe, mapReady, sizes });
     await checkMonths({ open, url, axe, mapReady, sizes });
+    {
+      // Choose the two made-up marks from their centres without leaving the home page.
+      for (const [mode, at, id] of [
+        ["", "78.3825,22.4605", dossierIds.tracked],
+        ["&large=1", "77.18,22.19", dossierIds.large],
+      ]) {
+        const { page, close } = await open(`?window=${mode ? "season" : "7d"}&view=${at},8.5${mode}`, {}, "[data-stage][data-ready]");
+        await page.locator(mode ? "[data-large-count]" : "[data-summary]").waitFor();
+        await page.waitForLoadState("networkidle");
+        const assets = await page.evaluate(() => performance.getEntriesByType("resource").map(item => new URL(item.name).pathname));
+        assert.ok(!assets.some(path => /\/fire-panel\/|\/events\/.+\/summary\.json$|\/fire\.[^/]+\.(?:css|js)$/.test(path)),
+          "The map leaves individual fire code, styles and records unloaded");
+        assert.equal(await page.locator("[data-fire-panel-style]").count(), 0);
+        const first = new URL(page.url());
+        const box = await page.locator("[data-canvas]").boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForURL(target => target.searchParams.get("fire") === id);
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        assert.equal(await page.locator("[data-fire-panel-style]").count(), 1);
+        const title = page.locator("[data-fire-board] h1");
+        assert.equal(await title.evaluate(node => node === document.activeElement && getComputedStyle(node).outlineStyle === "none"), true);
+        await page.evaluate(() => { window.sameMap = true; });
+        await page.locator("[data-fire-back]").press("Enter");
+        await page.waitForURL(target => {
+          const view = (target.searchParams.get("view") ?? "").split(",").map(Number);
+          const before = first.searchParams.get("view").split(",").map(Number);
+          return !target.searchParams.has("fire") && view.length === 3 &&
+            view.every((value, i) => Math.abs(value - before[i]) <= .01) &&
+            target.searchParams.get("large") === first.searchParams.get("large") &&
+            target.searchParams.get("window") === first.searchParams.get("window");
+        });
+        await page.goForward();
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        assert.ok(await page.evaluate(() => window.sameMap), "Map selection and history stay in the same document");
+        await close();
+      }
+
+      const { page, close } = await open("?window=7d#place=999-9999", {}, "[data-stage][data-ready]");
+      await page.route("**/*-directory.json", async route => {
+        const json = await (await route.fetch()).json();
+        const large = json.items.find(item => item.id === dossierIds.large);
+        Object.assign(large, { district_name: "Demo District", last_seen: "2026-11-18T08:23:00Z" });
+        await route.fulfill({ json });
+      });
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      const seen = page.waitForRequest(`**/${dossierIds.tracked}/summary.json`);
+      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
+        await hold;
+        await route.continue();
+      });
+      try {
+        const hotspot = page.locator("[data-ranking] [data-rows] button").first();
+        await hotspot.click();
+        await seen;
+        await page.locator('[data-panel="fire"] [data-async="loading"]').waitFor();
+        await page.locator("[data-fire-back]").press("Enter");
+        await hotspot.and(page.locator(":focus")).waitFor();
+        await page.getByRole("button", { name: "Large fires", exact: true }).press("Enter");
+        const large = page.locator("[data-large-panel] [data-fire-rows] button").first();
+        await large.click();
+        await page.waitForURL(target => target.searchParams.get("fire") === dossierIds.large);
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        release();
+        await page.waitForLoadState("networkidle");
+        await page.locator("[data-fire-board] summary").filter({ hasText: /^All details/ }).press("Enter");
+        await page.getByText("Times, size and fire ID", { exact: true }).press("Enter");
+        assert.match(await page.locator("[data-fire-board] [data-facts]").innerText(), new RegExp(dossierIds.large));
+        await page.goBack();
+        await large.and(page.locator(":focus")).waitFor();
+      } finally {
+        release();
+        await close();
+      }
+
+      const fallback = await open("fires/#season", {}, "[data-fire-list]");
+      try {
+        for (const old of [
+          `fires/?id=${dossierIds.large}`,
+          `map/?window=7d&fire=${dossierIds.large}#place=999-9999`,
+          `large-fires/?window=7d&fire=${dossierIds.large}`,
+        ]) {
+          await fallback.page.evaluate(path => location.assign(path), url + old);
+          await fallback.page.waitForURL(target => target.pathname === "/" && target.searchParams.get("fire") === dossierIds.large);
+          await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
+          await fallback.page.goBack();
+          await fallback.page.waitForURL(url + "fires/#season");
+          await fallback.page.locator("[data-fire-list]").waitFor();
+        }
+        await fallback.page.addInitScript(() => {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type.startsWith("webgl") ? null : getContext.call(this, type, ...args);
+          };
+        });
+        await fallback.page.goto(url + fire("large"));
+        await fallback.page.getByText("The map could not start. The numbers and lists still work.").waitFor();
+        await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
+        await fallback.page.getByRole("link", { name: "See the numbers", exact: true }).waitFor();
+      } finally { await fallback.close(); }
+    }
+
     await checkFirePage({ open, url, axe, sizes });
     await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "?large=1&window=7d", "large fires in a state": "?large=1&window=7d#place=999" }).flatMap(([name, path]) =>
       Object.entries(sizes).map(async ([size, viewport]) => {
@@ -247,17 +359,21 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await rows.last().innerText(), /^Steady heat/);
       await button("24 hours").press("Enter");
       await page.waitForFunction(() => document.querySelectorAll("[data-rows] li").length === 3);
-      await rows.first().getByRole("button").press("Enter");
-      await heading("Possible fire in Demo District");
-      assert.equal(await page.locator("[data-group-ago]").innerText(), "1 hour ago");
-      assert.ok(await page.locator("[data-group-note]").getByText("Not confirmed. Only people on the ground can confirm a fire.").isVisible());
-      assert.equal(await page.getByRole("link", { name: "Open the full record of this fire" }).getAttribute("href"),
-        "/fires/?id=IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE");
+      const trigger = rows.first().getByRole("button");
+      await trigger.press("Enter");
+      await page.locator("[data-fire-board] h1").waitFor();
+      assert.equal(await page.locator("[data-fire-board] h1").evaluate(node => node === document.activeElement), true);
+      await heading("Possible fire in Example");
       await page.getByRole("radio", { name: "Latest" }).waitFor();
-      assert.equal(await button("Look closer").isVisible(), false, "A fire from the list opens close in");
-      assert.equal(query().get("hotspot"), "1");
+      assert.equal(query().get("fire"), dossierIds.tracked);
+      assert.equal(new URL(page.url()).hash, "#place=999-9999");
+      await page.goBack();
+      await heading("Demo District");
+      assert.equal(await trigger.evaluate(node => node === document.activeElement), true, "Focus goes back to the row");
+      await page.goForward();
+      await heading("Possible fire in Example");
       await page.reload();
-      await heading("Possible fire in Demo District");
+      await heading("Possible fire in Example");
       await page.goBack();
       await heading("Demo District");
       await button("Demo State").press("Enter");
@@ -723,7 +839,9 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.waitForFunction(() => document.querySelectorAll("[data-fire-rows] li").length === 1);
       await rows.getByRole("link").press("Enter");
       await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
-      await page.locator("[data-observations]").waitFor();
+      await page.locator("[data-fire-board] [data-observations]").waitFor();
+      await page.locator("[data-weather-section] summary").waitFor();
+      await page.locator("[data-weather-section] summary").press("Enter");
       const ahead = page.locator("[data-forecast]");
       await ahead.locator("tr").first().waitFor();
       assert.deepEqual((await ahead.locator("tr").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
@@ -734,10 +852,13 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await tomorrow.innerText(), "Tomorrow: 34 °C, humidity 22%, wind 12 km/h, rain 1.4 mm");
       await tomorrow.press("Enter");
       assert.equal(await page.evaluate(() => document.activeElement.textContent), "Weather in the next days");
+      await page.locator("[data-land-section] summary").press("Enter");
       const forest = page.locator("[data-forest]");
       await forest.getByText("Demo South").waitFor();
       assert.match((await forest.innerText()).replace(/\s+/g, " "),
         /Beat Demo South Range Lake Division Demo Hills Recorded forest area Yes .*can be in the next beat\. Forest names: demo register\./);
+      await page.locator("[data-hospitals] summary").waitFor();
+      await page.locator("[data-hospitals] summary").press("Enter");
       const hospitals = page.locator("[data-hospitals]");
       await hospitals.locator("li").first().waitFor();
       assert.deepEqual((await hospitals.locator("li").allInnerTexts()).map(row => row.trim().replace(/\s+/g, " ")), [
@@ -745,6 +866,8 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await hospitals.innerText(), /call 112 first\..*a nearer hospital can be missing.*straight line/s);
       assert.match(await hospitals.getByRole("link", { name: /Demo Nagar/ }).getAttribute("href"), /22\.4000(,|%2C)78\.4000/);
       const pictures = page.locator("[data-pictures]");
+      await pictures.locator("summary").waitFor();
+      await pictures.locator("summary").press("Enter");
       const shown = () => pictures.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode()))
         .then(() => images.map(image => image.src)));
       await pictures.getByText("During · 13 Nov 2026").waitFor();
@@ -768,9 +891,13 @@ export async function checkLook({ browser, axe, sizes }) {
       });
       await page.clock.setFixedTime(new Date("2027-02-01T00:00:00Z"));
       await page.reload();
+      await pictures.locator("summary").waitFor();
+      await pictures.locator("summary").press("Enter");
       await pictures.getByText("There is no clear picture after the last sighting.").waitFor();
       await page.clock.setFixedTime(new Date("2026-11-25T00:00:00Z"));
       await page.reload();
+      await pictures.locator("summary").waitFor();
+      await pictures.locator("summary").press("Enter");
       await pictures.getByText("No clear picture after the last sighting yet. A picture satellite passes every few days").waitFor();
       assert.deepEqual(errors, []);
       await close();
@@ -778,55 +905,54 @@ export async function checkLook({ browser, axe, sizes }) {
 
     {
       const { page, close } = await open(fire("large"));
-      const picture = page.locator("[data-picture-side]");
+      const picture = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
       const days = { nasa: [], microsoft: [] };
       await pictureServices(page, days);
-      const satellite = picture.getByRole("button", { name: "Latest" });
-      await satellite.waitFor();
-      const map = await pixels(page);
-      await satellite.press("Enter");
+      const select = name => picture.getByRole("radio", { name, exact: true }).press("Space");
+      const day = text => picture.locator("time").filter({ hasText: text }).waitFor();
+      await picture.waitFor();
+      await page.waitForLoadState("networkidle");
+      const map = await mapPatch(page, 48);
+      await select("Latest");
       await picture.getByText("No clear picture found for this area.").waitFor();
-      assert.equal(await satellite.getAttribute("aria-pressed"), "false");
+      await credit.getByText(/Tree cover: ESA WorldCover 2021/).waitFor();
       days.nasa = ["2026-11-09"];
       await page.reload();
-      await satellite.press("Enter");
-      await picture.getByText("9 Nov 2026. Not live. It cannot prove what burned.").waitFor();
+      await day("9 Nov 2026");
+      await picture.getByText("Not live. It cannot prove what burned.").waitFor();
       await picture.getByText("No clear sharper picture here.").waitFor();
-      assert.match(await picture.innerText(), /Picture: NASA GIBS/);
-      assert.notEqual(await pixels(page), map);
+      assert.match(await credit.innerText(), /Picture: NASA GIBS/);
+      assert.notDeepEqual(await mapPatch(page, 48), map);
       days.microsoft = ["2026-11-10"];
       await page.reload();
-      await satellite.press("Enter");
-      await picture.getByText("10 Nov 2026. Not live. It cannot prove what burned.").waitFor();
-      assert.match(await picture.innerText(), /Picture: Copernicus Sentinel data 2026 \(10 m\), through Microsoft/);
+      await day("10 Nov 2026");
+      assert.match(await credit.innerText(), /Copernicus Sentinel data 2026.*through Microsoft/);
+      await picture.locator("[data-working]").waitFor({ state: "hidden" });
       assert.equal(await picture.locator("[data-working]").count(), 0);
-      await axe(page, "new fire with a satellite picture", "[data-picture-side]");
+      await axe(page, "new fire with a satellite picture", "[data-stage]");
       days.esri = 20250821;
-      const detailed = picture.getByRole("button", { name: "Detailed" });
-      await detailed.press("Enter");
-      await picture.getByText("21 Aug 2025. Not a recent picture. It does not show new fires.").waitFor();
-      assert.match(await picture.innerText(), /Powered by Esri · Picture: Esri, Vantor/);
-      assert.doesNotMatch(await picture.innerText(), /Microsoft/);
-      await axe(page, "new fire with a detailed picture", "[data-picture-side]");
+      await select("Detailed");
+      await day("21 Aug 2025");
+      await picture.getByText("Not a recent picture. It does not show new fires.").waitFor();
+      assert.match(await credit.innerText(), /Powered by Esri · Picture: Esri, Vantor/);
+      assert.doesNotMatch(await credit.innerText(), /Microsoft/);
+      await axe(page, "new fire with a detailed picture", "[data-stage]");
       days.esriDown = true;
       await page.reload();
-      await detailed.press("Enter");
-      await picture.getByText("Detailed picture not available now.").waitFor();
-      assert.equal(await picture.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed"), "true");
-      await satellite.press("Enter");
-      await picture.getByText("10 Nov 2026. Not live.").waitFor();
-      await picture.getByRole("button", { name: "Map", exact: true }).press("Enter");
-      await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
-      await page.waitForFunction(before => document.querySelector("[data-drawn] canvas").toDataURL() === before, map);
-
+      await day("10 Nov 2026");
+      await picture.getByText("Detailed picture not available now.", { exact: false }).waitFor();
+      await select("Map");
+      await credit.getByText(/Tree cover: ESA WorldCover 2021/).waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(await mapPatch(page, 48), map);
       await page.route("**/basemap/india/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
-      await picture.getByText("Tree cover: ESA WorldCover 2021").waitFor();
-      assert.equal(await page.locator(".dossier-locator").count(), 0, "The kept list of files still draws the map");
+      await credit.getByText(/Tree cover: ESA WorldCover 2021/).waitFor();
+      assert.ok(await page.locator("[data-canvas] canvas").isVisible(), "The kept list of files still draws the shared map");
       await page.evaluate(() => localStorage.removeItem("fimra-india-map"));
       await page.reload();
-      await page.locator(".dossier-locator").waitFor();
-      assert.match(await picture.innerText(), /Terrain and water: NOAA ETOPO/, "The plain drawing takes over");
+      await page.locator("[data-fire-board] [data-headline]").waitFor();
+      assert.equal(await page.locator("[data-canvas] canvas").count(), 1, "An unavailable backdrop does not create a second map");
       await page.goto(url + state);
       await page.getByText("The map could not load. The numbers and lists still work.").waitFor();
       assert.ok(await page.locator("[data-count]").isVisible());
@@ -857,24 +983,25 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await count.innerText(), "0", "A reload keeps the season and the state");
       await button("Show all of India").press("Enter");
       await page.locator("[data-fire-rows]").getByRole("button", { name: /^Example/ }).press("Enter");
-      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
-      assert.equal(await page.locator("[data-fire-ago]").innerText(), "8 Jan 2025");
-      assert.equal(await page.getByRole("link", { name: "Open the fire page" }).getAttribute("href"), "/" + fire("olderLarge"));
+      await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
+      await page.locator("[data-fire-board] [data-headline]").getByText("Last seen 8 Jan 2025").waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.olderLarge);
       await axe(page, "new large fire chosen");
-      await button("All large fires").press("Enter");
+      await page.locator("[data-fire-back]").press("Enter");
       await count.waitFor();
-      await page.goBack();
-      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
+      await page.goForward();
+      await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
       assert.deepEqual(errors, []);
       await page.route("**/published/events/latest.json", route => route.fulfill({ status: 503 }));
       await page.reload();
-      await page.getByText("Couldn’t load the fires.").waitFor();
+      await page.getByText("Couldn’t load this fire.").waitFor();
       await page.unroute("**/published/events/latest.json");
-      await button("Try again").press("Enter");
-      await page.getByRole("heading", { name: "Large possible fire in Example" }).waitFor();
-      await page.goto(url + `large-fires/?fire=${dossierIds.olderLarge}&season=2024`);
-      await page.getByRole("link", { name: "Open the fire page" }).waitFor();
+      await page.locator('[data-panel="fire"]').getByRole("button", { name: "Retry" }).press("Enter");
+      await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
+      await page.goto(url + `large-fires/?fire=${dossierIds.olderLarge}&season=2024&state=999&district=9999`);
+      await page.locator("[data-fire-board] [data-headline]").waitFor();
       assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.olderLarge);
+      assert.equal(new URL(page.url()).hash, "#place=999-9999");
       await page.goto(url + "?large=1&window=7d");
       // The button is in the page, hidden, before the map is ready. A press on it then does nothing.
       await page.locator("[data-play-open]:enabled").filter({ visible: true }).press("Enter");
@@ -887,21 +1014,14 @@ export async function checkLook({ browser, axe, sizes }) {
     {
       const { page, errors, close } = await open(`large-fires/?window=7d&fire=${dossierIds.large}`,
         { viewport: sizes.phone, colorScheme: "dark" }, mapReady);
-      await page.getByRole("link", { name: "Open the fire page" }).waitFor();
+      await page.locator("[data-fire-board] [data-headline]").waitFor();
       await page.waitForLoadState("networkidle");
-      // The fire is centred between the controls, with a narrow ring around its usual dot.
-      const patch = await mapPatch(page, 32, -24, 40);
-      const ring = await page.evaluate(async png => {
-        const picture = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
-        const ctx = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
-        ctx.drawImage(picture, 0, 0);
-        const ink = getComputedStyle(document.documentElement).getPropertyValue("--look-map-line").trim();
-        const isInk = (x, y) => "#" + Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3),
-          value => value.toString(16).padStart(2, "0")).join("") === ink;
-        return [15, 16, 17].some(y => [3, 4, 5].some(x => isInk(x, y)) &&
-          [27, 28, 29].some(x => isInk(x, y)) && !isInk(16, y));
-      }, patch.toString("base64"));
-      assert.ok(ring, "The chosen fire has a map-ink ring in the free part of the phone map");
+      assert.equal(await page.locator("[data-canvas] canvas").count(), 1);
+      assert.equal(await page.getByRole("group", { name: "Satellite pass" }).isVisible(), true);
+      const strips = await page.locator("[data-canvas], [data-satellite], [data-fire-steps], [data-fire-key-summary], [data-fire-board] h1").evaluateAll(nodes =>
+        nodes.map(node => node.getBoundingClientRect().top));
+      assert.deepEqual(strips, strips.toSorted((a, b) => a - b), "The controls and key are docked below the phone map");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
       assert.deepEqual(errors, []);
       await close();
     }

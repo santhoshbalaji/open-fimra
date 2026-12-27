@@ -13,23 +13,15 @@ const across = (lng: number) => (lng + 180) / 360;
 const down = (lat: number) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
 const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
 
-export type Outlines = readonly Position[][][];
+type Outlines = readonly Position[][][];
 /** What lies on the ground. */
-export interface Drawing {
+interface Drawing {
   marks?: readonly Mark[];
   day?: boolean;
-  outline?: Outlines;
-  earlier?: Outlines;
-  steady?: boolean;
-  /** How old the outlines are. Without it they have the colour of the last 24 hours. */
-  age?: Mark["age"];
   /** The dots of a past month. */
   paint?: (ctx: CanvasRenderingContext2D, frame: Frame) => void;
-  /** Hotspots of other fires. Their shape tells them from this one. */
-  others?: { points: readonly Position[]; age: Mark["age"] };
 }
 export interface Frame { zoom: number; left: number; top: number; width: number; height: number }
-export type Ground = (ctx: CanvasRenderingContext2D, frame: Frame) => Promise<void>;
 
 export const viewOf = ({ zoom, left, top, width, height }: Frame) => {
   const scale = world * 2 ** zoom;
@@ -79,7 +71,6 @@ export function openPicture(host: HTMLElement, options: {
   const under = document.createElement("canvas").getContext("2d")!;
   let frame: Frame;
   let drawing: Drawing = {};
-  let satellite: Ground | undefined;
   let turn = 0;
   let ready = false;
 
@@ -102,10 +93,6 @@ export function openPicture(host: HTMLElement, options: {
     const { zoom } = frame;
     const z = Math.min(12, Math.max(2, Math.round(zoom + Math.log2(ratio / 2))));
     const view = { trees: true, districts, colours: mapColours() };
-    if (satellite) {
-      await satellite(target, frame);
-      return drawTiles(target, frame, z, tileSize, (x, y) => india.drawLines(z, x, y, view));
-    }
     if (states) {
       const chosen = states(), strong = rgb("button"), quiet = rgb("bar"), line = rgb("map-edge");
       const wide = Math.min(placeZoom, Math.max(2, Math.round(zoom + 1 + Math.log2(ratio))));
@@ -160,7 +147,7 @@ export function openPicture(host: HTMLElement, options: {
 
   /** The names on the ground. */
   let written: Labels | null = null;
-  function drawMarks({ marks = [], day = false, outline, earlier, steady: still, age: old = 0, others, paint }: Drawing) {
+  function drawMarks({ marks = [], day = false, paint }: Drawing) {
     if (paint) {
       paint(ctx, frame);
       // The dots of a busy month would hide the names under them.
@@ -187,24 +174,6 @@ export function openPicture(host: HTMLElement, options: {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    if (earlier?.length) {
-      ctx.globalAlpha = .4;
-      drawOutline(earlier, still ? steady : colours[old]);
-      ctx.globalAlpha = 1;
-    }
-    if (outline) drawOutline(outline, still ? steady : colours[old]);
-    if (!others) return;
-    ctx.fillStyle = colours[others.age];
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 1.7;
-    for (const point of others.points) {
-      const [x, y] = place(point);
-      ctx.beginPath();
-      for (const [dx, dy] of [[0, -5.7], [5.7, 0], [0, 5.7], [-5.7, 0]]) ctx.lineTo(x + dx, y + dy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
   }
 
   function compose() {
@@ -228,7 +197,7 @@ export function openPicture(host: HTMLElement, options: {
     next.scale(ratio, ratio);
     const [, all] = await Promise.all([drawGround(next, ratio), labels, nameFontReady()]);
     if (current !== turn) return;
-    written = satellite ? null : all;
+    written = all;
     if (written) drawNames(next, written);
     for (const canvas of [surface, under.canvas]) {
       canvas.width = next.canvas.width;
@@ -253,8 +222,7 @@ export function openPicture(host: HTMLElement, options: {
     ready: redraw(),
     frame: () => frame,
     show(next: Drawing) { drawing = next; compose(); },
-    /** Lay another ground under the marks, or go back to the map. */
-    async ground(next?: Ground) { satellite = next; await redraw(); },
+    ground: redraw,
   };
 }
 
@@ -262,12 +230,4 @@ export function openPicture(host: HTMLElement, options: {
 export function pictureKey(marks: readonly Mark[]) {
   return [...kinds.flatMap((kind, age) => marks.some(mark => mark.age === age && !mark.group.steady) ? [keyItem(kind, words[age])] : []),
     ...(marks.some(mark => mark.group.steady) ? [keyItem("steady", "Steady heat")] : [])];
-}
-
-/** A round distance and its width on the picture. */
-export function scaleBar({ zoom, ...rest }: Frame) {
-  const { north, south } = viewOf({ zoom, ...rest });
-  const kmPerPixel = 40_075 * Math.cos((north + south) / 2 * Math.PI / 180) / (world * 2 ** zoom);
-  const km = [100, 50, 20, 10, 5, 2, 1, .5].find(step => step / kmPerPixel <= 110) ?? .5;
-  return { label: km < 1 ? `${km * 1000} m` : `${km} km`, width: km / kmPerPixel };
 }

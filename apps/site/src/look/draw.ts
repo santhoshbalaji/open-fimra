@@ -117,7 +117,7 @@ export function steps<T>(section: HTMLElement, size: number, draw: (rows: readon
 }
 
 /** A list where a row changes the page instead of opening another one. */
-export interface Row { label: string; /** Stands under the label, and a note beside it. */ detail?: string; note?: string; count?: number; choose: () => void }
+export interface Row { label: string; /** Stands under the label, and a note beside it. */ detail?: string; note?: string; count?: number; choose: (button: HTMLButtonElement) => void }
 export function fillRows(list: HTMLElement, rows: readonly Row[]) {
   const largest = Math.max(1, ...rows.map(row => row.count ?? 0));
   list.replaceChildren(...rows.map(row => {
@@ -133,7 +133,7 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
       bar.style.inlineSize = `${100 * row.count / largest}%`;
       button.append(bar);
     }
-    button.addEventListener("click", row.choose);
+    button.addEventListener("click", () => row.choose(button));
     const item = element("li");
     item.append(button);
     return item;
