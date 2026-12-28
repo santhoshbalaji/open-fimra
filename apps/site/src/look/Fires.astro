@@ -7,9 +7,9 @@ import FireFilters from "./FireFilters.astro";
 import FireTotals from "./FireTotals.astro";
 import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
-import Picture from "./Picture.astro";
+import Head from "./Head.astro";
 import Steps from "./Steps.astro";
-import Times from "./Times.astro";
+import "./numbers-page.css";
 import { fireFeedUrl } from "../lib/fire-map/publication";
 
 const feed = fireFeedUrl(dossierPublication, Astro.url.href);
@@ -28,30 +28,43 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
   </script>
   <link slot="head" rel="alternate" type="application/atom+xml" title="New fires" href={feed} />
   <div data-fires-board hidden>
-    <h1>Fires</h1>
-    <p class="sub" data-cutoff>Possible fires in forest or tree cover</p>
+    <Head title="Fires" line="Possible fires in forest or tree cover" />
     <PublicationPanel name="fires" loading="Loading fires…" error="Couldn’t load the fires.">
-      <div class="hero">
-        <div>
-          <Times />
+      <div class="number-band fires-band" data-summary>
+        <div class="count">
           <div class="big" data-count></div>
-          <p data-unit></p>
-          <p class="sub" data-meaning>Not confirmed. At least two satellite passes saw each one.</p>
-          <p class="compare" data-large></p>
-          <a class="main-button" href={pageHref("map")} data-map>Open the map</a>
+          <div><p data-unit></p><p class="sub" data-meaning></p><p class="sub" data-filter-place hidden></p></div>
         </div>
-        <Picture square />
+        <div class="number-tile">
+          <div class="big" data-large></div>
+          <p>large possible fires</p>
+          <p class="sub" data-large-window></p>
+          <p class="sub" data-recent></p>
+        </div>
+        <div class="actions"><a class="main-button" href={pageHref("map")} data-map>See on the map</a></div>
       </div>
       <FireFilters />
-      <p class="note" data-problem role="status" hidden></p>
-      <FireTotals />
-      <section data-fire-list>
-        <h2 data-list-title></h2>
-        <p><span data-order-words>Newest first.</span> The number is all hotspots of the fire. <a data-prose-link data-on-map href={pageHref("largeFires")}>Large fires on a map</a></p>
-        <ul class="places" data-fire-rows></ul>
-        <Steps label="Possible fires" />
-        <p class="note" data-none hidden></p>
-      </section>
+      <div data-problem hidden><p class="note" role="status">Couldn’t load the fires.</p><button class="more" type="button" data-retry>Try again</button></div>
+      <div class="number-columns" data-results>
+        <section data-fire-list>
+          <div class="list-heading">
+            <h2>The fires</h2>
+            <div class="choice" role="group" aria-label="Order" data-order>
+              <button type="button" value="new" aria-pressed="true">Newest</button>
+              <button type="button" value="big" aria-pressed="false">Most hotspots</button>
+            </div>
+          </div>
+          <p class="sub" data-table-note>Choose a fire to open it on the map. The number is all hotspots of the fire.</p>
+          <p class="sub" data-part-note></p>
+          <div data-fire-rows></div>
+          <Steps label="Possible fires" />
+          <div data-none hidden>
+            <p class="note">No possible fires in this time and place. A low number never means there is no fire.</p>
+            <button class="more" type="button" data-empty-next></button>
+          </div>
+        </section>
+        <FireTotals labelled />
+      </div>
       <section data-follow>
         <h2>Follow new fires</h2>
         <p>Paste this address into a feed reader app. It shows new tracked fires as we find them, up to 20 from the last seven days.</p>
@@ -64,7 +77,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
       </section>
       <section>
         <h2>What we track</h2>
-        <p>We track a fire once two satellite passes see it. <LargeRule /> Fires outside forest and tree cover are counted in totals only.</p>
+        <p>We track possible fires seen in two satellite passes or more, along with large possible fires. <LargeRule /> Fires outside forest and tree cover are counted in totals only.</p>
       </section>
     </PublicationPanel>
   </div>
@@ -81,6 +94,9 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 </script>
 
 <style>
+  .list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+  .list-heading .choice { margin-block-start: 0; }
+  [data-fire-rows] { margin-block-start: 8px; }
   .feed { margin-block-start: 12px; overflow-wrap: anywhere; font-weight: 500; }
   .feed code { font-family: inherit; }
 </style>

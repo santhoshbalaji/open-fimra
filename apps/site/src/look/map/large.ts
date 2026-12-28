@@ -3,6 +3,7 @@ import { validId } from "../../lib/dossier/data";
 import { monthDays, newestFire, type Months, type MonthSummary } from "../../lib/fire-map/months";
 import { formatCount } from "../../lib/numbers";
 import { firePageHref, pageHref } from "../../lib/pages";
+import { numbersHref } from "../number-links";
 import { displayPlace, type Areas, type Place } from "../../lib/portal/areas";
 import { dateLabel, istDate, seasonLabel } from "../../lib/portal/charts";
 import { element, link } from "../../lib/portal/dom";
@@ -10,11 +11,11 @@ import { sayWhenSlow } from "../../lib/slow";
 import { fireTotals } from "../browse";
 import { ago } from "../cutoff";
 import { choice, drawBig, fillRows, steps } from "../draw";
-import { countDays, monthFires, partWords, type ListedFire } from "../fire-list";
-import { largeDirectory, inFirePlace, inLastDays } from "../large-directory";
+import { inFirePlace, inWindow as firesInWindow, seasonOf, countDays, monthFires, partWords, type ListedFire } from "../fire-list";
+import { largeDirectory } from "../large-directory";
 import { byForestSurveyRule, showRule } from "../large-rule";
 import { monthWords } from "../month";
-import { dayOf, fireRows, firesAtOnce } from "../month-view";
+import { dayOf, fireRows, firesAtOnce } from "../month-numbers";
 import { seenOver, seenWords } from "../passes-time";
 import type { Time } from "../times";
 import { ageAt, type Mark } from "./view";
@@ -24,11 +25,6 @@ const dayMs = 86_400_000;
 const firstSeason = 2023;
 const day = (date: string) => dateLabel(istDate(Date.parse(date)));
 const point = ({ id, at }: ListedFire) => at && { id, lon: at[0], lat: at[1] };
-const seasonOf = (cutoff: number) => {
-  const [year, month] = istDate(cutoff).split("-").map(Number);
-  return month < 11 ? year - 1 : year;
-};
-
 interface View {
   areas: Areas;
   place?: Place;
@@ -97,15 +93,15 @@ export function largePanel(host: HTMLElement, options: {
   function showDays() {
     const { month, months, time } = view!;
     part("by-day").hidden = time.key === "24h" && !month;
-    const firstSeen = !month && time.key === "season";
-    const running = summary ? Boolean(summary.until) : !firstSeen || year === current;
+    const seasonal = !month && time.key === "season";
+    const running = summary ? Boolean(summary.until) : !seasonal || year === current;
     const last = summary ? summary.last_day : running ? istDate(cutoff) : `${year + 1}-06-30`;
-    const first = summary ? summary.first_day : firstSeen ? `${year}-11-01` : istDate(cutoff - 7 * dayMs);
-    const event = firstSeen ? "First" : "Last", field = firstSeen ? "first" : "last";
+    const first = summary ? summary.first_day : seasonal ? `${year}-11-01` : istDate(cutoff - 7 * dayMs);
+    const event = "Last";
     totals!.days({ title: `${event} seen each day`, note: `Each fire counts once, on the day that a satellite ${event.toLowerCase()} saw it.`,
-      days: whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(shown.map(item => item[field]), first, last),
+      days: whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(shown.map(item => item.last), first, last),
       first: dayOf(first), last: running ? "Today so far" : dayOf(last), subject: `Large possible fires ${event.toLowerCase()} seen each day`,
-      since: month ? `in ${monthWords(months!, month)}` : firstSeen ? `since ${dateLabel(first)}` : "in the last 7 days", running });
+      since: month ? `in ${monthWords(months!, month)}` : seasonal ? `since ${dateLabel(first)}` : "in the last 7 days", running });
   }
 
   function showHere() {
@@ -178,17 +174,16 @@ export function largePanel(host: HTMLElement, options: {
       current = seasonOf(cutoff);
       const years = new Set([current]);
       if (live && !byForestSurveyRule(areas.version)) {
-        for (const item of live.fires) years.add(seasonOf(Date.parse(item.first)));
+        for (const item of live.fires) years.add(seasonOf(Date.parse(item.last)));
         if (months?.rows.length) for (let at = firstSeason; at < current; at++) years.add(at);
       }
       const open = fire && (archive?.fires ?? live?.fires)?.find(item => item.id === fire) || undefined;
-      const asked = next.year ?? (open && seasonOf(Date.parse(open.first)));
+      const asked = next.year ?? (open && seasonOf(Date.parse(open.last)));
       year = asked && years.has(asked) ? asked : current;
       seasonPick.replaceChildren(...[...years].sort((a, b) => b - a).map(at => new Option(at === current ? "This season" : seasonLabel(at), String(at))));
       seasonPick.value = String(year);
       part("season-room").hidden = Boolean(month) || time.key !== "season" || years.size < 2;
-      const fires = archive?.fires ?? (time.key === "season"
-        ? live!.fires.filter(item => seasonOf(Date.parse(item.first)) === year) : inLastDays(live!, time.days));
+      const fires = archive?.fires ?? firesInWindow(live!, time, year);
       let chosen = open;
       if (fire && !chosen && month) {
         // A link may name a fire beyond the first page of the national archive, or one published since that month.
@@ -205,7 +200,7 @@ export function largePanel(host: HTMLElement, options: {
       const last = shown.reduce<string | undefined>((latest, item) => !latest || Date.parse(item.last) > Date.parse(latest) ? item.last : latest, undefined);
       drawBig(part("large-count"), formatCount(count));
       const words = month ? `last seen in ${monthWords(months!, month)}` : time.key !== "season" ? `seen in the ${time.words}`
-        : `first seen ${year === current ? "this season" : `in ${seasonLabel(year)}`}`;
+        : `last seen ${year === current ? "this season" : `in ${seasonLabel(year)}`}`;
       part("large-unit").textContent = `large possible fire${count === 1 ? "" : "s"} ${words}`;
       part("recent").textContent = !month && time.key === "season" && year === current
         ? ` Seen in the last 3 days: ${formatCount(shown.filter(item => cutoff - Date.parse(item.last) <= 3 * dayMs).length)}.` : "";
@@ -226,11 +221,10 @@ export function largePanel(host: HTMLElement, options: {
       part("part-note").hidden = !whole;
       part("part-note").textContent = whole ? partWords(shown.length, count) : "";
       part("fire-list").hidden = !shown.length;
-      const numbers = new URL(pageHref("dossier"), location.href);
-      if (state) numbers.searchParams.set("state", state.lgd_code);
-      if (district) numbers.searchParams.set("district", district.lgd_code);
-      numbers.hash = month ?? time.key;
-      part<HTMLAnchorElement>("large-numbers").href = numbers.pathname + numbers.search + numbers.hash;
+      part<HTMLAnchorElement>("large-numbers").href = numbersHref(pageHref("dossier"), {
+        window: month ?? time.key, large: true, state: state?.lgd_code, district: district?.lgd_code, find,
+        season: !month && time.key === "season" && year !== current ? year : undefined,
+      });
       part("listed-number").textContent = count ? `All ${formatCount(count)} large fires` : "";
       showOrder();
       void totals!.places(shown, { state, district, find }, whole).then(() => {

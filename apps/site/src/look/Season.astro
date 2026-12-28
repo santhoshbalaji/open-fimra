@@ -7,23 +7,28 @@ import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
 import MonthView from "./MonthView.astro";
 import Picture from "./Picture.astro";
-import Times from "./Times.astro";
+import Head from "./Head.astro";
+import { pageHref } from "../lib/pages";
+import { mapHref, numbersHref } from "./number-links";
+import "./numbers-page.css";
 import Weeks from "./Weeks.astro";
 ---
 <Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
   <div data-season-board={publication}>
-    <h1>This season</h1>
-    <p class="sub" data-cutoff>1 November to 30 June</p>
+    <Head title="This season" line="1 November to 30 June" only="This season" />
     <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
-      <Times only="This season" />
       <div data-live>
-      <div class="hero beside">
+      <div class="hero season-hero">
         <div>
           <div class="count">
             <div class="big" data-count></div>
             <div><p data-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
           </div>
           <p class="sub">Since 1 November, from every satellite. The map counts the same way. Hotspots on other land: <span data-other></span></p>
+          <div class="actions season-links">
+            <a class="main-button" href={mapHref({ window: "season" })}>See on the map</a>
+            <a class="more" href={numbersHref(pageHref("places"), { window: "season" })}>By state</a>
+          </div>
           <section data-against hidden>
             <h2>Against last season</h2>
             <p class="change" data-change></p>
@@ -37,6 +42,10 @@ import Weeks from "./Weeks.astro";
           <div class="days is-tall" data-days></div>
           <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
           <div data-day-numbers></div>
+          <div class="month-links" data-month-links hidden>
+            <p class="sub">Open a month on the map</p>
+            <div class="links" data-month-map-links></div>
+          </div>
         </div>
       </div>
       <Weeks />
@@ -72,7 +81,7 @@ import Weeks from "./Weeks.astro";
             <p class="note" data-month-states></p>
             <Again name="busiest" words="Couldn’t load the months. The rest of the page still works." />
           </div>
-          <Picture states />
+          <Picture />
         </div>
         <p class="note">A month is high when it has at least 60% of the hotspots of the state’s highest month. <span data-too-few></span>We do not cover October, the main crop-burning month in the north-west.</p>
       </section>
@@ -83,7 +92,17 @@ import Weeks from "./Weeks.astro";
 </Look>
 
 <style>
-  .days.is-tall { margin-block-start: 8px; }
+  .season-hero { align-items: start; }
+  .season-links { justify-content: start; }
+  [data-against] { margin-block-start: 16px; }
+  [data-against] h2 { font-size: 1.25rem; }
+  .days.is-tall { margin-block-start: 8px; block-size: 164px; }
+  .month-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--site-divider); }
+  .month-links .links { margin: 0; }
+  .month-links a { text-decoration: none; }
+  .month-links a:hover { text-decoration: underline; }
+  [data-live] > :global([data-weeks-section]) { margin-block-start: 28px; }
+
   .change { font-size: 1.5rem; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; color: var(--site-ink); }
   .reasons { margin-block-start: 12px; }
   .reasons div { display: grid; grid-template-columns: minmax(12rem, 1fr) 3fr; gap: 4px 24px; padding-block: 16px; border-block-end: 1px solid var(--site-divider); }

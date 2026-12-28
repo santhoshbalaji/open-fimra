@@ -7,7 +7,7 @@ import { patientFetch, pause } from "../../lib/fire-map/patience";
 import type { FireGroup, HotspotFeature, OfficialAlert } from "../../lib/fire-map/publication";
 import { boundsFromHash } from "../../lib/fire-map/map-links";
 import { formatCount } from "../../lib/numbers";
-import { firePageHref } from "../../lib/pages";
+import { firePageHref, pageHref } from "../../lib/pages";
 import { collect, displayPlace, openAreas, openPage, placeHref, preparePlaceLinks, type Areas, type Place }
   from "../../lib/portal/areas";
 import { element, link } from "../../lib/portal/dom";
@@ -274,11 +274,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("back").querySelector("span")!.textContent = parent ? displayPlace(parent.name) : "India";
     part("cutoff").textContent = (area ? "" : "Map · ") + timeLabel(areas.index.as_of).replace(", ", " · ");
     const page = part<HTMLAnchorElement>("page");
-    page.hidden = !area || largeMode();
-    if (area) {
-      page.href = placeHref(area) + (month ? "#" + month : time.key === "24h" ? "" : "#" + time.key);
-      page.textContent = `Open the ${name} page`;
-    }
+    page.hidden = largeMode() || Boolean(month);
+    page.href = (area ? placeHref(area) : pageHref("places")) + (month ? "#" + month : time.key === "24h" ? "" : "#" + time.key);
     saveButton(part<HTMLButtonElement>("save"), areas, area, part("save-status"));
     if (largeHost) {
       const official = part("official-summary"), host = part(largeMode() ? "large-official" : "hotspot-official");
@@ -300,9 +297,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       const key = month, files = months!;
       const view = await archivePanels().catch(() => undefined);
       if (!current()) return;
-      if (!view) { trouble("month", () => showPlace()); return; }
+      if (!view) { page.hidden = false; trouble("month", () => showPlace()); return; }
       const numbers = await view.monthView.show(areas, files, key, area);
-      if (!numbers || !current()) return;
+      if (!current()) return;
+      page.hidden = false;
+      if (!numbers) return;
       monthNumbers = numbers;
       drawMarks();
       return;

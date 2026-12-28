@@ -232,19 +232,19 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await part("place-view").getByRole("button", { name: "Try again" }).press("Enter");
     await rows.getByRole("button", { name: /^Demo State/ }).waitFor();
 
-    // The picture of a page can be asked for again too.
+    // The optional fire data can be asked for again.
     await fail("fire-groups.json");
     await fail("*-directory.json");
     await page.goto(url + "places/?place=demo-state-999");
-    const picture = page.locator("[data-map-picture]");
-    await picture.getByText("The map could not load. The numbers and lists still work.").waitFor();
     await page.getByText("Couldn’t load the fires seen more than once.").waitFor();
+    assert.equal(await part("count").innerText(), "25", "Hotspot counts still load without the fire files");
+    assert.equal(await page.locator("[data-map-picture], canvas").count(), 0);
     await page.unroute("**/fire-groups.json");
-    await picture.getByRole("button", { name: "Try the map again" }).press("Enter");
-    await picture.locator("canvas").waitFor();
     // A count that did not load is not zero.
     await page.locator("[data-districts] tbody tr").first().getByRole("cell", { name: /Not available/ }).waitFor();
     await page.unroute("**/*-directory.json");
+    await part("large-retry").press("Enter");
+    await part("large").getByText("0", { exact: true }).waitFor();
     await page.locator("[data-fires]").getByRole("button", { name: "Retry" }).press("Enter");
     await page.locator("[data-fires] li").first().waitFor();
     await done();
@@ -315,7 +315,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     assert.equal(await rows.count(), 12);
     assert.equal(await rows.nth(10).getByRole("link").evaluate(row => row === document.activeElement), true);
     await section.getByText(/^The Fires page can show another number, because it counts in another way\./).waitFor();
-    assert.match(await section.getByRole("link", { name: "The Fires page" }).getAttribute("href"), /fires\/#7d$/);
+    assert.match(await section.getByRole("link", { name: "See all on Fires" }).getAttribute("href"), /fires\/\?state=999#7d$/);
     await page.getByRole("button", { name: "Season", exact: true }).press("Enter");
     await section.getByText(/^12 possible fires .* This list does not reach back to the start of the season\.$/).waitFor();
 

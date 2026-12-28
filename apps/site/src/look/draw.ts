@@ -63,7 +63,7 @@ export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share =
     anchor.append(name, element("b", formatCount(row.count)));
     if (share) {
       const bar = element("i");
-      bar.style.inlineSize = `${100 * row.count / largest}%`;
+      bar.style.setProperty("--share", `${100 * row.count / largest}%`);
       anchor.append(bar);
     }
     const item = element("li");
@@ -99,12 +99,13 @@ export function steps<T>(section: HTMLElement, size: number, draw: (rows: readon
   let rows: readonly T[] = [], first = 0;
   function show() {
     const last = Math.min(first + size, rows.length);
-    draw(rows.slice(first, last));
+    const drawn = draw(rows.slice(first, last));
     bar.hidden = rows.length <= size;
     part("range").textContent = `${formatCount(first + 1)}–${formatCount(last)} of ${formatCount(rows.length)}`;
     // A disabled button would lose the focus.
     previous.setAttribute("aria-disabled", String(!first));
     next.setAttribute("aria-disabled", String(last >= rows.length));
+    return drawn;
   }
   function move(by: number) {
     if (first + by < 0 || first + by >= rows.length) return;
@@ -113,7 +114,7 @@ export function steps<T>(section: HTMLElement, size: number, draw: (rows: readon
   }
   previous.addEventListener("click", () => move(-size));
   next.addEventListener("click", () => move(size));
-  return (all: readonly T[]) => { rows = all; first = 0; show(); };
+  return (all: readonly T[]) => { rows = all; first = 0; return show(); };
 }
 
 /** A list where a row changes the page instead of opening another one. */
@@ -130,7 +131,7 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
     if (row.count !== undefined) {
       button.append(element("b", formatCount(row.count)));
       const bar = element("i");
-      bar.style.inlineSize = `${100 * row.count / largest}%`;
+      bar.style.setProperty("--share", `${100 * row.count / largest}%`);
       button.append(bar);
     }
     button.addEventListener("click", () => row.choose(button));

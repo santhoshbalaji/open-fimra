@@ -1,9 +1,33 @@
----
-/** The same filters on the Fires page and on the map of large fires. The time stands above them. */
----
 <form class="fire-filters" role="search" aria-label="Filter the fires" data-filters>
-  <label>State<select data-filter-state><option value="">All of India</option></select></label>
-  <label>District<select data-filter-district disabled><option value="">Choose a state</option></select></label>
-  <label>Fire ID<input type="search" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" data-filter-find /></label>
+  <button class="filter-toggle" type="button" aria-expanded="false" aria-controls="fire-filter-fields" data-filter-toggle>
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M6 12h12m-9 6h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+    Filters
+  </button>
+  <div id="fire-filter-fields" class="filter-fields" data-filter-fields>
+    <label>State<select data-filter-state><option value="">All of India</option></select></label>
+    <label>District<select data-filter-district disabled><option value="">Choose a state</option></select></label>
+    <label>Fire ID<input type="search" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" data-filter-find /></label>
+  </div>
+  <button class="large-switch" type="button" role="switch" aria-checked="false" data-large-only>Large fires only<span aria-hidden="true"></span></button>
   <p class="note" role="status" data-elsewhere hidden></p>
 </form>
+
+<style>
+  .fire-filters { align-items: end; justify-content: space-between; margin-block-start: 0; padding-block: 12px; border-block-end: 1px solid var(--site-divider); }
+  .filter-fields { display: flex; flex-wrap: wrap; flex: 1 1 20rem; gap: 12px 14px; max-inline-size: 36.25rem; }
+  label:has(select) { position: relative; }
+  label:has(select)::after { content: ""; position: absolute; inset: auto 14px 20px auto; inline-size: 5px; block-size: 5px; border: solid var(--site-secondary); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+  .filter-fields select { appearance: none; block-size: 44px; padding-inline-end: 24px; }
+  .filter-toggle, .large-switch { min-block-size: 44px; font-size: .9375rem; font-weight: 500; }
+  .filter-toggle { display: none; padding-inline: 14px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
+  .large-switch { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; text-align: start; }
+  .large-switch span { display: flex; flex: none; align-items: center; inline-size: 44px; block-size: 24px; padding-inline: 2px; border: 1.5px solid var(--look-lead); border-radius: 12px; background: var(--site-subtle); }
+  .large-switch span::before { content: ""; inline-size: 17px; block-size: 17px; border-radius: 50%; background: var(--site-secondary); }
+  .large-switch[aria-checked=true] span { justify-content: end; background: var(--look-button); }
+  .large-switch[aria-checked=true] span::before { background: var(--look-button-ink); }
+  @media (width < 960px) {
+    .filter-toggle { display: inline-flex; align-items: center; gap: 8px; }
+    .filter-fields { flex-basis: 100%; order: 1; }
+    .fire-filters .note { order: 2; }
+  }
+</style>

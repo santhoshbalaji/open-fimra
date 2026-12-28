@@ -3,6 +3,7 @@ import type { MonthFire, Months } from "../lib/fire-map/months";
 import type { Place } from "../lib/portal/areas";
 import { istDate, plusDays } from "../lib/timestamps.ts";
 import { words } from "../lib/portal/names.ts";
+import type { Time } from "./times";
 import { formatCount } from "../lib/numbers.ts";
 
 /** One fire in a list. The files of a month name a place by its code, and the live list by its name. */
@@ -29,8 +30,8 @@ export const matches = (fire: ListedFire, { state, district, find }: Filters) =>
   (!state || fire.state === state.lgd_code) && (!district || inDistrict(fire, district)) && fire.id.includes(find);
 
 /** The large fires of a month for the chosen place. When only the biggest of India are here, `whole` has the counts of all. */
-export async function monthFires(months: Months, key: string, { state, find }: Filters) {
-  const [fires, summary] = await Promise.all([months.fires(key, state?.lgd_code, Boolean(find)), months.month(key)]);
+export async function monthFires(months: Months, key: string, { state, find }: Filters, every = false) {
+  const [fires, summary] = await Promise.all([months.fires(key, state?.lgd_code, Boolean(find) || every), months.month(key)]);
   const all = fires.map((fire): ListedFire => ({ ...fire, large: true }));
   return { fires: all, summary, whole: !state && !find && all.length < summary.large_fires ? summary : undefined };
 }
@@ -53,4 +54,30 @@ export function countDays(dates: readonly string[], first: string, last: string)
   const days: [string, number][] = [];
   for (let day = first; day <= last; day = plusDays(day, 1)) days.push([day, counts.get(day) ?? 0]);
   return days;
+}
+
+const dayMs = 86_400_000;
+
+export function seasonOf(cutoff: number) {
+  const [year, month] = istDate(cutoff).split("-").map(Number);
+  return month < 11 ? year - 1 : year;
+}
+
+export function windowStart(cutoff: number, time: Time, year = seasonOf(cutoff)) {
+  return time.key === "season" ? Date.parse(`${year}-11-01T00:00:00+05:30`) : cutoff - time.days * dayMs;
+}
+
+export function inWindow({ cutoff, fires }: { cutoff: number; fires: readonly ListedFire[] }, time: Time, year = seasonOf(cutoff)) {
+  const start = windowStart(cutoff, time, year);
+  const end = time.key === "season" && year !== seasonOf(cutoff) ? Date.parse(`${year + 1}-07-01T00:00:00+05:30`) - 1 : cutoff;
+  return fires.filter(item => {
+    const last = Date.parse(item.last);
+    return last >= start && last <= end;
+  });
+}
+
+export function inFirePlace(fire: ListedFire, place?: Place) {
+  return place?.state_lgd_code
+    ? fire.state === place.state_lgd_code && matches(fire, { district: place, find: "" })
+    : !place || fire.state === place.lgd_code;
 }

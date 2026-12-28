@@ -37,8 +37,7 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     await page.locator("[data-fire-board] [data-headline]").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.large);
     await part("fire-back").press("Enter");
-    await rows.nth(1).waitFor();
-    assert.ok(await rows.nth(1).evaluate(element => element === document.activeElement));
+    await rows.nth(1).and(page.locator(":focus")).waitFor();
 
     // Without the list of records the page says so, and asks again.
     await page.unroute("**/hotspot-events.json");

@@ -2,8 +2,6 @@ import { collect, displayPlace, type Areas, type NationalSeason, type Place } fr
 import { istDate } from "../lib/portal/charts";
 import { ask } from "./again";
 import { choice } from "./draw";
-import { openPicture } from "./map/picture";
-import { india } from "./map/view";
 import { busyMonths } from "./numbers";
 
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" });
@@ -27,7 +25,7 @@ export function showBusiest(section: HTMLElement, areas: Areas, seasons: readonl
     if (tooFew.length) part("too-few").textContent = `Too few hotspots to say for ${new Intl.ListFormat("en-IN").format(tooFew)}. `;
 
     let chosen: Place[] = [];
-    let picture: ReturnType<typeof openPicture> | undefined;
+    let picture: ReturnType<typeof import("./map/picture").openPicture> | undefined;
     function show(month: number) {
       chosen = rows.filter(({ busy }) => busy?.[month]).map(({ place }) => place);
       part("month-name").textContent = monthName.format(new Date(past[0].monthly[month][0] + "-01T00:00:00Z"));
@@ -40,8 +38,8 @@ export function showBusiest(section: HTMLElement, areas: Areas, seasons: readonl
     const first = Math.max(0, past[0].monthly.findIndex(([month]) => month.endsWith("-" + now)));
     choice(part("month"), month => show(Number(month)))(String(first));
     show(first);
-    picture = openPicture(part("picture-frame"), { files: await areas.version.indiaMap(), bounds: india,
-      states: () => new Set(chosen.map(({ lgd_code }) => Number(lgd_code))) });
+    const [{ openPicture }, files] = await Promise.all([import("./map/picture"), areas.version.indiaMap()]);
+    picture = openPicture(part("picture-frame"), files, () => new Set(chosen.map(({ lgd_code }) => Number(lgd_code))));
     await picture.ready;
   }
 

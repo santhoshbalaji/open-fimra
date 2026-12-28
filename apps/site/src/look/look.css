@@ -145,7 +145,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .places b { font-weight: 600; }
 /* A long name in large text breaks, so the number stays on the screen. */
 .places li > * > span { min-inline-size: 0; overflow-wrap: anywhere; }
-.places i { position: absolute; inset: auto auto -1px 0; block-size: 2px; background: var(--look-lead); }
+.places i { inline-size: var(--share, auto); position: absolute; inset: auto auto -1px 0; block-size: 2px; background: var(--look-lead); }
 
 .days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 3px; block-size: 120px; margin-block-start: 28px; }
 .days.is-short { gap: 2px; block-size: 48px; margin-block-start: 6px; }

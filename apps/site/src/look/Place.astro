@@ -1,13 +1,13 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
-import { largeMapHref, pageHref } from "../lib/pages";
+import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
 import Head from "./Head.astro";
 import MonthView from "./MonthView.astro";
-import Picture from "./Picture.astro";
+import "./numbers-page.css";
 import Weeks from "./Weeks.astro";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string }
@@ -32,58 +32,66 @@ const place = district ?? state;
           </details>
         </section>
         <Again name="official" words="Couldn’t check for official pre-fire alerts." />
-        <div class="hero beside">
-          <div>
-            <div class="count">
-              <div class="big" data-count></div>
-              <div><p data-unit></p><p class="sub">Possible fires, not confirmed</p></div>
-            </div>
-            <p class="compare" data-caution hidden><strong>This does not rule out fire.</strong></p>
-            <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
-            <div class="days is-short" data-days></div>
-            <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-            <div class="actions">
-              <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
-              <button type="button" class="more" data-save hidden></button>
-            </div>
-            <section data-districts hidden>
-              <h2>Districts</h2>
-              <div data-rows></div>
-              <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
-              <button type="button" class="more" data-more hidden></button>
-              <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={largeMapHref("season")}>the large fires map</a>.</p>
-            </section>
-            <section data-fires-here hidden>
-              <h2>Possible fires</h2>
-              <PublicationPanel name="here" loading="Loading fires…" error="Couldn’t load the possible fires.">
-                <p class="sub" data-total></p>
-                <div data-rows></div>
-                <button type="button" class="more" data-more hidden></button>
-              </PublicationPanel>
-            </section>
+        <div class="number-band">
+          <div class="count">
+            <div class="big" data-count></div>
+            <div><p data-unit></p><p class="sub">Possible fires, not confirmed · <span data-other></span> on other land</p></div>
+            <p class="note" data-caution hidden><strong>This does not rule out fire.</strong></p>
           </div>
-          <div>
-            <div class="on-wide"><Picture /></div>
-            <p class="sub">Hotspots on other land: <span data-other></span></p>
-            <p class="sub" data-steady-line hidden></p>
-            <button type="button" class="more" data-forecast-line hidden></button>
+          <div class="number-tile">
+            <div class="big" data-large></div>
+            <p>large possible fires</p>
+            <p class="sub" data-large-window></p>
+            <button type="button" class="more" data-large-retry hidden>Try again</button>
+          </div>
+          <div class="number-tile">
+            <div class="big" data-season-count></div>
+            <p>this season</p>
+            <p class="sub" data-comparison hidden></p>
+          </div>
+          <div class="actions">
+            <a class="main-button" data-map href={pageHref("map")}>See on the map</a>
+            <button type="button" class="more" data-save hidden></button>
           </div>
         </div>
-        <section data-fires hidden>
-          <h2>Possible fires seen more than once</h2>
-          <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
-            <p data-total></p>
-            <ul class="places" data-rows></ul>
-            <button type="button" class="more" data-more hidden>Show more</button>
-            <p class="note"><a data-prose-link data-all-fires href={pageHref("dossier")}>The Fires page</a> can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
-          </PublicationPanel>
-        </section>
-        <section>
-          <h2>Every day this season</h2>
-          <p><span data-season-count></span> hotspots in forest or tree cover since 1 November.</p>
-          <p class="compare" data-comparison data-waiting>This season: 10% lower than the same days last season.</p>
+        <div class="place-days">
+          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
+          <div class="days is-short" data-days></div>
+          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
           <div data-day-numbers></div>
-        </section>
+        </div>
+        <div class="number-columns">
+          <section data-districts hidden>
+            <h2>Districts</h2>
+            <p>Choose a district to see its numbers.</p>
+            <div data-rows></div>
+            <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
+            <button type="button" class="more" data-more hidden></button>
+          </section>
+          <section data-fires-here hidden>
+            <h2>Possible fires</h2>
+            <PublicationPanel name="here" loading="Loading fires…" error="Couldn’t load the possible fires.">
+              <p class="sub" data-total></p>
+              <div data-rows></div>
+              <button type="button" class="more" data-more hidden></button>
+              <a class="more" data-all-fires hidden>See all on Fires</a>
+            </PublicationPanel>
+          </section>
+          <section data-fires hidden>
+            <h2>Possible fires seen more than once</h2>
+            <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
+              <p class="sub" data-total></p>
+              <ul class="places" data-rows></ul>
+              <div class="links">
+                <button type="button" class="more" data-more hidden>Show more</button>
+                <a class="more" data-all-fires href={pageHref("dossier")}>See all on Fires</a>
+              </div>
+              <p class="note">The Fires page can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
+            </PublicationPanel>
+          </section>
+        </div>
+        <p class="sub" data-steady-line hidden></p>
+        <button type="button" class="more" data-forecast-line hidden></button>
         {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
         <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
         <Weeks />
@@ -93,7 +101,7 @@ const place = district ?? state;
           <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
         </section>
       </div>
-      <MonthView wide />
+      <MonthView />
       <section>
         <h2>See a fire?</h2>
         <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
@@ -107,8 +115,18 @@ const place = district ?? state;
   import { placeBoard } from "./place";
   const board = document.querySelector<HTMLElement>("[data-place-board]")!;
   const query = new URLSearchParams(location.search);
-  if (board.dataset.path || ["place", "state", "districts"].some(key => query.has(key))) {
+  const legacy = new URLSearchParams(location.hash.slice(1)).has("place");
+  if (board.dataset.path || legacy || ["place", "state", "districts"].some(key => query.has(key))) {
     document.querySelector("[data-states-board]")?.remove();
     placeBoard(board, board.dataset.placeBoard!);
   } else board.remove();
 </script>
+
+<style>
+  .number-band .actions { flex-direction: column; align-items: end; }
+  .number-band .count .note { flex-basis: 100%; margin: 0; }
+  .official { margin-block-start: 0; }
+  @media (width < 960px) {
+    .number-band .actions { flex-direction: row; align-items: center; justify-content: space-between; }
+  }
+</style>
