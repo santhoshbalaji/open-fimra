@@ -55,13 +55,15 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
     "areas/district/10000/summary.json": summary(districts[1], [6, 27, 219]),
   };
   for (const place of otherStates) {
-    files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, [0, 0, 0], undefined, []);
+    const top = Object.fromEntries(["last_24h", "last_7d", "season_to_date"].map((period, i) =>
+      [period, place === far ? farDistricts.map(district => [district.lgd_code, i + 1]) : []]));
+    files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, place === far ? [2, 4, 6] : [0, 0, 0], top, []);
     files[`areas/state/${place.lgd_code}/districts.json`] = { places: place === far ? farDistricts : [] };
   }
   for (const place of farDistricts) files[`areas/district/${place.lgd_code}/summary.json`] = summary(place, [1, 2, 3]);
   files["areas/states.json"] = {
     schema_version: 1, as_of: cutoff, periods: ["last_24h", "last_7d", "season_to_date"],
-    rows: states.map(place => [place, ...(place === state ? [25, 80, 412] : [0, 0, 0])]),
+    rows: states.map(place => [place, ...(place === state ? [25, 80, 412] : place === far ? [2, 4, 6] : [0, 0, 0])]),
   };
   const years = [2023, 2024, 2025];
   const seasons = {};
@@ -98,6 +100,9 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
         = bins([state, otherStates[0], ...districts].includes(place) ? 1 : 0);
     }
   }
+  // District index threshold: this season's count does not decide which pages are listed.
+  files["areas/district/98/seasons/2024.json"].monthly[0][1] = [49, 49, 49];
+  files["areas/district/449/seasons/2024.json"].monthly[0][1] = [50, 50, 50];
   const shards = {
     de: [state, districts[0]], di: districts, se: [districts[1]], st: [state, farDistricts[0]],
     qu: [quiet], te: [quiet], "99": [state, districts[0]], "98": [quiet, farDistricts[0]], "10": [districts[1]],

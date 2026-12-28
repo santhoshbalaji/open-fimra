@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const types = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-  ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp",
+  ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webp": "image/webp",
   ".webm": "video/webm", ".mp4": "video/mp4", ".woff2": "font/woff2",
 };
 

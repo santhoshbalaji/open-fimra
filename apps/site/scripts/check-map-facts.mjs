@@ -364,7 +364,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.goto(url + "places/");
     await rows.first().getByRole("cell", { name: "0", exact: true }).waitFor();
     assert.equal(await words(rows.first()), "Demo State 22 0");
-    const rest = Number((await page.locator("[data-count]").innerText()).replace(",", "")) - 22;
+    const rest = Number((await page.locator("[data-count]").innerText()).replace(",", "")) - 22 - 2;
     assert.equal(await words(rows.last()), `State not known Counted for India only ${rest.toLocaleString("en-IN")} 1`);
     assert.equal(await rows.last().getByRole("link").count(), 0);
     await fail("*-directory.json");

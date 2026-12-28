@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fixtureTime } from "./fire-map-fixture.mjs";
+
+const state = "places/demo-state-999/";
+const district = state + "demo-district-9999/";
+const low = "places/synthetic-territory-9002/still-district-98/";
+const boundary = "places/synthetic-territory-9002/shoreline-district-449/";
+const facts = [
+  [state, ["25", "412", "11, against 17 on the same days last season."]],
+  [district, ["19", "193", "11, against 17 on the same days last season."]],
+  ["places/", ["1,023", "25"]],
+  ["season/", ["6,400", "6,400", "35% fewer hotspots"]],
+];
+
+export async function checkSearch(browser, url, dist) {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    const files = await readdir(dist, { recursive: true });
+    const documents = files.filter(path => path.endsWith(".html") && !path.startsWith("fire-panel/"));
+    const pages = await Promise.all(documents.map(async path => ({
+      url: new URL(path.replace(/index\.html$/, ""), url).href,
+      html: await readFile(join(dist, path), "utf8"),
+    })));
+    const metadata = await page.evaluate(pages => pages.map(({ url, html }) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const content = selector => doc.querySelector(selector)?.getAttribute("content");
+      const description = content('meta[name="description"]');
+      const canonical = doc.querySelector('link[rel="canonical"]')?.getAttribute("href");
+      const share = ["og:type", "og:site_name", "og:locale", "og:title", "og:description", "og:url", "og:image",
+        "og:image:width", "og:image:height", "og:image:alt"].map(key => content(`meta[property="${key}"]`));
+      const twitter = ["card", "title", "description", "image", "image:alt"].map(key => content(`meta[name="twitter:${key}"]`));
+      const schemas = [...doc.querySelectorAll('script[type="application/ld+json"]')].map(node => JSON.parse(node.textContent));
+      const cutoff = doc.querySelector("[data-cutoff] time")?.dateTime || undefined;
+      const noindex = content('meta[name="robots"]')?.includes("noindex") ?? false;
+      return { url, title: doc.title, description, canonical, noindex, share, twitter, schemas, cutoff };
+    }), pages);
+    const xml = await (await page.request.get(url + "sitemap.xml")).text();
+    const listed = await page.evaluate(xml => {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error("Invalid sitemap");
+      return [...doc.querySelectorAll("url")].map(node => [node.querySelector("loc").textContent, node.querySelector("lastmod")?.textContent]);
+    }, xml);
+    const sitemap = new Map(listed);
+    assert.equal(sitemap.size, listed.length, "No duplicate sitemap addresses");
+    const robots = await (await page.request.get(url + "robots.txt")).text();
+    assert.ok(robots.includes(`Sitemap: ${url}sitemap.xml\n`));
+    const titles = new Set(), descriptions = new Set(), canonicalUrls = new Set();
+    for (const entry of metadata) {
+      assert.ok(entry.title && entry.description && entry.canonical, entry.url);
+      assert.ok(entry.share.every(Boolean) && entry.twitter.every(Boolean), entry.url);
+      assert.deepEqual(entry.share.slice(3, 7), [entry.title, entry.description, entry.canonical, url + "media/share.png"]);
+      assert.deepEqual(entry.share.slice(7, 9), ["1200", "630"]);
+      assert.deepEqual(entry.twitter.slice(0, 4), ["summary_large_image", entry.title, entry.description, entry.share[6]]);
+      if (entry.noindex) {
+        assert.equal(sitemap.has(entry.url) && entry.url === entry.canonical, false, entry.url);
+        continue;
+      }
+      assert.equal(entry.canonical, entry.url);
+      assert.ok(sitemap.has(entry.canonical), entry.url);
+      assert.equal(sitemap.get(entry.canonical), entry.cutoff, entry.url);
+      for (const [set, value] of [[titles, entry.title], [descriptions, entry.description], [canonicalUrls, entry.canonical]]) {
+        assert.equal(set.has(value), false, entry.url + " duplicate: " + value);
+        set.add(value);
+      }
+    }
+    assert.equal(titles.size, sitemap.size, "Each sitemap entry is an indexable page");
+    for (const path of ["404.html", "design/", "map/", "large-fires/", low]) {
+      assert.equal(metadata.find(entry => entry.url === url + path)?.noindex, true, path);
+    }
+    for (const path of [boundary, state, district, "fires/"]) assert.ok(sitemap.has(url + path), path);
+    assert.deepEqual(metadata.find(entry => entry.url === url).schemas[0]["@graph"].map(item => item["@type"]), ["Organization", "WebSite"]);
+    const crumbs = metadata.find(entry => entry.url === url + district).schemas[0];
+    assert.equal(crumbs["@type"], "BreadcrumbList");
+    assert.deepEqual(crumbs.itemListElement.map(item => item.item), [url, url + "places/", url + state, url + district]);
+    const dataset = metadata.find(entry => entry.url === url + "data/").schemas[0];
+    assert.equal(dataset["@type"], "Dataset");
+    assert.ok(dataset.name && dataset.description.length >= 50 && dataset.description.length <= 5000);
+    const share = await (await page.request.get(url + "media/share.png")).body();
+    assert.ok(share.length < 300_000);
+    assert.deepEqual([share.readUInt32BE(16), share.readUInt32BE(20)], [1200, 630]);
+    console.log(`Search metadata and sitemap: ${sitemap.size} indexable pages`);
+  } finally {
+    await page.close();
+  }
+}
+
+export async function checkPublishedFacts(webkit, url, sizes) {
+  const browser = await webkit.launch();
+  async function read(page, path) {
+    const place = path === state || path === district;
+    const find = selector => page.locator(selector).filter({ visible: true }).first().innerText();
+    const count = await find("[data-count]");
+    const cutoff = await find("[data-cutoff]");
+    assert.match(cutoff, /^Data as of .+ IST/);
+    if (place) {
+      await page.locator("[data-season-dates]").filter({ hasText: /1 Nov 2025 to 14 Apr 2026/ }).waitFor();
+      await page.getByText(/March and April had the most activity/).waitFor();
+      if (path === state) {
+        await page.locator("[data-district-directory] summary").click();
+        assert.equal(await page.locator("[data-directory-links] a").count(), 2);
+        assert.equal(await page.locator("[data-season-rank-links] a").first().getAttribute("href"),
+          "/places/demo-state-999/second-district-10000/#season");
+      } else {
+        assert.equal(await page.locator("[data-back]").getAttribute("href"), "/" + state);
+      }
+      return [count, await find("[data-season-count]"), await find("[data-comparison]")];
+    }
+    if (path === "places/") return [count, await find("[data-ranked] tbody tr td")];
+    return [count, await find("[data-other]"), await find("[data-change]")];
+  }
+  try {
+    for (const viewport of Object.values(sizes)) {
+      for (const colorScheme of ["light", "dark"]) {
+        for (const [path, expected] of facts) {
+          let without;
+          for (const javaScriptEnabled of [false, true]) {
+            const page = await browser.newPage({ viewport, colorScheme, javaScriptEnabled });
+            try {
+              await page.clock.setFixedTime(new Date(fixtureTime));
+              await page.goto(url + path);
+              if (javaScriptEnabled) await page.locator("[data-built][data-loaded]").waitFor();
+              const found = await read(page, path);
+              assert.deepEqual(found, expected, path);
+              if (javaScriptEnabled) assert.deepEqual(found, without, "The same publication gives the same numbers");
+              else without = found;
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
+            } finally {
+              await page.close();
+            }
+          }
+        }
+      }
+    }
+    console.log("WebKit static and live facts agree at 1440 px and 390 px in light and dark");
+  } finally {
+    await browser.close();
+  }
+}
