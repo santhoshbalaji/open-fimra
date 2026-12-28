@@ -61,7 +61,8 @@ export function completeSeasons(areas: Areas, seasons: NationalSeason[]) {
 }
 
 const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" });
-const words = new Intl.ListFormat("en-IN");
+// Safari writes "A, B, and C" for en-IN. The built page and every browser must use the same words.
+const words = new Intl.ListFormat("en-GB");
 
 function fullSeasonCounts(season: SeasonCounts, column: number) {
   if (season.bins.monthly.length !== 8) throw new Error("Missing months in the complete season");
