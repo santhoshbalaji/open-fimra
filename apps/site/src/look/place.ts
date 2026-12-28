@@ -297,7 +297,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     seasonText.textContent = placeSeasonText(season, facts);
     const seasonDistricts = seasonDistrictLinks(districtRanks(summary, "season_to_date", districts));
     if (seasonDistricts.length) {
-      seasonText.append(seasonDistrictLead, ...seasonDistricts.map(({ text, place }) => {
+      seasonText.append(seasonDistrictLead(seasonDistricts.filter(({ place }) => place).length), ...seasonDistricts.map(({ text, place }) => {
         if (!place) return text;
         const anchor = link(text, numbersHref(placeHref(place), { window: "season", large: largeMode }));
         anchor.dataset.proseLink = "";

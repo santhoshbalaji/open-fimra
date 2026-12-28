@@ -113,7 +113,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
         <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
         <section class="place-season" data-place-season hidden={!facts}>
           <h2 data-place-season-title>This season in {place && displayPlace(place.name)}</h2>
-          <p data-place-season-text>{seasonText}{seasonLinks.length > 0 && <>{seasonDistrictLead}{seasonLinks.map(({ text, place }) =>
+          <p data-place-season-text>{seasonText}{seasonLinks.length > 0 && <>{seasonDistrictLead(seasonLinks.filter(({ place }) => place).length)}{seasonLinks.map(({ text, place }) =>
             place ? <a data-prose-link href={numbersHref(placeLink(place), { window: "season" })}>{text}</a> : text
           )}.</>}</p>
         </section>

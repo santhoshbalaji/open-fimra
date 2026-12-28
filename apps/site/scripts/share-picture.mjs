@@ -32,32 +32,28 @@ try {
       background: var(--primitive-palette-canvas); color: var(--primitive-palette-ink);
       font-family: var(--type-family);
     }
-    .mark {
-      position: absolute; width: 620px; height: 620px; inset: 6px -180px auto auto;
-      opacity: .55; mask-image: linear-gradient(to right, transparent, black 54%);
-    }
-    .content { position: relative; margin-left: 304px; width: 590px; padding-top: 43px; }
-    header img { width: 306px; height: auto; display: block; }
-    h1 { margin: 34px 0 14px; font-size: 98px; line-height: .94; letter-spacing: -.034em; font-weight: 650; }
+    .mark { position: absolute; width: 640px; height: 640px; inset: -5px -150px auto auto; }
+    .content { position: relative; margin-inline-start: 72px; inline-size: 660px; padding-block-start: 62px; }
+    header img { width: 300px; height: auto; display: block; }
+    h1 { margin: 44px 0 20px; font-size: 104px; line-height: .96; letter-spacing: -.034em; font-weight: 650; }
     p { margin: 0; color: var(--primitive-palette-ink-secondary); }
-    .line { font-size: 37px; line-height: 1.16; }
-    footer { margin-top: 30px; font-size: 32px; line-height: 1.18; }
-    footer p { white-space: nowrap; }
+    .line { font-size: 36px; line-height: 1.2; }
+    footer { margin-block-start: 40px; font-size: 28px; line-height: 1.3; inline-size: 740px; white-space: nowrap; }
     footer strong { font-weight: 600; color: var(--primitive-palette-ink); }
   </style>
   <img class="mark" alt="" src="${mark}">
   <div class="content">
     <header><img alt="Open FIMRA" src="${logo}"></header>
     <main><h1>India forest<br>fire map</h1><p class="line">Possible fires seen by satellite,<br>in forest or tree cover</p></main>
-    <footer><strong>fimra.cloud</strong><p>Independent. Not a government service.</p></footer>
+    <footer><p><strong>fimra.cloud</strong> · Independent. Not a government service.</p></footer>
   </div>
   </html>`);
   await page.evaluate(async () => {
     await Promise.all([document.fonts.ready, ...Array.from(document.images, image => image.decode())]);
     for (const node of document.querySelectorAll(".content img, h1, .line, footer")) {
       const box = node.getBoundingClientRect();
-      if (box.left < 285 || box.right > 915 || box.bottom > 614 || node.scrollWidth > node.clientWidth) {
-        throw new Error("Share card text exceeds the centre crop");
+      if (box.bottom > 600 || node.scrollWidth > node.clientWidth) {
+        throw new Error("The share picture's text does not fit");
       }
     }
   });

@@ -102,8 +102,8 @@ export async function checkPublishedFacts(webkit, url, sizes) {
     if (place) {
       const paragraph = page.locator("[data-place-season-text]");
       await paragraph.filter({ hasText: /1 Nov 2025 to 14 Apr 2026/ }).waitFor();
-      await paragraph.filter({ hasText: /Counts were high in March and April/ }).waitFor();
-      await paragraph.filter({ hasText: /On 5 matching days, NOAA-20 and NOAA-21 recorded 11 this season and 17 last season/ }).waitFor();
+      await paragraph.filter({ hasText: /March and April were the busiest months/ }).waitFor();
+      await paragraph.filter({ hasText: /count only NOAA-20 and NOAA-21 on the same 5 days: 11 this season and 17 last season/ }).waitFor();
       assert.doesNotMatch(await paragraph.innerText(), /%/);
       if (path === state) {
         assert.equal(await page.locator("[data-districts] tbody a").filter({ visible: true }).count(), 2);

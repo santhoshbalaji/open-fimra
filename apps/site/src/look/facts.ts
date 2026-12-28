@@ -47,7 +47,7 @@ export function matchedFacts({ national, bins }: SeasonCounts) {
     now, before, placeLead,
     placeTail: change === null ? `${formatCount(now)}, against ${formatCount(before)} on the same days last season.`
       : ` ${change ? "than" : "as"} the same days last season.`,
-    placeSentence: `On ${formatCount(days)} matching ${days === 1 ? "day" : "days"}, ${satellites} recorded ${formatCount(now)} this season and ${formatCount(before)} last season.`,
+    placeSentence: `To compare fairly, we count only ${satellites} on the same ${days === 1 ? "day" : `${formatCount(days)} days`}: ${formatCount(now)} this season and ${formatCount(before)} last season.`,
     change: change === null ? `${formatCount(now)}, against ${formatCount(before)}`
       : change ? `${Math.abs(change)}% ${change < 0 ? "fewer" : "more"} hotspots` : "About the same",
     matched: `${change === null ? "On" : `${both}, on`} the same ${formatCount(days)} finished days, from ${satellites} only.`,
@@ -92,11 +92,11 @@ export async function placeSeasonFacts(areas: Areas, place: Place, { current, pa
   const column = areas.column("map_detections");
   const counts = full.map(season => fullSeasonCounts(season, column));
   const high = counts.length && busyMonths(counts);
-  const span = words.format(past.map(season => seasonLabel(season.start_year)));
-  const usual = high
-    ? `Counts were high in ${words.format(full[0].bins.monthly.flatMap(([month], i) => high[i]
-      ? [monthName.format(new Date(month + "-01T00:00:00Z"))] : []))} in the complete ${span} ${past.length === 1 ? "season" : "seasons"}.`
-    : counts.length ? `The complete ${span} ${past.length === 1 ? "season had" : "seasons had"} too few hotspots to identify the usual fire months.`
+  const span = words.format(past.map(season => seasonLabel(season.start_year)).reverse());
+  const busiest = high ? full[0].bins.monthly.flatMap(([month], i) => high[i] ? [monthName.format(new Date(month + "-01T00:00:00Z"))] : []) : [];
+  const usual = busiest.length
+    ? `In the ${span} ${past.length === 1 ? "season" : "seasons"}, ${words.format(busiest)} ${busiest.length === 1 ? "was the busiest month" : "were the busiest months"}.`
+    : counts.length ? `The ${span} ${past.length === 1 ? "season" : "seasons"} had too few hotspots to name the busiest months.`
       : "No complete earlier seasons are available.";
   return {
     seasons: [first, ...full],
@@ -106,18 +106,20 @@ export async function placeSeasonFacts(areas: Areas, place: Place, { current, pa
 }
 
 export function placeSeasonText(season: ReturnType<typeof periodFacts>, history: Awaited<ReturnType<typeof placeSeasonFacts>>) {
-  const match = history.matched?.placeSentence ?? "There are no matching days to compare yet.";
-  return `From ${history.dates}, the map counted ${season.count} ${season.unit} across all its satellite feeds. ${match} ${history.usual}`;
+  const match = history.matched?.placeSentence ?? "There are no finished days to compare with last season yet.";
+  const meaning = !season.tree ? "This does not rule out fire." : `${season.tree === 1 ? "It is a possible fire" : "They are possible fires"}, not confirmed.`;
+  return `From ${history.dates}, satellites saw ${season.tree ? season.count : "no"} ${season.unit}. ${meaning} ${match} ${history.usual}`;
 }
 
 export function seasonDistrictLinks(ranked: ReturnType<typeof districtRanks>) {
-  const places = ranked.slice(0, 3);
+  const places = ranked.filter(({ count }) => count > 0).slice(0, 3);
   const names = places.map(({ place, count }) => `${displayPlace(place.name)} (${formatCount(count)})`);
   let next = 0;
   return words.formatToParts(names).map(({ type, value }) => ({ text: value, place: type === "element" ? places[next++].place : undefined }));
 }
 
-export const seasonDistrictLead = " The highest district counts were in ";
+export const seasonDistrictLead = (places: number) =>
+  places === 1 ? " The district with the most hotspots this season is " : " The districts with the most hotspots this season are ";
 
 export function nationalFacts(areas: Areas, india: Summary, current: NationalSeason) {
   const count = periodFacts(india, "season_to_date");

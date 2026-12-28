@@ -10,12 +10,18 @@ const files = new Map<string, Promise<{ body: ArrayBuffer; status: number; heade
 const waiting: (() => void)[] = [];
 let active = 0;
 const maxRequests = 8;
+// The data host refuses more than 1,000 requests in 10 seconds from one address.
+const gap = 15;
+let nextStart = 0;
 
 // The limiter covers the file index reads as well as the requests that use them.
 async function limited<T>(read: () => Promise<T>) {
   if (active === maxRequests) await new Promise<void>(ready => waiting.push(ready));
   else active++;
   try {
+    const wait = nextStart - Date.now();
+    nextStart = Math.max(nextStart, Date.now()) + gap;
+    if (wait > 0) await pause(wait);
     return await read();
   } finally {
     const next = waiting.shift();
