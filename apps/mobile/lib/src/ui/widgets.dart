@@ -110,12 +110,9 @@ class FimraLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final theme = dark ? 'dark' : 'light';
-    final name = switch (lockup) {
-      true => 'lockup-$theme.svg',
-      false when height < 32 => dark ? 'mark-small-dark.svg' : 'mark-small.svg',
-      false => 'mark-$theme.svg',
-    };
-    return SvgPicture.asset('assets/logo/$name', height: height, semanticsLabel: 'Open FIMRA');
+    final name = lockup ? 'lockup-$theme.svg' : 'mark-$theme.svg';
+    final width = lockup ? height * 249 / 48 : height;
+    return SvgPicture.asset('assets/logo/$name', width: width, height: height, semanticsLabel: 'Open FIMRA');
   }
 }
 

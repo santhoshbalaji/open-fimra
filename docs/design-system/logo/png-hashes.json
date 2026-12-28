@@ -1,0 +1,46 @@
+{
+  "docs/design-system/logo/favicon-16.png": {
+    "input": "e7ac3ab0d67a6052ef8abba44a07eb1589a1cf07358f16a3f2122d78a8ff1f7d",
+    "output": "77459b13a5f61d097591d3b4f3014c38eb78fd6e3f843abe74f72e32973058f3"
+  },
+  "docs/design-system/logo/favicon-32.png": {
+    "input": "344099b47dd430cc14344fd2f921ee0a94bac7839eeb29494a08c7c10c9ce12c",
+    "output": "3e03e553cd1c62171284501f75d1345ce764d784c2baceedcb5b97b67703bb65"
+  },
+  "docs/design-system/logo/favicon-48.png": {
+    "input": "e869ec9410493d60cead2644a29405166552b60a10398ec23432a4a6e1b81f19",
+    "output": "c2ec6c8888d94c5f9a3079931e01829d685cf6153a88cbef42285de830c82dad"
+  },
+  "apps/mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher.png": {
+    "input": "dee9dff7896bf6e2f26346ce9d1366ff4e182e9dec612299b9c19c7ef3556824",
+    "output": "4f4e9e02d3d6209548af0b1499fc1c38033c8d93e0b1ff5781914e401b6609ea"
+  },
+  "apps/mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher.png": {
+    "input": "630331a86da1a95d5d85e4b592d56a71855de126740b6c229505bb9a7ebe2769",
+    "output": "a05611e861271e50955740eb169b998a96a3e40511ffc45bf6117b543a8fe0dd"
+  },
+  "apps/mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+    "input": "f678ee33f11fd6d34ba275371f09f05554fa30ffe3760c626d36ef569257fadf",
+    "output": "acf44c7bc70d6a51a2bf31c9c31ccc6232b930e160be851ac92c0328796b882e"
+  },
+  "apps/mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+    "input": "22442c65337479a1534981c146593ded4571e4d13e8347d3fbd8b51d37eb26a4",
+    "output": "9b872dcc173812df54585a2bc88f1715b4d65ae9e9ac9dec57db9ad5c70c84a3"
+  },
+  "docs/design-system/logo/app-192.png": {
+    "input": "b0a7e7d542a9285f7033abba5837c8d832333355aacc2aede9f1520bbf456643",
+    "output": "7bf9d2e0b88a11e492e4a0dc203e1e6d4bd28dfe938f5b834c4aaee0db9e53b2"
+  },
+  "docs/design-system/logo/app-512.png": {
+    "input": "8ffd24b32064f4cb22773cb837d4572ced14c6958965fada14a77f345a63a92c",
+    "output": "74da3293dd675c14504f7d9829f208913d224da32c5826d9bb561073a8cc5f39"
+  },
+  "docs/design-system/logo/app-maskable-512.png": {
+    "input": "daf29b88784e8b1801e801d980cccd3149e8176de8b82e9d7c8033c32db194a3",
+    "output": "f659b66bc2d663963e22684a7b4a86ea82117d242be236e3c0244fe0d3380def"
+  },
+  "docs/design-system/logo/overview.png": {
+    "input": "9d50e0a061a8b8176aa79d4982cdb9538946e0bf49b7e1d6b050edaaa50c631d",
+    "output": "39c365f79f63cf2d61b94cde89ca4376f8df59eeb53c7599c43f7ceb6b484377"
+  }
+}
