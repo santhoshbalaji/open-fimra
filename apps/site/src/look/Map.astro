@@ -24,7 +24,7 @@ const structuredData = {
   "@context": "https://schema.org",
   "@graph": [
     { "@type": "Organization", "@id": organization, name: "Open FIMRA", url, description: independence,
-      logo: absoluteUrl(asset("media/icon.svg"), Astro.site), sameAs: [source] },
+      logo: absoluteUrl(asset("media/organization-logo.png"), Astro.site), sameAs: [source] },
     { "@type": "WebSite", "@id": website, name: "Open FIMRA", url, description, inLanguage: "en-IN",
       publisher: { "@id": organization } },
   ],

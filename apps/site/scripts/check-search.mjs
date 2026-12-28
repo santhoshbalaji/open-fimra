@@ -70,7 +70,12 @@ export async function checkSearch(browser, url, dist) {
       assert.equal(metadata.find(entry => entry.url === url + path)?.noindex, true, path);
     }
     for (const path of [boundary, state, district, "fires/"]) assert.ok(sitemap.has(url + path), path);
-    assert.deepEqual(metadata.find(entry => entry.url === url).schemas[0]["@graph"].map(item => item["@type"]), ["Organization", "WebSite"]);
+    const identity = metadata.find(entry => entry.url === url).schemas[0]["@graph"];
+    assert.deepEqual(identity.map(item => item["@type"]), ["Organization", "WebSite"]);
+    const organizationLogo = await page.request.get(identity[0].logo);
+    assert.equal(organizationLogo.headers()["content-type"], "image/png");
+    const logo = await organizationLogo.body();
+    assert.ok(logo.readUInt32BE(16) >= 112 && logo.readUInt32BE(20) >= 112);
     const crumbs = metadata.find(entry => entry.url === url + district).schemas[0];
     assert.equal(crumbs["@type"], "BreadcrumbList");
     assert.deepEqual(crumbs.itemListElement.map(item => item.item), [url, url + "places/", url + state, url + district]);
@@ -88,24 +93,31 @@ export async function checkSearch(browser, url, dist) {
 
 export async function checkPublishedFacts(webkit, url, sizes) {
   const browser = await webkit.launch();
-  async function read(page, path) {
+  async function read(page, path, javaScriptEnabled) {
     const place = path === state || path === district;
     const find = selector => page.locator(selector).filter({ visible: true }).first().innerText();
     const count = await find("[data-count]");
     const cutoff = await find("[data-cutoff]");
     assert.match(cutoff, /^Data as of .+ IST/);
     if (place) {
-      await page.locator("[data-season-dates]").filter({ hasText: /1 Nov 2025 to 14 Apr 2026/ }).waitFor();
-      await page.getByText(/March and April had the most activity/).waitFor();
+      const paragraph = page.locator("[data-place-season-text]");
+      await paragraph.filter({ hasText: /1 Nov 2025 to 14 Apr 2026/ }).waitFor();
+      await paragraph.filter({ hasText: /Counts were high in March and April/ }).waitFor();
+      await paragraph.filter({ hasText: /On 5 matching days, NOAA-20 and NOAA-21 recorded 11 this season and 17 last season/ }).waitFor();
+      assert.doesNotMatch(await paragraph.innerText(), /%/);
       if (path === state) {
-        await page.locator("[data-district-directory] summary").click();
-        assert.equal(await page.locator("[data-directory-links] a").count(), 2);
-        assert.equal(await page.locator("[data-season-rank-links] a").first().getAttribute("href"),
+        assert.equal(await page.locator("[data-districts] tbody a").filter({ visible: true }).count(), 2);
+        assert.equal(await paragraph.getByRole("link").first().getAttribute("href"),
           "/places/demo-state-999/second-district-10000/#season");
       } else {
         assert.equal(await page.locator("[data-back]").getAttribute("href"), "/" + state);
       }
-      return [count, await find("[data-season-count]"), await find("[data-comparison]")];
+      if (!javaScriptEnabled) {
+        assert.equal(await page.locator("[data-large]").isVisible(), false);
+        assert.equal(await page.getByText("Large possible fires", { exact: true }).isVisible(), false);
+        assert.equal(await page.getByText("Loading past seasons…").isVisible(), false);
+      }
+      return [count, await find("[data-season-count]"), await find("[data-comparison]"), await paragraph.innerText()];
     }
     if (path === "places/") return [count, await find("[data-ranked] tbody tr td")];
     return [count, await find("[data-other]"), await find("[data-change]")];
@@ -121,8 +133,8 @@ export async function checkPublishedFacts(webkit, url, sizes) {
               await page.clock.setFixedTime(new Date(fixtureTime));
               await page.goto(url + path);
               if (javaScriptEnabled) await page.locator("[data-built][data-loaded]").waitFor();
-              const found = await read(page, path);
-              assert.deepEqual(found, expected, path);
+              const found = await read(page, path, javaScriptEnabled);
+              assert.deepEqual(found.slice(0, expected.length), expected, path);
               if (javaScriptEnabled) assert.deepEqual(found, without, "The same publication gives the same numbers");
               else without = found;
               assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);

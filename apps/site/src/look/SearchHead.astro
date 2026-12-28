@@ -11,7 +11,7 @@ interface Props {
 const { title, description, canonicalPath, noindex, structuredData } = Astro.props;
 const url = canonicalUrl(canonicalPath ?? Astro.url.pathname, Astro.site);
 const picture = shareImage(Astro.site);
-const imageAlt = "Open FIMRA · India’s satellite fire map";
+const imageAlt = "Open FIMRA · India forest fire map";
 ---
 <title>{title}</title>
 <meta name="description" content={description} />

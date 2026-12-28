@@ -172,7 +172,10 @@ python apps/site/scripts/compact-basemap.py /path/to/natural-earth apps/site/pub
 
 Run `node scripts/share-picture.mjs` from `apps/site` after updating the logo,
 type or colours used in the social card. The script uses the installed
-Playwright Chromium to render `public/media/share.png`.
+Playwright Chromium to render `public/media/share.png` and copies the 192 px
+repository logo for the Organization metadata. To render a full-size and
+300 px preview without changing the site assets, give the script a review
+folder and, optionally, a folder containing the proposed logo files.
 
 The site serves FIMRA Mono, a renamed copy of the Latin IBM Plex Mono subset
 originally checked in with the site. FontTools changed the family, full,
