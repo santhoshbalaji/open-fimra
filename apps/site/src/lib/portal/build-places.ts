@@ -26,6 +26,9 @@ export interface PlaceRoute {
   noindex: boolean;
 }
 
+// The limit in build-publication.ts decides how many requests run at once.
+const buildWidth = 40;
+
 let publicationFacts: Promise<Awaited<ReturnType<typeof readNational>>> | undefined;
 let registry: Promise<PlaceRoute[]> | undefined;
 
@@ -66,7 +69,7 @@ async function readRegistry(site?: URL): Promise<PlaceRoute[]> {
     const districts = await areas.districts(state);
     if (!Array.isArray(districts)) throw new Error("Missing district directory");
     return { state, districts };
-  });
+  }, buildWidth);
   const places = states.flatMap(({ state, districts }) => [
     { state, place: state, districts }, ...districts.map(place => ({ state, place, districts: undefined })),
   ]);
@@ -93,7 +96,7 @@ async function readRegistry(site?: URL): Promise<PlaceRoute[]> {
     } catch (cause) {
       throw new Error(`Could not build facts for ${path}`, { cause });
     }
-  });
+  }, buildWidth);
   for (const { facts } of routes) {
     if (facts.districts) {
       facts.districtCounts = Object.fromEntries(facts.districts.map(district => [district.lgd_code, counts.get(areaPath(district)!)!]));

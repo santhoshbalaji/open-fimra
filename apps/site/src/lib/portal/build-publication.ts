@@ -9,7 +9,8 @@ let pinned: Promise<PublishedVersion> | undefined;
 const files = new Map<string, Promise<{ body: ArrayBuffer; status: number; headers: Headers }>>();
 const waiting: (() => void)[] = [];
 let active = 0;
-const maxRequests = 8;
+// GitHub builds far from the data host, where one file can take over a second.
+const maxRequests = 40;
 // The data host refuses more than 1,000 requests in 10 seconds from one address.
 const gap = 15;
 let nextStart = 0;

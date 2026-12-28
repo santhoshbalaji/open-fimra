@@ -194,10 +194,10 @@ export function pageAreas(endpoint: string) {
 }
 
 /** Bound connections when a page needs several independent summaries. */
-export async function collect<T, R>(items: readonly T[], read: (item: T) => Promise<R>) {
+export async function collect<T, R>(items: readonly T[], read: (item: T) => Promise<R>, width = 6) {
   const results: R[] = [];
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, async () => {
     while (next < items.length) {
       const i = next++;
       results[i] = await read(items[i]);
