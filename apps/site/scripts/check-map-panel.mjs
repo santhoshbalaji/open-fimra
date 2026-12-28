@@ -195,7 +195,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await page.goBack();
   await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
   await part("fire-numbers").press("Enter");
-  await page.getByRole("heading", { name: "Demo District" }).waitFor();
+  await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
   await part("large").getByText("2", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).search + new URL(page.url()).hash, "?place=999-9999&large=1#7d");
   await part("map").press("Enter");
