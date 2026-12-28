@@ -8,7 +8,7 @@ import { chromium, webkit } from "playwright";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
-import { checkLook, checkSeasonMap, checkSlowLook } from "./check-look.mjs";
+import { checkLook, checkPublicPages, checkSeasonMap, checkSlowLook } from "./check-look.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -849,6 +849,7 @@ try {
   if (runs("look")) {
     await checkPagesNotice(browser);
     await checkLook({ browser, axe, sizes });
+    await checkPublicPages({ browser, axe, sizes });
   }
   if (runs("slow")) await checkSlowLook({ browser, sizes });
   if (runs("dossier") || runs("places") || runs("map")) {

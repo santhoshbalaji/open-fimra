@@ -8,12 +8,14 @@ import { pathToFileURL } from "node:url";
 import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { checkAddresses } from "./check-addresses.mjs";
 import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
 import { checkMonths } from "./check-months.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
+import { checkSitePages } from "./check-site-pages.mjs";
 import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -27,13 +29,15 @@ const kept = { data: "data/", agency: "agency/", deploy: "agency/deploy/", integ
   privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
 
 /** Build the new page design with every part of it, and a publication for it. */
-async function buildLook(root) {
+async function buildLook(root, siteUrl) {
   const dist = join(root, "dist"), published = join(root, "published");
+  await buildPublication(published, "live");
+  await buildDossiers(published);
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-    env: { ...process.env, SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+    env: { ...process.env, SITE_URL: siteUrl ?? "", SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
     stdio: "inherit",
   });
-  const [[code]] = await Promise.all([once(build, "close"), buildPublication(published, "live").then(() => buildDossiers(published))]);
+  const [code] = await once(build, "close");
   assert.equal(code, 0, "New look build");
   return { dist, published };
 }
@@ -67,24 +71,26 @@ export async function checkSlowLook({ browser, sizes }) {
   }
 }
 
-/** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
-export async function checkLook({ browser, axe, sizes }) {
-  const root = await mkdtemp(join(tmpdir(), "new-look-"));
-  const captures = process.env.SITE_LOOK_CAPTURES;
-  if (captures) await mkdir(captures, { recursive: true });
+async function withSite({ browser, sizes }, registered, check) {
+  const root = await mkdtemp(join(tmpdir(), "site-check-"));
   let site;
   try {
-    const { dist, published } = await buildLook(root);
-    site = await serveDist({ base: "/", directory: dist, published: () => published });
+    site = await serveDist({ base: "/", directory: join(root, "dist"), published: () => join(root, "published") });
+    await buildLook(root, registered ? site.url : undefined);
     const { url } = site;
 
     async function open(path, options = {}, ready = "[data-panel-content]") {
       const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
       const page = await context.newPage();
       const errors = [];
+      const requests = [], transfers = [];
+      page.on("requestfinished", request => transfers.push(request.sizes().then(size => size.responseHeadersSize + size.responseBodySize)));
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-      page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("blob:")) errors.push(request.url()); });
+      page.on("request", request => {
+        requests.push(request);
+        if (!request.url().startsWith(url) && !request.url().startsWith("blob:")) errors.push(request.url());
+      });
       await page.clock.setFixedTime(new Date(fixtureTime));
       await page.goto(url + path);
       try {
@@ -93,9 +99,30 @@ export async function checkLook({ browser, axe, sizes }) {
         const status = await page.locator("[data-async=error]:visible, [data-fire-wait]:visible").allTextContents();
         throw new Error(`${path || "/"} did not show ${ready}. ${[...status, ...errors].join(" ")}`, { cause });
       }
-      return { page, errors, close: () => context.close() };
+      return { page, errors, requests, bytes: async () => (await Promise.all(transfers)).reduce((sum, size) => sum + size, 0),
+        close: () => context.close() };
     }
 
+    await check({ open, url });
+  } finally {
+    if (site) await new Promise(resolve => site.server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+export async function checkPublicPages({ browser, axe, sizes }) {
+  await withSite({ browser, sizes }, true, async ({ open, url }) => {
+    await checkAddresses({ open, url });
+    await checkSitePages({ open, url, axe, sizes });
+  });
+}
+
+/** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
+export async function checkLook({ browser, axe, sizes }) {
+  const captures = process.env.SITE_LOOK_CAPTURES;
+  if (captures) await mkdir(captures, { recursive: true });
+  await withSite({ browser, sizes }, false, async ({ open, url }) => {
+  try {
     /** The text of a page without the official alerts, which are the words of another agency. */
     const ownWords = async page => {
       let text = await page.locator("body").innerText();
@@ -1322,10 +1349,8 @@ export async function checkLook({ browser, axe, sizes }) {
       console.error("Open page:", page.url(), shown);
     }
     throw error;
-  } finally {
-    if (site) await new Promise(resolve => site.server.close(resolve));
-    await rm(root, { recursive: true, force: true });
   }
+  });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

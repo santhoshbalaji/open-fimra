@@ -60,7 +60,7 @@ async function build(url, briefs, recurrence) {
   await rm(dist, { recursive: true, force: true });
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: base, SITE_URL: url, PUBLIC_FIRE_MAP_DATA_URL: url + "published/",
-      PUBLIC_FIRE_BRIEFS: briefs, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_DOSSIER: "1" },
+      PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_BRIEFS: briefs, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_DOSSIER: "1" },
     stdio: "inherit",
   });
   assert.equal((await once(build, "close"))[0], 0);
@@ -100,7 +100,7 @@ try {
     await page.getByRole("heading", { name: `India · Week ${previous}` }).waitFor();
     assert.equal(await page.getByText("Earlier fire seasons in this comparison are 2024–2025.").count(), 1);
     assert.equal(await page.getByRole("row", { name: /^Change/ }).getByRole("cell", { name: "+6" }).count(), 1);
-    assert.equal(await page.getByRole("link", { name: eventId }).getAttribute("href"), base + "fires/?id=" + eventId);
+    assert.equal(await page.getByRole("link", { name: eventId }).getAttribute("href"), base + "?fire=" + eventId);
 
     await page.getByRole("link", { name: "Demo State", exact: true }).click();
     assert.match(page.url(), /\/briefs\/places\/demo-state-999\/\?period=2026-W15$/);
@@ -111,7 +111,7 @@ try {
 
     await page.setViewportSize({ width: 794, height: 1123 });
     await page.emulateMedia({ media: "print" });
-    assert.equal(await page.locator(".site-header").isVisible(), false);
+    assert.equal(await page.locator("body > header").isVisible(), false);
     assert.equal(await page.getByRole("button", { name: "View brief" }).isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Archive coverage" }).isVisible(), true);
     assert.equal(await page.getByRole("table").first().isVisible(), true);
@@ -137,6 +137,9 @@ try {
           `places/demo-state-999/?period=${previous}`, `places/demo-state-999/demo-district-9999/?period=${previous}`]) {
           assert.equal((await specimen.goto(url + path)).status(), 200);
           await specimen.locator("[data-brief-content] > *").first().waitFor();
+          const notice = specimen.locator("[data-public-notice]");
+          assert.match(await notice.innerText(), /Not an official government service\./);
+          assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
           await specimen.evaluate(() => document.fonts.ready);
           await axe(specimen, `Briefs ${path || "index"} 390 ${colorScheme}`);
         }
