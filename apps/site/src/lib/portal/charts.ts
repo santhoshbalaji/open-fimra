@@ -10,11 +10,15 @@ export const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 export const unavailable = "—";
 
 export function dailySeries(summary: { daily: [string, number[]][] }, areas: Areas) {
-  const values = new Map(summary.daily);
   const column = areas.column("map_detections");
+  const values = new Map(summary.daily.map(([day, columns]) => {
+    const count = columns[column];
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid daily hotspot count");
+    return [day, count];
+  }));
   const rows: [string, number][] = [];
   for (let day = areas.index.season_series_start; day < areas.index.season_series_end_exclusive; day = plusDays(day, 1)) {
-    rows.push([day, values.get(day)?.[column] ?? 0]);
+    rows.push([day, values.get(day) ?? 0]);
   }
   return rows;
 }

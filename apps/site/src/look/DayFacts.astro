@@ -1,0 +1,23 @@
+---
+import DataTable from "../components/ui/DataTable.astro";
+import { dailyChart, dailyPeak, dailyTable } from "./day-facts";
+
+interface Props { days?: [string, number][]; tall?: boolean }
+const { days, tall } = Astro.props;
+const chart = days && dailyChart(days);
+const peak = days && dailyPeak(days);
+const table = days && dailyTable(days, true);
+const caption = "Hotspots in forest or tree cover by day";
+---
+<div class="by-day"><b>Hotspots by day</b><span data-peak>{peak && <>Most <b>{peak.count}</b> on {peak.day}</>}</span></div>
+<div class:list={["days", tall ? "is-tall" : "is-short", { "is-long": chart?.long }]} data-days
+  role={chart ? "img" : undefined} aria-label={chart?.label}>
+  {chart?.bars.map(({ height, label }, i) => <i class:list={{ on: tall || i === chart.bars.length - 1 }} style={`block-size:${height}%`} title={label}></i>)}
+</div>
+<div class="ends"><span>1 Nov</span><span>Today so far</span></div>
+<div data-day-numbers>
+  {table && <details>
+    <summary class="more">See the numbers</summary>
+    <DataTable {caption} columns={["Day in India", "Hotspots"]} numeric={[1]} rows={table} hideCaption />
+  </details>}
+</div>

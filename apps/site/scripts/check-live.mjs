@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
 import { buildPublication, fixtureRecurrenceLabel, fixtureTime } from "./fire-map-fixture.mjs";
@@ -13,6 +13,7 @@ import { checkMonths } from "./check-months.mjs";
 import { checkMapFacts } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
+import { checkSearch, checkPublishedFacts } from "./check-search.mjs";
 import { checkSitePages } from "./check-site-pages.mjs";
 import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
@@ -24,21 +25,33 @@ const routes = { states: "places/", state, district, season: "season/", fires: "
 const fireRoutes = { fire: fire("large"), heat: fire("heat") };
 const mapReady = "[data-stage][data-ready]";
 
-async function buildFixtureSite(root, siteUrl) {
+async function buildFixtureSite(root, siteUrl, missing = false) {
   const dist = join(root, "dist"), published = join(root, "published");
   await buildPublication(published);
   await buildDossiers(published);
   const env = { ...process.env };
   delete env.SITE_URL;
   if (siteUrl) env.SITE_URL = siteUrl;
+  if (missing) {
+    const pointer = JSON.parse(await readFile(join(published, "latest.json"), "utf8"));
+    await rm(join(published, dirname(pointer.manifest), "areas/district/9999/seasons/2024.json"));
+  }
+  delete env.SITE_BUILD_DATA_URL;
+  if (siteUrl) env.SITE_BUILD_DATA_URL = new URL("/published/", siteUrl).href;
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...env, SITE_BASE: "/", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1",
       PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key",
       PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_GROUND_REPORTS: "1", PUBLIC_FIRE_WEATHER_OUTLOOK: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
-    stdio: "inherit",
+    stdio: missing ? ["ignore", "pipe", "pipe"] : "inherit",
   });
+  let output = "";
+  build.stdout?.on("data", chunk => { output += chunk; });
+  build.stderr?.on("data", chunk => { output += chunk; });
   const [code] = await once(build, "close");
-  assert.equal(code, 0, "Public site fixture build");
+  if (missing) {
+    assert.notEqual(code, 0, "A missing publication file fails the build");
+    assert.match(output, /Could not build facts for demo-state-999\/demo-district-9999/);
+  } else assert.equal(code, 0, "Public site fixture build");
   return { dist, published };
 }
 
@@ -108,14 +121,14 @@ async function withSite({ browser, sizes }, registered, check) {
         close: () => context.close() };
     }
 
-    await check({ open, url });
+    await check({ open, url, dist: join(root, "dist") });
   } finally {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
 }
 
-export async function checkPublicPages({ browser, axe, sizes }) {
+export async function checkPublicPages({ browser, webkit, axe, sizes }) {
   const site = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: sizes.phone });
   try {
@@ -139,10 +152,22 @@ export async function checkPublicPages({ browser, axe, sizes }) {
     await new Promise(resolve => site.server.close(resolve));
   }
 
-  await withSite({ browser, sizes }, true, async ({ open, url }) => {
+  await withSite({ browser, sizes }, true, async ({ open, url, dist }) => {
+    await checkSearch(browser, url, dist);
+    await checkPublishedFacts(webkit, url, sizes);
     await checkAddresses({ open, url });
     await checkSitePages({ open, url, axe, sizes });
   });
+
+  const missing = await mkdtemp(join(process.cwd(), "node_modules", ".site-missing-"));
+  const missingSite = await serveDist({ base: "/", directory: join(missing, "dist"), published: () => join(missing, "published") });
+  try {
+    await buildFixtureSite(missing, missingSite.url, true);
+    console.log("The build fails when a required district season cannot load");
+  } finally {
+    await new Promise(resolve => missingSite.server.close(resolve));
+    await rm(missing, { recursive: true, force: true });
+  }
 }
 
 /** The text of a page without the official alerts, which are the words of another agency. */
@@ -304,7 +329,7 @@ const checks = {
       await page.getByRole("tab", { name: "Top districts", selected: true }).waitFor();
       assert.equal(await rows.count(), 2);
       await page.getByRole("tab", { name: "States" }).press("Enter");
-      assert.equal(await rows.count(), 1);
+      assert.equal(await rows.count(), 2, "Both fixture states with hotspots appear");
       await button("See all 36 states and territories").press("Enter");
       assert.equal(await rows.count(), 36);
       await rows.getByRole("button", { name: /^Demo State/ }).press("Enter");
@@ -816,9 +841,7 @@ const checks = {
       const peak = /Most (\d+) on (\d+ \w+)/.exec(await page.locator("[data-peak]").innerText());
       assert.ok((await daily.locator("tbody tr").allInnerTexts()).some(text => text.startsWith(peak[2]) && text.replace(" so far", "").trim().endsWith(peak[1])),
         "The busiest day is in the table");
-      const more = page.getByRole("button", { name: "See all 2 districts" });
-      await more.press("Enter");
-      await more.waitFor({ state: "hidden" });
+      assert.equal(await page.getByRole("button", { name: "See all 2 districts" }).count(), 0, "All districts already fit");
       await districts.getByRole("link", { name: /Demo District/ }).press("Enter");
       await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
       await page.locator("[data-observations]").waitFor();

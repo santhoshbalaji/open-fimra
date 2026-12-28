@@ -10,7 +10,7 @@ on:
       - .github/workflows/site-pages.yml
   workflow_dispatch:
   schedule:
-    - cron: '27 1 * * 1'
+    - cron: '27 0 * * *' # 05:57 IST
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ env:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.FIRE_BRIEFS == '1')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -56,6 +56,8 @@ jobs:
       - run: pnpm --dir apps/site install --frozen-lockfile
       - run: pnpm --dir apps/site test
       - run: pnpm --dir apps/site build
+        env:
+          SITE_REQUIRE_PUBLICATION: "1"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: apps/site/dist

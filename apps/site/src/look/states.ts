@@ -1,4 +1,4 @@
-import { openPage, collect, displayPlace, placeHref, preparePlaceLinks, type Period, type Place } from "../lib/portal/areas";
+import { openPage, collect, displayPlace, placeHref, preparePlaceLinks, type Place } from "../lib/portal/areas";
 import { loadPanel } from "../lib/portal/panels";
 import { matchesName } from "../lib/portal/names";
 import { formatCount } from "../lib/numbers";
@@ -17,8 +17,7 @@ import { times, type Time } from "./times";
 import { showCutoff } from "./cutoff";
 import { keepMonthRoom, sourceLine } from "./month";
 
-interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
-const firstRows = 10;
+import { firstStates as firstRows, periodFacts, rankStates, statePeriodCount, validateStates, type StateCounts } from "./facts";
 
 export function statesBoard(board: HTMLElement, endpoint: string) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => board.querySelector<T>(`[data-${name}]`)!;
@@ -44,10 +43,9 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       Promise.all([version.stateDirectory<StateCounts>(), opened.then(({ india }) => india())]));
     if (!files) throw new Error("The numbers did not load");
     const past = openMonths(areas.version).catch(() => null);
-    const [counts, india] = files;
+    const [rawCounts, india] = files;
     await links;
-    if (!counts || counts.schema_version !== 1 || counts.as_of !== areas.index.as_of) throw new Error("Invalid state directory");
-    showCutoff(part("cutoff"), areas.index.as_of);
+    const counts = validateStates(rawCounts, areas);
     const cutoff = Date.parse(areas.version.snapshot.map_as_of);
     const list = part("rows"), find = part<HTMLInputElement>("find"), more = part("more");
     const map = part<HTMLAnchorElement>("map");
@@ -102,19 +100,16 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       part("mine-none").hidden = mine.length > 0 || pending;
     }
 
-    const column = () => counts.periods.indexOf(time.period) + 1;
-    const stateCount = (place: Place, values: readonly number[]) => month ? inMonth(place)[1] : values[column() - 1];
+    const stateCount = (place: Place, values: readonly number[]) => month ? inMonth(place)[1] : statePeriodCount(counts, time.period, values);
     function draw(rows: readonly LinkRow[], heading: string) {
       list.replaceChildren(...rows.length ? [linkTable(heading, [heading, "Hotspots", ...hasLarge() ? ["Large possible fires"] : []], rows, [1, 2])] : []);
       part("none").hidden = rows.length > 0;
     }
     function showStates() {
       const large = largeOf();
-      const rows = counts!.rows.map(([place, ...values]) => ({ place, count: stateCount(place, values) }))
-        .sort((a, b) => b.count - a.count || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)));
-      const most = Math.max(1, rows[0]?.count ?? 0);
+      const national = month ? month.hotspots : india.periods[time.period].map_detections;
       // A few hotspots lie where the boundaries name no state. India counts them.
-      const unknown = (month ? month.hotspots : india.periods[time.period].map_detections) - rows.reduce((sum, { count }) => sum + count, 0);
+      const { rows, most, unknown } = rankStates(counts, national, stateCount);
       draw([...(all ? rows : rows.slice(0, firstRows)).map(({ place, count }) => ({
         label: displayPlace(place.name), href: link(place), cells: [count, ...large(place)], share: count / most,
       })), ...unknown > 0 ? [{ label: "State not known", detail: "Counted for India only", cells: [unknown, ...large()], share: unknown / most }] : []],
@@ -165,7 +160,9 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       ? largeDirectory(areas.index.states).then(found => { directory = found; }, () => { directory = null; }) : undefined;
     // The count of large fires widens the table a little, so give it a moment.
     await Promise.race([reading, new Promise(resolve => setTimeout(resolve, 1500))]);
-    const months = await past, source = sourceLine(part("cutoff"));
+    const months = await past;
+    showCutoff(part("cutoff"), areas.index.as_of);
+    const source = sourceLine(part("cutoff"));
     function showLarge(count: number | null | undefined) {
       drawBig(part("large"), typeof count === "number" ? formatCount(count) : "—");
       part("large").parentElement!.hidden = !hasLarge();
@@ -179,7 +176,9 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       time = next;
       month = undefined;
       source.today();
-      showCount(india.periods[time.period].map_detections);
+      const { count, unit } = periodFacts(india, time.period);
+      drawBig(part("count"), count);
+      part("unit").textContent = unit;
       showLarge(directory && inWindow(directory, time).length);
       map.href = mapHref({ window: time.key, large: largeMode });
       part<HTMLAnchorElement>("back").href = map.href;
@@ -239,6 +238,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
         none.hidden = mine.length > 0;
       });
     }
-    part("names").hidden = true;
+    delete part("state-finder").dataset.waiting;
+    delete more.dataset.waiting;
   });
 }

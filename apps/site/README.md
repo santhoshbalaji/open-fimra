@@ -58,7 +58,7 @@ publisher runs with `FIMRA_PUBLISH_FARMLAND_RULE=1`, set the repository variable
 
 Fire briefs are omitted by default. After wording review, verify the publisher
 has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the
-Public site workflow. The opt-in weekly build refreshes named week routes.
+Public site workflow. The daily site build refreshes named week routes when Briefs is enabled.
 With a local build, set `PUBLIC_FIRE_BRIEFS=1` and use a build-reachable
 `PUBLIC_FIRE_MAP_DATA_URL` so Astro can enumerate the weekly and place routes.
 
@@ -85,9 +85,20 @@ every 15 minutes, so files of an older one can be gone.
 site build puts the same list in the pages with a map, so a first visit also has
 borders at once.
 
-When `PUBLIC_FIRE_MAP_DATA_URL` is an absolute URL, a production build retries the
-place registry and then fails if it cannot load it. This keeps a data host outage
-from publishing a site without its state and district pages.
+The GitHub Pages build runs every day at 05:57 IST. It pins one publication for
+the state and district pages, the States table and Season. Those pages include
+the data time and their main counts in the HTML. The browser updates the same
+figures from a single publication. If a required file still fails after retries,
+the build fails so GitHub Pages keeps serving the previous site.
+
+Districts with fewer than 50 hotspots in forest or tree cover in the latest
+complete published season stay linked from their state and carry `noindex`.
+The sitemap lists the other districts, all states and the main public pages.
+It uses the data time for pages that embed publication counts.
+
+For an offline build with no data, omit the publisher URL and `SITE_URL`.
+The browser checks use a local synthetic publication. `SITE_BUILD_DATA_URL`
+can point the build at a reachable copy when the browser uses a relative URL.
 
 `/briefs/current/` and `/briefs/season/` read the latest published periods.
 Each place has one static route with a period selector and a
@@ -158,6 +169,13 @@ python apps/site/scripts/compact-basemap.py /path/to/natural-earth apps/site/pub
 ```
 
 ## Fonts
+
+Run `node scripts/share-picture.mjs` from `apps/site` after updating the logo,
+type or colours used in the social card. The script uses the installed
+Playwright Chromium to render `public/media/share.png` and copies the 192 px
+repository logo for the Organization metadata. To render a full-size and
+300 px preview without changing the site assets, give the script a review
+folder and, optionally, a folder containing the proposed logo files.
 
 The site serves FIMRA Mono, a renamed copy of the Latin IBM Plex Mono subset
 originally checked in with the site. FontTools changed the family, full,

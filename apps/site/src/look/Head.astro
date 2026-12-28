@@ -1,17 +1,18 @@
 ---
 import Times from "./Times.astro";
 import { pageHref } from "../lib/pages";
+import { timeLabel } from "../lib/timestamps";
 
-interface Props { title?: string; line: string; back?: { label: string; href?: string }; only?: string }
-const { title, line, back, only } = Astro.props;
+interface Props { title?: string; line: string; asOf?: string; back?: { label: string; href?: string }; only?: string }
+const { title, line, asOf, back, only } = Astro.props;
 ---
 <div class="page-top">
   {back && <div>
     <a class="back" data-back href={back.href ?? pageHref("places")}><b aria-hidden="true">←</b><span>{back.label}</span></a>
-    <p class="sub" data-cutoff>{line}</p>
+    <p class="sub" data-cutoff>{asOf ? <>Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></> : line}</p>
   </div>}
   <div>
-    <div><h1 data-name>{title}</h1>{!back && <p class="sub" data-cutoff>{line}</p>}</div>
+    <div><h1 data-name>{title}</h1>{!back && <p class="sub" data-cutoff>{asOf ? <>Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></> : line}</p>}</div>
     <div class="time-picker" data-waiting data-times-room><Times {only} /></div>
   </div>
 </div>

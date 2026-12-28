@@ -46,6 +46,11 @@ export async function checkAddresses({ open, url }) {
         (!expected.hash || address.hash === expected.hash));
       await page.locator(marker).filter({ visible: true }).first().waitFor();
       if (heading) await page.getByRole("heading", { name: heading, exact: true, level: 1 }).waitFor();
+      if (heading && (expected.searchParams.has("place") || expected.searchParams.has("districts") || expected.searchParams.has("state"))) {
+        assert.equal(await page.locator('meta[name="robots"]').getAttribute("content"), "noindex");
+        assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"),
+          url + `places/${heading === "Demo District" ? district : state}/`);
+      }
       if (marker === firePanel) {
         const query = new URL(page.url()).searchParams;
         assert.ok(!query.has("id") && !query.has("month"), path);

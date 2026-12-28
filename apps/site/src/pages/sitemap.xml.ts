@@ -1,15 +1,22 @@
 import type { APIRoute } from "astro";
-import { briefsEnabled } from "../lib/fire-map/config";
+import { briefsEnabled, dossierEnabled } from "../lib/fire-map/config";
 import { pageHref, type Page } from "../lib/pages";
-import { placeRoutes } from "../lib/portal/build-places";
+import { buildNational, placeRoutes } from "../lib/portal/build-places";
+import { canonicalUrl } from "../lib/seo";
 
-const listed: Page[] = ["home", "map", "places", "season", "data", "methods", "agency", "deploy", "integrate",
-  "privacy", "terms", ...(briefsEnabled ? ["briefs" as const] : []),
+const listed: Page[] = ["home", "places", "season", "data", "methods", "agency", "deploy", "integrate",
+  "privacy", "terms", ...(dossierEnabled ? ["dossier" as const] : []), ...(briefsEnabled ? ["briefs" as const] : []),
 ];
 
 export const GET: APIRoute = async ({ site }) => {
-  const paths = [...new Set(listed.map(pageHref)), ...(await placeRoutes(site)).map(({ path }) => `${pageHref("places")}${path}/`)];
-  const urls = site ? paths.map(path => `<url><loc>${new URL(path, site).href}</loc></url>`) : [];
+  const asOf = (await buildNational(site))?.areas.index.as_of;
+  const paths = [
+    ...listed.map(page => ({ path: pageHref(page), lastmod: page === "places" || page === "season" ? asOf : undefined })),
+    ...(await placeRoutes(site)).filter(route => !route.noindex).map(({ path, facts }) =>
+      ({ path: `${pageHref("places")}${path}/`, lastmod: facts.asOf })),
+  ];
+  const urls = paths.map(({ path, lastmod }) =>
+    `<url><loc>${canonicalUrl(path, site)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`);
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.join("\n")}

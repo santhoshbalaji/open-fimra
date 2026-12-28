@@ -1,7 +1,12 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { displayPlace } from "../lib/portal/areas";
-import { placeRoutes } from "../lib/portal/build-places";
+import { buildNational } from "../lib/portal/build-places";
+import { dossierEnabled } from "../lib/fire-map/config";
+import { areaPath } from "../lib/portal/areas";
+import { firstStates, periodFacts, rankStates, statePeriodCount } from "./facts";
+import LinkedTable from "./LinkedTable.astro";
+import type { LinkRow } from "./rows";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import Head from "./Head.astro";
@@ -9,23 +14,32 @@ import "./numbers-page.css";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
-// The names are in the page, so every state can be reached before the counts load.
-const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
-  .map(({ state, path }) => ({ name: displayPlace(state.name), href: asset(`places/${path}/`) }))
-  .sort((a, b) => a.name.localeCompare(b.name));
+const built = await buildNational(Astro.site);
+const recent = built && periodFacts(built.india, "last_24h");
+const ranked = built && rankStates(built.counts, recent!.tree,
+  (_, values) => statePeriodCount(built.counts, "last_24h", values));
+const rows: LinkRow[] = ranked?.rows.map(({ place, count }) => ({
+  label: displayPlace(place.name), href: asset(`places/${areaPath(place)}/`),
+  cells: [count, ...dossierEnabled ? [""] : []], share: count / ranked.most,
+})) ?? [];
+if (ranked && ranked.unknown > 0) rows.push({
+  label: "State not known", detail: "Counted for India only", cells: [ranked.unknown, ...dossierEnabled ? [""] : []],
+  share: ranked.unknown / ranked.most,
+});
+const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []];
 ---
 <div data-states-board={endpoint}>
-  <Head title="States" line="States and union territories" back={{ label: "India", href: pageHref("map") }} />
-  <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state.">
+  <Head title="States" line="States and union territories" asOf={built?.areas.index.as_of} back={{ label: "India", href: pageHref("map") }} />
+  <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state." ready={Boolean(built)}>
     <div class="number-band">
       <div class="count">
-        <div class="big" data-count></div>
-        <div><p data-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
+        <div class="big" data-count style={recent && `--characters:${Math.max(3, recent.count.length)}`}>{recent?.count}</div>
+        <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{recent?.unit ?? "hotspots in forest or tree cover"}</p><p class="sub">Possible fires, not confirmed</p></div>
       </div>
-      <div class="number-tile"><div class="big" data-large></div><p>large possible fires</p></div>
+      <div class="number-tile" data-js-only hidden={!dossierEnabled}><div class="big" data-large>—</div><p>large possible fires</p></div>
       <div class="actions"><a class="main-button" data-map href={pageHref("map")}>See on the map</a></div>
     </div>
-    <div class="finder">
+    <div class="finder" data-waiting data-state-finder>
       <input class="find" type="search" placeholder="Find a state or district" aria-label="Find a state or district" autocomplete="off" data-find />
       <button type="button" class="more" aria-expanded="false" aria-controls="my-places" data-mine-open>My places</button>
     </div>
@@ -39,13 +53,14 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
     </section>
     <section data-ranked>
       <h2 data-ranked-title>States and territories</h2>
-      <div data-rows></div>
+      <div data-rows data-large-column={dossierEnabled ? "" : undefined}><LinkedTable heading={columns[0]} {columns} {rows} first={firstStates} /></div>
       <p class="note" role="status" data-none hidden>No state or district matches.</p>
-      <button type="button" class="more" data-more></button>
+      <button type="button" class="more" data-more data-waiting hidden={!ranked || ranked.rows.length <= firstStates}>
+        {ranked && `See all ${ranked.rows.length} states and territories`}
+      </button>
       <p class="note">A low number never means there is no fire. Larger states often show more.</p>
     </section>
   </PublicationPanel>
-  <ul class="places" data-names>{states.map(state => <li><a href={state.href}><span>{state.name}</span></a></li>)}</ul>
 </div>
 
 <script>

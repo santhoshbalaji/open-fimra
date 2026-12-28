@@ -10,6 +10,6 @@ export async function getStaticPaths({ site }: { site?: URL } = {}) {
   }));
 }
 
-const { state, district, path } = Astro.props as PlaceRoute;
+const route = Astro.props as PlaceRoute;
 ---
-<Page {state} {district} {path} />
+<Page {...route} />

@@ -1,18 +1,51 @@
 ---
 import { publication } from "../lib/fire-map/config";
-import { displayPlace, type Place as Entry } from "../lib/portal/areas";
+import { pageHref } from "../lib/pages";
+import { displayPlace } from "../lib/portal/areas";
+import type { PlaceRoute } from "../lib/portal/build-places";
+import { absoluteUrl, placeSearch, statesSearch } from "../lib/seo";
 import Look from "./Look.astro";
 import Place from "./Place.astro";
 import States from "./States.astro";
 
-interface Props { state?: Entry; district?: Entry; path?: string }
-const { state, district, path } = Astro.props;
-const place = district ?? state;
-const title = place ? displayPlace(place.name) : "States";
-const description = place ? `Satellite hotspots and the fire season in ${title}.`
-  : "Satellite hotspots in forest or tree cover for every state and union territory of India.";
+const route = Astro.props as Partial<PlaceRoute>;
+const { state, district, path, facts, noindex } = route;
+const search = state ? placeSearch(state, district) : statesSearch;
+const places = pageHref("places");
+const items = [
+  ["Fire Map", pageHref("home")], ["States", places],
+  ...(state ? [[displayPlace(state.name), places + state.slug + "/"]] : []),
+  ...(district ? [[displayPlace(district.name), places + path + "/"]] : []),
+];
+const structuredData = state ? {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: items.map(([name, href], i) => ({
+    "@type": "ListItem", position: i + 1, name, item: absoluteUrl(href, Astro.site),
+  })),
+} : undefined;
 ---
-<Look page="places" {title} {description}>
-  <Place endpoint={publication} {state} {district} {path} />
-  {!place && <States endpoint={publication} />}
+<Look page="places" {...search} {structuredData} {noindex} fullTitle>
+  {!state && <script is:inline slot="head">
+    const query = new URLSearchParams(location.search);
+    if (["place", "state", "districts"].some(key => query.has(key)) ||
+      new URLSearchParams(location.hash.slice(1)).has("place")) {
+      const robots = document.createElement("meta");
+      robots.name = "robots";
+      robots.content = "noindex";
+      document.head.append(robots);
+    }
+  </script>}
+  <Place endpoint={publication} {state} {district} {path} {facts} />
+  <noscript><style is:inline>
+    [data-extra-row] { display: table-row !important; }
+    [data-js-only], [data-large-column] tr > :last-child { display: none !important; }
+    [data-place-board] .number-band { grid-template-columns: minmax(0, 1fr) minmax(0, .55fr) auto; }
+    [data-states-board] .number-band { grid-template-columns: minmax(0, 1fr) auto; }
+    @media (width < 960px) {
+      [data-place-board] .number-band, [data-states-board] .number-band { grid-template-columns: 1fr; }
+      [data-place-board] .number-tile { padding-inline-start: 0; border-inline-start: 0; }
+    }
+  </style></noscript>
+  {!state && <States endpoint={publication} />}
 </Look>

@@ -1,7 +1,6 @@
 import { statusPill } from "../../components/ui/icons";
 import { formatCount, formatMeasurement } from "../numbers";
-import { pageHref } from "../pages";
-import { words } from "../portal/areas";
+import { placePathHref, words } from "../portal/areas";
 import { element, link, table } from "../portal/dom";
 import { dossierCopy as c } from "./copy";
 import type { Credit, EventSummary, Meteosat, Range } from "./data";
@@ -37,7 +36,7 @@ export function firePlaces(event: EventSummary) {
   const { state_name: state, district_name: district } = event;
   if (!state || !event.state_lgd_code) return [];
   const slug = (name: string, code: number, fallback: string) => `${words(name).join("-") || fallback}-${code}`;
-  const place = (name: string, path: string) => ({ name, href: pageHref("places") + "?" + new URLSearchParams({ place: path }) });
+  const place = (name: string, path: string) => ({ name, href: placePathHref(path) });
   const path = slug(state, event.state_lgd_code, "state");
   return [place(state, path), ...(district && event.district_lgd_code
     ? [place(district, `${path}/${slug(district, event.district_lgd_code, "district")}`)] : [])];

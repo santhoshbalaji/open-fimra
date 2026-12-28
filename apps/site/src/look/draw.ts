@@ -1,13 +1,13 @@
 import type { Months } from "../lib/fire-map/months";
 import { formatCount } from "../lib/numbers";
 import type { Areas, NationalSeason, SeasonBins } from "../lib/portal/areas";
-import { dateLabel, months, seasonLabel, unavailable } from "../lib/portal/charts";
+import { months, seasonLabel, unavailable } from "../lib/portal/charts";
 import { element, table } from "../lib/portal/dom";
 import { monthChoice } from "./month";
 import { peakLabel } from "./numbers";
 import { times, type Time } from "./times";
 
-const shortDay = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+import { dailyChart, dailyPeak, dailyTable } from "./day-facts";
 
 /** Join a set of buttons where one is chosen. */
 export function choice(group: HTMLElement, choose: (value: string) => void) {
@@ -142,16 +142,14 @@ export function fillRows(list: HTMLElement, rows: readonly Row[]) {
 }
 
 export function drawDays(host: HTMLElement, days: readonly [string, number][], subject = "Hotspots in forest or tree cover each day", since = "since 1 November") {
-  const largest = Math.max(1, ...days.map(([, count]) => count));
-  const busiest = days.findLast(([, count]) => count === largest);
-  host.classList.toggle("is-long", days.length > 100);
+  const chart = dailyChart(days, subject, since);
+  host.classList.toggle("is-long", chart.long);
   host.setAttribute("role", "img");
-  host.setAttribute("aria-label", `${subject} ${since}.` +
-    (busiest ? ` Highest: ${formatCount(largest)} on ${dateLabel(busiest[0])}.` : ""));
-  host.replaceChildren(...days.map(([day, count]) => {
+  host.setAttribute("aria-label", chart.label);
+  host.replaceChildren(...chart.bars.map(({ height, label }) => {
     const bar = element("i");
-    bar.style.blockSize = `${100 * count / largest}%`;
-    bar.title = `${dateLabel(day)}: ${formatCount(count)}`;
+    bar.style.blockSize = `${height}%`;
+    bar.title = label;
     return bar;
   }));
   return (time: { days: number }) => {
@@ -162,15 +160,16 @@ export function drawDays(host: HTMLElement, days: readonly [string, number][], s
 
 /** The busiest day in words, or the last of them. Without a hotspot there is none. */
 export function peakDay(line: HTMLElement, days: readonly [string, number][]) {
-  const [day, count] = days.reduce((most, next) => next[1] >= most[1] ? next : most, ["", 0]);
-  line.replaceChildren(...count ? ["Most ", element("b", formatCount(count)), ` on ${shortDay.format(new Date(day))}`] : []);
+  const peak = dailyPeak(days);
+  line.replaceChildren(...peak ? ["Most ", element("b", peak.count), ` on ${peak.day}`] : []);
 }
 
 /** The bars say little to a keyboard or a screen reader, so the same counts are in a table. The newest day is first. */
 export function dayNumbers(host: HTMLElement, days: readonly [string, number][], caption = "Hotspots in forest or tree cover by day", unit = "Hotspots", running = true) {
   const numbers = element("details");
+  numbers.open = host.querySelector("details")?.open ?? false;
   numbers.append(element("summary", "See the numbers", "more"), table(caption, ["Day in India", unit],
-    days.map(([day, count], i) => [dateLabel(day), formatCount(count) + (running && i === days.length - 1 ? " so far" : "")]).reverse(),
+    dailyTable(days, running),
     [1], { visuallyHideCaption: true }));
   host.replaceChildren(numbers);
 }

@@ -12,14 +12,34 @@ import Cutoff from "../../components/portal/Cutoff.astro";
 import Prose from "../../components/ui/Prose.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
-import { ccBy, detailedPictureCredit, esri, gibs, gibsAcknowledgement, planetaryComputer, sharpPictureCredit } from "../../lib/credits";
+import { ccBy, detailedPictureCredit, firms, noaa, wc, esri, gibs, gibsAcknowledgement, planetaryComputer, sharpPictureCredit } from "../../lib/credits";
 import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
+import { absoluteUrl, siteIdentity } from "../../lib/seo";
 import "../../lib/portal/publication-pages.css";
 
 const title = "Data downloads";
 const description = "Download recent satellite hotspots, daily and monthly archives, or counts by place and season.";
 const gisUrl = "https://data.fimra.cloud/published/ogc";
+const searchTitle = "Satellite hotspot data downloads for India";
+const searchDescription = "Download satellite hotspots that show possible fires in India’s forest or tree cover. Find daily and monthly archives, counts by place and season, and source credits.";
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  name: "Open FIMRA Fire Map satellite hotspots for India",
+  description: searchDescription,
+  url: absoluteUrl(pageHref("data"), Astro.site),
+  license: ccBy,
+  creator: { "@type": "Organization", "@id": siteIdentity(Astro.site).organization, name: "Open FIMRA" },
+  citation: [firms, noaa, wc],
+  distribution: [{
+    "@type": "DataDownload", name: "Hotspots in the last 24 hours (up to 250 per response)",
+    encodingFormat: "application/geo+json", contentUrl: gisUrl + "/collections/hotspots-24h/items",
+  }, {
+    "@type": "DataDownload", name: "Hotspots in the last 7 days (up to 250 per response)",
+    encodingFormat: "application/geo+json", contentUrl: gisUrl + "/collections/hotspots-7d/items",
+  }],
+};
 const fields: [string[], string][] = [
   [["hotspot_id", "observed_at"], "Stable hotspot ID and satellite observation time (UTC)."],
   [["longitude", "latitude", "geometry"], "Pixel centre (WGS 84 decimal degrees). GeoParquet also carries point geometry."],
@@ -32,7 +52,7 @@ const fields: [string[], string][] = [
   [["resolution", "h3_cell", "tree_cover_class", "source", "count"], "Observations per hexagon, class and source. The class in_tree_cover also holds hotspots on recorded forest. The class outside_tree_cover holds places that are hot all year, even among trees." + (farmlandRule ? " It also holds heat mostly on mapped cropland, unless there is tree cover in it or heat in tree cover close by." : "") + " Compare counts at one H3 resolution."],
 ];
 ---
-<Page page="data" {title} {description}>
+<Page page="data" title={searchTitle} description={searchDescription} {structuredData} fullTitle>
   <PageHeader {title} {description}>
     <div slot="metadata" class="cutoff-room"><Cutoff /></div>
     <nav slot="actions" class="page-actions" aria-label="Data and methods">

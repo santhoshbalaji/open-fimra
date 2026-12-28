@@ -1,7 +1,9 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
+import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
+import type { PlaceRoute } from "../lib/portal/build-places";
 import { displayPlace, type Place } from "../lib/portal/areas";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
@@ -9,17 +11,32 @@ import Head from "./Head.astro";
 import MonthView from "./MonthView.astro";
 import "./numbers-page.css";
 import Weeks from "./Weeks.astro";
+import DayFacts from "./DayFacts.astro";
+import LinkedTable from "./LinkedTable.astro";
+import { mapHref, numbersHref } from "./number-links";
+import { areaPath } from "../lib/portal/areas";
+import { allDistrictRanks, placeSeasonText, seasonDistrictLead, seasonDistrictLinks } from "./facts";
 
-interface Props { endpoint: string; state?: Place; district?: Place; path?: string }
-const { endpoint, state, district, path } = Astro.props;
+interface Props { endpoint: string; state?: Place; district?: Place; path?: string; facts?: PlaceRoute["facts"] }
+const { endpoint, state, district, path, facts } = Astro.props;
 const place = district ?? state;
+const placeLink = (entry: Place) => pageHref("places") + areaPath(entry) + "/";
+const columns = ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []];
+const districts = facts?.districts;
+const ranked = facts?.districtCounts && districts && allDistrictRanks(facts.recentRanks, districts, facts.districtCounts, "last_24h")
+  .map(({ place, count }) => ({ label: displayPlace(place.name), href: placeLink(place), cells: [count, ...dossierEnabled ? [""] : []] }));
+const moreDistricts = ranked && ranked.length > facts!.recentRanks.length;
+const matched = facts?.history.matched;
+const seasonText = facts && placeSeasonText(facts.season, facts.history);
+const seasonLinks = facts ? seasonDistrictLinks(facts.seasonRanks) : [];
+const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_code }) : pageHref("map");
 ---
 <div data-place-board={endpoint} data-path={path} hidden={!place}>
-  <Head title={place && displayPlace(place.name)} line={district ? "District" : "State or union territory"}
-    back={{ label: district && state ? displayPlace(state.name) : "States" }} />
-  <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place.">
+  <Head title={place && displayPlace(place.name)} line={district ? "District" : "State or union territory"} asOf={facts?.asOf}
+    back={{ label: district && state ? displayPlace(state.name) : "States", href: district && state ? placeLink(state) : undefined }} />
+  <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place." ready={Boolean(facts)}>
     <AsyncState state="empty" description="We could not find this place." data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
-    <div data-observations hidden>
+    <div data-observations hidden={!facts}>
       <div data-live>
         <section class="official folds" id="official" data-official hidden>
           <details>
@@ -34,39 +51,39 @@ const place = district ?? state;
         <Again name="official" words="Couldn’t check for official pre-fire alerts." />
         <div class="number-band">
           <div class="count">
-            <div class="big" data-count></div>
-            <div><p data-unit></p><p class="sub">Possible fires, not confirmed · <span data-other></span> on other land</p></div>
-            <p class="note" data-caution hidden><strong>This does not rule out fire.</strong></p>
+            <div class="big" data-count style={facts && `--characters:${Math.max(3, facts.recent.count.length)}`}>{facts?.recent.count}</div>
+            <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{facts?.recent.unit}</p><p class="sub">Possible fires, not confirmed · <span data-other>{facts?.recent.other}</span> on other land</p></div>
+            <p class="note" data-caution hidden={facts?.recent.tree !== 0}><strong>This does not rule out fire.</strong></p>
           </div>
-          <div class="number-tile">
-            <div class="big" data-large></div>
+          <div class="number-tile" data-js-only hidden={!dossierEnabled}>
+            <div class="big" data-large>—</div>
             <p>large possible fires</p>
-            <p class="sub" data-large-window></p>
+            <p class="sub" data-large-window>Last 24 hours</p>
             <button type="button" class="more" data-large-retry hidden>Try again</button>
           </div>
           <div class="number-tile">
-            <div class="big" data-season-count></div>
+            <div class="big" data-season-count style={facts && `--characters:${Math.max(3, facts.season.count.length)}`}>{facts?.season.count}</div>
             <p>this season</p>
-            <p class="sub" data-comparison hidden></p>
+            <p class="sub" data-comparison hidden={!matched}><b data-comparison-lead>{matched?.placeLead}</b><span data-comparison-tail>{matched?.placeTail}</span></p>
           </div>
           <div class="actions">
-            <a class="main-button" data-map href={pageHref("map")}>See on the map</a>
+            <a class="main-button" data-map href={map}>See on the map</a>
             <button type="button" class="more" data-save hidden></button>
           </div>
         </div>
         <div class="place-days">
-          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
-          <div class="days is-short" data-days></div>
-          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          <div data-day-numbers></div>
+          <DayFacts days={facts?.days} />
         </div>
         <div class="number-columns">
-          <section data-districts hidden>
+          <section data-districts hidden={!districts} data-publication={districts && facts?.publication}
+            data-district-counts={districts && JSON.stringify(facts?.districtCounts)}>
             <h2>Districts</h2>
             <p>Choose a district to see its numbers.</p>
-            <div data-rows></div>
-            <p class="note" data-none hidden>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
-            <button type="button" class="more" data-more hidden></button>
+            <div data-rows data-large-column={dossierEnabled ? "" : undefined}>{ranked && <LinkedTable heading="Districts" {columns} rows={ranked} first={facts?.recentRanks.length} />}</div>
+            <p class="note" data-none hidden={!ranked || facts!.recentRanks.length > 0}>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
+            <button type="button" class="more" data-more data-js-only data-waiting hidden={!moreDistricts}>
+              {districts && `See all ${districts.length} districts`}
+            </button>
           </section>
           <section data-fires-here hidden>
             <h2>Possible fires</h2>
@@ -94,8 +111,14 @@ const place = district ?? state;
         <button type="button" class="more" data-forecast-line hidden></button>
         {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
         <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
+        <section class="place-season" data-place-season hidden={!facts}>
+          <h2 data-place-season-title>This season in {place && displayPlace(place.name)}</h2>
+          <p data-place-season-text>{seasonText}{seasonLinks.length > 0 && <>{seasonDistrictLead(seasonLinks.filter(({ place }) => place).length)}{seasonLinks.map(({ text, place }) =>
+            place ? <a data-prose-link href={numbersHref(placeLink(place), { window: "season" })}>{text}</a> : text
+          )}.</>}</p>
+        </section>
         <Weeks />
-        <section>
+        <section data-js-only>
           <h2>Month by month</h2>
           <p>Hotspots in forest or tree cover each month. We do not cover July to October. <a data-prose-link href={pageHref("season") + "#numbers"}>Why numbers differ</a></p>
           <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
@@ -126,6 +149,8 @@ const place = district ?? state;
   .number-band .actions { flex-direction: column; align-items: end; }
   .number-band .count .note { flex-basis: 100%; margin: 0; }
   .official { margin-block-start: 0; }
+  .place-season { margin-block-start: 28px; }
+  .place-season p { max-inline-size: 64ch; }
   @media (width < 960px) {
     .number-band .actions { flex-direction: row; align-items: center; justify-content: space-between; }
   }

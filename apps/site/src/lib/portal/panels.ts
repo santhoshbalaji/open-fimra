@@ -31,17 +31,18 @@ export function publishCutoff(board: HTMLElement, cutoff: string) {
 
 export function loadPanel(board: HTMLElement, name: string, read: (content: HTMLElement) => Promise<unknown>) {
   const panel = board.querySelector<HTMLElement>(`[data-panel="${name}"]`)!;
-  const content = panel.querySelector<HTMLElement>("[data-panel-content]")!;
-  const loading = panel.querySelector<HTMLElement>("[data-async=loading]")!;
-  const error = panel.querySelector<HTMLElement>("[data-async=error]")!;
+  const content = panel.querySelector<HTMLElement>(":scope > [data-panel-content]")!;
+  const loading = panel.querySelector<HTMLElement>(":scope > [data-async=loading]")!;
+  const error = panel.querySelector<HTMLElement>(":scope > [data-async=error]")!;
   const retry = error.querySelector<HTMLButtonElement>("[data-async-retry]")!;
   async function load() {
-    loading.hidden = false;
+    loading.hidden = panel.hasAttribute("data-built") && !document.documentElement.hasAttribute("data-requested-window");
     error.hidden = true;
     const done = sayWhenSlow(loading.querySelector<HTMLElement>("p span"));
     try {
       await read(content);
       content.hidden = false;
+      panel.dataset.loaded = "";
     } catch {
       error.hidden = false;
     } finally {

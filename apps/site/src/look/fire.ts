@@ -13,7 +13,7 @@ import { numbersHref } from "./number-links";
 import { asset } from "../lib/paths";
 import { dossierPublication } from "../lib/fire-map/config";
 import { pagePublication } from "../lib/fire-map/publication";
-import { displayPlace, pageAreas, placeHref } from "../lib/portal/areas";
+import { displayPlace, pageAreas, placeHref, placeCodeHref, preparePlaceLinks } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
@@ -61,7 +61,7 @@ function fireNumberLinks(board: HTMLElement, window: string, path: string, state
   const key = new URLSearchParams(location.hash.slice(1)).get("place");
   const context = isPlaceKey(key) ? key.split("-") : undefined;
   const season = window === "season" ? Number(query.get("season")) || undefined : undefined;
-  const place = context ? pageHref("places") + "?place=" + key : path;
+  const place = context ? placeCodeHref(context[0], context[1]) : path;
   board.querySelector<HTMLAnchorElement>("[data-fire-numbers]")!.href = numbersHref(place, { window, large });
   board.querySelector<HTMLAnchorElement>("[data-fire-all]")!.href = numbersHref(pageHref("dossier"), {
     window, large, season, state: context?.[0] ?? state, district: context ? context[1] : district,
@@ -262,10 +262,10 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   const stateLine = part("fire-state");
   place.replaceChildren(stateLine);
   stateLine.replaceChildren();
-  if (stateName) stateLine.append(state ? inline(displayPlace(stateName), state.href) : displayPlace(stateName), " · ");
+  if (stateName) stateLine.append(state ? inline(displayPlace(stateName), numbersHref(state.href, { window: options.window })) : displayPlace(stateName), " · ");
   if (state) {
     const stateLink = board.querySelector<HTMLAnchorElement>("[data-open-state]")!;
-    stateLink.href = state.href;
+    stateLink.href = numbersHref(state.href, { window: options.window });
     stateLink.textContent = `See the numbers for ${displayPlace(state.name)}`;
     stateLink.hidden = false;
   }
@@ -281,7 +281,7 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
   if (district) {
     const more = board.querySelector<HTMLAnchorElement>("[data-district]")!;
     more.textContent = `See ${displayPlace(district.name)} district`;
-    more.href = district.href;
+    more.href = numbersHref(district.href, { window: options.window });
     more.hidden = false;
   }
 
@@ -508,6 +508,7 @@ async function showPast(board: HTMLElement, id: string, options: FirePanelOption
 }
 
 export async function fireBoard(board: HTMLElement, requested: string, options: FirePanelOptions) {
+  const links = preparePlaceLinks();
   const html = await readMarkup();
   if (!options.current()) return;
   const content = board.querySelector<HTMLElement>("[data-fire-body]")!;
@@ -525,10 +526,12 @@ export async function fireBoard(board: HTMLElement, requested: string, options: 
       try {
         found = await findEvent(requested, tries++ > 0);
       } catch (error) {
+        await links;
         if (!options.current() || await showPast(board, requested, options).catch(() => false)) return;
         throw error;
       }
     }
+    await links;
     if (!options.current()) return;
     if (!found) {
       if (validId(requested) && await showPast(board, requested, options)) return;

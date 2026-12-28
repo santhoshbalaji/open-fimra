@@ -12,9 +12,11 @@ import Steps from "./Steps.astro";
 import "./numbers-page.css";
 import { fireFeedUrl } from "../lib/fire-map/publication";
 
+import { firesSearch } from "../lib/seo";
+
 const feed = fireFeedUrl(dossierPublication, Astro.url.href);
 ---
-<Look page="dossier" title="Fires" description="Possible fires that satellites have seen in India’s forest and tree cover." noindex>
+<Look page="dossier" {...firesSearch} fullTitle>
   <PublicationHead slot="head" endpoint={dossierPublication} dossier fireDirectory />
   <script is:inline slot="head" define:vars={{ home: pageHref("home") }}>
     const query = new URLSearchParams(location.search);
