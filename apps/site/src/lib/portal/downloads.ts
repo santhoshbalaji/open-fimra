@@ -2,6 +2,7 @@ import { pagePublication, pointerUrl, type PublishedVersion } from "../fire-map/
 import { openMonths } from "../fire-map/months";
 import { formatCount, formatMeasurement } from "../numbers";
 import { pageHref } from "../pages";
+import { saveFile } from "../save-file";
 import { openAreas, type Place } from "./areas";
 import { dateLabel } from "./charts";
 import { element, link, table } from "./dom";
@@ -34,33 +35,11 @@ function fileRow(label: string, href: string, size: string) {
   return row;
 }
 
-// Browsers ignore download on cross-origin links to inline files.
-async function saveInlineFile(event: MouseEvent, panel: HTMLElement) {
+/** A browser opens these files. It saves the others by itself. */
+function saveInlineFile(event: MouseEvent, panel: HTMLElement) {
   const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[download]");
-  if (!anchor || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
-  const target = new URL(anchor.href);
-  if (target.origin === location.origin || !/\.(geojson|json|csv|txt)$/.test(target.pathname)) return;
-  if (anchor.dataset.openDirectly) return;
-  event.preventDefault();
-  if (anchor.getAttribute("aria-busy") === "true") return;
-  const status = panel.querySelector("[data-save-state]")!;
-  status.textContent = "Downloading " + anchor.textContent;
-  anchor.setAttribute("aria-busy", "true");
-  try {
-    const response = await fetch(anchor.href, { signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error("Download unavailable");
-    const url = URL.createObjectURL(await response.blob());
-    const file = link("", url);
-    file.download = anchor.download;
-    file.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status.textContent = "Download ready.";
-  } catch {
-    status.textContent = "Download unavailable. Select the link again to open the file directly.";
-    anchor.dataset.openDirectly = "true";
-  } finally {
-    anchor.removeAttribute("aria-busy");
-  }
+  if (!anchor || !/\.(geojson|json|csv|txt)$/.test(new URL(anchor.href).pathname)) return;
+  void saveFile(event, anchor, panel.querySelector("[data-save-state]")!);
 }
 
 async function measure(row: HTMLLIElement, href: string) {
@@ -341,7 +320,7 @@ async function showDownloads(panel: HTMLElement, endpoint: string) {
 }
 
 export function loadDownloads(panel: HTMLElement, endpoint: string) {
-  panel.addEventListener("click", event => void saveInlineFile(event, panel));
+  panel.addEventListener("click", event => saveInlineFile(event, panel));
   panel.querySelector("[data-async-retry]")!.addEventListener("click", () => void showDownloads(panel, endpoint));
   return showDownloads(panel, endpoint);
 }

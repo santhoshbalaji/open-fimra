@@ -1,5 +1,6 @@
 import type { EventSummary } from "../lib/dossier/data";
-import { element, link } from "../lib/portal/dom";
+import { element } from "../lib/portal/dom";
+import { fileLink } from "../lib/save-file";
 import { timeLabel } from "../lib/timestamps";
 
 const periods = ["before", "during", "after"] as const;
@@ -96,7 +97,8 @@ export async function showPictures(part: HTMLElement, event: EventSummary, objec
     const button = (event.target as Element).closest("button");
     if (button) { latest = button.value as Period; draw(); }
   };
-  get("picture-files").replaceChildren(link("Picture details (JSON)", url.href));
+  get("picture-saved").textContent = "";
+  get("picture-files").replaceChildren(fileLink("Picture details (JSON)", url.href, `fire-${event.id}-pictures.json`, get("picture-saved")));
   draw();
   part.hidden = false;
 }
