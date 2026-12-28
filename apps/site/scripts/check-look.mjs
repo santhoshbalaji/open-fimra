@@ -34,7 +34,7 @@ async function buildLook(root, siteUrl) {
   await buildPublication(published, "live");
   await buildDossiers(published);
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-    env: { ...process.env, SITE_URL: siteUrl ?? "", SITE_BASE: "/", PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+    env: { ...process.env, SITE_URL: siteUrl ?? "", SITE_BASE: "/", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");

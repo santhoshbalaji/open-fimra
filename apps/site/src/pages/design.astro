@@ -26,7 +26,7 @@ import Tabs from "../components/ui/Tabs.astro";
 import Timestamp from "../components/ui/Timestamp.astro";
 import Toggle from "../components/ui/Toggle.astro";
 import DataSpecimen from "../components/design/DataSpecimen.astro";
-import AtlasPage from "@page/layout";
+import Page from "../look/Page.astro";
 import Legend from "../components/map/Legend.astro";
 import MapStateSpecimen from "../components/design/MapStateSpecimen.astro";
 
@@ -44,7 +44,7 @@ const symbolFamilies = {
 };
 const logoDocs = source + "/tree/main/docs/design-system/logo";
 ---
-<AtlasPage page="design" title="Atlas design system" description="The components and tokens used on Open FIMRA and Fire Map." mainClass="wrap design">
+<Page page="design" title="Atlas design system" description="The components and tokens used on Open FIMRA and Fire Map." mainClass="wrap design">
       <Grid contained={false} class="intro">
         <GridCell tablet={5} desktop={8}>
           <PageHeader title="Atlas design system" crumbs={[{ label: "Overview", href: asset("") }, { label: "Design system" }]} description="Type, colour and interface specifications for the Open FIMRA public site and Fire Map. The examples use the same components and tokens as the site." />
@@ -231,7 +231,7 @@ const logoDocs = source + "/tree/main/docs/design-system/logo";
           </GridCell>
         </Grid>
       </section>
-</AtlasPage>
+</Page>
 
 <style>
   .design { padding-block-end: var(--space-64); }

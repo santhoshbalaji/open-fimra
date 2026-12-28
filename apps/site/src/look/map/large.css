@@ -16,7 +16,7 @@
 [data-large-panel] .detail-line { border: 0; }
 [data-large-panel] [data-large-week]:has(.week:not([hidden])) { border-block-start: 1px solid var(--site-divider); }
 [data-large-panel] .list-head { margin-block-start: 12px; }
-[data-large-panel] :is([data-fire-title], [data-here-title]) { font-size: 1.4rem; }
+[data-large-panel] [data-here-title] { font-size: 1.4rem; }
 [data-large-panel] .season-pick[hidden] { display: none; }
 [data-tv] [data-large-panel] :is([data-by-day], [data-large-numbers]) { display: none; }
 @media (width < 960px) {

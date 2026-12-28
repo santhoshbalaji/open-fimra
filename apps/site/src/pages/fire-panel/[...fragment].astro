@@ -4,7 +4,7 @@ import styles from "../../look/map/fire.css?raw";
 
 export const partial = true;
 export function getStaticPaths() {
-  return import.meta.env.PUBLIC_NEW_LOOK === "1" && import.meta.env.PUBLIC_FIRE_DOSSIER === "1"
+  return import.meta.env.PUBLIC_FIRE_DOSSIER === "1"
     ? [{ params: { fragment: undefined } }]
     : [];
 }

@@ -1,29 +1,28 @@
 ---
-import AtlasPage from "@page/layout";
+import Page from "../look/Page.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
-import { dossierEnabled, newLook } from "../lib/fire-map/config";
+import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 
 const places = pageHref("places");
 const title = "We couldn't find that page";
 const description = "This address may have changed. Search for a place or fire ID, or choose a destination below.";
 ---
-<AtlasPage page="notFound" {title} {description} mainClass="wrap preview-page" noindex>
+<Page page="notFound" {title} {description} mainClass="wrap preview-page" noindex>
   <PageHeader {title} {description}>
     <div slot="actions" class="page-actions">
       <Button variant="primary" data-open-site-search aria-haspopup="dialog" aria-controls="site-search-dialog" hidden><Icon name="search" /> Search for a place or fire ID</Button>
     </div>
   </PageHeader>
   <nav class="page-actions" aria-label="Find your way back">
-    <a href={pageHref("home")}>{newLook ? "Fire Map" : "Overview"}</a>
-    {!newLook && <a href={pageHref("map")}>Fire Map</a>}
+    <a href={pageHref("home")}>Fire Map</a>
     <a data-place-directory href={places}>Places</a>
     <a href={dossierEnabled ? pageHref("dossier") : pageHref("methods") + "#fire-events"}>Fire pages</a>
     <a href={pageHref("data")}>Data</a>
   </nav>
-</AtlasPage>
+</Page>
 
 <script>
   import { pageHref } from "../lib/pages";

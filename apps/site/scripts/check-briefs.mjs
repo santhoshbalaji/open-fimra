@@ -60,7 +60,7 @@ async function build(url, briefs, recurrence) {
   await rm(dist, { recursive: true, force: true });
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...process.env, SITE_BASE: base, SITE_URL: url, PUBLIC_FIRE_MAP_DATA_URL: url + "published/",
-      PUBLIC_NEW_LOOK: "1", PUBLIC_FIRE_BRIEFS: briefs, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_DOSSIER: "1" },
+      PUBLIC_FIRE_BRIEFS: briefs, PUBLIC_RECURRENCE: recurrence, PUBLIC_FIRE_DOSSIER: "1" },
     stdio: "inherit",
   });
   assert.equal((await once(build, "close"))[0], 0);

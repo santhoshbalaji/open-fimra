@@ -1,6 +1,6 @@
 ---
 import PublicationHead from "../components/PublicationHead.astro";
-import { detailedEnabled, dossierEnabled, dossierPublication, satelliteEnabled, publication } from "../lib/fire-map/config";
+import { detailedEnabled, dossierEnabled, satelliteEnabled, publication } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import { shortIndependence, source } from "../lib/credits";
@@ -16,8 +16,7 @@ import "./map/map.css";
 import "./map/panel.css";
 import Times from "./Times.astro";
 
-const { legacyLarge = false } = Astro.props;
-const endpoint = legacyLarge ? dossierPublication : publication;
+const endpoint = publication;
 const title = "Satellite fire map of India | Open FIMRA";
 const description = "See where satellites spotted heat in India’s forest and tree cover in the last 24 hours, 7 days and this season. Possible fires, not confirmed.";
 // The names are in the page, so every state can be reached before the map loads.
@@ -35,12 +34,12 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
   <PublicationHead slot="head" endpoint={endpoint} />
   {mapFiles && <meta slot="head" name="fimra-india-map" content={JSON.stringify(mapFiles)} />}
   {/* A TV link has its size and layout from the first moment, so nothing jumps when the map starts. */}
-  <script is:inline slot="head" define:vars={{ hasFirePanel: dossierEnabled && !legacyLarge }}>
+  <script is:inline slot="head" define:vars={{ hasFirePanel: dossierEnabled }}>
     const query = new URLSearchParams(location.search);
     if (query.get("tv") === "1") document.documentElement.dataset.tv = "";
     if (hasFirePanel && query.has("fire")) document.documentElement.dataset.coldFire = "";
   </script>
-  <div class="map" data-fire-map={endpoint} data-legacy-large={legacyLarge || undefined} data-title={title} data-credit={credit}
+  <div class="map" data-fire-map={endpoint} data-title={title} data-credit={credit}
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
       <div class="canvas" data-canvas></div>
@@ -99,7 +98,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <label>Heat output<select name="heat"><option value="">Any</option>{[5, 10, 20].map(heat => <option value={heat}>{heat} MW or more</option>)}</select></label>
             <label>Satellite<select name="satellite"><option value="">Any</option></select></label>
           </details>
-          {(dossierEnabled || legacyLarge) && <label data-find-fire hidden>Fire ID<input type="search" name="find" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>}
+          {dossierEnabled && <label data-find-fire hidden>Fire ID<input type="search" name="find" placeholder="IN-" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>}
           <p class="hint">This browser remembers your choices. The link opens the same map on another device.</p>
           <div class="filters-foot">
             <p class="hint" role="status" data-filter-count></p>
@@ -202,7 +201,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <ul class="places" data-near-rows></ul>
             <p class="hint">Your location stays on this device. We never receive it. Satellites miss small and short fires.</p>
           </div>
-          {(dossierEnabled || legacyLarge) && <div class="map-mode" role="group" aria-label="Map view" data-mode>
+          {dossierEnabled && <div class="map-mode" role="group" aria-label="Map view" data-mode>
             <button type="button" value="hotspots" aria-pressed="true">All hotspots</button>
             <button type="button" value="large" aria-pressed="false">Large fires</button>
           </div>}
@@ -324,9 +323,9 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
           <a class="main-button" data-page hidden>See the numbers</a>
-          {(dossierEnabled || legacyLarge) && <LargePanel legacy={legacyLarge} />}
+          {dossierEnabled && <LargePanel />}
         </div>
-        {dossierEnabled && !legacyLarge && <template data-fire-template><div data-fire-board>
+        {dossierEnabled && <template data-fire-template><div data-fire-board>
           <div class="between">
             <button type="button" class="back" data-fire-back><b aria-hidden="true">←</b><span>India</span></button>
             <button type="button" class="more" data-fire-share>Share</button>

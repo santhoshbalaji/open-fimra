@@ -133,10 +133,6 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
           paint: chosenRing(["interpolate", ["linear"], ["zoom"], 3, 12, 9, 22], far) },
         { id: "marks", type: "circle", source: "marks", layout: { "circle-sort-key": ["-", ["*", 100, ["-", 2, ["get", "age"]]], ["get", "count"]] },
           paint: { "circle-radius": markSize(), "circle-opacity": markOpacity, "circle-stroke-opacity": markOpacity } },
-        { id: "chosen-fire-ring", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""],
-          paint: chosenRing(markSize(1, 4), 1) },
-        { id: "chosen-fire", type: "circle", source: "marks", filter: ["==", ["get", "id"], ""],
-          paint: { "circle-radius": markSize() } },
         { id: "alert-signs", type: "symbol", source: "alert-signs", maxzoom: 8, layout: {
           "icon-image": alertSign, "icon-size": signSize(), "icon-allow-overlap": true, "icon-ignore-placement": true } },
         { id: "day", type: "circle", source: "day", layout: { "circle-sort-key": ["case", ["get", "before"], 0, 1] }, paint: {
@@ -190,15 +186,13 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     map.setPaintProperty("day", "circle-stroke-color", ["case", ["get", "steady"], steady, edge]);
     map.setPaintProperty("here", "circle-color", css("here"));
     map.setPaintProperty("here", "circle-stroke-color", edge);
-    for (const id of ["chosen", "chosen-fire-ring"]) map.setPaintProperty(id, "circle-stroke-color", css("map-line"));
+    map.setPaintProperty("chosen", "circle-stroke-color", css("map-line"));
     map.setPaintProperty("alert-line", "line-color", css("alert"));
     drawAlertSign();
     // Steady heat is a hollow ring, so it never looks like a new fire.
-    for (const id of ["marks", "chosen-fire"]) {
-      map.setPaintProperty(id, "circle-color", ["case", ["get", "steady"], edge, ages()]);
-      map.setPaintProperty(id, "circle-stroke-color", ["case", ["get", "steady"], steady, rim()]);
-      map.setPaintProperty(id, "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
-    }
+    map.setPaintProperty("marks", "circle-color", ["case", ["get", "steady"], edge, ages()]);
+    map.setPaintProperty("marks", "circle-stroke-color", ["case", ["get", "steady"], steady, rim()]);
+    map.setPaintProperty("marks", "circle-stroke-width", ["case", ["get", "steady"], 2.4, 1.2]);
   }
   colour();
 
@@ -414,7 +408,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       const dots = (list: readonly PlaybackPoint[], faded: boolean) => list.flatMap(({ geometry, properties }) => geometry
         ? [shape(geometry, { before: faded, steady: steady(properties.hotspot_id) })] : []);
       (map.getSource("day") as GeoJSONSource).setData(collection([...dots(before, true), ...dots(points ?? [], false)]));
-      for (const id of [...interactive, "outline-edge", "outline-line", "chosen", "chosen-fire-ring", "chosen-fire"]) {
+      for (const id of [...interactive, "outline-edge", "outline-line", "chosen"]) {
         map.setLayoutProperty(id, "visibility", points ? "none" : "visible");
       }
     },
@@ -437,8 +431,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     setScale(next: number) {
       if (next === scale) return;
       scale = next;
-      for (const id of ["marks", "chosen-fire"]) map.setPaintProperty(id, "circle-radius", markSize(scale));
-      map.setPaintProperty("chosen-fire-ring", "circle-radius", markSize(scale, 4));
+      map.setPaintProperty("marks", "circle-radius", markSize(scale));
       map.setLayoutProperty("alert-signs", "icon-size", signSize(scale));
       for (const id of text.keys()) if (map.hasImage(id)) map.removeImage(id);
       text.clear();
@@ -448,9 +441,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     highlight(place?: Place) {
       map.setFilter("chosen", ["==", ["get", place?.state_lgd_code ? "district" : "state"], place?.lgd_code ?? ""]);
     },
-    choose(group = "", fire = "") {
+    choose(group = "") {
       map.setFilter("chosen", ["==", ["get", "id"], group]);
-      for (const layer of ["chosen-fire-ring", "chosen-fire"]) map.setFilter(layer, ["==", ["get", "id"], group ? "" : fire]);
     },
     setFocus(next: string) {
       if (next === focus) return;
