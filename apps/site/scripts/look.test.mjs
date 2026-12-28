@@ -7,7 +7,7 @@ import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from ".
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { countDays, countPlaces, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
-import { dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
+import { dotInk, dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
 import { newestPasses } from "../src/look/newest.ts";
 import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, seenOver, seenWords, spanWords } from "../src/look/passes-time.ts";
@@ -269,7 +269,7 @@ test("nearby fires are the others on the same marks, and their hotspots stay the
   assert.deepEqual(found.fires.map(({ event, hotspots, last }) => [event, hotspots, last]),
     [["second", 2, times[3]], ["third", 1, times[5]]], "Newest first, without this fire");
   assert.deepEqual(spotsAt(found, "2026-12-25T07:18:00Z"), [[78.41, 22.4]], "Only hotspots of another public fire on that pass");
-  assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [] }, "A mark that rolled away leaves nothing");
+  assert.deepEqual(await nearbyFires(version, "gone", [78.41, 22.41]), { fires: [], spots: [], outlines: [] }, "A mark that rolled away leaves nothing");
 });
 
 test("a past month keeps its days and hotspots in Indian time", async () => {
@@ -338,17 +338,27 @@ test("the dots of a month lie where the heat was", () => {
   assert.deepEqual([[...dots.x], [...dots.y]], [[101], [201]]);
   const drawn = [];
   const ctx = { fillRect: (...box) => drawn.push(box), beginPath() {}, arc: (x, y, radius) => drawn.push([x, y, radius]), fill() {} };
-  drawDots(ctx, dots, { zoom: 5, left: 0, top: 0, width: 512, height: 512 }, { colour: "red" });
-  drawDots(ctx, dots, { zoom: 7, left: 0, top: 0, width: 2048, height: 2048 }, { colour: "red" });
+  drawDots(ctx, dots, { zoom: 5, left: 0, top: 0, width: 512, height: 512 }, { colour: "red", places: 20_000 });
+  drawDots(ctx, dots, { zoom: 7, left: 0, top: 0, width: 2048, height: 2048 }, { colour: "red", places: 20_000 });
   assert.equal(drawn.length, 2);
   for (const [i, step] of [1, 4].entries()) {
     const [x, y, size] = drawn[i], middle = i ? [x, y] : [x + size / 2, y + size / 2];
     assert.ok(middle[0] >= 101 * step && middle[0] <= 102 * step && middle[1] >= 201 * step && middle[1] <= 202 * step);
   }
-  drawDots(ctx, dots, { zoom: 5, left: 300, top: 0, width: 512, height: 512 }, { colour: "red" });
+  drawDots(ctx, dots, { zoom: 5, left: 300, top: 0, width: 512, height: 512 }, { colour: "red", places: 20_000 });
   assert.equal(drawn.length, 2, "A dot outside the view is left out");
   assert.deepEqual(boxNames([78.2, 21.9, 79.1, 22.1]), ["78_21", "78_22", "79_21", "79_22"]);
   assert.ok(Math.abs(kmBetween([78, 22], [78, 23]) - 111.2) < .01 && dotSize(3) < dotSize(9) && dotSize(20) === dotSize(12));
+});
+
+test("a quiet month or a young season has dots that are easy to see, and a busy month keeps fine dots", () => {
+  for (const zoom of [4, 5, 6, 7]) {
+    const quiet = dotInk(zoom, 350), season = dotInk(zoom, 5_000), many = dotInk(zoom, 50_000);
+    assert.deepEqual(quiet, season);
+    assert.ok(season.radius >= 1.5 && season.alpha >= .9, `zoom ${zoom}`);
+    assert.deepEqual(many, { radius: dotSize(zoom), alpha: zoom < 5.5 ? .45 : .8 });
+    assert.ok(dotInk(zoom, 12_000).radius < season.radius && dotInk(zoom, 12_000).radius > many.radius);
+  }
 });
 
 test("the live list and the files of a month go through the same filters", () => {

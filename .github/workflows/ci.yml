@@ -537,6 +537,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm build
+      - if: matrix.part == 'map'
+        run: time pnpm exec playwright install --with-deps webkit
       - run: pnpm test:browser
         env:
           SITE_PART: ${{ matrix.part }}

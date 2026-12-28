@@ -27,8 +27,15 @@ export function largeMapHref(window = "7d", state?: string, district?: string) {
   if (!newLook) return asset(pages.largeFires.path) + "?" + new URLSearchParams({ window, ...(state && { state }), ...(district && { district }) });
   return asset("") + "?" + new URLSearchParams({ large: "1", window }) + (state ? "#place=" + (district ? `${state}-${district}` : state) : "");
 }
-/** A large fire of a past season can have no page. Its month and state then lead to its facts. */
-export const firePageHref = (id: string, { month, state }: { month?: string; state?: string } = {}) =>
-  pageHref("dossier") + "?" + new URLSearchParams({ id, ...(month && { month, state: state ?? "none" }) });
+/** Older large-fire records may have only the facts held in their month and state. */
+export function firePageHref(id: string, { month, state, district, window, large }: {
+  month?: string; state?: string; district?: string; window?: string; large?: boolean;
+} = {}) {
+  if (!newLook) return pageHref("dossier") + "?" + new URLSearchParams({ id, ...(month && { month, state: state ?? "none" }) });
+  return pageHref("home") + "?" + new URLSearchParams({
+    fire: id, ...(month || window ? { window: month ?? window! } : {}), ...(large ? { large: "1" } : {}),
+    ...(month && state ? { state } : {}),
+  }) + (state && state !== "none" ? "#place=" + (district ? `${state}-${district}` : state) : "");
+}
 export const firePageTitle = (district: string | null) => district ? `Fire in ${district} district` : "Fire";
 export const primaryPages = ["home", "map", "places", "season", "data", "methods"] as const;

@@ -68,7 +68,8 @@ export function firesBoard(board: HTMLElement) {
     let when: (fire: Pick<ListedFire, "id" | "first" | "last">) => string = () => "";
     const list = steps<ListedFire>(part("fire-list"), firesAtOnce, async rows => {
       const current = ++named, { state, district } = filters.chosen;
-      const filled = await fireRows(areas, rows, district ? "district" : state ? "state" : "india", when).catch(() => []);
+      const window = times.find(time => time.key === location.hash.slice(1))?.key;
+      const filled = await fireRows(areas, rows, district ? "district" : state ? "state" : "india", when, window).catch(() => []);
       if (current === named) fillPlaces(part("fire-rows"), filled, false);
     });
     const chosenFires = (fires: readonly ListedFire[]) => fires.filter(fire => matches(fire, filters.chosen));

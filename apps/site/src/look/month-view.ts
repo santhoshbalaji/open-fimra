@@ -37,9 +37,10 @@ type Named = Omit<ListedFire, "at" | "large">;
 /** Name the districts of a few fires. A fire can lie where the boundaries name no district.
  * In the list of one district the time tells the fires apart. */
 export async function fireRows(areas: Areas, fires: readonly Named[], within: "india" | "state" | "district" = "state",
-  when = (fire: Named) => seenWords(fire, shortTime(new Date(fire.last)))): Promise<PlaceRow[]> {
+  when = (fire: Named) => seenWords(fire, shortTime(new Date(fire.last))),
+  window?: string): Promise<PlaceRow[]> {
   return Promise.all(fires.map(async fire => {
-    const last = when(fire), link = { href: firePageHref(fire.id, fire), count: fire.hotspots };
+    const last = when(fire), link = { href: firePageHref(fire.id, { ...fire, window }), count: fire.hotspots };
     if (within === "district") return { ...link, label: last, detail: `First seen ${shortTime(new Date(fire.first))}` };
     const state = areas.index.states.find(item => item.lgd_code === fire.state), stateName = state?.name ?? fire.stateName;
     const district = fire.districtName ?? (state && fire.district && (await areas.districts(state)).find(item => item.lgd_code === fire.district)?.name);

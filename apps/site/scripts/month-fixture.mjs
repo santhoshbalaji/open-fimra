@@ -9,8 +9,9 @@ const frame = { zoom: 5, left, top, width: Math.ceil(across(98.5)) - left, heigh
 const day = 86_400_000, india = 19_800_000;
 
 /** A picture with one white pixel for each place. */
-function dotPicture(points) {
+export function dotPicture(points, background = 0) {
   const line = frame.width + 1, rows = Buffer.alloc(line * frame.height);
+  if (background) for (let i = 0; i < rows.length; i += line) rows.fill(background, i + 1, i + line);
   for (const { lon, lat } of points) rows[(Math.floor(down(lat)) - top) * line + 1 + Math.floor(across(lon)) - left] = 255;
   const chunk = (kind, data) => {
     const body = Buffer.concat([Buffer.from(kind), data]), size = Buffer.alloc(4), sum = Buffer.alloc(4);

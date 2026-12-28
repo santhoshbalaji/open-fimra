@@ -104,7 +104,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       assert.equal(await list.locator("li").count(), 6);
       await list.getByRole("button", { name: "Next" }).click();
       assert.equal(await list.locator("[data-range]").innerText(), "7–8 of 8");
-      assert.match(await list.getByRole("link").first().getAttribute("href"), /fires\/\?id=IN-2026-/);
+      assert.match(await list.getByRole("link").first().getAttribute("href"), /\?fire=IN-2026-/);
       assert.match(await spot.innerText(), /March 2026 · within/);
       await axe(page, "what one press can mean", "[data-spot-view]");
       await part("spot-back").click();
@@ -286,6 +286,8 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     for (const viewport of [sizes.desktop, sizes.phone]) {
       const { page, errors, close } = await open("large-fires/?window=2026-03", { viewport }, mapReady);
       const part = name => page.locator(`[data-${name}]`);
+      const unavailable = [];
+      page.on("response", response => { if (response.status() === 404) unavailable.push(new URL(response.url()).pathname); });
       await part("large-unit").getByText("large possible fires last seen in March 2026", { exact: true }).waitFor();
       assert.equal(await part("large-count").innerText(), "11");
       assert.equal(await part("season-room").isVisible(), false);
@@ -310,15 +312,21 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await page.waitForFunction(() => document.querySelectorAll("[data-here-rows] li").length === 2);
       await axe(page, "several large fires behind one press");
       await here.locator("li button").first().press("Enter");
-      await page.getByRole("heading", { name: "Large possible fire in Demo District" }).waitFor();
+      await page.getByRole("heading", { name: "Possible fire in Demo District", exact: true }).waitFor();
       assert.match(new URL(page.url()).search, /&fire=IN-2026-/);
+      const past = page.locator("[data-fire-board] [data-past]");
+      await past.waitFor();
       await page.reload();
-      await page.getByRole("heading", { name: "Large possible fire in Demo District" }).waitFor();
-      await part("large-back").press("Enter");
+      await past.waitFor();
+      await page.getByRole("heading", { name: "Possible fire in Demo District", exact: true }).waitFor();
+      await part("fire-back").press("Enter");
       await page.getByRole("button", { name: "Back to today" }).press("Enter");
       await part("large-unit").getByText("this season").waitFor();
       assert.equal(await part("season-room").isVisible(), true);
-      assert.deepEqual(errors, []);
+      assert.equal(unavailable.length, 4, "Opening and reloading an archived ID each check the old index before and after refreshing it");
+      assert.ok(unavailable.every(path => /\/events\/id\/08\.json$/.test(path)), "Only the unpublished legacy ID shard is absent");
+      assert.equal(errors.length, unavailable.length);
+      assert.ok(errors.every(message => /Failed to load resource.*404/.test(message)));
       await close();
     }
   }
@@ -365,21 +373,26 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     await part("order").getByRole("button", { name: "Biggest" }).press("Enter");
     assert.match(await words(part("fire-rows").locator("li").first()), /^Demo District Seen over 11 days, last 31 Mar 21$/);
     await part("order").getByRole("button", { name: "Newest" }).press("Enter");
-    await part("fire-rows").locator("li button").nth(1).press("Enter");
-    const link = await page.getByRole("link", { name: "Open the fire page" }).getAttribute("href");
-    assert.match(link, /^\/fires\/\?id=IN-2026-\w+&month=2026-03&state=999$/);
-
-    // The fire has no page, so the page shows the facts from its month.
+    // The record is unavailable, so the panel shows the facts from its month.
     await page.route("**/events/id/*.json", route => route.fulfill({ json: { ids: {} } }));
-    await page.goto(new URL(link, url).href);
-    await part("past").waitFor();
+    await part("fire-rows").locator("li button").nth(1).press("Enter");
+    await page.locator("[data-fire-board] [data-past]").waitFor();
+    const link = new URL(page.url());
+    assert.match(link.searchParams.get("fire"), /^IN-2026-\w+$/);
+    assert.equal(link.searchParams.get("window"), "2026-03");
+    assert.equal(link.hash, "#place=999");
     assert.match(await words(page.locator("[data-fire-board] h1")), /^Possible fire in Demo District$/);
-    assert.match(await words(part("place")), /^Demo State · Large possible fire · Seen over \d+ days$/);
+    assert.match(await words(part("place")), /^Large possible fire · Seen over \d+ days$/);
+    assert.match(await part("fire-numbers").getAttribute("href"), /demo-state-999#2026-03$/);
     assert.match(await words(part("past-facts")), /^First seen 27 Feb 2026, 13:00 IST Last seen \d+ Mar 2026, 13:05 IST Hotspots \d+ Position 22\.4550, 78\.4000 Fire ID IN-2026-\w+$/);
     assert.equal(await part("past-map").getAttribute("href"), "/?window=2026-03#place=999-9999");
-    assert.equal(await part("observations").isVisible(), false);
+    assert.match(await words(page.locator("[data-fire-board] [data-past]")), newer);
+    assert.equal(await page.locator("[data-fire-board] [data-observations]").isVisible(), false);
     await axe(page, "a fire of a past season without a page");
-    await page.goto(new URL(link.replace("2026-03", "2025-11"), url).href);
+    await page.goto(url + `fires/?id=${link.searchParams.get("fire")}&month=2026-03&state=999`);
+    await page.locator("[data-fire-board] [data-past]").waitFor();
+    link.searchParams.set("window", "2025-11");
+    await page.goto(link.href);
     await page.getByText("There is no page for this fire ID.").waitFor();
 
     await page.goto(url + "fires/#2026-03");

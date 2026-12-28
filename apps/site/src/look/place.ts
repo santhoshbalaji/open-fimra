@@ -118,7 +118,7 @@ function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, pla
         const when = shortTime(new Date(fire.last)), where = nearPosition(fire.position);
         return {
           label: when, detail: fire.large ? "Large" : fire.again ? "Seen more than once" : undefined, spoken: where,
-          href: fire.event && dossierEnabled ? firePageHref(fire.event) : `${pageHref("map")}?window=7d&hotspot=${encodeURIComponent(fire.id)}`,
+          href: fire.event && dossierEnabled ? firePageHref(fire.event, { window: time.key, state: state.lgd_code, district: place.lgd_code }) : `${pageHref("map")}?window=7d&hotspot=${encodeURIComponent(fire.id)}`,
           cells: [where, fire.hotspots],
         };
       }), [2])] : []);
@@ -158,7 +158,7 @@ function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: 
     fill(seen.map(fire => ({
       label: displayPlace(fire.districtName ?? place.name),
       detail: `${fire.large ? "Large, last" : "Last"} seen ${ago(new Date(fire.last).toISOString())}`,
-      href: firePageHref(fire.id), count: fire.hotspots,
+      href: firePageHref(fire.id, { window: time.key, state: place.lgd_code }), count: fire.hotspots,
     })));
     (part("all-fires") as HTMLAnchorElement).href = pageHref("dossier") + (time === times[0] ? "" : "#" + time.key);
   }

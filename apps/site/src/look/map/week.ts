@@ -102,6 +102,7 @@ export function weekPlayer(root: HTMLElement, options: {
   open.addEventListener("click", () => void load());
   part("play-close").addEventListener("click", () => { close(); open.focus({ preventScroll: true }); });
   return {
+    load,
     /** Offer the player for what the map shows, or put it away. An open player follows a new place.
      * The row keeps its place while the map is on its way. */
     offer(next: string, ready: boolean) {

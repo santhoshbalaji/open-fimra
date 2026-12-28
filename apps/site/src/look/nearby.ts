@@ -1,10 +1,10 @@
-import type { Position } from "geojson";
+import type { MultiPolygon, Position } from "geojson";
 import type { FireGroup, HotspotFeature, PublishedVersion } from "../lib/fire-map/publication";
 import { samePass } from "../lib/dossier/one-pass.ts";
 import { sortBehind, type Behind } from "./map/behind.ts";
 
 type Reader = Pick<PublishedVersion, "fireGroups" | "hotspotEvent" | "weekPoints">;
-export interface Nearby { fires: Behind[]; spots: { at: Position; date: string }[] }
+export interface Nearby { fires: Behind[]; spots: { at: Position; date: string }[]; outlines: { outline: MultiPolygon; date: string }[] }
 
 /** A mark this far away, in degrees, cannot hold a hotspot of the fire. */
 const reach = .5;
@@ -22,7 +22,11 @@ export async function nearbyFires(version: Reader, id: string, [lng, lat]: reado
     if (events.includes(id)) marks.push({ group, events });
   }
   const members = marks.flatMap(({ group }) => group.members), events = marks.flatMap(mark => mark.events);
-  if (!events.some(event => event && event !== id)) return { fires: [], spots: [] };
+  const outlines = close.filter(group => group.event && group.event !== id && group.outline && !group.steady
+    && !marks.some(mark => mark.group === group)).map(group => ({
+    outline: { type: "MultiPolygon" as const, coordinates: group.outline! }, date: group.last,
+  }));
+  if (!events.some(event => event && event !== id)) return { fires: [], spots: [], outlines };
 
   const places = marks.flatMap(({ group }) => group.outline?.flat(2) ?? [[group.lon, group.lat]]);
   const [across, up] = [0, 1].map(axis => places.map(place => place[axis]));
@@ -30,6 +34,7 @@ export async function nearbyFires(version: Reader, id: string, [lng, lat]: reado
     Math.ceil(Math.max(...across)), Math.ceil(Math.max(...up))].join(","));
   const owner = new Map(members.map((member, i) => [member, events[i]]));
   return {
+    outlines,
     fires: sortBehind(members, events, points).filter(fire => fire.event !== id),
     spots: points.filter(({ properties }) => (owner.get(properties.hotspot_id) ?? id) !== id)
       .map(({ geometry, properties }) => ({ at: geometry.coordinates, date: properties.observed_at })),

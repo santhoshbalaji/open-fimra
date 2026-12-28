@@ -53,7 +53,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await go("#place=98");
     await heading("Quiet and Still Territory");
     await button("Save place: Quiet and Still Territory").waitFor();
-    await button("Show all of India").press("Enter");
+    await part("back").press("Enter");
     await heading("India");
     await page.getByRole("tab", { name: "My places" }).press("Enter");
     await rows.getByRole("button", { name: /^Still District/ }).press("Enter");
@@ -61,7 +61,9 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     assert.equal(address(), "#place=9002-98");
 
     // The TV view gets the kept places through the address.
-    await button("Show all of India").press("Enter");
+    await part("back").press("Enter");
+    await heading("Synthetic Territory 9002");
+    await part("back").press("Enter");
     await button("TV view").press("Enter");
     await page.getByRole("combobox", { name: "Places to show" }).selectOption({ label: "Move between My places" });
     assert.equal(new URL(page.url()).searchParams.get("tour"), "9002-98");
@@ -147,7 +149,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
 
   /** The address names what the map shows after every move. */
   async function addresses() {
-    const { page, button, heading, address, go, done } = await start("");
+    const { page, part, heading, address, go, done } = await start("");
     const settled = () => page.waitForTimeout(700);
     await page.locator("[data-rows]").getByRole("button", { name: /^Demo District/ }).press("Enter");
     await heading("Demo District");
@@ -159,7 +161,9 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await page.goForward();
     await heading("Demo District");
     await settled();
-    await button("Show all of India").press("Enter");
+    await part("back").press("Enter");
+    await heading("Demo State");
+    await part("back").press("Enter");
     await heading("India");
     assert.equal(address(), "");
     await settled();

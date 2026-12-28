@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { axe } from "./check-atlas-layout.mjs";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { checkDossier } from "./check-dossier.mjs";
 import { checkFireMap, checkPagesNotice, checkPublicNotice } from "./check-fire-map.mjs";
-import { checkLook, checkSlowLook } from "./check-look.mjs";
+import { checkLook, checkSeasonMap, checkSlowLook } from "./check-look.mjs";
 import { fixtureRecurrenceLabel } from "./fire-map-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -857,6 +857,7 @@ try {
       checkPortal: runs("places") && checkPortal, checkDossier: runs("dossier") && checkDossier,
     });
   }
+  if (runs("map")) await checkSeasonMap({ browser, webkit, sizes });
 } finally {
   await browser.close();
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

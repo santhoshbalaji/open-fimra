@@ -33,6 +33,12 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     assert.match(await words(part("facts")), /Hotspots 4, 2 in the last 24 hours/, "The number on the mark is explained too");
     assert.equal(await part("fire").isVisible(), false, "One link cannot stand for two fires");
     await axe(page, "several fires in a mark", "[data-group-view]");
+    await rows.nth(1).press("Enter");
+    await page.locator("[data-fire-board] [data-headline]").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.large);
+    await part("fire-back").press("Enter");
+    await rows.nth(1).waitFor();
+    assert.ok(await rows.nth(1).evaluate(element => element === document.activeElement));
 
     // Without the list of records the page says so, and asks again.
     await page.unroute("**/hotspot-events.json");
@@ -256,6 +262,8 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     // Without the pointer the site shows no hospitals, and says nothing about them.
     await page.route("**/hospitals/latest.json", route => route.fulfill({ status: 404 }));
     await page.reload();
+    await page.locator("[data-weather-section] summary").waitFor();
+    await page.locator("[data-weather-section] summary").press("Enter");
     await part("forecast").waitFor();
     assert.equal(await page.getByText("Couldn’t load the hospitals nearby.").isVisible(), false);
     await page.unroute("**/hospitals/latest.json");

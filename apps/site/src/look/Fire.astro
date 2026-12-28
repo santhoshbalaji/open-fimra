@@ -2,328 +2,154 @@
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
 import { dossierCopy as copy } from "../lib/dossier/copy";
-import { detailedEnabled, satelliteEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
 import LargeRule from "./LargeRule.astro";
-import Picture from "./Picture.astro";
 ---
-<div data-fire-board hidden>
-  <div class="fire-top">
-    <a class="back" href={pageHref("dossier")}><b aria-hidden="true">←</b><span>Fires</span></a>
-    <p class="sub" data-cutoff></p>
+<PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
+  <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
+  <div data-past hidden>
+    <p class="note">Not confirmed. Only people on the ground can confirm a fire. A fire of a past season can have its main facts only.</p>
+    <dl class="facts" data-past-facts></dl>
+    <p class="note"><LargeRule /></p>
+    <a class="more" data-past-map>See its month on the map</a>
   </div>
-  <h1 data-title>Possible fire</h1>
-  <p class="sub" data-place data-waiting>Satellite observations</p>
-  <PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
-    <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
-    <div data-past hidden>
-      <p class="note">Not confirmed. Only people on the ground can confirm a fire. A fire of a past season can have its main facts only.</p>
-      <dl class="facts" data-past-facts></dl>
-      <p class="note"><LargeRule /></p>
-      <a class="main-button" data-past-map>See its month on the map</a>
-    </div>
-    <div data-observations hidden>
-      {/* On a phone both columns become one, and each part has its place in it. */}
-      <div class="fire-columns">
+  <div data-observations hidden>
+    <section class="newest" data-newest>
+      <h2 data-headline></h2>
+      <p data-headline-detail></p>
+      <dl class="facts" data-heat></dl>
+      <p class="note" data-notice hidden></p>
+    </section>
+    <section class="timeline" data-passes>
+      <div class="between">
+        <h2>Satellite passes by day</h2>
+        <button type="button" class="more" data-every-pass hidden></button>
+      </div>
+      <div class="between">
+        <p class="sub" data-seen></p><span class="sub" data-times-note>Times in IST</span>
+      </div>
+      <div data-days></div>
+    </section>
+    <div class="folds">
+      <details hidden data-position>
+        <summary>Position <small data-position-text></small></summary>
         <div>
-          <section class="newest" data-newest>
-            <h2 data-headline></h2>
-            <p data-headline-detail></p>
-            <dl class="facts" data-heat></dl>
-            <p class="note"><span data-sky></span> A satellite can miss a fire. Only people on the ground can confirm one.</p>
-            <p class="note" data-notice hidden></p>
-          </section>
-          <section class="timeline" data-passes>
-            <h2>Satellite passes by day</h2>
-            <p class="sub" data-seen></p>
-            <div data-days></div>
-            <p class="note" data-passes-note hidden></p>
-            <div class="under-days"><button type="button" class="more" data-every-pass hidden></button> <span class="sub" data-times-note>Times in IST</span></div>
-            <p class="note" data-missed hidden></p>
-          </section>
-          <section class="mini" data-land-section>
-            <h2>Land under the pixels</h2>
-            <p data-land></p>
-            <p data-terrain hidden></p>
-            <p class="note">ESA WorldCover 2021. Tree cover can include plantations and orchards.</p>
-            <a class="more" data-district hidden></a>
-            <div data-forest hidden>
-              <h3>Forest names</h3>
-              <dl class="facts" data-forest-names></dl>
-              <p class="note" data-forest-source></p>
-            </div>
-          </section>
+          <div class="links">
+            <button type="button" class="more" data-copy-position>Copy position</button>
+            <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
+            <button type="button" class="more" data-show-details>All details</button>
+          </div>
+          <p class="note">The middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
+          <p class="note" role="status" data-copied></p>
         </div>
+      </details>
+      <details data-nearby hidden>
+        <summary>Nearby fires <small data-nearby-preview></small></summary>
         <div>
-          <div class="fire-picture" data-picture-side>
-            <Picture>
-              <Fragment slot="over">
-                <p class="chosen" role="status" data-chosen hidden></p>
-                <button type="button" class="show-all" data-all-passes hidden>Show all</button>
-                {satelliteEnabled && <div class="background" data-background hidden>
-                  <div class="background-words">
-                    <p role="status" data-background-status></p>
-                    <p role="status" data-background-work></p>
-                  </div>
-                  <div role="group" aria-label="Background">
-                    <button type="button" value="map" aria-pressed="true">Map</button>
-                    <button type="button" value="satellite" aria-pressed="false">{detailedEnabled ? "Latest" : "Satellite"}</button>
-                    {detailedEnabled && <button type="button" value="detailed" aria-pressed="false">Detailed</button>}
-                  </div>
-                </div>}
-                <div class="steps" data-steps hidden>
-                  <button type="button" aria-label="Earlier sighting" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-                  <button type="button" aria-label="Later sighting" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-                </div>
-              </Fragment>
-            </Picture>
-            <p class="note" data-picture-note></p>
-            <div class="under-map">
-              <div data-position hidden>
-                <code data-position-text></code>
-                <div class="links">
-                  <button type="button" class="more" data-copy-position>Copy position</button>
-                  <button type="button" class="more" data-share>Share</button>
-                  <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
-                  <a class="more" href="#details">All details</a>
-                </div>
-                <p class="note">The middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
-                <p class="note" role="status" data-copied></p>
+          <h2>Nearby fires</h2>
+          <p class="sub">These fires share a map mark with this one. Their hotspots are not counted here.</p>
+          <ul class="places is-single" data-nearby-rows></ul>
+          <button type="button" class="more" data-nearby-more hidden></button>
+        </div>
+      </details>
+      <Again name="nearby" words="Couldn’t check for nearby fires." />
+      <details data-weather-section hidden>
+        <summary>Weather when seen <small data-weather-preview></small></summary>
+        <div>
+          <p data-weather></p>
+          <p class="note" data-weather-source></p>
+          <button type="button" class="more" data-forecast-line hidden></button>
+          <Forecast intro="A forecast of the weather here. It does not say where a fire will spread." />
+        </div>
+      </details>
+      <Again name="weather" words="Couldn’t load the weather for this fire." />
+      <details data-land-section>
+        <summary>Land under the pixels <small data-land-preview></small></summary>
+        <div>
+          <p data-land></p>
+          <p data-terrain hidden></p>
+          <p class="note">ESA WorldCover 2021. Tree cover can include plantations and orchards.</p>
+          <a class="more" data-district hidden></a>
+          <div data-forest hidden>
+            <h3>Forest names</h3>
+            <dl class="facts" data-forest-names></dl>
+            <p class="note" data-forest-source></p>
+          </div>
+          <Again name="forest" words="Couldn’t load the forest names." />
+        </div>
+      </details>
+      {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <details data-pictures hidden>
+        <summary>Satellite pictures <small data-picture-preview></small></summary>
+        <div>
+          <p data-no-picture hidden><span>No clear picture yet.</span> A picture satellite passes every few days, and cloud can hide the ground.</p>
+          <div data-comparison>
+            <p data-drag>Drag the line to compare two dates.</p>
+            <div class="picture-choices">
+              <div class="choice is-filled" role="group" aria-label="Type of picture" data-kinds>
+                <button type="button" value="natural" aria-pressed="true">Natural colour</button>
+                <button type="button" value="heat" aria-pressed="false">Heat and burnt land</button>
               </div>
-              <a class="main-button" data-map href={pageHref("map")}>Open the map</a>
+              <div class="choice" role="group" aria-label="Compare with" data-periods hidden>
+                <button type="button" value="during" aria-pressed="true">During</button>
+                <button type="button" value="after" aria-pressed="false">After</button>
+              </div>
             </div>
+            <div class="two-dates" data-compare>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the two pictures" data-slider />
+            </div>
+            <p class="note" role="status" data-picture-status></p>
+            <p class="note"><span data-heat-note hidden>Bright orange shows strong heat. Dark red or brown can be burnt land or bare soil. </span>It cannot prove what burned. Cloud and smoke can hide the ground. <span data-picture-credit></span></p>
+            <p class="links" data-picture-files></p>
           </div>
-          <section class="mini" data-nearby hidden>
-            <h2>Nearby fires</h2>
-            <p class="sub">These fires share a map mark with this one. Their hotspots are not counted here.</p>
-            <ul class="places is-single" data-nearby-rows></ul>
-            <button type="button" class="more" data-nearby-more hidden></button>
-          </section>
-          <div class="nearby-again"><Again name="nearby" words="Couldn’t check for nearby fires." /></div>
-          <section class="mini" data-weather-section>
-            <h2>Weather when it was seen</h2>
-            <p data-weather data-waiting>High 30 °C · Wind 10 km/h</p>
-            <p class="note" data-weather-source data-waiting>{copy.weatherSource}</p>
-            <button type="button" class="more" data-forecast-line hidden></button>
+        </div>
+      </details>}
+      {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <Again name="pictures" words="Couldn’t load the satellite pictures." />}
+      <details data-fire-details>
+        <summary>All details <small>Times and downloads</small></summary>
+        <div>
+          <p class="sub" data-cutoff></p>
+          <p class="note"><span data-sky></span> A satellite can miss a fire. Only people on the ground can confirm one.</p>
+          <p class="note" data-passes-note hidden></p>
+          <p class="note" data-missed hidden></p>
+          <p class="note" data-picture-note></p>
+          <p class="note" data-picture-dates hidden></p>
+          <p class="note" data-weather-unavailable hidden></p>
+          <a class="more" data-open-map href={pageHref("map")}>Open the map</a>
+          <a class="more" data-open-state hidden></a>
+          <div hidden><p class="note" data-size-note><LargeRule /></p></div>
+          <div class="folds" data-record></div>
+          <section>
+            <h2>See a fire?</h2>
+            <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
+            <a class="more" href="tel:112">Call 112</a>
           </section>
         </div>
-      </div>
-      <div hidden><p class="note" data-size-note><LargeRule /></p></div>
-      <div id="details" tabindex="-1">
-      {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <section data-pictures hidden>
-        <h2>Satellite pictures</h2>
-        <p data-no-picture hidden><span>No clear picture yet.</span> A picture satellite passes every few days, and cloud can hide the ground.</p>
-        <div data-comparison>
-          <p data-drag>Drag the line to compare two dates.</p>
-          <div class="picture-choices">
-            <div class="choice is-filled" role="group" aria-label="Type of picture" data-kinds>
-              <button type="button" value="natural" aria-pressed="true">Natural colour</button>
-              <button type="button" value="heat" aria-pressed="false">Heat and burnt land</button>
-            </div>
-            <div class="choice" role="group" aria-label="Compare with" data-periods hidden>
-              <button type="button" value="during" aria-pressed="true">During</button>
-              <button type="button" value="after" aria-pressed="false">After</button>
-            </div>
-          </div>
-          <div class="two-dates" data-compare>
-            <input type="range" min="0" max="100" value="50" aria-label="Compare the two pictures" data-slider />
-          </div>
-          <p class="note" role="status" data-picture-status></p>
-          <p class="note"><span data-heat-note hidden>Bright orange shows strong heat. Dark red or brown can be burnt land or bare soil. </span>It cannot prove what burned. Cloud and smoke can hide the ground. <span data-picture-credit></span></p>
-          <p class="links" data-picture-files></p>
+      </details>
+      <details data-hospitals hidden>
+        <summary>Public hospitals nearby</summary>
+        <div>
+          <h2>Public hospitals nearby</h2>
+          <p>In an emergency, call 112 first. This list is not complete, and a nearer hospital can be missing.</p>
+          <ul class="places is-single" data-hospital-rows></ul>
+          <p class="note" data-hospital-source></p>
         </div>
-      </section>}
-      <Forecast intro="A forecast of the weather here. It does not say where a fire will spread." />
-      <section data-hospitals hidden>
-        <h2>Public hospitals nearby</h2>
-        <p>In an emergency, call 112 first. This list is not complete, and a nearer hospital can be missing.</p>
-        <ul class="places is-single" data-hospital-rows></ul>
-        <p class="note" data-hospital-source></p>
-      </section>
+      </details>
       <Again name="hospitals" words="Couldn’t load the hospitals nearby." />
-      <section>
-        <h2>All details</h2>
-        <div class="folds" data-record></div>
-      </section>
-      <section>
-        <h2>See a fire?</h2>
-        <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
-        <a class="main-button" href="tel:112">Call 112</a>
-      </section>
-      </div>
     </div>
-  </PublicationPanel>
-</div>
+  </div>
+  <div class="between" data-fire-links hidden>
+    <a class="more" data-fire-numbers>See the numbers</a>
+    <a class="more" href={pageHref("dossier")}>All fires</a>
+  </div>
+</PublicationPanel>
 
-<style is:global>
-  /* Without a box of its own, the panel cannot move when a long name takes a second line. */
-  [data-fire-board] > [data-panel] { display: contents; }
-  .fire-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .fire-top .back { flex: none; }
-  .fire-top .sub { font-weight: 500; text-align: end; }
-  .fire-columns { display: grid; grid-template-columns: minmax(0, 23fr) minmax(0, 25fr); gap: 42px; align-items: start; margin-block-start: 18px; }
-  .fire-columns section { margin-block-start: 18px; }
-  .fire-columns .note { margin-block-start: 6px; font-size: .875rem; }
-  .fire-columns .more { min-block-size: 44px; }
-  .fire-columns :is(.timeline, .mini) h2 { font-size: 1.375rem; }
-  .fire-columns .mini { padding-block-start: 14px; border-block-start: 1px solid var(--site-divider); }
-  .fire-columns .mini h2 { font-size: 1.1875rem; }
-  .fire-columns .mini > p:not(.note) { max-inline-size: none; margin-block-start: 2px; color: var(--site-secondary); font-size: .9375rem; }
-  .fire-columns .newest { margin-block-start: 0; padding: 16px 20px; border-radius: 9px; background: var(--site-subtle); }
-  .newest > h2 + p { margin-block-start: 2px; font-size: .9375rem; }
-  .newest .facts { margin-block-start: 2px; }
-  .newest .facts div { padding-block: 6px; font-size: .9375rem; }
-  .newest .facts div:last-child { border: 0; }
-  .newest .facts dd { font-weight: 600; }
-  [data-hospitals] b { text-align: end; }
-  [data-forest] { margin-block-start: 24px; }
-  .under-map { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; margin-block-start: 14px; }
-  .under-map [data-position] { display: contents; }
-  .under-map code { font-family: inherit; font-weight: 600; }
-  .under-map .links { gap: 0 16px; font-size: .9375rem; }
-  .under-map :is(.links, .note) { grid-column: 1 / -1; }
-  .under-map .main-button { grid-area: 1 / 2; inline-size: auto; min-block-size: 44px; margin: 0; padding-inline: 22px; font-size: .9375rem; }
-  .under-map .note { margin-block-start: 0; }
-  [data-copied]:empty { display: none; }
-  .fire-columns .places li > * { min-block-size: 44px; font-size: .9375rem; }
-  .fire-columns .places b { flex: none; font-weight: 500; }
-  .fire-columns .places b::after { content: "›"; margin-inline-start: 12px; }
-  .timeline small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; line-height: 1.35; }
-  .under-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; }
-  .by-day.data-table { margin-block-start: 8px; border: 0; border-radius: 0; }
-  .by-day :is(th, td) { padding: 0; }
-  .by-day thead th { padding-block: 7px; color: var(--site-secondary); font-size: .875rem; font-weight: 500; }
-  .by-day :is(th, td).numeric-cell:not(:last-child) { inline-size: 16%; padding-inline-end: 6px; }
-  .by-day :is(th, td):last-child:not(:first-child) { inline-size: 32%; padding-inline: 14px 6px; }
-  .by-day tr > :first-child { padding-inline-start: 6px; }
-  .by-day tr:is(.is-newest, :has([aria-expanded=true])) { background: var(--site-subtle); }
-  .by-day tr > td { font-weight: 600; }
-  .by-day .quiet { color: var(--site-secondary); font-weight: 400; }
-  .by-day th button { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-align: start; white-space: nowrap; }
-  .by-day th button:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .by-day th button::after { content: ""; flex: none; inline-size: 6px; block-size: 6px; margin-block-start: -3px; border: solid var(--site-secondary); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
-  .by-day th button[aria-expanded=true]::after { margin-block-start: 3px; rotate: 225deg; }
-  .by-day .bar { display: flex; align-items: center; gap: 8px; }
-  .by-day .bar > :first-child { flex: 1; }
-  .by-day .bar i { display: block; min-inline-size: 3px; block-size: 8px; border-radius: 2px; background: var(--fire-age); }
-  .by-day tr > td[colspan] { padding: 0; }
-  /* The table can be wider than a small screen with large text. Its passes stay in view. */
-  [data-days] { container-type: inline-size; }
-  .passes { position: sticky; inset-inline-start: 0; inline-size: 100cqi; }
-  .passes > * { display: grid; grid-template-columns: 40px 3.2rem minmax(0, 1fr) auto; align-items: center; gap: 12px; inline-size: 100%; max-inline-size: none; min-block-size: 52px; margin: 0; padding: 5px 10px 5px 6px; border: 0; border-block-end: 1px solid var(--site-divider); background: none; text-align: start; }
-  .passes > :last-child { border: 0; }
-  .passes button:hover { background: var(--site-subtle); }
-  .passes button[aria-pressed=true] { padding-inline-start: 12px; background: var(--site-subtle); box-shadow: inset 4px 0 var(--site-ink); }
-  .passes button:focus-visible { outline-offset: -3px; }
-  .passes .who { font-weight: 500; line-height: 1.35; }
-  .passes .count { font-weight: 600; line-height: 1.35; text-align: end; }
-  .passes .is-later { color: var(--site-secondary); font-weight: 400; }
-  .small-outline { display: grid; place-items: center; inline-size: 40px; block-size: 40px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--look-map-tree) 22%, var(--site-canvas)); text-align: center; }
-  .small-outline:empty { border: 1.5px dashed var(--look-lead); background: none; }
-  .is-beside .small-outline { border-color: var(--look-fire); }
-  .small-outline small { font-size: .6875rem; line-height: 1.1; }
-  .small-outline path { fill: var(--fire-age); fill-opacity: .35; fill-rule: evenodd; stroke: var(--fire-age); stroke-width: 1.8; stroke-linejoin: round; }
-  /* The colour of the last sighting, the same as on the map. */
-  [data-observations] { --fire-age: var(--look-fire); }
-  [data-observations][data-age="1"] { --fire-age: var(--look-fire-days); }
-  [data-observations][data-age="2"] { --fire-age: var(--look-fire-week); }
-  [data-observations][data-age="3"] { --fire-age: var(--look-past); }
-  [data-observations][data-age=steady] { --fire-age: var(--look-steady); }
-  .key .square { border: 2.5px solid var(--fire-age); border-radius: 2px; }
-  .key .diamond { inline-size: 9px; block-size: 9px; border-radius: 1px; background: var(--look-fire); rotate: 45deg; }
-  .key .diamond[data-age="1"] { background: var(--look-fire-days); }
-  .key .diamond[data-age="2"] { background: var(--look-fire-week); }
-  .fire-picture { container-type: inline-size; }
-  .fire-picture .map-picture { display: contents; }
-  /* The buttons lie under the map, because a fire fills it. What they say lies on it. */
-  .fire-picture .picture-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .fire-picture .picture-stage:has(.background) { grid-template-rows: auto minmax(52px, auto); }
-  .fire-picture .picture-stage .frame:not(.is-clear) { grid-area: 1 / 1 / 2 / -1; aspect-ratio: 32 / 15; margin-inline: 0; border-radius: 12px; }
-  .fire-picture figcaption { flex-direction: column; margin-block-start: 4px; }
-  .fire-picture figcaption .key { color: var(--site-ink); font-size: .875rem; }
-  .chosen, .show-all { z-index: 1; grid-area: 1 / 1 / 2 / -1; align-self: start; margin: 10px; border-radius: 8px; font-weight: 600; }
-  .chosen { justify-self: start; max-inline-size: calc(100% - 8rem); padding: 5px 10px; background: var(--site-canvas); font-size: .9375rem; line-height: 1.3; }
-  .chosen small { display: block; color: var(--site-secondary); font-size: .8125rem; font-weight: 400; }
-  .show-all { justify-self: end; min-block-size: 44px; padding-inline: 14px; border: 0; background: var(--look-button); color: var(--look-button-ink); font-size: .9375rem; }
-  .fire-picture .holder { position: absolute; inset: 0; }
-  .fire-picture .scale { position: absolute; inset: auto 12px 10px auto; padding: 3px 8px 5px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .75rem; font-weight: 500; text-align: center; }
-  .fire-picture .scale i { display: block; block-size: 4px; margin-block-start: 2px; border: solid; border-width: 0 1.5px 1.5px; }
-  .steps { grid-area: 2 / 2; display: flex; align-self: center; }
-  .steps button { inline-size: 44px; block-size: 44px; padding: 10px; border: 0; border-radius: 8px; background: none; }
-  .steps button:disabled { opacity: .3; cursor: default; }
-  .steps svg { display: block; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .picture-choices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; max-inline-size: 800px; }
-  .picture-choices .choice { display: flex; flex-wrap: wrap; }
-  .two-dates { --at: 50%; position: relative; overflow: hidden; max-inline-size: 800px; aspect-ratio: 10 / 7; margin-block: 12px 8px; border-radius: 10px; background: var(--site-divider); }
-  .two-dates img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-  .two-dates .is-older { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
-  .two-dates span { position: absolute; inset: auto 10px 10px auto; z-index: 1; max-inline-size: calc(50% - 16px); padding: 3px 9px; border-radius: 6px; background: var(--site-canvas); color: var(--site-ink); font-size: .8125rem; font-weight: 500; }
-  .two-dates .is-older + span { inset-inline: 10px auto; }
-  .two-dates:not(.is-single)::after { content: ""; position: absolute; inset: 0 auto 0 var(--at); inline-size: 2px; margin-inline-start: -1px; background: var(--site-canvas); box-shadow: var(--look-shadow); }
-  .two-dates input { position: absolute; inset: 0; z-index: 2; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
-  .two-dates:focus-within { outline: 3px solid var(--site-accent); outline-offset: 2px; }
-  [data-picture-status]:empty { display: none; }
-  .background { display: contents; }
-  .background-words { z-index: 1; grid-area: 1 / 1 / 2 / -1; align-self: end; justify-self: start; max-inline-size: calc(100% - 9rem); margin: 10px; border-radius: 8px; background: var(--site-canvas); }
-  .background [role=group] { grid-area: 2 / 1; display: flex; flex-wrap: wrap; margin-inline-start: -4px; padding-block: 4px; }
-  .background button { min-block-size: 44px; padding-inline: 12px; border: 0; border-radius: 7px; background: none; font-size: .9375rem; font-weight: 500; }
-  .background button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
-  .background p { max-inline-size: 15rem; padding: 5px 10px; color: var(--site-secondary); font-size: .8125rem; }
-  .background p:empty { display: none; }
-  #details:focus { outline: 0; }
-  @media (width < 960px) {
-    [data-fire-board] h1 { font-size: 1.9375rem; }
-    .fire-top .sub { font-size: .8125rem; }
-    .newest > h2 + p, .under-map .links { font-size: .875rem; }
-    .under-map .links { gap: 0 14px; }
-    .fire-columns { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin-block-start: 14px; }
-    .fire-columns > div { display: contents; }
-    .fire-columns .fire-picture { order: 1; margin-block-start: 20px; }
-    .fire-columns [data-nearby], .nearby-again { order: 2; }
-    .fire-columns [data-land-section] { order: 3; }
-    .fire-columns [data-weather-section] { order: 4; }
-    .fire-columns .newest { padding: 14px; }
-    .fire-columns .timeline { margin-block-start: 20px; }
-    .fire-picture .picture-stage .frame:not(.is-clear) { aspect-ratio: 3 / 2; }
-  }
-  /* Very large text has no room on top of the map. */
-  @container (width < 16rem) {
-    .chosen, .show-all, .background-words, .background [role=group], .steps { grid-area: auto / 1 / auto / -1; justify-self: start; max-inline-size: none; margin-inline: 0; }
-    .chosen { padding-inline: 0; }
-  }
-  @media (width < 24rem) {
-    .under-map { grid-template-columns: minmax(0, 1fr); }
-    .under-map .main-button { grid-area: auto; justify-self: start; }
-    .passes > * { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; }
-    .passes .small-outline { display: none; }
-    .passes .who { grid-row: 2; }
-    .passes .count { grid-row: span 2; }
-  }
-  .dossier-map-fallback { position: absolute; inset: 0; display: grid; align-items: center; }
-  .dossier-locator { display: block; inline-size: 100%; block-size: auto; }
-  .dossier-map-overview { position: absolute; inset: 12px 12px auto auto; inline-size: clamp(3.5rem, 14%, 6rem); border-radius: 8px; background: var(--site-canvas); }
-  .dossier-map-overview-point { fill: var(--look-fire); stroke: var(--site-canvas); stroke-width: 1.5; }
-  .dossier-relief-dark, :root[data-theme=dark] .dossier-relief-light { display: none; }
-  :root[data-theme=dark] .dossier-relief-dark { display: block; }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme]) .dossier-relief-light { display: none; }
-    :root:not([data-theme]) .dossier-relief-dark { display: block; }
-  }
-  .dossier-outline-shape, .dossier-outline-earlier { fill: var(--fire-age); fill-opacity: .16; stroke: var(--fire-age); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-  .dossier-map-coordinate { display: none; }
-  .dossier-map-scale { position: absolute; inset: auto auto 12px 12px; min-inline-size: max-content; padding: 2px 8px; border-block-end: 3px solid var(--site-ink); background: var(--site-canvas); font-size: .8125rem; text-align: center; }
-  .dossier-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding-block: 8px; border-block-end: 1px solid var(--site-divider); }
-  .dossier-facts dt, .dossier-muted { color: var(--site-secondary); font-size: .9375rem; }
-  .dossier-interval { display: grid; }
-  .dossier-links { display: flex; flex-wrap: wrap; gap: 0 24px; }
-  .dossier-links a { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; }
-  .dossier-meteosat .data-table { max-block-size: 20rem; }
-  .dossier-imagery-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 24px; margin-block: 12px; }
-  .dossier-imagery-dates section { margin: 0; }
-  .dossier-imagery-list { display: grid; gap: 8px; padding: 0; list-style: none; }
-  .dossier-imagery img { max-inline-size: 100%; block-size: auto; border-radius: 8px; }
-  [data-record] { overflow-wrap: anywhere; }
-  .folds .atlas-control { min-block-size: 44px; padding-inline: 14px; border: 1px solid var(--look-lead); border-radius: 8px; background: none; text-align: start; }
-</style>
+<template data-fire-controls>
+  <div class="float dates" data-fire-steps hidden role="group" aria-label="Satellite pass">
+    <button type="button" aria-label="Earlier sighting" data-earlier><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+    <div role="status" data-chosen></div>
+    <button type="button" aria-label="Later sighting" data-later><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+    <button type="button" class="more" data-all-passes aria-label="All passes"><span>All<span class="wide">&nbsp;passes</span></span></button>
+  </div>
+</template>

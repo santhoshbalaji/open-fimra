@@ -9,8 +9,11 @@ export function ask(board: HTMLElement, name: string, read: () => Promise<HTMLEl
       const section = await read();
       box.hidden = true;
       // The button is gone, so the keyboard goes on from what came in its place.
-      const heading = byHand && section?.querySelector<HTMLElement>("h2");
+      const heading = byHand && section && (
+        [...section.querySelectorAll<HTMLElement>("h2, h3")].find(title => !title.closest("[hidden]")) ?? section.querySelector("summary")
+      );
       if (heading) {
+        if (section instanceof HTMLDetailsElement && !heading.closest("summary")) section.open = true;
         heading.tabIndex = -1;
         heading.focus({ preventScroll: true });
       }
