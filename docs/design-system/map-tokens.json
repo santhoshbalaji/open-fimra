@@ -101,11 +101,6 @@
     "#b8322a",
     "#7a1f1f"
   ],
-  "orbitalColours": {
-    "sky": "#050c10",
-    "horizon": "#527c99",
-    "track": "#afd5e8"
-  },
   "sourceShapes": {
     "noaa": "circle",
     "firms": "square",

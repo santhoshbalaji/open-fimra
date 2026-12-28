@@ -22,7 +22,7 @@ concurrency:
 env:
   SITE_BASE: /
   SITE_URL: https://fimra.cloud
-  # An unset repository variable is passed as an empty string and shows the host notice.
+  # An unset repository variable is passed as an empty string.
   PUBLIC_FIRE_MAP_DATA_URL: ${{ vars.FIRE_MAP_DATA_URL }}
   PUBLIC_FIRE_MAP_HOST_URL: ${{ vars.FIRE_MAP_HOST_URL }}
   PUBLIC_FIRE_DOSSIER: ${{ vars.FIRE_DOSSIER }}

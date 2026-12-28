@@ -71,26 +71,3 @@ export function symbolPaths(spec: SymbolSpec, theme?: MapTheme): Path[] {
   if (core === "hollow") paths.push({ d: mark(shape, insetRadii[shape]), stroke: fill, width: 2 });
   return paths;
 }
-
-/** Pass the result to MapLibre's addImage with the same pixelRatio. */
-export function mapSymbolImage(spec: SymbolSpec, theme: MapTheme, pixelRatio = 2): ImageData {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size * pixelRatio;
-  const context = canvas.getContext("2d")!;
-  context.scale(pixelRatio, pixelRatio);
-  for (const { d, fill, stroke, width, opacity, dash } of symbolPaths(spec, theme)) {
-    const path = new Path2D(d);
-    context.globalAlpha = opacity ?? 1;
-    if (fill) {
-      context.fillStyle = fill;
-      context.fill(path);
-    }
-    if (stroke && width) {
-      context.strokeStyle = stroke;
-      context.lineWidth = width;
-      context.setLineDash(dash ?? []);
-      context.stroke(path);
-    }
-  }
-  return context.getImageData(0, 0, canvas.width, canvas.height);
-}

@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
 import AxeBuilder from "@axe-core/playwright";
 
-const readAxisSizes = page => page.evaluate(() => [...document.querySelectorAll("text.chart-axis")]
-  .filter(text => text.checkVisibility())
-  .map(text => Number.parseFloat(getComputedStyle(text).fontSize) * Math.abs(text.getScreenCTM()?.a ?? 1)));
-
-async function checkAxisText(page, label) {
-  // A chart corrects its text size in the frame after it changes width.
-  const correct = size => Math.abs(size - 12) < .05;
-  let sizes = await readAxisSizes(page);
-  for (let tries = 0; tries < 20 && !sizes.every(correct); tries++) {
-    await page.waitForTimeout(50);
-    sizes = await readAxisSizes(page);
-  }
-  assert.ok(sizes.every(correct), `${label} axis text sizes: ${sizes.join(", ")}`);
+async function checkAxisText(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll("text.chart-axis")]
+    .filter(text => text.checkVisibility())
+    .every(text => {
+      const size = Number.parseFloat(getComputedStyle(text).fontSize) * Math.abs(text.getScreenCTM()?.a ?? 1);
+      return Math.abs(size - 12) < .05;
+    }), undefined, { timeout: 1_000 });
 }
 
 async function checkAtlasLayout(page, label, scope) {
@@ -46,7 +40,7 @@ async function checkAtlasLayout(page, label, scope) {
   assert.deepEqual(problems.invalidProse, [], `${label} has invalid inline prose exceptions`);
   assert.deepEqual(problems.small, [], `${label} has targets smaller than 44 × 44 CSS pixels`);
   assert.ok(problems.overflow <= 0, `${label} overflows by ${problems.overflow}px`);
-  await checkAxisText(page, label);
+  await checkAxisText(page);
 }
 
 export async function axe(page, label, scope) {

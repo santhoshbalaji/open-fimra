@@ -68,7 +68,7 @@ export function table(
   return scroll;
 }
 
-export function fillTableRows(
+function fillTableRows(
   body: HTMLTableSectionElement, rows: TableRows, numeric: readonly number[], options?: TableOptions,
 ) {
   const content = document.createDocumentFragment();
@@ -96,10 +96,4 @@ export function fillTableRows(
     content.append(row);
   }
   body.replaceChildren(content);
-}
-
-export function tableFallback(caption: string, columns: readonly string[], rows: readonly (readonly string[])[], label = "View data table") {
-  const details = element("details", "", "chart-table");
-  details.append(element("summary", label), table(caption, columns, rows));
-  return details;
 }

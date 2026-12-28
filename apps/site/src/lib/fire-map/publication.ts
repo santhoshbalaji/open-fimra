@@ -1,16 +1,11 @@
 import type { Feature, FeatureCollection, MultiPolygon, Point, Position } from "geojson";
-import type { Confidence } from "../map-symbols";
-import { csvParse } from "d3-dsv";
 import { hospitalTiles, type Hospital } from "../../look/hospitals.ts";
 import { mapIndex } from "./last-publication.ts";
 import { patientFetch } from "./patience.ts";
-import type { AvailableOutlook } from "./outlook";
 
 export const publicSources = { firms: "firms", noaa_nodd: "noaa", cdse: "sentinel3", lsasaf: "meteosat" } as const;
 export type Source = keyof typeof publicSources;
-export const ageBuckets = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"] as const;
 export const hour = 3_600_000;
-export const ageHours = [0, 6, 24, 72] as const;
 // Leave 590 KB of the 650 KB cold-load budget for the site and feed metadata.
 export const initialDataBytes = 60_000;
 
@@ -27,9 +22,7 @@ export interface Snapshot {
   downloads?: string;
   recurrence?: string;
   briefs?: string;
-  outlook?: string;
   recurrence_tiles?: string;
-  daily_points?: Record<string, string>;
   hotspot_events?: string;
   fire_groups?: string;
   /** The public rule for large fires. The older rule has no name. */
@@ -44,12 +37,8 @@ export interface Snapshot {
   points_24h: string;
   points_7d: string;
   points_7d_bytes?: number;
-  h3: Record<number, string>;
   map_budget: {
-    overview_gzip_bytes: number;
     points_24h_gzip_bytes: number;
-    overview_initial: boolean;
-    points_24h_initial: boolean;
   };
 }
 
@@ -110,8 +99,6 @@ export interface Hotspot {
 
 export type Hotspots = FeatureCollection<Point, Hotspot>;
 export type HotspotFeature = Feature<Point, Hotspot>;
-export type CellRow = [string, "in_tree_cover" | "outside_tree_cover" | "unclassified", Source, typeof ageBuckets[number], number];
-interface CellFile { resolution: number; columns: string[]; rows: CellRow[] }
 export interface Feed {
   source: Source;
   product: string;
@@ -132,7 +119,6 @@ interface Rights {
 }
 interface Manifest { files: Record<string, { bytes: number; sha256: string }> }
 interface AreaFiles { objects?: Record<string, string>; file_indexes?: Record<string, string> }
-interface SourceRecord { id: string; source: Source; product: string; satellite: string; observed_at: string }
 type Outline = Position[][][];
 /** Hotspots whose satellite pixels touch, or lie within 100 m of each other. */
 export interface FireGroup {
@@ -163,8 +149,6 @@ export interface FireGroup {
 }
 /** Picture tiles for the base map. They hold pixels, not boundary shapes. */
 export interface IndiaMap { base: string; places: string; canopy: string; labels: string }
-export type TerrainLayer = "terrain" | "tree";
-export type TerrainUrls = Partial<Record<TerrainLayer, string>>;
 export interface RecurrenceTotals { years: number; seasons: number }
 interface RecurrenceSeason {
   id: number;
@@ -318,8 +302,6 @@ export function openPublication(setting: string, page: string, request: typeof p
         const paths = await readFileIndex(url(fileIndex));
         return asset(paths[path], path);
       }
-      const dayUrl = (day: string) => addressed ? asset(snapshot.daily_points?.[day], "points.csv")
-        : versionUrl(`daily/${day}/points.csv`);
       // A host can ignore Range and send the whole FlatGeobuf. In that case
       // read the index from those bytes, once, for all subsequent viewports.
       const weekSource = memoize(async (href: string) => {
@@ -330,10 +312,6 @@ export function openPublication(setting: string, page: string, request: typeof p
       const forecastTile = memoize((href: string) => json<ForecastTile>(href), 8);
       const checks = memoize((href: string) => json<Freshness>(href), 1);
       const rightsFile = memoize((href: string) => json<Rights>(href));
-      const dayFiles = memoize(async (day: string) => {
-        const response = await read(dayUrl(day));
-        return new Map(csvParse(await response.text()).map(record => [record.hotspot_id, record]));
-      }, 8);
       const hotspotEvents = memoize((href: string) => json<Record<string, string>>(href), 1);
       const readRecurrence = memoize(async (href: string) => {
         const index = await json<RecurrenceIndex>(href);
@@ -352,17 +330,6 @@ export function openPublication(setting: string, page: string, request: typeof p
             return json<RecurrenceTotals>(href);
           },
         };
-      }, 1);
-      const readOutlook = memoize(async (href: string) => {
-        const index = await json<AvailableOutlook | { schema_version: number; status: "unavailable" }>(href);
-        if (index.schema_version !== 1 || index.status !== "available") return null;
-        if (!Number.isFinite(Date.parse(index.expires_at)) || !Number.isFinite(Date.parse(index.model_run_at)) ||
-            !Number.isFinite(index.grid_degrees) || index.grid_degrees <= 0 || index.class_names?.length !== 6 ||
-            index.days?.length !== 3) throw new Error("Invalid outlook index");
-        return { ...index, days: index.days.map(day => {
-          if (!Number.isFinite(Date.parse(day.valid_at))) throw new Error("Invalid outlook day");
-          return { ...day, tiles: asset(day.tiles, `fwi-${day.valid_at.slice(0, 10)}.pmtiles`) };
-        }) };
       }, 1);
       return {
         snapshot, url, manifestUrl, freshnessUrl: url(snapshot.freshness), rightsUrl: url(snapshot.rights),
@@ -443,26 +410,6 @@ export function openPublication(setting: string, page: string, request: typeof p
           return { hospitals, updated: index.updated, credit: index.credit, licence: index.licence };
         },
         indiaMap: () => indiaMap("map"),
-        async terrain(): Promise<TerrainUrls> {
-          const index = await json<TerrainUrls>(url("basemap/latest.json"), { cache: "no-cache" });
-          const urls: TerrainUrls = {};
-          for (const layer of ["terrain", "tree"] as const) {
-            const path = index[layer];
-            if (typeof path !== "string" || !path.endsWith(".pmtiles")) continue;
-            try { urls[layer] = url(path); } catch { /* Skip invalid optional archives. */ }
-          }
-          return urls;
-        },
-        async outlook() {
-          if (!addressed || !snapshot.outlook) return null;
-          return readOutlook(asset(snapshot.outlook, "outlook/index.json"));
-        },
-        async outlookSummary<T>(name: string) {
-          if (!addressed || !snapshot.areas || !/^areas\/(state|district)\/\d+\/outlook\.json$/.test(name)) {
-            throw new Error("Invalid outlook area");
-          }
-          return json<T>(await areaHref(name, await readAreaIndex(asset(snapshot.areas, "areas/index.json"))));
-        },
         async recurrence() {
           const path = snapshot.recurrence;
           if (!path) throw new Error("Detection recurrence is unavailable in this publication");
@@ -504,11 +451,6 @@ export function openPublication(setting: string, page: string, request: typeof p
           if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("Invalid download checksum");
           return url(`o/${sha256.slice(0, 2)}/${sha256}-${path.split("/").at(-1)}`);
         },
-        cells: memoize(async (resolution: number) => {
-          const { rows, columns } = await json<CellFile>(url(snapshot.h3[resolution]));
-          if (columns.join(",") !== "h3_cell,tree_cover_class,source,age,count") throw new Error("Unsupported H3 columns");
-          return rows;
-        }),
         dayPoints: memoize(async (_: "points") => {
           const collection = await json<Hotspots>(url(snapshot.points_24h));
           if (collection.type !== "FeatureCollection" || !Array.isArray(collection.features)) {
@@ -535,16 +477,6 @@ export function openPublication(setting: string, page: string, request: typeof p
           }
           return features;
         }, 8),
-        async detail(point: Hotspot) {
-          const day = new Date(point.observed_at).toISOString().slice(0, 10);
-          const record = (await dayFiles(day)).get(point.hotspot_id);
-          if (!record) throw new Error("Observation is absent from the daily file");
-          return { record, linked: JSON.parse(record.source_records ?? "[]") as SourceRecord[],
-            download: dayUrl(day) };
-        },
-        recordsForDay(day: string) {
-          return dayFiles(day);
-        },
         async hotspotEvent(id: string) {
           if (!snapshot.hotspot_events) return;
           const path = asset(snapshot.hotspot_events, "hotspot-events.json");
@@ -571,23 +503,4 @@ function isHotspot(feature: unknown): feature is HotspotFeature {
     point.geometry.coordinates.every(Number.isFinite) && Object.hasOwn(publicSources, point.properties?.source) &&
     typeof point.properties.hotspot_id === "string" && Number.isFinite(Date.parse(point.properties.observed_at)) &&
     Number.isFinite(point.properties.tree_cover_share);
-}
-
-export function confidenceClass(raw?: string): Confidence {
-  const text = raw?.trim().toLowerCase();
-  if (text === "high" || text === "h") return "high";
-  if (text === "nominal" || text === "n" || text === "medium") return "nominal";
-  if (text && /^\d+(\.\d+)?$/.test(text)) {
-    const percent = Number(text);
-    if (percent >= 80) return "high";
-    if (percent >= 30) return "nominal";
-  }
-  return "low";
-}
-
-export function initialLayers(snapshot: Snapshot) {
-  const budget = snapshot.map_budget;
-  const overview = budget.overview_initial && budget.overview_gzip_bytes <= initialDataBytes;
-  return { overview, points: overview && budget.points_24h_initial &&
-    budget.points_24h_gzip_bytes + budget.overview_gzip_bytes <= initialDataBytes };
 }

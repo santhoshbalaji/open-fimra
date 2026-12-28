@@ -34,5 +34,3 @@ export function firePageHref(id: string, { month, state, district, window, large
     ...(month && state ? { state } : {}),
   }) + (state && state !== "none" ? "#place=" + (district ? `${state}-${district}` : state) : "");
 }
-export const firePageTitle = (district: string | null) => district ? `Fire in ${district} district` : "Fire";
-export const primaryPages = ["home", "map", "places", "season", "data", "methods"] as const;

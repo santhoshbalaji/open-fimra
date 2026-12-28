@@ -2,19 +2,17 @@
 import AsyncState from "./ui/AsyncState.astro";
 import Button from "./ui/Button.astro";
 import { publication } from "../lib/fire-map/config";
-interface Props { masked?: boolean }
-const { masked = false } = Astro.props;
 ---
-<div data-snapshot-counts={publication} data-count-masked={masked || undefined}>
-  {!masked && <p>Hotspots in India’s forest and tree cover, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>}
+<div data-snapshot-counts={publication}>
+  <p>Hotspots in India’s forest and tree cover, excluding confirmed fixed heat sites. One fire can produce several hotspots.</p>
   {publication && <AsyncState state="loading" description="Reading the published snapshot…" data-count-loading />}
   <AsyncState state="error" description="Snapshot counts unavailable." data-count-error hidden />
   <Button data-load-counts hidden>Load snapshot counts</Button>
   <dl hidden>
-    <div><dt>{masked ? "Tree-cover hotspots shown" : "Last 24 hours"}</dt><dd data-count-day></dd></div>
-    <div><dt>{masked ? "Tree-cover hotspots masked" : "Last 7 days"}</dt><dd data-count-week></dd></div>
+    <div><dt>Last 24 hours</dt><dd data-count-day></dd></div>
+    <div><dt>Last 7 days</dt><dd data-count-week></dd></div>
   </dl>
-  <p class="cutoff" hidden>{masked ? "India, last 24 hours from the Fire Map point and H3 files. Data as of " : "Snapshot ending "}<time></time></p>
+  <p class="cutoff" hidden>Snapshot ending <time></time></p>
 </div>
 
 <style>
@@ -35,14 +33,6 @@ const { masked = false } = Astro.props;
   import { formatCount } from "../lib/numbers";
   import { snapshotLabel } from "../lib/timestamps";
 
-  async function treeCoverTotal(version: Awaited<ReturnType<typeof pagePublication>>) {
-    // The publication applies the same cutoff and tree-cover rule to both files.
-    // Only the point file excludes fixed-heat sites.
-    const cells = await version.cells(3);
-    return cells.reduce((sum, [, cover, , age, count]) =>
-      cover === "in_tree_cover" && (age === "lt_6h" || age === "6h_24h") ? sum + count : sum, 0);
-  }
-
   async function showCounts(panel: HTMLElement, endpoint: string, loadLargeFile = false) {
     const loading = panel.querySelector<HTMLElement>("[data-count-loading]")!;
     const error = panel.querySelector<HTMLElement>("[data-count-error]")!;
@@ -52,26 +42,24 @@ const { masked = false } = Astro.props;
     error.hidden = true;
     try {
       const version = await pagePublication(endpoint);
-      const masked = panel.hasAttribute("data-count-masked");
-      const india = !masked && version.snapshot.areas
+      const india = version.snapshot.areas
         ? await pageAreas(endpoint).then(areas => areas.india()).catch(() => null)
         : null;
       if (!india && !loadLargeFile && version.snapshot.map_budget.points_24h_gzip_bytes > initialDataBytes) {
         button.hidden = false;
         return;
       }
-      const [day, total] = india
+      const [day, week] = india
         ? [india.periods.last_24h.map_detections, india.periods.last_7d.map_detections]
         : await Promise.all([
           version.dayPoints("points").then(points => points.length),
-          masked ? treeCoverTotal(version) : version.weekCount(),
+          version.weekCount(),
         ]);
-      const secondary = masked ? total - day : total;
-      if (!Number.isSafeInteger(day) || day < 0 || !Number.isSafeInteger(secondary) || secondary < 0) {
+      if (!Number.isSafeInteger(day) || day < 0 || !Number.isSafeInteger(week) || week < 0) {
         throw new Error("Inconsistent tree-cover counts");
       }
       panel.querySelector("[data-count-day]")!.textContent = formatCount(day);
-      panel.querySelector("[data-count-week]")!.textContent = formatCount(secondary);
+      panel.querySelector("[data-count-week]")!.textContent = formatCount(week);
       const time = panel.querySelector("time")!;
       time.dateTime = version.snapshot.map_as_of;
       time.textContent = snapshotLabel(time.dateTime);

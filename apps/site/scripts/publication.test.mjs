@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { confidenceClass, initialLayers, openPublication, pointerUrl } from "../src/lib/fire-map/publication.ts";
-import { forecastDays, outlookExpiry } from "../src/lib/fire-map/outlook.ts";
+import { openPublication, pointerUrl } from "../src/lib/fire-map/publication.ts";
 import { withRetries } from "../src/lib/portal/retry.ts";
 
 const page = "https://site.test/open-fimra/map/";
@@ -97,52 +96,21 @@ test("resolves addressed area groups, recurrence and archive files without fetch
 });
 
 test("retries failed immutable reads and caches successful results by version", async () => {
-  let cellRequests = 0;
+  let pointRequests = 0;
   const source = openPublication("/published/", page, async () => {
-    if (++cellRequests === 1) return new Response("", { status: 404 });
-    return Response.json({ columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows: [] });
+    if (++pointRequests === 1) return new Response("", { status: 404 });
+    return Response.json({ type: "FeatureCollection", features: [] });
   });
   const version = source.version(snapshot);
-  await assert.rejects(version.cells(3), /HTTP 404/);
-  assert.deepEqual(await version.cells(3), []);
-  assert.deepEqual(await version.cells(3), []);
-  assert.equal(cellRequests, 2);
-});
-
-test("joins a point to its UTC daily CSV and preserves linked-record data", async () => {
-  const records = JSON.stringify([{ id: "41", source: "firms", satellite: "NOAA-20" }]).replaceAll('"', '""');
-  const source = openPublication("/published/", page, async url => {
-    assert.equal(url, "https://site.test/published/v/first/daily/2026-04-13/points.csv");
-    return new Response(`hotspot_id,frp_mw,source_records\r\n41,18.6,"${records}"\r\n`);
-  });
-  const result = await source.version(snapshot).detail({ hotspot_id: "41", observed_at: "2026-04-13T23:50:00Z" });
-  assert.equal(result.record.frp_mw, "18.6");
-  assert.equal(result.linked[0].satellite, "NOAA-20");
+  await assert.rejects(version.dayPoints("points"), /HTTP 404/);
+  assert.deepEqual(await version.dayPoints("points"), []);
+  assert.deepEqual(await version.dayPoints("points"), []);
+  assert.equal(pointRequests, 2);
 });
 
 test("rejects unavailable or invalid pointers", async () => {
   await assert.rejects(openPublication("/published/", page, async () => new Response("", { status: 404 })).latest(), /HTTP 404/);
   await assert.rejects(openPublication("/published/", page, async () => Response.json({})).latest(), /Invalid publication pointer/);
-});
-
-test("maps confidence and defers data beyond the actual initial byte limit", () => {
-  assert.deepEqual(["h", "N", "low", "85", "62", "9", undefined].map(confidenceClass),
-    ["high", "nominal", "low", "high", "nominal", "low", "low"]);
-  assert.deepEqual(initialLayers(snapshot), { overview: true, points: true });
-  assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, points_24h_gzip_bytes: 85_000 } }),
-    { overview: true, points: false });
-  assert.deepEqual(initialLayers({ ...snapshot, map_budget: { ...snapshot.map_budget, overview_initial: false } }),
-    { overview: false, points: false });
-});
-
-test("outlook drops elapsed IST dates and expires with the model run", () => {
-  const days = ["2026-04-13", "2026-04-14", "2026-04-15"].map(day => ({ valid_at: day + "T00:00:00Z" }));
-  const index = { days, expires_at: "2026-04-14T19:00:00Z" };
-  const now = Date.parse("2026-04-14T18:00:00Z");
-  assert.deepEqual(forecastDays(index, now), days.slice(1));
-  assert.equal(outlookExpiry(index, now), 30 * 60_000);
-  assert.deepEqual(forecastDays(index, now + 30 * 60_000), days.slice(2));
-  assert.deepEqual(forecastDays(index, Date.parse(index.expires_at)), []);
 });
 
 test("retries the place registry, then reports the last failure", async () => {

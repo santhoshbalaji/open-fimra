@@ -218,7 +218,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       const readFires = async () => {
         trouble.hidden = true;
         try {
-          const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint, "listing")]);
+          const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint)]);
           again = seenAgain(groups, listed);
           showMine();
         } catch {

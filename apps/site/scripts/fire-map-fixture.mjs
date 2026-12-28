@@ -1,7 +1,6 @@
+import { gzipSync } from "node:zlib";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
-import { latLngToCell } from "h3-js";
 import { csvFormat } from "d3-dsv";
 import { buildAreas } from "./area-fixture.mjs";
 import { monthFixture } from "./month-fixture.mjs";
@@ -12,7 +11,6 @@ export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from 
 const firePage = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAE";
 const largeFire = "IN-2026-AAAAAAAAAAAAAAAAAAAAAAAAAI";
 const hour = 3_600_000;
-const ages = ["lt_6h", "6h_24h", "1d_3d", "3d_7d"];
 const sources = ["firms", "noaa_nodd", "cdse"];
 const landscape = [78.38, 22.46];
 function point(id, coordinates, age, source, now, admin = false) {
@@ -89,32 +87,6 @@ export async function buildPublication(dir, mode = "live") {
       await copyFile(new URL("./fixtures/hotspots-7d.fgb", import.meta.url), join(maps, "hotspots-7d.fgb"));
     }
   }
-  const h3 = {};
-  let overviewBytes = 0;
-  for (const resolution of [3, 4, 5, 6]) {
-    const counts = new Map();
-    for (const [i, { properties: p, geometry }] of points.entries()) {
-      const [lng, lat] = geometry.coordinates;
-      const id = latLngToCell(lat, lng, resolution);
-      const age = (now - Date.parse(p.observed_at)) / hour;
-      const bucket = ages[age < 6 ? 0 : age < 24 ? 1 : age < 72 ? 2 : 3];
-      for (const classification of ["in_tree_cover", i % 2 ? "outside_tree_cover" : "unclassified"]) {
-        const key = [id, classification, p.source, bucket].join(",");
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-    }
-    // Fixed heat sites can count in the H3 aggregates while being masked from the points.
-    if (mode === "live") {
-      const heatSite = [latLngToCell(30, 73, resolution), "in_tree_cover", "firms", "lt_6h"].join(",");
-      counts.set(heatSite, (counts.get(heatSite) ?? 0) + 4);
-    }
-    const rows = [...counts].map(([key, value]) => [...key.split(","), value]);
-    const data = JSON.stringify({ resolution, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows });
-    if (resolution === 3) overviewBytes = gzipSync(data).length;
-    const file = `h3-r${resolution}.json`;
-    h3[resolution] = prefix + file;
-    await writeFile(join(maps, file), data);
-  }
   const daily = new Map();
   for (const { geometry, properties: p } of points) {
     const date = p.observed_at.slice(0, 10);
@@ -173,14 +145,6 @@ export async function buildPublication(dir, mode = "live") {
     Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
   if (mode === "live") {
     const basemap = join(dir, "basemap");
-    const terrain = {};
-    await mkdir(basemap, { recursive: true });
-    for (const layer of ["terrain", "tree"]) {
-      const name = `synthetic-${layer}.pmtiles`;
-      await copyFile(new URL(`./fixtures/${name}`, import.meta.url), join(maps, name));
-      terrain[layer] = prefix + name;
-    }
-    await writeFile(join(basemap, "latest.json"), JSON.stringify({ version, ...terrain }));
     const india = {};
     for (const layer of ["base", "places", "canopy"]) {
       const name = `synthetic-india-${layer}.pmtiles`;
@@ -213,7 +177,7 @@ export async function buildPublication(dir, mode = "live") {
     await copyFile(new URL("./fixtures/synthetic-recurrence.pmtiles", import.meta.url), join(recurrence, "grid.pmtiles"));
   }
   const pointer = JSON.stringify({
-    version, generated_at: fixtureTime.toISOString(), map_as_of: time, h3, rights: prefix + "rights.json",
+    version, generated_at: fixtureTime.toISOString(), map_as_of: time, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
     points_7d_bytes: mode === "live" ? 68_000 : undefined,
@@ -224,8 +188,7 @@ export async function buildPublication(dir, mode = "live") {
       official_alert_areas: prefix + "official-alert-areas.json",
       months: await monthFixture(dir, writeObject),
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json" }),
-    map_budget: { overview_initial: true, points_24h_initial: true,
-      overview_gzip_bytes: overviewBytes, points_24h_gzip_bytes: mode === "oversize" ? 85_000 : gzipSync(dayJson).length },
+    map_budget: { points_24h_gzip_bytes: gzipSync(dayJson).length },
   });
   await writeFile(join(dir, "latest.json"), pointer);
   if (mode === "live") await writeHospitals(dir);
