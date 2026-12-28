@@ -329,7 +329,7 @@ const checks = {
       await page.getByRole("tab", { name: "Top districts", selected: true }).waitFor();
       assert.equal(await rows.count(), 2);
       await page.getByRole("tab", { name: "States" }).press("Enter");
-      assert.equal(await rows.count(), 1);
+      assert.equal(await rows.count(), 2, "Both fixture states with hotspots appear");
       await button("See all 36 states and territories").press("Enter");
       assert.equal(await rows.count(), 36);
       await rows.getByRole("button", { name: /^Demo State/ }).press("Enter");
