@@ -82,8 +82,10 @@ const place = district ?? state;
             <PublicationPanel name="again" loading="Loading fires…" error="Couldn’t load the fires seen more than once.">
               <p class="sub" data-total></p>
               <ul class="places" data-rows></ul>
-              <button type="button" class="more" data-more hidden>Show more</button>
-              <a class="more" data-all-fires href={pageHref("dossier")}>See all on Fires</a>
+              <div class="links">
+                <button type="button" class="more" data-more hidden>Show more</button>
+                <a class="more" data-all-fires href={pageHref("dossier")}>See all on Fires</a>
+              </div>
               <p class="note">The Fires page can show another number, because it counts in another way. It keeps close fires apart and follows each one for longer than 7 days. Here, close fires share one mark on the map.</p>
             </PublicationPanel>
           </section>

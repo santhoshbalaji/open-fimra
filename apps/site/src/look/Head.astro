@@ -17,7 +17,8 @@ const { title, line, back, only } = Astro.props;
 </div>
 <style>
   .page-top > :last-child { align-items: end; }
+  .page-top:has([data-archive]:not([hidden])) > :last-child { align-items: start; }
   h1 + .sub { text-align: start; }
   .time-picker { max-inline-size: 100%; }
-  @media (width < 960px) { .time-picker { margin-block-start: 6px; } }
+  @media (width < 960px) { .time-picker { inline-size: 100%; margin-block-start: 6px; } }
 </style>

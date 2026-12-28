@@ -150,11 +150,15 @@ export function firesBoard(board: HTMLElement) {
         const place = placeWords(chosen);
         part("filter-place").textContent = place;
         part("filter-place").hidden = !place;
+        const seenLately = recent === undefined ? "" : `Seen in the last 3 days: ${formatCount(recent)}.`;
         part("meaning").textContent = key ? "Not confirmed. Past months list large fires only, not every fire."
+          : large ? `Not confirmed. ${seenLately}`.trim()
           : `Not confirmed. ${byForestSurveyRule(areas.version) ? "Each one is large or was seen in two satellite passes or more." : "At least two satellite passes saw each one."}`;
         drawBig(part("large"), formatCount(largeCount));
         part("large-window").textContent = windowWords;
-        part("recent").textContent = recent === undefined ? "" : `Seen in the last 3 days: ${formatCount(recent)}.`;
+        part("recent").textContent = seenLately;
+        // A list of large fires alone has the same number in the first place.
+        part("large").parentElement!.hidden = large || Boolean(key);
         part("part-note").textContent = whole ? partWords(seen.length, count) : "";
         part("table-note").hidden = !seen.length;
         part("none").hidden = Boolean(seen.length);

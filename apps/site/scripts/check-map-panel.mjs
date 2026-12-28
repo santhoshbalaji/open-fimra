@@ -166,15 +166,21 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   assert.equal(new URL(page.url()).hash, "#place=999-9999");
   assert.equal(new URL(page.url()).searchParams.has("district"), false);
   const numbers = part("large-numbers");
+  const onlyLarge = async () => {
+    await part("unit").getByText("large possible fires in 7 days", { exact: true }).waitFor();
+    assert.equal(await part("count").innerText(), "2");
+    assert.equal(await part("large").isVisible(), false, "The same number does not stand there twice");
+  };
   await numbers.press("Enter");
-  await part("large").getByText("2", { exact: true }).waitFor();
+  await onlyLarge();
+  assert.equal(await part("meaning").innerText(), "Not confirmed.");
   assert.equal(new URL(page.url()).search + new URL(page.url()).hash, "?large=1&state=999&district=9999#7d");
   assert.equal(await page.getByRole("switch", { name: "Large fires only" }).getAttribute("aria-checked"), "true");
   await part("map").press("Enter");
   await largeCount.getByText("2", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, "#place=999-9999");
   await page.goBack();
-  await part("large").getByText("2", { exact: true }).waitFor();
+  await onlyLarge();
   const fire = part("fire-rows").locator(`a[href*="fire=${dossierIds.large}"]`);
   await fire.waitFor();
   const fireAddress = new URL(await fire.getAttribute("href"), url);
@@ -184,7 +190,7 @@ export async function checkMapPanel({ open, url, axe, mapReady }) {
   await fire.press("Enter");
   await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
   await part("fire-all").press("Enter");
-  await part("large").getByText("2", { exact: true }).waitFor();
+  await onlyLarge();
   assert.equal(new URL(page.url()).search + new URL(page.url()).hash, "?large=1&state=999&district=9999#7d");
   await page.goBack();
   await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();

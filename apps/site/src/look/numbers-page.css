@@ -10,7 +10,7 @@
 .number-band.fires-band { grid-template-columns: minmax(0, 1fr) minmax(0, .44fr) auto; }
 .number-band .count .big + div { flex: 1 1 12rem; }
 .number-band .count [data-unit] { max-inline-size: none; }
-.number-band .actions { margin: 0; justify-content: end; }
+.number-band .actions { grid-column-end: -1; margin: 0; justify-content: end; }
 .number-band .main-button { white-space: nowrap; }
 .number-tile { padding-inline-start: 20px; border-inline-start: 1px solid var(--site-divider); font-size: .9375rem; font-weight: 500; }
 .number-tile .big { margin: 0; font-size: min(2rem, calc(23rem / var(--characters, 3))); }
@@ -25,6 +25,7 @@
 .number-columns .places li > * { padding-inline-end: 18px; min-block-size: 44px; }
 .number-columns .places li > *::after { content: ""; position: absolute; inset-inline-end: 3px; inline-size: 5px; block-size: 5px; border: solid var(--site-secondary); border-width: 1px 1px 0 0; transform: rotate(45deg); }
 [data-totals] .places li > button { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) 2.5ch; column-gap: 12px; }
+:root[data-month] [data-totals] .places li > button { grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) 5.5ch; }
 [data-totals] .places li > button::before { content: ""; grid-column: 2; grid-row: 1; block-size: 6px; border-radius: 2px; background: var(--site-subtle); }
 [data-totals] .places li > button > i { grid-column: 2; grid-row: 1; position: relative; inset: auto; block-size: 6px; border-radius: 2px; background: var(--look-fire); }
 [data-totals] .places li > button > b { grid-column: 3; grid-row: 1; text-align: end; }
@@ -50,7 +51,7 @@
   .fires-band .count .big { font-size: min(3rem, calc(90vw / var(--characters, 3))); }
   .fires-band .count .big + div { flex-basis: 100%; }
   [data-results] > section { margin-block-start: 12px; }
-  .number-band:not(.fires-band) .count, .number-band .actions { grid-column: 1 / -1; }
+  .number-band:not(.fires-band) .count, .count:has(+ .number-tile[hidden]), .number-band .actions { grid-column: 1 / -1; }
   .number-band .count .big { flex-basis: 100%; font-size: min(3.5rem, calc(130vw / var(--characters, 3))); }
   .number-band :is(.count p, .number-tile p) { overflow-wrap: anywhere; }
   .number-band .number-tile .big { font-size: min(2rem, calc(65vw / var(--characters, 3))); }
