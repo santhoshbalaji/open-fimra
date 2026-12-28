@@ -9,10 +9,11 @@ let pinned: Promise<PublishedVersion> | undefined;
 const files = new Map<string, Promise<{ body: ArrayBuffer; status: number; headers: Headers }>>();
 const waiting: (() => void)[] = [];
 let active = 0;
+const maxRequests = 8;
 
 // The limiter covers the file index reads as well as the requests that use them.
 async function limited<T>(read: () => Promise<T>) {
-  if (active === 3) await new Promise<void>(ready => waiting.push(ready));
+  if (active === maxRequests) await new Promise<void>(ready => waiting.push(ready));
   else active++;
   try {
     return await read();
