@@ -102,6 +102,7 @@ import LargeRule from "./LargeRule.astro";
             <p class="note" role="status" data-picture-status></p>
             <p class="note"><span data-heat-note hidden>Bright orange shows strong heat. Dark red or brown can be burnt land or bare soil. </span>It cannot prove what burned. Cloud and smoke can hide the ground. <span data-picture-credit></span></p>
             <p class="links" data-picture-files></p>
+            <p class="note" role="status" data-picture-saved></p>
           </div>
         </div>
       </details>}
@@ -116,8 +117,10 @@ import LargeRule from "./LargeRule.astro";
           <p class="note" data-picture-note></p>
           <p class="note" data-picture-dates hidden></p>
           <p class="note" data-weather-unavailable hidden></p>
-          <a class="more" data-open-map href={pageHref("map")}>Open the map</a>
-          <a class="more" data-open-state hidden></a>
+          <p class="links">
+            <a class="more" data-open-map href={pageHref("map")}>Open the map</a>
+            <a class="more" data-open-state hidden></a>
+          </p>
           <div hidden><p class="note" data-size-note><LargeRule /></p></div>
           <div class="folds" data-record></div>
           <section>

@@ -11,6 +11,7 @@ import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
 import { numbersHref } from "./number-links";
 import { asset } from "../lib/paths";
+import { fileLink } from "../lib/save-file";
 import { dossierPublication } from "../lib/fire-map/config";
 import { pagePublication } from "../lib/fire-map/publication";
 import { displayPlace, pageAreas, placeHref, placeCodeHref, preparePlaceLinks } from "../lib/portal/areas";
@@ -216,6 +217,12 @@ function showNearby(section: HTMLElement, { fires }: Nearby, passes: readonly st
   return section;
 }
 
+function saveState() {
+  const state = element("p", "", "note");
+  state.setAttribute("role", "status");
+  return state;
+}
+
 function details(event: EventSummary, objectUrl: string, facts: HTMLElement, weather: HTMLElement, rule: HTMLElement) {
   const rows: HTMLElement[] = [fold("Times, size and fire ID", facts, ...event.tier === "large" ? [rule] : []), fold("All weather values", weather)];
   const detail = event.dossier;
@@ -228,10 +235,12 @@ function details(event: EventSummary, objectUrl: string, facts: HTMLElement, wea
   const imagery = imageryContent(detail?.imagery);
   if (imagery) rows.push(fold("Daily pictures from NASA", imagery));
 
-  const files = element("p", "", "links");
-  files.append(link("Fire data (JSON)", objectUrl + "summary.json"));
-  if (event.footprint?.file === "outline.geojson") files.append(link("Outline (GeoJSON)", objectUrl + "outline.geojson"));
-  rows.push(fold("Download", files, element("p", "CC BY 4.0. Keep the source credits.")));
+  const files = element("p", "", "links"), saved = saveState();
+  files.append(fileLink("Fire data (JSON)", objectUrl + "summary.json", `fire-${event.id}.json`, saved));
+  if (event.footprint?.file === "outline.geojson") {
+    files.append(fileLink("Outline (GeoJSON)", objectUrl + "outline.geojson", `fire-${event.id}-outline.geojson`, saved));
+  }
+  rows.push(fold("Download", files, element("p", "CC BY 4.0. Keep the source credits."), saved));
 
   const changes = history(event);
   changes.querySelector("h2")!.textContent = "Changes to this fire’s data";
@@ -461,9 +470,9 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     if (!current() || !reports.length) return;
     const agencies = element("ul");
     for (const report of reports) agencies.append(element("li", `${report.agency} · ${report.verified_on}`));
-    const files = element("p", "", "links");
-    files.append(link("Agency ground reports (JSON)", reportsUrl));
-    part("record").prepend(fold(c.groundReport, agencies, element("p", c.groundMethods), files));
+    const files = element("p", "", "links"), saved = saveState();
+    files.append(fileLink("Agency ground reports (JSON)", reportsUrl, `fire-${event.id}-ground-reports.json`, saved));
+    part("record").prepend(fold(c.groundReport, agencies, element("p", c.groundMethods), files, saved));
   });
   if (import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1") {
     const pictures = part("pictures");

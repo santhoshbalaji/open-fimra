@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { dossierIds } from "./dossier-fixture.mjs";
 import { fixtureTime } from "./fire-map-fixture.mjs";
 
@@ -115,7 +116,24 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
     await record.getByText("Download", { exact: true }).press("Enter");
     assert.ok(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible());
-    assert.match(await record.getByRole("link", { name: "Fire data (JSON)" }).getAttribute("href"), /\/summary\.json$/);
+    const data = record.getByRole("link", { name: "Fire data (JSON)" });
+    assert.match(await data.getAttribute("href"), /\/summary\.json$/);
+    // A browser opens a file from another host, as on the live site, unless the page saves it.
+    await page.route("https://files.example/*", route => route.fulfill({
+      status: route.request().url().endsWith("/missing.json") ? 404 : 200,
+      headers: { "Access-Control-Allow-Origin": "*" }, json: { id: "from another host" },
+    }));
+    const before = page.url();
+    await data.evaluate(anchor => { anchor.href = "https://files.example/summary.json"; });
+    const [saved] = await Promise.all([page.waitForEvent("download"), data.press("Enter")]);
+    assert.equal(saved.suggestedFilename(), `fire-${dossierIds.large}.json`);
+    assert.deepEqual(JSON.parse(await readFile(await saved.path(), "utf8")), { id: "from another host" });
+    await record.getByText("Download ready.", { exact: true }).waitFor();
+    const shape = record.getByRole("link", { name: "Outline (GeoJSON)" });
+    await shape.evaluate(anchor => { anchor.href = "https://files.example/missing.json"; });
+    await shape.press("Enter");
+    await record.getByText("Download unavailable. Select the link again to open the file directly.", { exact: true }).waitFor();
+    assert.equal(page.url(), before, "The fire stays open");
     await record.getByText("Setting near the hotspots", { exact: true }).press("Enter");
     await record.getByText(/^2 km to under 5 km\. The band uses the shortest distance/).waitFor();
     assert.match(await record.getByRole("link", { name: "GHSL methods and validation" }).getAttribute("href"), /doi\.org\//);
