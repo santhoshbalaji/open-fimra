@@ -10,9 +10,10 @@ import { shortIndependence, source } from "../lib/credits";
 import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref, pages, type Page } from "../lib/pages";
 import { asset } from "../lib/paths";
+import SearchHead from "./SearchHead.astro";
 
-interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string; bare?: boolean }
-const { page, title, description, noindex, mainClass, bare } = Astro.props;
+interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string; bare?: boolean; structuredData?: object; fullTitle?: boolean }
+const { page, title, description, noindex, mainClass, bare, structuredData, fullTitle } = Astro.props;
 const links: { label: string; page: Page }[] = [
   { label: "Map", page: "home" },
   ...(dossierEnabled ? [{ label: "Fires", page: "dossier" as const }] : []),
@@ -27,9 +28,8 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content={description} />
-    {noindex && <meta name="robots" content="noindex" />}
-    <title>{page === "home" ? title : `${title} | Open FIMRA`}</title>
+    <SearchHead title={fullTitle ? title : `${title} | Open FIMRA`} {description} {noindex} {structuredData}
+      canonicalPath={page === "notFound" ? pageHref("notFound") : undefined} />
     <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin="anonymous" />
     <link rel="icon" href={asset("media/icon.svg")} type="image/svg+xml" />
     <script is:inline>
@@ -37,6 +37,10 @@ const small: Page[] = ["data", "agency", "privacy", "terms"];
         const theme = localStorage.getItem("fimra-site-theme");
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch {}
+      const windowName = location.hash.slice(1);
+      if (/^(?:7d|season|\d{4}-(?:0[1-9]|1[0-2]))$/.test(windowName)) {
+        document.documentElement.dataset.requestedWindow = windowName;
+      }
     </script>
     <slot name="head" />
   </head>

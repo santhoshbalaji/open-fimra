@@ -4,7 +4,7 @@ import "../site.css";
 import Look from "./Look.astro";
 import { pages, pageHref, type Page } from "../lib/pages";
 
-interface Props { page: Page; title: string; description: string; mainClass?: string; noindex?: boolean }
+interface Props { page: Page; title: string; description: string; mainClass?: string; noindex?: boolean; structuredData?: object; fullTitle?: boolean }
 const { page, mainClass = "wrap", ...rest } = Astro.props;
 const guide = page === "deploy" || page === "integrate";
 ---
