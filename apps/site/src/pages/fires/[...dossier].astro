@@ -1,5 +1,5 @@
 ---
-import FiresPage from "@page/fires";
+import FiresPage from "../../look/Fires.astro";
 
 export function getStaticPaths() {
   return import.meta.env.PUBLIC_FIRE_DOSSIER === "1" ? [{ params: { dossier: undefined } }] : [];

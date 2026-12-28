@@ -22,7 +22,7 @@ concurrency:
 env:
   SITE_BASE: /
   SITE_URL: https://fimra.cloud
-  # An unset repository variable is passed as an empty string and shows the host notice.
+  # An unset repository variable is passed as an empty string.
   PUBLIC_FIRE_MAP_DATA_URL: ${{ vars.FIRE_MAP_DATA_URL }}
   PUBLIC_FIRE_MAP_HOST_URL: ${{ vars.FIRE_MAP_HOST_URL }}
   PUBLIC_FIRE_DOSSIER: ${{ vars.FIRE_DOSSIER }}
@@ -33,7 +33,6 @@ env:
   PUBLIC_SHARP_SATELLITE: ${{ vars.SHARP_SATELLITE }}
   # Every reader can see this key. Esri accepts it from our address only.
   PUBLIC_DETAILED_SATELLITE_KEY: ${{ secrets.DETAILED_SATELLITE_KEY }}
-  PUBLIC_NEW_LOOK: ${{ vars.NEW_LOOK }}
   PUBLIC_RECURRENCE: ${{ vars.RECURRENCE }}
   PUBLIC_FARMLAND_RULE: ${{ vars.FARMLAND_RULE }}
   PUBLIC_FIRE_BRIEFS: ${{ vars.FIRE_BRIEFS }}

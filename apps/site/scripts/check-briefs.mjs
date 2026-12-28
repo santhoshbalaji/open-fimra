@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { axe } from "./check-atlas-layout.mjs";
+import { axe } from "./check-accessibility.mjs";
 import { chromium } from "playwright";
 import { buildPublication } from "./fire-map-fixture.mjs";
 import { addressPublication, writeObject } from "./object-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
-const temp = await mkdtemp(join(tmpdir(), "fire-briefs-"));
+const temp = await mkdtemp(join(process.cwd(), "node_modules", ".fire-briefs-"));
 const root = join(temp, "publication");
 const dist = join(temp, "site");
 const base = "/briefs-test/";
@@ -19,7 +18,7 @@ const current = "2026-W16";
 const eventId = "IN-2026-" + "A".repeat(26);
 
 async function fixture() {
-  await buildPublication(root, "live");
+  await buildPublication(root);
   await addressPublication(root);
   const json = async (name, value) => (await writeObject(root, name, JSON.stringify(value))).path;
   const largest_events = [{ id: eventId, last_observed_day: "2026-04-10", tree_cover_count: 20 }];
@@ -89,6 +88,10 @@ try {
   // the same static paths after changing the build flags.
   const fresh = await serveDist({ directory: dist, base, published: () => root });
   try {
+    await page.goto(fresh.url + "methods/#fire-briefs");
+    await page.locator("#fire-briefs[open]").waitFor();
+    await page.goto(fresh.url + "methods/#repeated-detections");
+    await page.locator("#repeated-detections[open]").waitFor();
     const url = fresh.url + "briefs/";
     await page.goto(url);
     await page.getByRole("link", { name: "Areas with repeated fire detections in past seasons" }).click();
@@ -111,7 +114,7 @@ try {
 
     await page.setViewportSize({ width: 794, height: 1123 });
     await page.emulateMedia({ media: "print" });
-    assert.equal(await page.locator(".site-header").isVisible(), false);
+    assert.equal(await page.locator("body > header").isVisible(), false);
     assert.equal(await page.getByRole("button", { name: "View brief" }).isVisible(), false);
     assert.equal(await page.getByRole("heading", { name: "Archive coverage" }).isVisible(), true);
     assert.equal(await page.getByRole("table").first().isVisible(), true);
@@ -137,6 +140,9 @@ try {
           `places/demo-state-999/?period=${previous}`, `places/demo-state-999/demo-district-9999/?period=${previous}`]) {
           assert.equal((await specimen.goto(url + path)).status(), 200);
           await specimen.locator("[data-brief-content] > *").first().waitFor();
+          const notice = specimen.locator("[data-public-notice]");
+          assert.match(await notice.innerText(), /Not an official government service\./);
+          assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
           await specimen.evaluate(() => document.fonts.ready);
           await axe(specimen, `Briefs ${path || "index"} 390 ${colorScheme}`);
         }

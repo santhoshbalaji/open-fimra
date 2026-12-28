@@ -1,5 +1,5 @@
 ---
-import AtlasPage from "@page/layout";
+import Page from "../../look/Page.astro";
 import AgencyScene from "../../components/illustration/AgencyScene.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Grid from "../../components/ui/Grid.astro";
@@ -21,7 +21,7 @@ const targets = [
   ["Restricted networks", "A planned offline bundle will include the container images and basemap. A connected installation can limit outbound access to the ingestion service and its providers."],
 ];
 ---
-<AtlasPage page="deploy" {title} {description}>
+<Page page="deploy" {title} {description}>
   <PageHeader {title} {description}>
     <StatusPill slot="status" label="Early development" />
     <div slot="actions" class="page-actions"><Link href={source + "/blob/main/CONTRIBUTING.md#setting-up"} variant="primary">Development setup on GitHub</Link></div>
@@ -63,7 +63,7 @@ const targets = [
       </Prose>
     </AtlasSection>
   </div>
-</AtlasPage>
+</Page>
 
 <style>
   .setup-steps { margin: 0; padding-inline-start: var(--space-24); }

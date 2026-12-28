@@ -93,6 +93,16 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     assert.match(await part("open-map").getAttribute("href"), /\?view=/);
 
     const facts = part("facts"), record = part("record");
+    const reports = record.getByText("Agency ground reports", { exact: true });
+    await reports.press("Enter");
+    await record.getByText("Example Agency · 2000-06-30", { exact: true }).waitFor();
+    await record.getByText(/^Each report is the agency’s own statement/).waitFor();
+    const reportLink = record.getByRole("link", { name: "Agency ground reports (JSON)" });
+    const reportResponse = await page.request.get(await reportLink.getAttribute("href"));
+    assert.equal(reportResponse.status(), 200);
+    const report = await reportResponse.json();
+    assert.equal(report.event_id, dossierIds.large);
+    assert.equal(report.reports[0].area_class, "under_1_ha");
     assert.equal(await facts.isVisible(), false, "Less used facts are folded");
     await record.getByText("Times, size and fire ID", { exact: true }).press("Enter");
     assert.match(await words(facts), new RegExp(`Seen 4 times in 3 days Satellites NOAA-21 \\(2\\) and NOAA-20 \\(2\\), run by NOAA and NASA Hotspots 18 `
@@ -105,6 +115,16 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     assert.equal(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible(), false);
     await record.getByText("Download", { exact: true }).press("Enter");
     assert.ok(await record.getByRole("link", { name: "Outline (GeoJSON)" }).isVisible());
+    assert.match(await record.getByRole("link", { name: "Fire data (JSON)" }).getAttribute("href"), /\/summary\.json$/);
+    await record.getByText("Setting near the hotspots", { exact: true }).press("Enter");
+    await record.getByText(/^2 km to under 5 km\. The band uses the shortest distance/).waitFor();
+    assert.match(await record.getByRole("link", { name: "GHSL methods and validation" }).getAttribute("href"), /doi\.org\//);
+    await record.getByText("Meteosat-9 heat detections", { exact: true }).press("Enter");
+    await record.getByText("Demonstration", { exact: true }).waitFor();
+    await record.locator("summary").filter({ hasText: /^View 15-minute readings$/ }).press("Enter");
+    assert.equal(await record.getByRole("table", { name: "View 15-minute readings" }).getByRole("row").count(), 49);
+    await record.getByText("Sources and credits", { exact: true }).press("Enter");
+    await record.getByRole("link", { name: "Terrain licence" }).waitFor();
 
     await page.goto(url + fire("alias"));
     await page.getByText("The fire you asked for is now part of this one.").waitFor();
@@ -127,15 +147,67 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       delete json.dossier.overview;
       await route.fulfill({ json });
     });
+    const outline = page.waitForResponse(response => response.url().endsWith(`/${dossierIds.tracked}/outline.geojson`) && response.ok());
     await go("tracked");
-    await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(500);
+    await (await outline).finished();
     assert.equal(await page.locator("[data-canvas] canvas").count(), 1, "The older outline updates the same map");
     for (const id of [dossierIds.absent, "not-an-id"]) {
       await page.goto(url + "fires/?id=" + id);
       await page.getByText("There is no page for this fire ID.").waitFor();
     }
     await done();
+  }
+
+  async function oldRecords() {
+    const { page, close } = await open("fires/", {}, "[data-fire-list]");
+    try {
+      await page.route("**/events/latest.json", async route => {
+        const response = await route.fetch();
+        const pointer = await response.json();
+        delete pointer.events.directory;
+        await route.fulfill({ response, json: pointer });
+      }, { times: 1 });
+      await page.route(`**/${dossierIds.retired}/summary.json`, route => route.fulfill({ status: 404 }));
+      await page.goto(url + "fires/#season");
+      await page.reload();
+      await page.locator(`[data-fire-rows] a[href*="fire=${dossierIds.large}"]`).waitFor();
+
+      const stale = "v/" + "e".repeat(64) + "/events/id/";
+      let checkpoints = 0;
+      await page.route("**/events/latest.json", route => {
+        if (++checkpoints > 1) return route.continue();
+        return route.fulfill({ json: { events: { schema_version: 1, id_index: stale } } });
+      });
+      await page.route(`**/${stale}*`, route => route.abort("failed"));
+      await page.goto(url + fire("large"));
+      const board = page.locator("[data-fire-board]");
+      await board.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
+      await board.locator("[data-observations]").waitFor();
+      assert.equal(checkpoints, 2, "A pruned shard refreshes the pinned checkpoint once");
+      await page.unroute("**/events/latest.json");
+
+      const pictures = board.locator("summary").filter({ hasText: /^Daily pictures from NASA$/ });
+      const after = board.getByRole("region", { name: "After the last detection" });
+      const details = board.locator("summary").filter({ hasText: /^All details/ });
+      for (const [day, pending] of [["2026-11-09T10:00:00Z", true], ["2026-11-10T00:00:00Z", false]]) {
+        await page.clock.setFixedTime(new Date(day));
+        await page.goto(url + fire("tracked"));
+        await board.locator("[data-observations]").waitFor();
+        await details.waitFor();
+        await details.press("Enter");
+        await board.locator("[data-fire-details][open]").waitFor();
+        await pictures.waitFor();
+        await pictures.press("Enter");
+        if (pending) {
+          await after.getByText("You can request images after this date has ended in UTC.").waitFor();
+          assert.equal(await after.getByRole("button").count(), 0);
+        } else {
+          await after.getByRole("button", { name: "Show VIIRS true colour (NOAA-20)" }).waitFor();
+        }
+      }
+    } finally {
+      await close();
+    }
   }
 
   /** Each day opens to its passes, and a chosen pass draws its outline. All of it works from the keyboard. */
@@ -338,6 +410,6 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
     }
   }
 
-  const checks = { answer, days, headlines, nearby, laterPasses, small, still };
-  await Promise.all(Object.entries(checks).map(([name, check]) => !only || only.includes(name) ? check() : undefined));
+  const checks = { answer, days, headlines, nearby, laterPasses, small, still, oldRecords };
+  for (const [name, check] of Object.entries(checks)) if (!only || only.includes(name)) await check();
 }

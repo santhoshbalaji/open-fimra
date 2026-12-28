@@ -1,5 +1,5 @@
 ---
-import AtlasPage from "@page/layout";
+import Page from "../../look/Page.astro";
 import Product from "../../components/Product.astro";
 import AgencyScene from "../../components/illustration/AgencyScene.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
@@ -28,7 +28,7 @@ const planned = [
   ["Deployment", "Package an offline installation and a Kubernetes deployment."],
 ];
 ---
-<AtlasPage page="agency" {title} {description}>
+<Page page="agency" {title} {description}>
   <PageHeader {title} {description}>
     <StatusPill slot="status" label="Early development" />
     <Prose>
@@ -74,7 +74,7 @@ const planned = [
     </div>
 
   </div>
-</AtlasPage>
+</Page>
 
 <style>
   h3 { margin-block: 0 var(--space-8); }

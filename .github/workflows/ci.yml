@@ -536,7 +536,8 @@ jobs:
           cache-dependency-path: apps/site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: pnpm build
+      - if: matrix.part == 'pages'
+        run: pnpm build
       - if: matrix.part == 'map'
         run: time pnpm exec playwright install --with-deps webkit
       - run: pnpm test:browser

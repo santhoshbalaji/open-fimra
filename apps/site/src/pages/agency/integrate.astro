@@ -1,5 +1,5 @@
 ---
-import AtlasPage from "@page/layout";
+import Page from "../../look/Page.astro";
 import AgencyScene from "../../components/illustration/AgencyScene.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Grid from "../../components/ui/Grid.astro";
@@ -22,7 +22,7 @@ const feeds = [
   { label: "File import", url: "#firms-ingestion", text: "Import a CSV in the FIRMS format without calling FIRMS." },
 ];
 ---
-<AtlasPage page="integrate" {title} {description}>
+<Page page="integrate" {title} {description}>
   <PageHeader {title} {description}><StatusPill slot="status" label="Early development" /></PageHeader>
   <AtlasSection id="feeds" title="Satellite sources">
     <Grid contained={false}>
@@ -47,4 +47,4 @@ const feeds = [
       </div>
     </Prose>
   </AtlasSection>
-</AtlasPage>
+</Page>

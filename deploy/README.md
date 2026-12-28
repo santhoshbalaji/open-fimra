@@ -381,11 +381,10 @@ for ordinary latency measurements.
 Review `/privacy/`, `/terms/` and the data credits with the live hosting
 settings. In the GitHub repository's **Settings → Secrets and variables →
 Actions → Variables**, set `FIRE_MAP_DATA_URL` to
-`https://data.fimra.cloud/published/`. Leave `FIRE_MAP_HOST_URL` unset unless
-there is a separate page to link to from the host notice. Run the **Public
-site** workflow on `main` to publish the change, then open `/map/` and
+`https://data.fimra.cloud/published/`. Run the **Public site** workflow on `main` to publish
+the change, then open `/` and
 `/data/` on `fimra.cloud`. Confirm the map renders and zoomed seven-day views
-make successful range requests. To return to the host notice, clear
+make successful range requests. To show the site without published hotspots, clear
 `FIRE_MAP_DATA_URL` and run the same workflow.
 
 ### Fire Map terrain

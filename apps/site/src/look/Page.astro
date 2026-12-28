@@ -4,7 +4,6 @@ import "../site.css";
 import Look from "./Look.astro";
 import { pages, pageHref, type Page } from "../lib/pages";
 
-// The remaining pages keep their content and parts, and take the new header, footer, type and colours.
 interface Props { page: Page; title: string; description: string; mainClass?: string; noindex?: boolean }
 const { page, mainClass = "wrap", ...rest } = Astro.props;
 const guide = page === "deploy" || page === "integrate";

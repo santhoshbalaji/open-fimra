@@ -1,6 +1,6 @@
 ---
 import SurfaceCard from "../../components/ui/SurfaceCard.astro";
-import AtlasPage from "@page/layout";
+import Page from "../../look/Page.astro";
 import AtlasSection from "../../components/ui/AtlasSection.astro";
 import Button from "../../components/ui/Button.astro";
 import Field from "../../components/ui/Field.astro";
@@ -13,7 +13,7 @@ import Prose from "../../components/ui/Prose.astro";
 import PublishedCounts from "../../components/PublishedCounts.astro";
 import SourceFreshness from "../../components/SourceFreshness.astro";
 import { ccBy, detailedPictureCredit, esri, gibs, gibsAcknowledgement, planetaryComputer, sharpPictureCredit } from "../../lib/credits";
-import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule, newLook } from "../../lib/fire-map/config";
+import { briefsEnabled, outlookEnabled, publication, recurrenceEnabled, satelliteEnabled, sharpEnabled, detailedEnabled, farmlandRule } from "../../lib/fire-map/config";
 import { pageHref } from "../../lib/pages";
 import "../../lib/portal/publication-pages.css";
 
@@ -32,7 +32,7 @@ const fields: [string[], string][] = [
   [["resolution", "h3_cell", "tree_cover_class", "source", "count"], "Observations per hexagon, class and source. The class in_tree_cover also holds hotspots on recorded forest. The class outside_tree_cover holds places that are hot all year, even among trees." + (farmlandRule ? " It also holds heat mostly on mapped cropland, unless there is tree cover in it or heat in tree cover close by." : "") + " Compare counts at one H3 resolution."],
 ];
 ---
-<AtlasPage page="data" {title} {description}>
+<Page page="data" {title} {description}>
   <PageHeader {title} {description}>
     <div slot="metadata" class="cutoff-room"><Cutoff /></div>
     <nav slot="actions" class="page-actions" aria-label="Data and methods">
@@ -134,7 +134,7 @@ const fields: [string[], string][] = [
     <p class="reference-meta" data-rights-state role="status">{publication && "Loading published source credits…"}</p>
     <div data-rights-table hidden></div>
     <Prose><p class="reference-note" data-derived-rights>Credit Open FIMRA Fire Map for derived data (<Link data-prose-link href={ccBy}>CC BY 4.0</Link>). Keep source credits and terms with reused data.</p></Prose>
-    {newLook && <Prose><p>Boundaries on the Fire Map: Survey of India. The site shows them as pictures and has no download of the shapes.</p></Prose>}
+    <Prose><p>Boundaries on the Fire Map: Survey of India. The site shows them as pictures and has no download of the shapes.</p></Prose>
     {satelliteEnabled && <Prose><p>Satellite pictures on the Fire Map and fire pages: {gibsAcknowledgement} <Link data-prose-link href={gibs}>About GIBS</Link></p></Prose>}
     {sharpEnabled && <Prose><p>Sharper pictures close in: {sharpPictureCredit} <Link data-prose-link href={planetaryComputer}>About the Planetary Computer</Link></p></Prose>}
     {detailedEnabled && <Prose><p>Detailed pictures: {detailedPictureCredit} <Link data-prose-link href={esri}>About Esri</Link></p></Prose>}
@@ -158,7 +158,7 @@ const fields: [string[], string][] = [
     <p>The index records the model run, issue, retrieval and valid times in UTC. Keep the source credit with reused grids and summaries. <Link href="#rights">Rights and credits</Link> · <Link href={pageHref("methods") + "#fire-weather-outlook"}>Outlook method</Link></p>
   </AtlasSection>}
 
-</AtlasPage>
+</Page>
 
 <script>
   import { loadDownloads } from "../../lib/portal/downloads";

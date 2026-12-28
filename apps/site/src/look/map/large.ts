@@ -6,7 +6,7 @@ import { firePageHref, pageHref } from "../../lib/pages";
 import { numbersHref } from "../number-links";
 import { displayPlace, type Areas, type Place } from "../../lib/portal/areas";
 import { dateLabel, istDate, seasonLabel } from "../../lib/portal/charts";
-import { element, link } from "../../lib/portal/dom";
+import { link } from "../../lib/portal/dom";
 import { sayWhenSlow } from "../../lib/slow";
 import { fireTotals } from "../browse";
 import { ago } from "../cutoff";
@@ -16,7 +16,7 @@ import { largeDirectory } from "../large-directory";
 import { byForestSurveyRule, showRule } from "../large-rule";
 import { monthWords } from "../month";
 import { dayOf, fireRows, firesAtOnce } from "../month-numbers";
-import { seenOver, seenWords } from "../passes-time";
+import { seenWords } from "../passes-time";
 import type { Time } from "../times";
 import { ageAt, type Mark } from "./view";
 
@@ -33,7 +33,6 @@ interface View {
   month?: string;
   year?: number;
   find: string;
-  fire?: string;
   accept?: (item: ListedFire) => boolean;
 }
 
@@ -46,16 +45,13 @@ export function largePanel(host: HTMLElement, options: {
 }) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
   const seasonPick = part<HTMLSelectElement>("season"), loading = part("loading-fires"), retry = part("retry-fires");
-  const results = part("fire-results"), list = part("large-list"), hereView = part("here-view"), fireView = part("fire-view");
-  const hideFire = () => { if (fireView) fireView.hidden = true; };
+  const results = part("fire-results"), list = part("large-list"), hereView = part("here-view");
   let view: View | undefined;
   let data: ReturnType<typeof largeDirectory> | undefined, version: Areas["version"] | undefined, tries = 0;
   let inWindow: ListedFire[] = [], shown: ListedFire[] = [], here: ListedFire[] = [];
-  let selected: ListedFire | undefined;
   let cutoff = 0, year = 0, current = 0, turn = 0, whole: MonthSummary | undefined, summary: MonthSummary | undefined;
   let order = "big";
   let totals: ReturnType<typeof fireTotals> | undefined;
-  let fitOnRead = false;
   const seen = (item: ListedFire) => !view?.month && cutoff - Date.parse(item.last) < 14 * dayMs ? ago(item.last) : day(item.last);
   const phone = matchMedia("(width < 960px)");
   const focus = (where: HTMLElement) => where.focus({ preventScroll: !phone.matches });
@@ -71,7 +67,6 @@ export function largePanel(host: HTMLElement, options: {
       if (own !== named || view !== active) return;
       fillRows(part(rows), text.map(({ label, detail }, i) => ({ label, detail, count: items[i].hotspots,
         choose: button => {
-          fitOnRead = true;
           const item = items[i];
           options.choose(item.id, { ...item, districtName: place?.state_lgd_code ? place.name : label }, button);
         } })));
@@ -106,37 +101,12 @@ export function largePanel(host: HTMLElement, options: {
 
   function showHere() {
     list.hidden = true;
-    hideFire();
     hereView.hidden = false;
     const title = part("here-title");
     title.textContent = `${formatCount(here.length)} large possible fires here`;
     fillHere(here);
     focus(title);
   }
-  async function showFire(item: ListedFire, own: number) {
-    const { areas, month } = view!;
-    const title = part("fire-title");
-    title.textContent = `Large possible fire in ${item.districtName ? displayPlace(item.districtName) : "a district we could not name"}`;
-    const state = areas.index.states.find(place => place.lgd_code === item.state)?.name ?? item.stateName;
-    part("fire-state").textContent = [state && displayPlace(state), seenOver(item.first, item.last)].filter(Boolean).join(" · ");
-    drawBig(part("fire-ago"), seen(item));
-    part<HTMLAnchorElement>("fire-link").href = firePageHref(item.id, item);
-    part("page-note").hidden = Boolean(month);
-    part("large-back").querySelector("span")!.textContent = here.length ? `${formatCount(here.length)} fires here` : "All large fires";
-    const facts = [["First seen", day(item.first)], ["Last seen", day(item.last)], ["VIIRS hotspots", formatCount(item.hotspots)],
-      ...item.most ? [["Most in one pass", formatCount(item.most)]] : []];
-    part("fire-facts").replaceChildren(...facts.map(([label, value]) => {
-      const line = element("div");
-      line.append(element("dt", label), element("dd", value));
-      return line;
-    }));
-    fireView.hidden = false;
-    if (fitOnRead) focus(title);
-    fitOnRead = false;
-    const [{ label }] = await fireRows(areas, [item]).catch(() => [{ label: "District not known" }]);
-    if (own === turn && label !== "District not known") title.textContent = `Large possible fire in ${label}`;
-  }
-
   function readDirectory(areas: Areas) {
     if (version !== areas.version) {
       version = areas.version;
@@ -152,17 +122,16 @@ export function largePanel(host: HTMLElement, options: {
     if (view && (next.place !== view.place || next.time !== view.time || next.month !== view.month || next.year !== view.year || next.find !== view.find)) {
       here = [];
       list.hidden = hereView.hidden = true;
-      hideFire();
     }
     if (!view || view.areas !== next.areas) totals = fireTotals(host, next.areas, options.place);
     view = next;
     showRule(host, next.areas.version);
     host.hidden = false;
     retry.hidden = true;
-    loading.hidden = !list.hidden || Boolean(fireView && !fireView.hidden) || !hereView.hidden;
+    loading.hidden = !list.hidden || !hereView.hidden;
     loading.textContent = "Loading fires…";
     const done = sayWhenSlow(loading);
-    const { areas, place, month, months, time, find, fire, accept } = next;
+    const { areas, place, month, months, time, find, accept } = next;
     const state = place?.state_lgd_code ? areas.index.states.find(item => item.lgd_code === place.state_lgd_code) : place;
     const district = place?.state_lgd_code ? place : undefined;
     try {
@@ -177,21 +146,12 @@ export function largePanel(host: HTMLElement, options: {
         for (const item of live.fires) years.add(seasonOf(Date.parse(item.last)));
         if (months?.rows.length) for (let at = firstSeason; at < current; at++) years.add(at);
       }
-      const open = fire && (archive?.fires ?? live?.fires)?.find(item => item.id === fire) || undefined;
-      const asked = next.year ?? (open && seasonOf(Date.parse(open.last)));
+      const asked = next.year;
       year = asked && years.has(asked) ? asked : current;
       seasonPick.replaceChildren(...[...years].sort((a, b) => b - a).map(at => new Option(at === current ? "This season" : seasonLabel(at), String(at))));
       seasonPick.value = String(year);
       part("season-room").hidden = Boolean(month) || time.key !== "season" || years.size < 2;
       const fires = archive?.fires ?? firesInWindow(live!, time, year);
-      let chosen = open;
-      if (fire && !chosen && month) {
-        // A link may name a fire beyond the first page of the national archive, or one published since that month.
-        if (archive?.whole) chosen = (await monthFires(months!, month, { state, find: fire })).fires.find(item => item.id === fire);
-        if (!chosen) chosen = (await readDirectory(areas)).fires.find(item => item.id === fire);
-        if (own !== turn) return;
-      }
-      selected = chosen;
       summary = archive?.summary;
       whole = archive?.whole;
       inWindow = fires.filter(item => item.id.includes(find) && (!accept || accept(item)));
@@ -205,10 +165,10 @@ export function largePanel(host: HTMLElement, options: {
       part("recent").textContent = !month && time.key === "season" && year === current
         ? ` Seen in the last 3 days: ${formatCount(shown.filter(item => cutoff - Date.parse(item.last) <= 3 * dayMs).length)}.` : "";
       part("large-none").hidden = count > 0;
-      const elsewhere = part("elsewhere"), missing = fire && !selected ? fire : find;
-      elsewhere.hidden = !(validId(missing) && (Boolean(fire) && !selected || !count));
+      const elsewhere = part("elsewhere");
+      elsewhere.hidden = !(validId(find) && !count);
       if (!elsewhere.hidden) {
-        const page = link("Open its page", firePageHref(missing));
+        const page = link("Open its page", firePageHref(find));
         page.dataset.proseLink = "";
         elsewhere.replaceChildren("This fire is not in the time and place that you chose. ", page);
       }
@@ -232,18 +192,14 @@ export function largePanel(host: HTMLElement, options: {
       });
       showDays();
       loading.hidden = true;
-      list.hidden = Boolean(selected) || Boolean(here.length);
-      hereView.hidden = Boolean(selected) || !here.length;
-      if (fireView) fireView.hidden = !selected;
-      if (selected && fireView) void showFire(selected, own);
-      else if (here.length) showHere();
+      list.hidden = Boolean(here.length);
+      hereView.hidden = !here.length;
+      if (here.length) showHere();
       options.showed({ count, last, date: live?.date ?? date });
     } catch {
       if (own !== turn) return;
       inWindow = shown = [];
-      selected = undefined;
       list.hidden = hereView.hidden = true;
-      hideFire();
       loading.textContent = "Couldn’t load the fires.";
       loading.hidden = retry.hidden = false;
       throw new Error("Large fires unavailable");
@@ -253,7 +209,6 @@ export function largePanel(host: HTMLElement, options: {
   }
   retry.addEventListener("click", () => { if (view) void show(view).catch(() => {}); });
   seasonPick.addEventListener("change", () => options.season(Number(seasonPick.value)));
-  part("large-back")?.addEventListener("click", () => { options.choose(); });
   part("here-back").addEventListener("click", () => { here = []; options.choose(); });
 
   return {
@@ -262,13 +217,10 @@ export function largePanel(host: HTMLElement, options: {
       turn++;
       view = undefined;
       inWindow = shown = here = [];
-      selected = undefined;
       host.hidden = list.hidden = hereView.hidden = true;
-      hideFire();
     },
     marks(): Mark[] {
-      const items = selected && !shown.includes(selected) ? [...shown, selected] : shown;
-      return items.flatMap(item => {
+      return shown.flatMap(item => {
         const group = point(item);
         return group ? [{ group, count: 1, age: view?.month || cutoff - Date.parse(item.last) > 7 * dayMs ? 3 : ageAt(cutoff, item.last) }] : [];
       });
@@ -282,7 +234,6 @@ export function largePanel(host: HTMLElement, options: {
         .filter(({ count }) => count).sort((a, b) => b.count - a.count).slice(0, 5).map(({ item }) => item);
     },
     series() { return { cutoff, fires: shown }; },
-    selected: () => selected,
     item: (id: string) => shown.find(item => item.id === id),
     mark(id: string, ids: readonly string[]) {
       here = ids.length > 1 ? shown.filter(item => ids.includes(item.id)) : [];
@@ -291,7 +242,7 @@ export function largePanel(host: HTMLElement, options: {
       options.choose(id);
     },
     hover(id: string) {
-      const item = id === selected?.id ? selected : shown.find(fire => fire.id === id);
+      const item = shown.find(fire => fire.id === id);
       return item && { title: item.districtName ? displayPlace(item.districtName) : "Large possible fire",
         note: `${formatCount(item.hotspots)} hotspots. ${seenWords(item, seen(item))}` };
     },

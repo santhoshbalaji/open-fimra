@@ -109,9 +109,7 @@ const orbit = {
   computedAt: new Date(now).toISOString(),
   archived, origin, track, left, right, target: centralIndia,
 };
-await mkdir(new URL('src/generated/', root), { recursive: true });
 await mkdir(new URL('public/data/', root), { recursive: true });
 const payload = JSON.stringify(orbit);
-await writeFile(new URL('src/generated/orbit.json', root), payload);
 await writeFile(new URL('public/data/orbit.json', root), payload);
 console.log(`NOAA-20 pass: ${orbit.time} (${origin}, elements from ${orbit.epoch})`);

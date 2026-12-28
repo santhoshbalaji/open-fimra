@@ -206,24 +206,6 @@
   --grid-gutter: 16px;
   --grid-margin: 16px;
   --map-density-opacity: 0.86;
-  --orbital-background: #050c10;
-  --orbital-surface: #121c22;
-  --orbital-subtle: #17242c;
-  --orbital-text: #edf2f4;
-  --orbital-muted: #a8b9c2;
-  --orbital-divider: #23333c;
-  --orbital-boundary: #637a86;
-  --orbital-accent: #6fbcd6;
-  --orbital-on-accent: #07141a;
-  --orbital-selected: #172e3a;
-  --orbital-heat: #ffb29e;
-  --orbital-density-1: #4a2b36;
-  --orbital-density-2: #9e4427;
-  --orbital-density-3: #e67b2e;
-  --orbital-density-4: #ffd166;
-  --orbital-water: #081218;
-  --orbital-forest: #52b788;
-  --orbital-hex-outline: #c9ab91;
 }
 :root[data-theme=dark] { color-scheme: dark; }
 :root[data-theme=dark] {

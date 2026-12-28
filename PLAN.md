@@ -174,7 +174,7 @@ The interface is deliberately calm so that colour is reserved for data.
 - **Type.** Inter for all interface text, bundled. Newsreader for public-site editorial headings. IBM Plex Mono for data figures. Hindi and other Indian scripts use the device’s own fonts.
 - **Field use.** Touch targets of at least 48 px on the phone app.
 
-**New public design.** A simpler design for the public pages lives in `apps/site/src/look`. Each screen has one large number, one sentence and one short list, set in IBM Plex Sans. Strong colour is only for fire. Place pages open on the last 24 hours. The map is the home page. It draws official boundaries, tree cover and fires together: one mark for each group of hotspots, and the joined satellite pixels close in. A place is never filled with a fire colour. The public build uses the design when `NEW_LOOK` is 1. When it replaces the current pages, its colours and type move into the shared tokens.
+**Public design.** The map is the home page. It draws official boundaries, tree cover and fires together, with one mark for each group of hotspots and the joined satellite pixels close in. Fires, States and Season provide numbers and link back to the map. Place pages open on the last 24 hours. The public layout uses IBM Plex Sans and reserves strong colour for fire.
 
 Tokens are in [docs/design-system/tokens.json](docs/design-system/tokens.json), with a visual reference in [docs/design-system/preview.html](docs/design-system/preview.html).
 
@@ -185,7 +185,9 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 | Route | Purpose |
 |---|---|
 | `/` | Fire map of India. The side panel opens on Top districts, with States and My places one tap away. Choosing a district shows its forecast and observation times. Season compares matched complete days. |
-| `/map` | Earlier map links open the same map and accessible list, keeping the chosen view |
+| `/map` | Earlier map links open the home page, keeping the chosen view |
+| `/fires` | Possible fires, with links to each fire on the map |
+| `/large-fires` | Earlier large-fire links open the map with the requested time and place |
 | `/places` | Sort states and union territories by recent and seasonal activity |
 | `/places/<state>/<district>` | State and district activity, observations by day and season comparisons |
 | `/season` | National VIIRS season curves, monthly counts and archive coverage |
@@ -196,7 +198,7 @@ The public site lives in `apps/site` and uses Astro. The Angular app in `apps/we
 | `/data` | Downloads, freshness, licences and credits |
 | `/design` | Design system and component examples |
 
-Use one design system and one token source for the public site, agency app, map styles and charts. Lead every public page with live data. Use illustration only to explain a method, and only on /methods. Provide still and reduced-motion fallbacks and text descriptions.
+The public site uses the shared design tokens and its own map and typography roles. The agency tour offers still frames and plays clips on request.
 
 Meet WCAG 2.2 AA in light and dark themes. On a phone, the first load is at most 250 KB for the page frame and 650 KB in total for the map page.
 

@@ -1,8 +1,8 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2,<3", "pandas>=2.2,<3", "rasterio>=1.4,<2", "shapely>=2,<3", "pyshp>=2.3,<4", "h3>=4,<5", "pillow>=11,<13"]
+# dependencies = ["numpy>=2,<3", "pandas>=2.2,<3", "rasterio>=1.4,<2", "shapely>=2,<3", "pyshp>=2.3,<4", "h3>=4,<5"]
 # ///
-"""Publish forest-filtered FIRMS counts and a coarse WorldCover display layer."""
+"""Publish forest-filtered FIRMS counts."""
 
 import argparse
 from collections import defaultdict
@@ -13,9 +13,7 @@ import json
 import h3
 import numpy as np
 import pandas as pd
-from PIL import Image
 import rasterio
-from rasterio.enums import Resampling
 from rasterio.errors import RasterioIOError
 from rasterio.windows import Window
 from rasterio.transform import rowcol
@@ -27,8 +25,6 @@ from shapely.ops import unary_union
 WORLD_COVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map"
 FIRST_YEAR, LAST_YEAR = 2021, 2025
 MONTHS = ["2025-11", "2025-12"] + [f"2026-{m:02}" for m in range(1, 7)]
-WEST, SOUTH, EAST, NORTH = 63, 3, 102, 42
-DISPLAY_PX = 72
 
 
 def read_archive(folder, first_year, india):
@@ -83,29 +79,6 @@ def sample_tile(key, points):
     return points.index, tree
 
 
-def display_tile(key):
-    try:
-        with remote(), rasterio.open(tile_url(key)) as tile:
-            overview = tile.read(1, out_shape=(DISPLAY_PX, DISPLAY_PX), resampling=Resampling.nearest)
-            return key, overview == 10
-    except RasterioIOError as error:
-        # WorldCover does not publish empty ocean tiles.
-        if "404" not in str(error):
-            raise
-        return key, np.zeros((DISPLAY_PX, DISPLAY_PX), dtype=bool)
-
-
-def write_display(output, workers):
-    display = np.zeros(((NORTH - SOUTH) // 3 * DISPLAY_PX, (EAST - WEST) // 3 * DISPLAY_PX, 4), dtype=np.uint8)
-    grid = [(lat, lon) for lat in range(SOUTH, NORTH, 3) for lon in range(WEST, EAST, 3)]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for (lat, lon), tree in pool.map(display_tile, grid):
-            x = (lon - WEST) // 3 * DISPLAY_PX
-            y = (NORTH - lat - 3) // 3 * DISPLAY_PX
-            display[y:y + DISPLAY_PX, x:x + DISPLAY_PX][tree] = [69, 135, 112, 190]
-    Image.fromarray(display).save(output / "tree-cover.webp", lossless=True)
-
-
 def write_json(path, payload):
     path.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
 
@@ -115,13 +88,9 @@ def main():
     for name in ("noaa20", "snpp", "india", "summary"):
         parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--display-only", action="store_true")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.display_only:
-        write_display(args.output, args.workers)
-        return
     if None in (args.noaa20, args.snpp, args.india, args.summary):
         parser.error("--noaa20, --snpp, --india and --summary are required for archive processing")
     with shapefile.Reader(str(args.india)) as source:
@@ -139,7 +108,6 @@ def main():
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for idx, tree in pool.map(lambda group: sample_tile(*group), groups):
             forest[idx] = tree
-    write_display(args.output, args.workers)
     noaa_forest = points[forest & (points.sensor == "NOAA-20")].copy()
     month_totals = noaa_forest.acq_date.str[:7].value_counts().reindex(MONTHS, fill_value=0)
     cells = defaultdict(lambda: [0] * len(MONTHS))

@@ -7,12 +7,10 @@ export const dossierPublication = configured?.trim() || legacy?.trim() || "https
 export const mapHost = import.meta.env.PUBLIC_FIRE_MAP_HOST_URL;
 export const outlookEnabled = import.meta.env.PUBLIC_FIRE_WEATHER_OUTLOOK === "1";
 export const satelliteEnabled = import.meta.env.PUBLIC_SATELLITE_PICTURES === "1";
-/** The new design puts the map on the home page. */
-export const newLook = import.meta.env.PUBLIC_NEW_LOOK === "1";
 /** Closer in, a sharper picture from Microsoft lies over the one from NASA. */
-export const sharpEnabled = satelliteEnabled && newLook && import.meta.env.PUBLIC_SHARP_SATELLITE === "1";
+export const sharpEnabled = satelliteEnabled && import.meta.env.PUBLIC_SHARP_SATELLITE === "1";
 /** With a key from Esri, the reader can also choose an older but far more detailed picture. */
-export const detailedKey = satelliteEnabled && newLook ? import.meta.env.PUBLIC_DETAILED_SATELLITE_KEY?.trim() ?? "" : "";
+export const detailedKey = satelliteEnabled ? import.meta.env.PUBLIC_DETAILED_SATELLITE_KEY?.trim() ?? "" : "";
 export const detailedEnabled = Boolean(detailedKey);
 export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
 /** The publisher counts heat mostly on mapped cropland under other land. Set it with the publisher's own switch. */

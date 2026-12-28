@@ -131,7 +131,7 @@ function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, pla
   let tries = 0;
   const ready = loadPanel(section, "here", async () => {
     const [marks, listed] = await Promise.all([tries++ ? areas.version.fireGroups("groups") : groups,
-      dossierEnabled ? trackedFires(endpoint, "listing").catch(() => []) : []]);
+      dossierEnabled ? trackedFires(endpoint).catch(() => []) : []]);
     fires = placeFires(marks, seenAgain(marks, listed),
       group => group.state_lgd_code === state.lgd_code && group.district_lgd_code === place.lgd_code);
     show();
@@ -163,7 +163,7 @@ function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: 
   }
   void loadPanel(section, "again", async () => {
     try {
-      const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint, "listing")]);
+      const [groups, listed] = await Promise.all([areas.version.fireGroups("groups"), trackedFires(endpoint)]);
       fires = seenAgain(groups, listed).filter(fire => fire.state === place.lgd_code);
       section.hidden = !seenSince(fires, Date.parse(areas.version.snapshot.map_as_of), times[1]).length;
       show();

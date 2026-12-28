@@ -1,24 +1,16 @@
-"""Derive small web assets from the 0.6 reference build's public directory."""
+"""Simplify the Natural Earth physical features used by the Fire Map."""
 
 import argparse
 import json
-import math
 from pathlib import Path
 
-import numpy as np
 import shapely
-from PIL import Image, ImageDraw
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("reference_public", type=Path)
 parser.add_argument("natural_earth", type=Path, help="Directory containing the Natural Earth 1:10m physical GeoJSON files")
 parser.add_argument("output", type=Path)
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
-
-
-def read(name):
-    return json.loads((args.reference_public / name).read_text())
 
 
 def write(name, data):
@@ -53,55 +45,3 @@ for layer, tolerance in (("land", .016), ("rivers", .028), ("lakes", .018)):
                 "geometry": json.loads(shapely.to_geojson(simplified)),
             })
 write("physical.json", {"type": "FeatureCollection", "features": features})
-
-# Colour the projected ETOPO relief inside the original frame. Transparency
-# blends it into the wider physical vectors without an inland or ocean seam.
-shade = Image.open(args.reference_public / "hillshade.png").convert("L")
-shade.thumbnail((940, 940), Image.Resampling.LANCZOS)
-v = np.asarray(shade, dtype=float)
-height, width = v.shape
-coordinates = read("hillshade.json")["coordinates"]
-west, north = coordinates[0]
-east, south = coordinates[2]
-
-
-def mercator(lat):
-    return math.asinh(math.tan(math.radians(lat)))
-
-
-def pixels(ring):
-    return [((lon - west) / (east - west) * width,
-             (mercator(north) - mercator(lat)) / (mercator(north) - mercator(south)) * height)
-            for lon, lat in ring]
-
-
-mask = Image.new("L", shade.size)
-draw = ImageDraw.Draw(mask)
-for feature in features:
-    if feature["properties"]["layer"] != "land":
-        continue
-    geom = feature["geometry"]
-    for exterior, *holes in ([geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]):
-        draw.polygon(pixels(exterior), fill=255)
-        for hole in holes:
-            draw.polygon(pixels(hole), fill=0)
-land = np.asarray(mask)[:, :, None] / 255
-
-
-def feather(image, fraction):
-    width, height = image.size
-    x = np.minimum(np.arange(width), np.arange(width)[::-1])[None, :]
-    y = np.minimum(np.arange(height), np.arange(height)[::-1])[:, None]
-    edge = np.minimum(np.minimum(x, y) / (min(width, height) * fraction), 1)
-    image.putalpha(Image.fromarray(np.rint(edge * np.asarray(image.getchannel("A"))).astype("uint8")))
-    return image
-
-
-relief = v[:, :, None] - 180
-for theme, ground, sea in (("light", [239, 236, 227], [205, 224, 232]),
-                           ("dark", [24, 37, 44], [8, 18, 24])):
-    delta = relief * land * .61 if theme == "light" else np.abs(relief) * land * .53
-    rgb = ground * land + sea * (1 - land) + delta + np.abs(relief) * (1 - land) * .065
-    image = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8")).convert("RGBA")
-    feather(image, .08).save(args.output / f"etopo-{theme}.webp", quality=54, method=6)
-write("etopo-placement.json", coordinates)

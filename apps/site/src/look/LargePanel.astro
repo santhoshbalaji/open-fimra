@@ -3,7 +3,6 @@ import { pageHref } from "../lib/pages";
 import FireTotals from "./FireTotals.astro";
 import LargeRule from "./LargeRule.astro";
 import Steps from "./Steps.astro";
-const { legacy = false } = Astro.props;
 ---
 <div data-large-panel hidden>
   <label class="season-pick" data-season-room hidden>Season<select data-season></select></label>
@@ -54,15 +53,4 @@ const { legacy = false } = Astro.props;
     <ul class="places" data-here-rows></ul>
     <Steps label="Large possible fires here" />
   </div>
-  {legacy && <div data-fire-view hidden>
-    <button type="button" class="back" data-large-back><b aria-hidden="true">←</b><span>All large fires</span></button>
-    <h2 tabindex="-1" data-fire-title></h2>
-    <p class="sub" data-fire-state></p>
-    <div class="big ago" data-fire-ago></div>
-    <p>last seen by satellite</p>
-    <p class="sub">Not confirmed. Only people on the ground can confirm a fire.</p>
-    <a class="main-button" data-fire-link>Open the fire page</a>
-    <dl class="facts" data-fire-facts></dl>
-    <p class="note" data-page-note>The page has its outline, satellite passes and weather.</p>
-  </div>}
 </div>

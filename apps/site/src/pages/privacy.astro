@@ -1,5 +1,5 @@
 ---
-import AtlasPage from "@page/layout";
+import Page from "../look/Page.astro";
 import AtlasSection from "../components/ui/AtlasSection.astro";
 import LegalContents from "../components/ui/LegalContents.astro";
 import Link from "../components/ui/Link.astro";
@@ -18,7 +18,7 @@ const sections = [
   { id: "contact", title: "Questions and feedback" },
 ];
 ---
-<AtlasPage page="privacy" {title} {description}>
+<Page page="privacy" {title} {description}>
   <PageHeader {title} {description}>
     <p>Last updated <time datetime="2026-12-27">27 December 2026</time></p>
   </PageHeader>
@@ -69,4 +69,4 @@ const sections = [
       </Prose>
     </AtlasSection>
   </LegalContents>
-</AtlasPage>
+</Page>

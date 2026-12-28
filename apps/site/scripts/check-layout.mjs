@@ -352,7 +352,6 @@ export async function checkLayout({ open, url, axe, mapReady, sizes, only }) {
     }
   }
 
-  // A name runs one of them alone.
   const checks = { severalFires, sharing, sheet, layers, key, caution, still, tvParts, again };
-  for (const [name, check] of Object.entries(checks)) if (!only || only === name) await check();
+  for (const name of only ?? Object.keys(checks)) await checks[name]();
 }

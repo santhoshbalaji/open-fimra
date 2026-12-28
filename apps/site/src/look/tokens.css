@@ -1,4 +1,4 @@
-/* Colours and type for the new public pages. These values replace the shared palette on pages with data-look. */
+/* Colours and type for the public site. */
 :root[data-look] {
   --primitive-palette-canvas: #ffffff;
   --primitive-palette-surface: #ffffff;
