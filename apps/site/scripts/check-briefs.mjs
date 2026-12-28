@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { axe } from "./check-atlas-layout.mjs";
+import { axe } from "./check-accessibility.mjs";
 import { chromium } from "playwright";
 import { buildPublication } from "./fire-map-fixture.mjs";
 import { addressPublication, writeObject } from "./object-fixture.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
-const temp = await mkdtemp(join(tmpdir(), "fire-briefs-"));
+const temp = await mkdtemp(join(process.cwd(), "node_modules", ".fire-briefs-"));
 const root = join(temp, "publication");
 const dist = join(temp, "site");
 const base = "/briefs-test/";
@@ -19,7 +18,7 @@ const current = "2026-W16";
 const eventId = "IN-2026-" + "A".repeat(26);
 
 async function fixture() {
-  await buildPublication(root, "live");
+  await buildPublication(root);
   await addressPublication(root);
   const json = async (name, value) => (await writeObject(root, name, JSON.stringify(value))).path;
   const largest_events = [{ id: eventId, last_observed_day: "2026-04-10", tree_cover_count: 20 }];
@@ -89,6 +88,10 @@ try {
   // the same static paths after changing the build flags.
   const fresh = await serveDist({ directory: dist, base, published: () => root });
   try {
+    await page.goto(fresh.url + "methods/#fire-briefs");
+    await page.locator("#fire-briefs[open]").waitFor();
+    await page.goto(fresh.url + "methods/#repeated-detections");
+    await page.locator("#repeated-detections[open]").waitFor();
     const url = fresh.url + "briefs/";
     await page.goto(url);
     await page.getByRole("link", { name: "Areas with repeated fire detections in past seasons" }).click();
@@ -100,7 +103,7 @@ try {
     await page.getByRole("heading", { name: `India · Week ${previous}` }).waitFor();
     assert.equal(await page.getByText("Earlier fire seasons in this comparison are 2024–2025.").count(), 1);
     assert.equal(await page.getByRole("row", { name: /^Change/ }).getByRole("cell", { name: "+6" }).count(), 1);
-    assert.equal(await page.getByRole("link", { name: eventId }).getAttribute("href"), base + "?fire=" + eventId);
+    assert.equal(await page.getByRole("link", { name: eventId }).getAttribute("href"), base + "fires/?id=" + eventId);
 
     await page.getByRole("link", { name: "Demo State", exact: true }).click();
     assert.match(page.url(), /\/briefs\/places\/demo-state-999\/\?period=2026-W15$/);

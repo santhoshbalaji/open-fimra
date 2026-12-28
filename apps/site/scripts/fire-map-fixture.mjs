@@ -45,14 +45,10 @@ function fireGroups(now) {
   ] };
 }
 
-export async function buildPublication(dir, mode = "live") {
-  if (mode === "missing") {
-    await mkdir(dir, { recursive: true });
-    return;
-  }
-  const now = +fixtureTime - (mode === "stale" ? 31 * hour : 0);
-  const time = new Date(now).toISOString();
-  const version = "synthetic-" + mode;
+export async function buildPublication(dir) {
+  const now = +fixtureTime;
+  const time = fixtureTime.toISOString();
+  const version = "synthetic-live";
   const prefix = `v/${version}/`;
   const maps = join(dir, prefix);
   await mkdir(maps, { recursive: true });
@@ -74,18 +70,16 @@ export async function buildPublication(dir, mode = "live") {
     return point(i + 10, [x + (random() - 0.5) * 1.2, y + (random() - 0.5) * 0.94],
       3 + random() * 154, sources[i % 3], now, i % 15 === 0);
   });
-  const points = mode === "empty" ? [] : [...first, duplicate, ...extras];
+  const points = [...first, duplicate, ...extras];
   const day = { type: "FeatureCollection", features: points.filter(p => Date.parse(p.properties.observed_at) > now - 24 * hour) };
   const week = { type: "FeatureCollection", features: points };
   const dayJson = JSON.stringify(day);
   await writeFile(join(maps, "hotspots-24h.geojson"), dayJson);
-  if (mode === "live") {
-    if (process.env.FIRE_MAP_FIXTURE_EXPORT) {
-      await writeFile(join(process.env.FIRE_MAP_FIXTURE_EXPORT, "hotspots-7d.geojson"),
-        JSON.stringify({ ...week, features: [...first, ...extras.filter(p => p.properties.hotspot_id % 25 === 0)] }));
-    } else {
-      await copyFile(new URL("./fixtures/hotspots-7d.fgb", import.meta.url), join(maps, "hotspots-7d.fgb"));
-    }
+  if (process.env.FIRE_MAP_FIXTURE_EXPORT) {
+    await writeFile(join(process.env.FIRE_MAP_FIXTURE_EXPORT, "hotspots-7d.geojson"),
+      JSON.stringify({ ...week, features: [...first, ...extras.filter(p => p.properties.hotspot_id % 25 === 0)] }));
+  } else {
+    await copyFile(new URL("./fixtures/hotspots-7d.fgb", import.meta.url), join(maps, "hotspots-7d.fgb"));
   }
   const daily = new Map();
   for (const { geometry, properties: p } of points) {
@@ -110,18 +104,16 @@ export async function buildPublication(dir, mode = "live") {
     await writeFile(join(maps, readme), notice);
     files[readme] = { bytes: Buffer.byteLength(notice) };
   }
-  if (mode === "live") {
-    const month = time.slice(0, 7);
-    const monthly = `monthly/${month}/points.csv`;
-    const csv = csvFormat([...daily.values()].flat());
-    await mkdir(join(maps, "monthly", month), { recursive: true });
-    await writeFile(join(maps, monthly), csv);
-    files[monthly] = { bytes: Buffer.byteLength(csv) };
-  }
+  const month = time.slice(0, 7);
+  const monthly = `monthly/${month}/points.csv`;
+  const csv = csvFormat([...daily.values()].flat());
+  await mkdir(join(maps, "monthly", month), { recursive: true });
+  await writeFile(join(maps, monthly), csv);
+  files[monthly] = { bytes: Buffer.byteLength(csv) };
   const asOf = new Date(now - 3_720_000).toISOString();
   const feeds = ["firms", "noaa_nodd"].map((source, i) => ({
     source, kind: "poll", product: "Synthetic",
-    status: mode === "stale" && i === 0 ? "failed" : "succeeded",
+    status: "succeeded",
     last_success_at: new Date(now - (i + 1) * 60_000).toISOString(), newest_observation_at: asOf,
   }));
   const rights = {
@@ -129,69 +121,64 @@ export async function buildPublication(dir, mode = "live") {
     derived_data: { credit: "Open FIMRA Fire Map", license: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
     upstream: [{ id: "firms", dataset: "NASA FIRMS", credit: "Data from NASA FIRMS, part of NASA LANCE, operated by NASA ESDIS.",
       terms: "Open with citation", url: "https://www.earthdata.nasa.gov/data/tools/firms" },
-    { id: "cdse", dataset: "Copernicus Sentinel-3 SLSTR", credit: mode === "empty" ? "No Copernicus Sentinel-3 observations in this snapshot." :
-      "Contains modified Copernicus Sentinel data 2025–2026.",
+    { id: "cdse", dataset: "Copernicus Sentinel-3 SLSTR", credit: "Contains modified Copernicus Sentinel data 2025–2026.",
       terms: "Free to use with attribution", url: "https://dataspace.copernicus.eu/terms-and-conditions" }],
   };
   await writeFile(join(maps, "freshness.json"), JSON.stringify({
     feeds, as_of: time, enabled_sources: { firms: true, noaa_nodd: true, cdse: true, lsasaf: false },
   }));
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
-  if (mode === "live") await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
-  if (mode === "live") await writeFile(join(maps, "fire-groups.json"), JSON.stringify(fireGroups(now)));
-  if (mode === "live") await writeOutside(maps, prefix);
+  await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
+  await writeFile(join(maps, "fire-groups.json"), JSON.stringify(fireGroups(now)));
+  await writeOutside(maps, prefix);
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(maps, "downloads.json"), JSON.stringify(
     Object.fromEntries(Object.entries(files).map(([path, { bytes }]) => [path, bytes]))));
-  if (mode === "live") {
-    const basemap = join(dir, "basemap");
-    const india = {};
-    for (const layer of ["base", "places", "canopy"]) {
-      const name = `synthetic-india-${layer}.pmtiles`;
-      await copyFile(new URL(`./fixtures/${name}`, import.meta.url), join(maps, name));
-      india[layer] = prefix + name;
-    }
-    await writeFile(join(maps, "labels.json"), JSON.stringify({ version, credit: "Synthetic boundaries",
-      states: [[999, "Demo State", 77.5, 22.5], [98, "Quiet And Still Territory", 75.5, 29.5]],
-      districts: [[9999, "Demo District", 78.41, 22.45, 999], [10000, "Second District", 78, 22.15, 999]] }));
-    await mkdir(join(basemap, "india"), { recursive: true });
-    await writeFile(join(basemap, "india/latest.json"), JSON.stringify({ version, ...india, labels: prefix + "labels.json" }));
+  const basemap = join(dir, "basemap");
+  const india = {};
+  for (const layer of ["base", "places", "canopy"]) {
+    const name = `synthetic-india-${layer}.pmtiles`;
+    await copyFile(new URL(`./fixtures/${name}`, import.meta.url), join(maps, name));
+    india[layer] = prefix + name;
   }
-  if (mode === "live") await buildAreas(maps, time, day.features.length, 300);
-  if (mode === "live") {
-    const recurrence = join(maps, "areas/recurrence");
-    await mkdir(join(recurrence, "district"), { recursive: true });
-    await writeFile(join(recurrence, "index.json"), JSON.stringify({
-      schema_version: 1, tiles: "areas/recurrence/grid.pmtiles", india: { seasons: 2, years: 4 },
-      coverage: { first_year: 2020, last_year: 2026, satellites_by_year: {
-        2020: ["Suomi NPP"], 2021: ["Suomi NPP", "NOAA-20"], 2023: ["NOAA-20", "NOAA-21"],
-        2024: ["NOAA-20"], 2025: ["NOAA-21"], 2026: ["NOAA-21"],
-      }, seasons: [
-        { id: 2019, label: "2019-20", first_day: "2020-02-01", last_day: "2020-06-30", complete: false, status: "partial" },
-        { id: 2020, label: "2020-21", first_day: "2020-11-01", last_day: "2021-06-30", complete: true, status: "complete" },
-        { id: 2023, label: "2023-24", first_day: "2023-11-01", last_day: "2024-06-30", complete: true, status: "complete" },
-        { id: 2025, label: "2025-26", first_day: "2025-11-01", last_day: "2026-04-13", complete: false, status: "in progress" },
-      ], complete_seasons: 2 },
-    }));
-    await writeFile(join(recurrence, "district/9999.json"), JSON.stringify({ seasons: 1, years: 2 }));
-    await copyFile(new URL("./fixtures/synthetic-recurrence.pmtiles", import.meta.url), join(recurrence, "grid.pmtiles"));
-  }
+  await writeFile(join(maps, "labels.json"), JSON.stringify({ version, credit: "Synthetic boundaries",
+    states: [[999, "Demo State", 77.5, 22.5], [98, "Quiet And Still Territory", 75.5, 29.5]],
+    districts: [[9999, "Demo District", 78.41, 22.45, 999], [10000, "Second District", 78, 22.15, 999]] }));
+  await mkdir(join(basemap, "india"), { recursive: true });
+  await writeFile(join(basemap, "india/latest.json"), JSON.stringify({ version, ...india, labels: prefix + "labels.json" }));
+  await buildAreas(maps, time, day.features.length, 300);
+  const recurrence = join(maps, "areas/recurrence");
+  await mkdir(join(recurrence, "district"), { recursive: true });
+  await writeFile(join(recurrence, "index.json"), JSON.stringify({
+    schema_version: 1, tiles: "areas/recurrence/grid.pmtiles", india: { seasons: 2, years: 4 },
+    coverage: { first_year: 2020, last_year: 2026, satellites_by_year: {
+      2020: ["Suomi NPP"], 2021: ["Suomi NPP", "NOAA-20"], 2023: ["NOAA-20", "NOAA-21"],
+      2024: ["NOAA-20"], 2025: ["NOAA-21"], 2026: ["NOAA-21"],
+    }, seasons: [
+      { id: 2019, label: "2019-20", first_day: "2020-02-01", last_day: "2020-06-30", complete: false, status: "partial" },
+      { id: 2020, label: "2020-21", first_day: "2020-11-01", last_day: "2021-06-30", complete: true, status: "complete" },
+      { id: 2023, label: "2023-24", first_day: "2023-11-01", last_day: "2024-06-30", complete: true, status: "complete" },
+      { id: 2025, label: "2025-26", first_day: "2025-11-01", last_day: "2026-04-13", complete: false, status: "in progress" },
+    ], complete_seasons: 2 },
+  }));
+  await writeFile(join(recurrence, "district/9999.json"), JSON.stringify({ seasons: 1, years: 2 }));
+  await copyFile(new URL("./fixtures/synthetic-recurrence.pmtiles", import.meta.url), join(recurrence, "grid.pmtiles"));
   const pointer = JSON.stringify({
     version, generated_at: fixtureTime.toISOString(), map_as_of: time, rights: prefix + "rights.json",
     freshness: prefix + "freshness.json", manifest: prefix + "manifest.json", points_24h: prefix + "hotspots-24h.geojson",
     points_7d: prefix + "hotspots-7d.fgb",
-    points_7d_bytes: mode === "live" ? 68_000 : undefined,
+    points_7d_bytes: 68_000,
     downloads: prefix + "downloads.json",
-    ...(mode === "live" && { areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
+    areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
       fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
       official_alert_areas: prefix + "official-alert-areas.json",
       months: await monthFixture(dir, writeObject),
-      weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json" }),
+      weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json",
     map_budget: { points_24h_gzip_bytes: gzipSync(dayJson).length },
   });
   await writeFile(join(dir, "latest.json"), pointer);
-  if (mode === "live") await writeHospitals(dir);
+  await writeHospitals(dir);
   await mkdir(join(dir, "areas"), { recursive: true });
   await writeFile(join(dir, "areas/latest.json"), pointer);
 }

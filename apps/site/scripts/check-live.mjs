@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { deserialize } from "flatgeobuf/lib/mjs/geojson.js";
 import { buildDossiers, dossierIds } from "./dossier-fixture.mjs";
-import { buildPublication, fixtureTime } from "./fire-map-fixture.mjs";
+import { buildPublication, fixtureRecurrenceLabel, fixtureTime } from "./fire-map-fixture.mjs";
 import { checkAddresses } from "./check-addresses.mjs";
 import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
@@ -22,31 +20,33 @@ import { serveDist } from "./serve-dist.mjs";
 const state = "places/?place=demo-state-999";
 const district = state + "/demo-district-9999";
 const fire = name => "?fire=" + dossierIds[name];
-const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", fire: fire("large"), heat: fire("heat"),
-  about: "methods/#fire-feed-methods" };
-// These pages keep their parts and take the new header, footer, type and colours.
-const kept = { data: "data/", agency: "agency/", deploy: "agency/deploy/", integrate: "agency/integrate/",
-  privacy: "privacy/", terms: "terms/", "not found": "404.html", design: "design/" };
+const routes = { states: "places/", state, district, season: "season/", fires: "fires/#season", about: "methods/#fire-feed-methods" };
+const fireRoutes = { fire: fire("large"), heat: fire("heat") };
+const mapReady = "[data-stage][data-ready]";
 
-/** Build the new page design with every part of it, and a publication for it. */
-async function buildLook(root, siteUrl) {
+async function buildFixtureSite(root, siteUrl) {
   const dist = join(root, "dist"), published = join(root, "published");
-  await buildPublication(published, "live");
+  await buildPublication(published);
   await buildDossiers(published);
+  const env = { ...process.env };
+  delete env.SITE_URL;
+  if (siteUrl) env.SITE_URL = siteUrl;
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
-    env: { ...process.env, SITE_URL: siteUrl ?? "", SITE_BASE: "/", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1", PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key", PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+    env: { ...env, SITE_BASE: "/", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1",
+      PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key",
+      PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_GROUND_REPORTS: "1", PUBLIC_FIRE_WEATHER_OUTLOOK: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
     stdio: "inherit",
   });
   const [code] = await once(build, "close");
-  assert.equal(code, 0, "New look build");
+  assert.equal(code, 0, "Public site fixture build");
   return { dist, published };
 }
 
 export async function checkSeasonMap({ browser, webkit, sizes }) {
-  const root = await mkdtemp(join(tmpdir(), "season-map-"));
+  const root = await mkdtemp(join(process.cwd(), "node_modules", ".season-map-"));
   let site, safari;
   try {
-    const { dist, published } = await buildLook(root);
+    const { dist, published } = await buildFixtureSite(root);
     site = await serveDist({ base: "/", directory: dist, published: () => published });
     await checkSeasonAndHome(browser, site.url, sizes);
     const start = performance.now();
@@ -60,11 +60,10 @@ export async function checkSeasonMap({ browser, webkit, sizes }) {
   }
 }
 
-/** Check the new design with a data host that is slow, hangs or fails. */
-export async function checkSlowLook({ browser, sizes }) {
-  const root = await mkdtemp(join(tmpdir(), "slow-look-"));
+export async function checkSlowSite({ browser, sizes }) {
+  const root = await mkdtemp(join(process.cwd(), "node_modules", ".site-slow-"));
   try {
-    const { dist, published } = await buildLook(root);
+    const { dist, published } = await buildFixtureSite(root);
     await checkSlow({ browser, directory: dist, published, sizes, captures: process.env.SITE_LOOK_CAPTURES });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -72,19 +71,25 @@ export async function checkSlowLook({ browser, sizes }) {
 }
 
 async function withSite({ browser, sizes }, registered, check) {
-  const root = await mkdtemp(join(tmpdir(), "site-check-"));
+  // Astro shares its .astro build output when --outDir is outside the working directory.
+  const root = await mkdtemp(join(process.cwd(), "node_modules", ".site-check-"));
   let site;
   try {
     site = await serveDist({ base: "/", directory: join(root, "dist"), published: () => join(root, "published") });
-    await buildLook(root, registered ? site.url : undefined);
+    await buildFixtureSite(root, registered ? site.url : undefined);
     const { url } = site;
 
-    async function open(path, options = {}, ready = "[data-panel-content]") {
+    async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]") {
       const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
       const page = await context.newPage();
       const errors = [];
       const requests = [], transfers = [];
-      page.on("requestfinished", request => transfers.push(request.sizes().then(size => size.responseHeadersSize + size.responseBodySize)));
+      if (measure) page.on("requestfinished", request => {
+        const size = request.sizes().then(value => value.responseHeadersSize + value.responseBodySize);
+        // An interaction can close its page before a finished request's sizes arrive.
+        void size.catch(() => {});
+        transfers.push(size);
+      });
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
       page.on("request", request => {
@@ -111,238 +116,158 @@ async function withSite({ browser, sizes }, registered, check) {
 }
 
 export async function checkPublicPages({ browser, axe, sizes }) {
+  const site = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: sizes.phone });
+  try {
+    for (const [path, url] of [["map/?window=7d#place=999", ""], ["large-fires/", "?large=1&window=7d"]]) {
+      await page.goto(site.url + path);
+      await page.waitForURL(site.url + url);
+      await page.getByText("This copy of the site has no published hotspots.").waitFor();
+      assert.equal(await page.locator("canvas").count(), 0);
+      assert.equal(await page.locator("[data-public-notice] a[href='tel:112']").count(), 1);
+    }
+    for (const path of ["fires/", "fire-panel/", "briefs/"]) {
+      assert.equal((await page.request.get(site.url + path)).status(), 404, `${path} defaults off`);
+    }
+    for (const path of ["", "methods/", "data/", "places/", "season/"]) {
+      const response = await page.request.get(site.url + path);
+      assert.equal(response.status(), 200, path);
+      assert.doesNotMatch(await response.text(), /id="detection-recurrence"|id="fire-weather-outlook"|data-satellite-details|Global Imagery Browse Services/);
+    }
+  } finally {
+    await page.close();
+    await new Promise(resolve => site.server.close(resolve));
+  }
+
   await withSite({ browser, sizes }, true, async ({ open, url }) => {
     await checkAddresses({ open, url });
     await checkSitePages({ open, url, axe, sizes });
   });
 }
 
-/** Check the new page design, which the public build leaves out until PUBLIC_NEW_LOOK is 1. */
-export async function checkLook({ browser, axe, sizes }) {
-  const captures = process.env.SITE_LOOK_CAPTURES;
-  if (captures) await mkdir(captures, { recursive: true });
-  await withSite({ browser, sizes }, false, async ({ open, url }) => {
-  try {
-    /** The text of a page without the official alerts, which are the words of another agency. */
-    const ownWords = async page => {
-      let text = await page.locator("body").innerText();
-      for (const part of await page.locator("[data-official], [data-official-line]").all()) {
-        if (await part.isVisible()) text = text.replace(await part.innerText(), "");
-      }
-      return text;
-    };
+/** The text of a page without the official alerts, which are the words of another agency. */
+async function ownWords(page) {
+  let text = await page.locator("body").innerText();
+  for (const part of await page.locator("[data-official], [data-official-line]").all()) {
+    if (await part.isVisible()) text = text.replace(await part.innerText(), "");
+  }
+  return text;
+}
 
-    /** Stand in for NASA, Microsoft and Esri. The lists hold days, and a cloudy day is white. */
-    async function pictureServices(page, days) {
-      const [ground, cloud] = await page.evaluate(() => ["#3a4a2a", "#f0f0f0"].map(colour => {
-        const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
-        ctx.fillStyle = colour;
-        ctx.fillRect(0, 0, 256, 256);
-        return ctx.canvas.toDataURL().split(",")[1];
-      })).then(images => images.map(image => Buffer.from(image, "base64")));
-      const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
-      const seen = { esri: 0, checks: 0, microsoft: 0, lists: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
-      await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry:
-        days.nasa.map(day => ({ title: "HLS.S30.T43PEQ", time_start: `${day}T05:00:00Z` })) } } }));
-      await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: ground }));
-      await page.route("https://planetarycomputer.microsoft.com/**", async route => {
-        const request = route.request(), address = request.url();
-        seen.microsoft++;
-        if (days.down) return route.fulfill({ status: 400, headers });
-        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-        // The first list is refused once too.
-        if (address.includes("/stac/") && !seen.lists++) return route.fulfill({ status: 503, headers });
-        if (address.includes("/stac/")) return route.fulfill({ headers, json: { features:
-          days.microsoft.map(day => ({ properties: { datetime: `${day}T05:00:00.024Z` } })) } });
-        if (address.endsWith("/register")) return route.fulfill({ headers,
-          json: { searchid: `${/\d{4}-\d{2}-\d{2}/.exec(request.postData())[0]}-${seen.names++}` } });
-        seen.most = Math.max(seen.most, ++seen.atOnce);
-        await new Promise(resolve => setTimeout(resolve, 20));
-        seen.atOnce--;
-        const [, name, day] = /mosaic\/((\d{4}-\d{2}-\d{2})-\d+)\//.exec(address);
-        if (name === days.forgotten) return route.fulfill({ status: 404, headers, json: { error: "Unknown search ID." } });
-        // The first full tile is refused once, as on a busy day.
-        if (address.includes("@2x") && !seen.busy++) return route.fulfill({ status: 503, headers, json: { error: { code: "ApiServiceUnavailable" } } });
-        return route.fulfill({ headers, contentType: "image/png", body: day === days.cloudy ? cloud : ground });
-      });
-      await page.route("https://*.arcgis.com/**", route => {
-        const address = new URL(route.request().url());
-        seen.checks++;
-        assert.equal(address.searchParams.get("token"), "test-key");
-        assert.equal(route.request().headers().referer, url, "Esri accepts the key from our address only");
-        if (address.host.startsWith("basemapstyles")) return route.fulfill({ status: days.esriDown ? 401 : 200, headers, json: {} });
-        seen.esri++;
-        return route.fulfill({ headers, contentType: "image/png", body: ground });
-      });
-      await page.route("https://services.arcgisonline.com/**", route => route.fulfill({ headers, json: { features: [
-        { attributes: { SRC_DATE: days.esri ?? null, MinMapLevel: 12, MaxMapLevel: 18 } }] } }));
-      return seen;
-    }
+/** Stand in for NASA, Microsoft and Esri. The lists hold days, and a cloudy day is white. */
+async function pictureServices(page, days, url) {
+  const [ground, cloud] = await page.evaluate(() => ["#3a4a2a", "#f0f0f0"].map(colour => {
+    const ctx = Object.assign(document.createElement("canvas"), { width: 256, height: 256 }).getContext("2d");
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 256, 256);
+    return ctx.canvas.toDataURL().split(",")[1];
+  })).then(images => images.map(image => Buffer.from(image, "base64")));
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+  const seen = { esri: 0, checks: 0, microsoft: 0, lists: 0, busy: 0, names: 0, atOnce: 0, most: 0 };
+  await page.route("https://cmr.earthdata.nasa.gov/**", route => route.fulfill({ headers, json: { feed: { entry:
+    days.nasa.map(day => ({ title: "HLS.S30.T43PEQ", time_start: `${day}T05:00:00Z` })) } } }));
+  await page.route("https://gibs.earthdata.nasa.gov/**", route => route.fulfill({ headers, contentType: "image/png", body: ground }));
+  await page.route("https://planetarycomputer.microsoft.com/**", async route => {
+    const request = route.request(), address = request.url();
+    seen.microsoft++;
+    if (days.down) return route.fulfill({ status: 400, headers });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    // The first list is refused once too.
+    if (address.includes("/stac/") && !seen.lists++) return route.fulfill({ status: 503, headers });
+    if (address.includes("/stac/")) return route.fulfill({ headers, json: { features:
+      days.microsoft.map(day => ({ properties: { datetime: `${day}T05:00:00.024Z` } })) } });
+    if (address.endsWith("/register")) return route.fulfill({ headers,
+      json: { searchid: `${/\d{4}-\d{2}-\d{2}/.exec(request.postData())[0]}-${seen.names++}` } });
+    seen.most = Math.max(seen.most, ++seen.atOnce);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    seen.atOnce--;
+    const [, name, day] = /mosaic\/((\d{4}-\d{2}-\d{2})-\d+)\//.exec(address);
+    if (name === days.forgotten) return route.fulfill({ status: 404, headers, json: { error: "Unknown search ID." } });
+    // The first full tile is refused once, as on a busy day.
+    if (address.includes("@2x") && !seen.busy++) return route.fulfill({ status: 503, headers, json: { error: { code: "ApiServiceUnavailable" } } });
+    return route.fulfill({ headers, contentType: "image/png", body: day === days.cloudy ? cloud : ground });
+  });
+  await page.route("https://*.arcgis.com/**", route => {
+    const address = new URL(route.request().url());
+    seen.checks++;
+    assert.equal(address.searchParams.get("token"), "test-key");
+    assert.equal(route.request().headers().referer, url, "Esri accepts the key from our address only");
+    if (address.host.startsWith("basemapstyles")) return route.fulfill({ status: days.esriDown ? 401 : 200, headers, json: {} });
+    seen.esri++;
+    return route.fulfill({ headers, contentType: "image/png", body: ground });
+  });
+  await page.route("https://services.arcgisonline.com/**", route => route.fulfill({ headers, json: { features: [
+    { attributes: { SRC_DATE: days.esri ?? null, MinMapLevel: 12, MaxMapLevel: 18 } }] } }));
+  return seen;
+}
 
-    const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
+const pixels = page => page.locator("[data-drawn] canvas").evaluate(canvas => canvas.toDataURL());
 
-    const mapPatch = async (page, size, dx = 0, dy = 0) => {
-      const { x, y, width, height } = await page.locator("[data-canvas]").boundingBox();
-      return page.screenshot({ scale: "css", clip: { x: Math.round(x + width / 2 + dx - size / 2),
-        y: Math.round(y + height / 2 + dy - size / 2), width: size, height: size } });
-    };
+async function mapPatch(page, size, dx = 0, dy = 0) {
+  const { x, y, width, height } = await page.locator("[data-canvas]").boundingBox();
+  return page.screenshot({ scale: "css", clip: { x: Math.round(x + width / 2 + dx - size / 2),
+    y: Math.round(y + height / 2 + dy - size / 2), width: size, height: size } });
+}
 
-    // Each open fire runs the full map. Check one route at a time to limit the number of live maps.
-    for (const [name, path] of Object.entries(routes)) {
-      const viewports = ["fire", "heat"].includes(name) ? { ...sizes, laptop: { width: 1024, height: 768 } } : sizes;
-      await Promise.all(Object.entries(viewports).map(async ([size, viewport]) => {
-        for (const colorScheme of ["light", "dark"]) {
-          const { page, errors, close } = await open(path, { viewport, colorScheme });
-          await page.waitForLoadState("networkidle");
-          const notice = page.locator("[data-public-notice]");
-          assert.match(await notice.innerText(), /Not an official government service\./);
-          assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
-          assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
-          if (["states", "state", "district", "fires"].includes(name)) {
-            assert.equal(await page.locator("[data-map-picture], canvas").count(), 0, "The numbers page leaves the map out");
-          }
-          else if (["fire", "heat"].includes(name)) await page.locator("[data-canvas] canvas").waitFor();
-          if (name === "season") {
-            await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
-            await page.locator("[data-drawn] canvas").waitFor();
-          }
-          for (const numbers of await page.locator("summary").filter({ hasText: /^See the numbers$/ }).all()) await numbers.press("Enter");
-          // Closed rows hold links and tables too.
-          await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
-          await page.waitForLoadState("networkidle");
-          await axe(page, `new ${name} ${size} ${colorScheme}`);
-          if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
-          assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
-          await close();
-        }
-      }));
-    }
-
-    await Promise.all([[sizes.desktop, "light"], [sizes.phone, "dark"]].map(async ([viewport, colorScheme]) => {
-      for (const [name, path] of Object.entries(kept)) {
-        const { page, errors, close } = await open(path, { viewport, colorScheme }, "h1");
+async function checkPageRoutes({ open, axe, sizes, captures, paths }) {
+  // Each open fire runs the full map. Check one route at a time to limit the number of live maps.
+  for (const [name, path] of Object.entries(paths)) {
+    const viewports = ["fire", "heat"].includes(name) ? { ...sizes, laptop: { width: 1024, height: 768 } } : sizes;
+    await Promise.all(Object.entries(viewports).map(async ([size, viewport]) => {
+      for (const colorScheme of ["light", "dark"]) {
+        const { page, errors, bytes, close } = await open(path, { viewport, colorScheme, measure: size === "phone" });
         await page.waitForLoadState("networkidle");
-        assert.equal(await page.locator("html").getAttribute("data-look"), "", `${name} has the new design`);
-        assert.equal(await page.locator("footer [data-public-notice]").count(), 1);
-        await axe(page, `new ${name} ${colorScheme}`);
-        if (captures) await page.screenshot({ path: join(captures, `${name}-${colorScheme}.png`), fullPage: true });
-        assert.deepEqual(errors, [], `${name} ${colorScheme}`);
+        if (size === "phone") {
+          const initial = await bytes();
+          const limit = Object.hasOwn(fireRoutes, name) ? 650_000 : 250_000;
+          assert.ok(initial > 0 && initial <= limit, `${name}: ${initial} bytes first view`);
+        }
+        const notice = page.locator("[data-public-notice]");
+        assert.match(await notice.innerText(), /Not an official government service\./);
+        assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
+        assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
+        if (["states", "state", "district", "fires"].includes(name)) {
+          assert.equal(await page.locator("[data-map-picture], canvas").count(), 0, "The numbers page leaves the map out");
+        }
+        else if (["fire", "heat"].includes(name)) await page.locator("[data-canvas] canvas").waitFor();
+        if (name === "season") {
+          await page.locator("[data-busiest]").scrollIntoViewIfNeeded();
+          await page.locator("[data-drawn] canvas").waitFor();
+        }
+        for (const numbers of await page.locator("summary").filter({ hasText: /^See the numbers$/ }).all()) await numbers.press("Enter");
+        // Closed rows hold links and tables too.
+        await page.locator("main details").evaluateAll(rows => rows.forEach(row => { row.open = true; }));
+        await page.waitForLoadState("networkidle");
+        await axe(page, `${name} ${size} ${colorScheme}`);
+        if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
+        assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
         await close();
       }
     }));
+  }
 
-    const mapReady = "[data-stage][data-ready]";
+}
+
+async function checkReflow({ open, paths }) {
+  for (const path of paths) {
+    const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
+    await page.waitForLoadState("networkidle");
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    // The longest name of a district has no space.
+    await page.evaluate(() => { for (const name of document.querySelectorAll(".places li > * > span:first-of-type")) name.prepend("Thiruvananthapuram"); });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 320, `${path} reflows to ${width}px`);
+    await close();
+  }
+}
+
+const checks = {
+  async map({ open, url, axe, sizes, captures }) {
     await checkMapPanel({ open, url, axe, mapReady });
-    await checkMapFacts({ open, url, mapReady, sizes });
-    await checkLayout({ open, url, axe, mapReady, sizes });
-    await checkMonths({ open, url, axe, mapReady, sizes });
-    {
-      // Choose the two made-up marks from their centres without leaving the home page.
-      for (const [mode, at, id] of [
-        ["", "78.3825,22.4605", dossierIds.tracked],
-        ["&large=1", "77.18,22.19", dossierIds.large],
-      ]) {
-        const { page, close } = await open(`?window=${mode ? "season" : "7d"}&view=${at},8.5${mode}`, {}, "[data-stage][data-ready]");
-        await page.locator(mode ? "[data-large-count]" : "[data-summary]").waitFor();
-        await page.waitForLoadState("networkidle");
-        const assets = await page.evaluate(() => performance.getEntriesByType("resource").map(item => new URL(item.name).pathname));
-        assert.ok(!assets.some(path => /\/fire-panel\/|\/events\/.+\/summary\.json$|\/fire\.[^/]+\.(?:css|js)$/.test(path)),
-          "The map leaves individual fire code, styles and records unloaded");
-        assert.equal(await page.locator("[data-fire-panel-style]").count(), 0);
-        const first = new URL(page.url());
-        const box = await page.locator("[data-canvas]").boundingBox();
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        await page.waitForURL(target => target.searchParams.get("fire") === id);
-        await page.locator("[data-fire-board] [data-headline]").waitFor();
-        assert.equal(await page.locator("[data-fire-panel-style]").count(), 1);
-        const title = page.locator("[data-fire-board] h1");
-        assert.equal(await title.evaluate(node => node === document.activeElement && getComputedStyle(node).outlineStyle === "none"), true);
-        await page.evaluate(() => { window.sameMap = true; });
-        await page.locator("[data-fire-back]").press("Enter");
-        await page.waitForURL(target => {
-          const view = (target.searchParams.get("view") ?? "").split(",").map(Number);
-          const before = first.searchParams.get("view").split(",").map(Number);
-          return !target.searchParams.has("fire") && view.length === 3 &&
-            view.every((value, i) => Math.abs(value - before[i]) <= .01) &&
-            target.searchParams.get("large") === first.searchParams.get("large") &&
-            target.searchParams.get("window") === first.searchParams.get("window");
-        });
-        await page.goForward();
-        await page.locator("[data-fire-board] [data-headline]").waitFor();
-        assert.ok(await page.evaluate(() => window.sameMap), "Map selection and history stay in the same document");
-        await close();
-      }
-
-      const { page, close } = await open("?window=7d#place=999-9999", {}, "[data-stage][data-ready]");
-      await page.route("**/*-directory.json", async route => {
-        const json = await (await route.fetch()).json();
-        const large = json.items.find(item => item.id === dossierIds.large);
-        Object.assign(large, { district_name: "Demo District", last_seen: "2026-11-18T08:23:00Z" });
-        await route.fulfill({ json });
-      });
-      let release;
-      const hold = new Promise(resolve => { release = resolve; });
-      const seen = page.waitForRequest(`**/${dossierIds.tracked}/summary.json`);
-      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
-        await hold;
-        await route.continue();
-      });
-      try {
-        const hotspot = page.locator("[data-ranking] [data-rows] button").first();
-        await hotspot.click();
-        await seen;
-        await page.locator('[data-panel="fire"] [data-async="loading"]').waitFor();
-        await page.locator("[data-fire-back]").press("Enter");
-        await hotspot.and(page.locator(":focus")).waitFor();
-        await page.getByRole("button", { name: "Large fires", exact: true }).press("Enter");
-        const large = page.locator("[data-large-panel] [data-fire-rows] button").first();
-        await large.click();
-        await page.waitForURL(target => target.searchParams.get("fire") === dossierIds.large);
-        await page.locator("[data-fire-board] [data-headline]").waitFor();
-        release();
-        await page.waitForLoadState("networkidle");
-        await page.locator("[data-fire-board] summary").filter({ hasText: /^All details/ }).press("Enter");
-        await page.getByText("Times, size and fire ID", { exact: true }).press("Enter");
-        assert.match(await page.locator("[data-fire-board] [data-facts]").innerText(), new RegExp(dossierIds.large));
-        await page.goBack();
-        await large.and(page.locator(":focus")).waitFor();
-      } finally {
-        release();
-        await close();
-      }
-
-      const fallback = await open("fires/#season", {}, "[data-fire-list]");
-      try {
-        for (const old of [
-          `fires/?id=${dossierIds.large}`,
-          `map/?window=7d&fire=${dossierIds.large}#place=999-9999`,
-          `large-fires/?window=7d&fire=${dossierIds.large}`,
-        ]) {
-          await fallback.page.evaluate(path => location.assign(path), url + old);
-          await fallback.page.waitForURL(target => target.pathname === "/" && target.searchParams.get("fire") === dossierIds.large);
-          await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
-          await fallback.page.goBack();
-          await fallback.page.waitForURL(url + "fires/#season");
-          await fallback.page.locator("[data-fire-list]").waitFor();
-        }
-        await fallback.page.addInitScript(() => {
-          const getContext = HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-            return type.startsWith("webgl") ? null : getContext.call(this, type, ...args);
-          };
-        });
-        await fallback.page.goto(url + fire("large"));
-        await fallback.page.getByText("The map could not start. The numbers and lists still work.").waitFor();
-        await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
-        await fallback.page.getByRole("link", { name: "See the numbers", exact: true }).waitFor();
-      } finally { await fallback.close(); }
-    }
-
-    await checkFirePage({ open, url, axe, sizes });
-    await Promise.all(Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "?large=1&window=7d", "large fires in a state": "?large=1&window=7d#place=999" }).flatMap(([name, path]) =>
-      Object.entries(sizes).map(async ([size, viewport]) => {
+    for (const [name, path] of Object.entries({ map: "", "map place": "#place=999", "map fire": "?hotspot=1", "large fires": "?large=1&window=7d", "large fires in a state": "?large=1&window=7d#place=999" })) {
+      await Promise.all(Object.entries(sizes).map(async ([size, viewport]) => {
         for (const colorScheme of ["light", "dark"]) {
-          const { page, errors, close } = await open(path, { viewport, colorScheme }, mapReady);
+          const { page, errors, bytes, close } = await open(path, { viewport, colorScheme, measure: true }, mapReady);
           if (name.startsWith("large fires")) {
             await page.locator("[data-large-count]").waitFor();
             const mode = page.getByRole("group", { name: "Map view" });
@@ -352,18 +277,21 @@ export async function checkLook({ browser, axe, sizes }) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
           }
           await page.waitForLoadState("networkidle");
+          const initial = await bytes();
+          assert.ok(initial > 0 && initial <= 650_000, `${name}: ${initial} bytes first view`);
           const notice = page.locator("[data-public-notice]");
           assert.match(await notice.innerText(), /Not an official government service\./);
           assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
           assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
           assert.doesNotMatch(await ownWords(page), /\balert\b|undefined|NaN/i);
           assert.equal(await page.locator("[data-trouble]").isVisible(), false, `${name} loads every part of the map`);
-          await axe(page, `new ${name} ${size} ${colorScheme}`);
+          await axe(page, `${name} ${size} ${colorScheme}`);
           if (captures) await page.screenshot({ path: join(captures, `${name}-${size}-${colorScheme}.png`), fullPage: true });
           assert.deepEqual(errors, [], `${name} ${size} ${colorScheme}`);
           await close();
         }
-      })));
+      }));
+    }
 
     {
       const { page, errors, close } = await open("", {}, mapReady);
@@ -426,7 +354,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator(mapReady).waitFor();
       const layers = button("Layers");
       await layers.press("Enter");
-      await axe(page, "new map layers", "[data-stage]");
+      await axe(page, "map layers", "[data-stage]");
       await page.getByRole("checkbox", { name: "Tree cover" }).uncheck();
       assert.doesNotMatch(await page.locator("[data-legend]").innerText(), /Tree cover/, "The key names only what the map shows");
       await page.keyboard.press("Escape");
@@ -460,7 +388,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const query = () => Object.fromEntries(new URL(page.url()).searchParams);
       await button("Filters").press("Enter");
       await panel.getByText("3 of 3 marks shown, 3 possible fires.").waitFor();
-      await axe(page, "new map filters", "[data-stage]");
+      await axe(page, "map filters", "[data-stage]");
       if (captures) await page.screenshot({ path: join(captures, "filters.png") });
       assert.equal(await panel.getByRole("combobox", { name: "State" }).inputValue(), "999");
       await panel.getByRole("combobox", { name: "District" }).selectOption({ label: "Demo District" });
@@ -548,7 +476,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await page.locator("[data-public-notice]").innerText(), /Not an official government service\./);
       assert.match(await page.locator("[data-credit-line]").innerText(), /Boundaries: Survey of India/);
       assert.equal(await page.locator("[data-tv-line]").innerText(), "The last 7 days");
-      await axe(page, "new TV view");
+      await axe(page, "TV view");
       if (captures) await page.screenshot({ path: join(captures, "tv.png") });
       await bar.getByRole("combobox", { name: "Places to show" }).selectOption("top");
       assert.equal(new URL(page.url()).search, "?window=7d&tv=1&tour=top");
@@ -605,7 +533,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await days.last().press("Enter");
       assert.match(await player.locator("[data-play-words]").innerText(), /^\d[\d,]* on \d+ \w+ \d{4} so far$/);
       assert.match(await legend.innerText(), /This day\s+The day before/);
-      await axe(page, "new map week", "[data-stage]");
+      await axe(page, "map week", "[data-stage]");
       if (captures) await page.screenshot({ path: join(captures, "week.png") });
       await player.getByRole("button", { name: "Close" }).press("Enter");
       assert.match(await legend.innerText(), /Last 24 hours/);
@@ -624,7 +552,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await near.innerText(), /Nearest possible fire in forest or tree cover\s*\d+ km [a-z-]+, seen 2 hours ago/);
       assert.doesNotMatch(page.url(), /22\.6|78\.5/, "The address never holds the location");
       assert.match(await legend.innerText(), /^You$/m);
-      await axe(page, "new map near me");
+      await axe(page, "map near me");
       if (captures) await page.screenshot({ path: join(captures, "near.png") });
       await near.getByRole("button").press("Enter");
       await page.getByRole("heading", { name: "Possible fire in Demo District" }).waitFor();
@@ -648,7 +576,7 @@ export async function checkLook({ browser, axe, sizes }) {
       const saved = mine.getByRole("link", { name: /^Demo District/ });
       await saved.waitFor();
       assert.match(await saved.innerText(), /Demo State/);
-      await axe(page, "new my places");
+      await axe(page, "my places");
       if (captures) await page.screenshot({ path: join(captures, "mine.png") });
       await mine.getByRole("button", { name: "Add a place" }).press("Enter");
       await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
@@ -713,6 +641,116 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
+    {
+      const { page, errors, close } = await open(state);
+      const official = page.locator("[data-official]"), summary = official.locator("summary");
+      await summary.waitFor();
+      assert.match(await official.innerText(), /^Official pre-fire alert\s+Demo Forest Agency, until 20 Apr, 15:30 IST\s+Demo Forest Agency, until 20 Apr, 15:30 IST$/,
+        "The agency and the end are in view, and the text opens");
+      await summary.press("Enter");
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.deepEqual(await official.locator("blockquote p:first-child").allInnerTexts(),
+        ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
+      assert.match(await official.innerText(), /This comes from a public agency, not from Open FIMRA\..*Issued by Demo Forest Agency on 13 Apr 2026, 15:30 IST\. In force until 20 Apr 2026, 15:30 IST\./s);
+      assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
+      assert.equal(await page.locator("[data-forecast]").isVisible(), false, "A state is too large for one forecast");
+      await page.goto(url + district);
+      await summary.waitFor();
+      await summary.press("Enter");
+      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
+      await page.goto(url + state);
+      await summary.waitFor();
+      await summary.press("Enter");
+      assert.match(await official.locator("article").nth(1).innerText(), /On the map: 2 marked areas/);
+      assert.equal(await official.getByRole("link", { name: "See it on the map" }).getAttribute("href"), "/?alert=100000002");
+      await page.goto(url + district);
+      await page.locator("[data-forecast] table").waitFor();
+      assert.match(await page.locator("[data-forecast]").innerText(), /A forecast for the middle of the district\..*36 °C/s);
+      assert.equal(await page.locator("[data-forecast-line]").isVisible(), true);
+      await page.goto(url);
+      const line = page.locator("[data-official-line]");
+      await line.getByText("Official pre-fire alerts").waitFor();
+      await page.locator("[data-stage][data-ready]").waitFor();
+      const opened = page.locator("[data-alert-view]");
+      assert.equal(await line.locator("b").innerText(), "2", "Count messages, including two for one state");
+      await line.press("Enter");
+      await page.locator("[data-alert-list] button").first().press("Enter");
+      await opened.getByText("Demo message about a high likelihood of forest fire.").waitFor();
+      assert.equal(await opened.getByText("On the map", { exact: true }).count(), 0, "This alert came without shapes");
+      await page.goto(url + "?alert=100000002");
+      await opened.getByText("Demo message for another district.").waitFor();
+      await opened.getByText("2 marked areas", { exact: true }).waitFor();
+      await page.locator("[data-legend]").getByText("Official pre-fire alert").waitFor();
+      await page.waitForLoadState("networkidle");
+      await axe(page, "official alert");
+      if (captures) await page.screenshot({ path: join(captures, "alert.png") });
+      assert.match(await opened.innerText(), /Issued by\s+Demo Forest Agency.*In force until\s+20 Apr 2026, 15:30 IST.*about the risk of fire, not about a fire that a satellite saw/s);
+      // The two squares share an edge in the middle of the view.
+      const map = await page.locator("[data-canvas]").boundingBox();
+      const centre = [map.x + map.width / 2 - 10, map.y + map.height / 2];
+      await opened.getByRole("button", { name: "Back to the map" }).press("Enter");
+      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("alert"), null);
+      await page.goto(url + "?view=78.65,23.525,10");
+      await page.locator("[data-stage][data-ready]").waitFor();
+      await page.waitForLoadState("networkidle");
+      // The map draws the shapes in a worker, after the last file.
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      await page.mouse.click(...centre);
+      await opened.getByText("Demo message for another district.").waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("alert"), "100000002");
+      const switchLayer = async () => {
+        await page.getByRole("button", { name: "Layers" }).press("Enter");
+        await page.getByRole("checkbox", { name: "Official alerts" }).press("Space");
+        await page.keyboard.press("Escape");
+      };
+      await switchLayer();
+      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      assert.equal(await page.locator("[data-legend]").getByText("Official pre-fire alert").count(), 0);
+      // The map takes the shapes away in a worker.
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      await page.mouse.click(...centre);
+      await page.waitForFunction(() => location.hash.startsWith("#place="));
+      assert.equal(await opened.isVisible(), false, "A hidden alert does not open");
+      await switchLayer();
+      await page.locator("[data-navigation] [data-back]").press("Enter");
+      if (new URL(page.url()).hash) await page.locator("[data-navigation] [data-back]").press("Enter");
+      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      await page.goto(url);
+      await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));
+      await page.reload();
+      await page.locator("[data-stage][data-ready]").waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await line.isVisible(), false, "An old copy of the page drops an alert when it ends");
+      await page.clock.setFixedTime(new Date(fixtureTime));
+      await page.goto(url);
+      await line.click();
+      await page.locator("[data-alert-list] button").first().click();
+      await opened.getByRole("link", { name: "Open the Demo State page" }).click();
+      await official.locator("blockquote").first().waitFor();
+
+      for (const mode of ["", "&large=1"]) {
+        // This small patch lies well inside the second alert polygon.
+        await page.goto(url + "?view=78.665,23.537,13" + mode);
+        await page.locator("[data-legend]").getByText("Official pre-fire alert").waitFor();
+        await page.waitForLoadState("networkidle");
+        const withAlert = await mapPatch(page, 24);
+        await switchLayer();
+        await page.waitForLoadState("networkidle");
+        assert.deepEqual(await mapPatch(page, 24), withAlert, "The alert leaves the ground inside its edge unchanged");
+      }
+      assert.deepEqual(errors, []);
+      await close();
+    }
+
+    await checkReflow({ open, paths: [""] });
+  },
+  async numbers({ open, url, axe, sizes, captures }) {
+    await checkPageRoutes({ open, axe, sizes, captures, paths: routes });
+    await checkMapFacts({ open, url, mapReady, sizes });
+    await checkLayout({ open, url, axe, mapReady, sizes, only: ["caution", "still"] });
+    await checkMonths({ open, url, axe, mapReady, sizes });
     {
       const { page, errors, close } = await open(routes.states);
       const rows = page.locator("[data-ranked] tbody tr");
@@ -927,7 +965,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await pictures.getByRole("button", { name: "After" }).press("Enter");
       await pictures.getByText("After · 20 Nov 2026").waitFor();
       assert.match(await pictures.innerText(), /It cannot prove what burned\..*Contains modified Copernicus Sentinel data 2026\./s);
-      await axe(page, "new fire with pictures of the area", "[data-pictures]");
+      await axe(page, "fire with pictures of the area", "[data-pictures]");
       await page.route("**/imagery/*.json", async route => {
         const response = await route.fetch(), manifest = await response.json();
         delete manifest.crops.after;
@@ -948,10 +986,178 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
+      const { page, errors, close } = await open("methods/", {}, "main");
+      assert.match(await page.locator("#tree-cover").textContent(), /Heat mostly on mapped cropland is counted under “On other land”/);
+      assert.deepEqual(await page.getByRole("heading", { level: 2 }).allInnerTexts(),
+        ["What you see", "What satellites can miss", "How it works", "More"], "The key and the limits come before the steps");
+      const text = await page.locator("main").innerText();
+      assert.match(text, /at least half of its pixel is tree cover, or lies on recorded forest\. Heat mostly on mapped cropland counts as other land, unless trees or heat in tree cover are close by\. Some points can still be heat on a field\./);
+      assert.match(text, /on 26 December 2026, the map drew the 186 hotspots of the last 24 hours as 125 points/, "The example has its date");
+      const feeds = page.locator("#fire-feed-methods");
+      assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");
+      await feeds.locator("summary").press("Enter");
+      await feeds.getByRole("table").waitFor();
+      const noaa = feeds.getByRole("row").filter({ hasText: "NOAA VIIRS direct" });
+      await noaa.getByText("Current", { exact: true }).waitFor();
+      const disabled = feeds.getByRole("row").filter({ hasText: "Meteosat-9 SEVIRI" });
+      await disabled.getByText("Not enabled", { exact: true }).waitFor();
+      await page.goto(url + "methods/#limits");
+      await page.goto(url + "methods/#detection-recurrence");
+      assert.equal(await page.locator("#detection-recurrence").getAttribute("open"), "", "A link opens its row");
+      await page.locator("[data-recurrence-methods]").getByText(fixtureRecurrenceLabel, { exact: true }).waitFor();
+      await page.goto(url + "methods/#credits");
+      const credit = page.locator("#credits [data-sentinel-credit]");
+      await credit.filter({ hasText: /^Contains modified Copernicus Sentinel data 2025–2026\.$/ }).waitFor();
+      assert.deepEqual(errors, []);
+      await page.route("**/rights.json", route => route.fulfill({ status: 503 }));
+      await page.reload();
+      await credit.filter({ hasText: /^Copernicus Sentinel data\.$/ }).waitFor();
+      await close();
+    }
+
+    {
+      const { page, close } = await open("places/?place=missing-1");
+      await page.getByText("We could not find this place.").waitFor();
+      await page.evaluate(() => localStorage.clear());
+      await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
+      await page.goto(url + state);
+      await page.getByText("Couldn’t load the hotspots for this place.").waitFor();
+      await page.unroute("**/published/latest.json");
+      await page.getByRole("button", { name: "Retry" }).press("Enter");
+      await page.locator("[data-count]").waitFor();
+      await close();
+    }
+
+    {
+      const { page, close } = await open(state, { viewport: sizes.phone, colorScheme: "light" });
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator(":focus").textContent(), "Skip to content");
+      const menu = page.locator("header summary");
+      await menu.press("Enter");
+      await axe(page, "menu", "header");
+      await page.locator("header").getByRole("button", { name: "Light or dark" }).press("Enter");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+      await page.keyboard.press("Escape");
+      assert.equal(await menu.evaluate(item => item === document.activeElement), true);
+      await page.reload();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "The chosen theme is kept");
+      await page.keyboard.press("/");
+      await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
+      await close();
+    }
+
+    await checkReflow({ open, paths: Object.values(routes) });
+  },
+  async fires({ open, url, axe, sizes, captures }) {
+    await checkFirePage({ open, url, axe, sizes });
+    await checkPageRoutes({ open, axe, sizes, captures, paths: fireRoutes });
+    {
+      // Choose the two made-up marks from their centres without leaving the home page.
+      for (const [mode, at, id] of [
+        ["", "78.3825,22.4605", dossierIds.tracked],
+        ["&large=1", "77.18,22.19", dossierIds.large],
+      ]) {
+        const { page, close } = await open(`?window=${mode ? "season" : "7d"}&view=${at},8.5${mode}`, {}, "[data-stage][data-ready]");
+        await page.locator(mode ? "[data-large-count]" : "[data-summary]").waitFor();
+        await page.waitForLoadState("networkidle");
+        const assets = await page.evaluate(() => performance.getEntriesByType("resource").map(item => new URL(item.name).pathname));
+        assert.ok(!assets.some(path => /\/fire-panel\/|\/events\/.+\/summary\.json$|\/fire\.[^/]+\.(?:css|js)$/.test(path)),
+          "The map leaves individual fire code, styles and records unloaded");
+        assert.equal(await page.locator("[data-fire-panel-style]").count(), 0);
+        const first = new URL(page.url());
+        const box = await page.locator("[data-canvas]").boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForURL(target => target.searchParams.get("fire") === id);
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        assert.equal(await page.locator("[data-fire-panel-style]").count(), 1);
+        const title = page.locator("[data-fire-board] h1");
+        assert.equal(await title.evaluate(node => node === document.activeElement && getComputedStyle(node).outlineStyle === "none"), true);
+        await page.evaluate(() => { window.sameMap = true; });
+        await page.locator("[data-fire-back]").press("Enter");
+        await page.waitForURL(target => {
+          const view = (target.searchParams.get("view") ?? "").split(",").map(Number);
+          const before = first.searchParams.get("view").split(",").map(Number);
+          return !target.searchParams.has("fire") && view.length === 3 &&
+            view.every((value, i) => Math.abs(value - before[i]) <= .01) &&
+            target.searchParams.get("large") === first.searchParams.get("large") &&
+            target.searchParams.get("window") === first.searchParams.get("window");
+        });
+        await page.goForward();
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        assert.ok(await page.evaluate(() => window.sameMap), "Map selection and history stay in the same document");
+        await close();
+      }
+
+      const { page, close } = await open("?window=7d#place=999-9999", {}, "[data-stage][data-ready]");
+      await page.route("**/*-directory.json", async route => {
+        const json = await (await route.fetch()).json();
+        const large = json.items.find(item => item.id === dossierIds.large);
+        Object.assign(large, { district_name: "Demo District", last_seen: "2026-11-18T08:23:00Z" });
+        await route.fulfill({ json });
+      });
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      const seen = page.waitForRequest(`**/${dossierIds.tracked}/summary.json`);
+      await page.route(`**/${dossierIds.tracked}/summary.json`, async route => {
+        await hold;
+        await route.continue();
+      });
+      try {
+        const hotspot = page.locator("[data-ranking] [data-rows] button").first();
+        await hotspot.click();
+        await seen;
+        await page.locator('[data-panel="fire"] [data-async="loading"]').waitFor();
+        await page.locator("[data-fire-back]").press("Enter");
+        await hotspot.and(page.locator(":focus")).waitFor();
+        await page.getByRole("button", { name: "Large fires", exact: true }).press("Enter");
+        const large = page.locator("[data-large-panel] [data-fire-rows] button").first();
+        await large.click();
+        await page.waitForURL(target => target.searchParams.get("fire") === dossierIds.large);
+        await page.locator("[data-fire-board] [data-headline]").waitFor();
+        release();
+        await page.waitForLoadState("networkidle");
+        await page.locator("[data-fire-board] summary").filter({ hasText: /^All details/ }).press("Enter");
+        await page.getByText("Times, size and fire ID", { exact: true }).press("Enter");
+        assert.match(await page.locator("[data-fire-board] [data-facts]").innerText(), new RegExp(dossierIds.large));
+        await page.goBack();
+        await large.and(page.locator(":focus")).waitFor();
+      } finally {
+        release();
+        await close();
+      }
+
+      const fallback = await open("fires/#season", {}, "[data-fire-list]");
+      try {
+        for (const old of [
+          `fires/?id=${dossierIds.large}`,
+          `map/?window=7d&fire=${dossierIds.large}#place=999-9999`,
+          `large-fires/?window=7d&fire=${dossierIds.large}`,
+        ]) {
+          await fallback.page.evaluate(path => location.assign(path), url + old);
+          await fallback.page.waitForURL(target => target.pathname === "/" && target.searchParams.get("fire") === dossierIds.large);
+          await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
+          await fallback.page.goBack();
+          await fallback.page.waitForURL(url + "fires/#season");
+          await fallback.page.locator("[data-fire-list]").waitFor();
+        }
+        await fallback.page.addInitScript(() => {
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type.startsWith("webgl") ? null : getContext.call(this, type, ...args);
+          };
+        });
+        await fallback.page.goto(url + fire("large"));
+        await fallback.page.getByText("The map could not start. The numbers and lists still work.").waitFor();
+        await fallback.page.locator("[data-fire-board] [data-headline]").waitFor();
+        await fallback.page.getByRole("link", { name: "See the numbers", exact: true }).waitFor();
+      } finally { await fallback.close(); }
+    }
+
+    {
       const { page, close } = await open(fire("large"));
       const picture = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
       const days = { nasa: [], microsoft: [] };
-      await pictureServices(page, days);
+      await pictureServices(page, days, url);
       const select = name => picture.getByRole("radio", { name, exact: true }).press("Space");
       const day = text => picture.locator("time").filter({ hasText: text }).waitFor();
       await picture.waitFor();
@@ -973,14 +1179,14 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await credit.innerText(), /Copernicus Sentinel data 2026.*through Microsoft/);
       await picture.locator("[data-working]").waitFor({ state: "hidden" });
       assert.equal(await picture.locator("[data-working]").count(), 0);
-      await axe(page, "new fire with a satellite picture", "[data-stage]");
+      await axe(page, "fire with a satellite picture", "[data-stage]");
       days.esri = 20250821;
       await select("Detailed");
       await day("21 Aug 2025");
       await picture.getByText("Not a recent picture. It does not show new fires.").waitFor();
       assert.match(await credit.innerText(), /Powered by Esri · Picture: Esri, Vantor/);
       assert.doesNotMatch(await credit.innerText(), /Microsoft/);
-      await axe(page, "new fire with a detailed picture", "[data-stage]");
+      await axe(page, "fire with a detailed picture", "[data-stage]");
       days.esriDown = true;
       await page.reload();
       await day("10 Nov 2026");
@@ -999,6 +1205,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.locator("[data-fire-board] [data-headline]").waitFor();
       await page.locator("[data-canvas] canvas").first().waitFor();
       assert.equal(await page.locator("[data-canvas] canvas").count(), 1, "An unavailable backdrop does not create a second map");
+      await page.goto("about:blank");
       const mapRequests = [];
       page.on("request", request => {
         const path = new URL(request.url()).pathname;
@@ -1022,7 +1229,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.equal(await count.innerText(), "1");
       assert.equal(await page.locator("[data-large-unit]").innerText(), "large possible fire last seen this season");
       assert.equal(await page.locator("header").getByRole("link", { name: "Map" }).getAttribute("aria-current"), "page");
-      await axe(page, "new large fires");
+      await axe(page, "large fires");
       if (captures) await page.screenshot({ path: join(captures, "large.png") });
       await season.selectOption({ label: "2024–25" });
       await page.locator("[data-large-unit]").getByText("large possible fire last seen in 2024–25").waitFor();
@@ -1040,7 +1247,7 @@ export async function checkLook({ browser, axe, sizes }) {
       await page.getByRole("heading", { name: "Possible fire in Example" }).waitFor();
       await page.locator("[data-fire-board] [data-headline]").getByText("Last seen 8 Jan 2025").waitFor();
       assert.equal(new URL(page.url()).searchParams.get("fire"), dossierIds.olderLarge);
-      await axe(page, "new large fire chosen");
+      await axe(page, "large fire chosen");
       await page.locator("[data-fire-back]").press("Enter");
       await count.waitFor();
       await page.goForward();
@@ -1081,28 +1288,9 @@ export async function checkLook({ browser, axe, sizes }) {
     }
 
     {
-      const { page, errors, close } = await open("methods/", {}, "main");
-      assert.match(await page.locator("#tree-cover").textContent(), /Heat mostly on mapped cropland is counted under “On other land”/);
-      assert.deepEqual(await page.getByRole("heading", { level: 2 }).allInnerTexts(),
-        ["What you see", "What satellites can miss", "How it works", "More"], "The key and the limits come before the steps");
-      const text = await page.locator("main").innerText();
-      assert.match(text, /at least half of its pixel is tree cover, or lies on recorded forest\. Heat mostly on mapped cropland counts as other land, unless trees or heat in tree cover are close by\. Some points can still be heat on a field\./);
-      assert.match(text, /on 26 December 2026, the map drew the 186 hotspots of the last 24 hours as 125 points/, "The example has its date");
-      const feeds = page.locator("#fire-feed-methods");
-      assert.equal(await feeds.getByRole("table").count(), 0, "Feed times load when the row opens");
-      await feeds.locator("summary").press("Enter");
-      await feeds.getByRole("table").waitFor();
-      await page.goto(url + "methods/#limits");
-      await page.goto(url + "methods/#detection-recurrence");
-      assert.equal(await page.locator("#detection-recurrence").getAttribute("open"), "", "A link opens its row");
-      assert.deepEqual(errors, []);
-      await close();
-    }
-
-    {
       const { page, close } = await open("", {}, mapReady);
       const days = { nasa: ["2026-04-13"], microsoft: ["2026-04-14", "2026-04-12", "2026-04-08"], cloudy: "2026-04-14" };
-      const seen = await pictureServices(page, days);
+      const seen = await pictureServices(page, days, url);
       const view = zoom => page.goto(url + `?view=78.65,23.525,${zoom}&background=satellite`);
       const control = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
       const day = text => control.locator("time").filter({ hasText: text }).waitFor();
@@ -1122,7 +1310,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.ok(seen.most <= 6, `${seen.most} tiles at once`);
       assert.match(await credit.innerText(), /NASA GIBS.*Copernicus Sentinel data 2026 \(10 m\), through Microsoft/s);
       assert.equal(await page.locator("[data-trouble]").isVisible(), false);
-      await axe(page, "new map with a sharp picture");
+      await axe(page, "map with a sharp picture");
       if (captures) await page.screenshot({ path: join(captures, "map-sharp.png") });
       days.forgotten = `2026-04-08-${seen.names}`;
       const older = control.getByRole("button", { name: "Older picture" });
@@ -1153,7 +1341,7 @@ export async function checkLook({ browser, axe, sizes }) {
     {
       const { page, close } = await open("", {}, mapReady);
       const days = { nasa: ["2026-04-13"], microsoft: ["2026-04-12"], esri: 20180101 };
-      const seen = await pictureServices(page, days);
+      const seen = await pictureServices(page, days, url);
       const control = page.locator("[data-satellite]"), credit = page.locator("[data-credit-line]");
       const view = () => page.goto(url + "?view=78.65,23.525,15&background=detailed");
       const zoom = () => Number(new URL(page.url()).searchParams.get("view").split(",")[2]);
@@ -1168,7 +1356,7 @@ export async function checkLook({ browser, axe, sizes }) {
       assert.match(await credit.innerText(), /Powered by Esri/);
       const [key, line] = await Promise.all([page.locator(".legend").first().boundingBox(), credit.boundingBox()]);
       assert.ok(line.y >= key.y + key.height || line.x >= key.x + key.width, "The credit leaves the key free");
-      await axe(page, "new map with a detailed picture");
+      await axe(page, "map with a detailed picture");
       if (captures) await page.screenshot({ path: join(captures, "map-detailed.png") });
       await page.setViewportSize({ width: 1100, height: 700 });
       const [choices, tools] = await Promise.all([control.boundingBox(), page.locator(".corner").first().boundingBox()]);
@@ -1196,151 +1384,16 @@ export async function checkLook({ browser, axe, sizes }) {
       await close();
     }
 
-    {
-      const { page, close } = await open("places/?place=missing-1");
-      await page.getByText("We could not find this place.").waitFor();
-      await page.evaluate(() => localStorage.clear());
-      await page.route("**/published/latest.json", route => route.fulfill({ status: 503 }));
-      await page.goto(url + state);
-      await page.getByText("Couldn’t load the hotspots for this place.").waitFor();
-      await page.unroute("**/published/latest.json");
-      await page.getByRole("button", { name: "Retry" }).press("Enter");
-      await page.locator("[data-count]").waitFor();
-      await close();
-    }
+    await checkReflow({ open, paths: [...Object.values(fireRoutes), "large-fires/"] });
+    await checkLayout({ open, url, axe, mapReady, sizes, only: ["severalFires", "sharing", "sheet", "layers", "key", "tvParts", "again"] });
+  },
+};
 
-    {
-      const { page, errors, close } = await open(state);
-      const official = page.locator("[data-official]"), summary = official.locator("summary");
-      await summary.waitFor();
-      assert.match(await official.innerText(), /^Official pre-fire alert\s+Demo Forest Agency, until 20 Apr, 15:30 IST\s+Demo Forest Agency, until 20 Apr, 15:30 IST$/,
-        "The agency and the end are in view, and the text opens");
-      await summary.press("Enter");
-      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
-      assert.deepEqual(await official.locator("blockquote p:first-child").allInnerTexts(),
-        ["Demo message about a high likelihood of forest fire.", "Demo message for another district."], "An alert that has ended is not shown");
-      assert.match(await official.innerText(), /This comes from a public agency, not from Open FIMRA\..*Issued by Demo Forest Agency on 13 Apr 2026, 15:30 IST\. In force until 20 Apr 2026, 15:30 IST\./s);
-      assert.match(await official.getByRole("link", { name: "Read the official alert" }).first().getAttribute("href"), /^https:\/\/sachet\.ndma\.gov\.in\//);
-      assert.equal(await page.locator("[data-forecast]").isVisible(), false, "A state is too large for one forecast");
-      await page.goto(url + district);
-      await summary.waitFor();
-      await summary.press("Enter");
-      await official.getByText("Demo message about a high likelihood of forest fire.").waitFor();
-      assert.equal(await official.locator("article").count(), 1, "An alert for another district is left out");
-      await page.goto(url + state);
-      await summary.waitFor();
-      await summary.press("Enter");
-      assert.match(await official.locator("article").nth(1).innerText(), /On the map: 2 marked areas/);
-      assert.equal(await official.getByRole("link", { name: "See it on the map" }).getAttribute("href"), "/?alert=100000002");
-      await page.goto(url + district);
-      await page.locator("[data-forecast] table").waitFor();
-      assert.match(await page.locator("[data-forecast]").innerText(), /A forecast for the middle of the district\..*36 °C/s);
-      assert.equal(await page.locator("[data-forecast-line]").isVisible(), true);
-      await page.goto(url);
-      const line = page.locator("[data-official-line]");
-      await line.getByText("Official pre-fire alerts").waitFor();
-      await page.locator("[data-stage][data-ready]").waitFor();
-      const opened = page.locator("[data-alert-view]");
-      assert.equal(await line.locator("b").innerText(), "2", "Count messages, including two for one state");
-      await line.press("Enter");
-      await page.locator("[data-alert-list] button").first().press("Enter");
-      await opened.getByText("Demo message about a high likelihood of forest fire.").waitFor();
-      assert.equal(await opened.getByText("On the map", { exact: true }).count(), 0, "This alert came without shapes");
-      await page.goto(url + "?alert=100000002");
-      await opened.getByText("Demo message for another district.").waitFor();
-      await opened.getByText("2 marked areas", { exact: true }).waitFor();
-      await page.locator("[data-legend]").getByText("Official pre-fire alert").waitFor();
-      await page.waitForLoadState("networkidle");
-      await axe(page, "new official alert");
-      if (captures) await page.screenshot({ path: join(captures, "alert.png") });
-      assert.match(await opened.innerText(), /Issued by\s+Demo Forest Agency.*In force until\s+20 Apr 2026, 15:30 IST.*about the risk of fire, not about a fire that a satellite saw/s);
-      // The two squares share an edge in the middle of the view.
-      const map = await page.locator("[data-canvas]").boundingBox();
-      const centre = [map.x + map.width / 2 - 10, map.y + map.height / 2];
-      await opened.getByRole("button", { name: "Back to the map" }).press("Enter");
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
-      assert.equal(new URL(page.url()).searchParams.get("alert"), null);
-      await page.goto(url + "?view=78.65,23.525,10");
-      await page.locator("[data-stage][data-ready]").waitFor();
-      await page.waitForLoadState("networkidle");
-      // The map draws the shapes in a worker, after the last file.
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      await page.mouse.click(...centre);
-      await opened.getByText("Demo message for another district.").waitFor();
-      assert.equal(new URL(page.url()).searchParams.get("alert"), "100000002");
-      const switchLayer = async () => {
-        await page.getByRole("button", { name: "Layers" }).press("Enter");
-        await page.getByRole("checkbox", { name: "Official alerts" }).press("Space");
-        await page.keyboard.press("Escape");
-      };
-      await switchLayer();
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
-      assert.equal(await page.locator("[data-legend]").getByText("Official pre-fire alert").count(), 0);
-      // The map takes the shapes away in a worker.
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      await page.mouse.click(...centre);
-      await page.waitForFunction(() => location.hash.startsWith("#place="));
-      assert.equal(await opened.isVisible(), false, "A hidden alert does not open");
-      await switchLayer();
-      await page.locator("[data-navigation] [data-back]").press("Enter");
-      if (new URL(page.url()).hash) await page.locator("[data-navigation] [data-back]").press("Enter");
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
-      await page.goto(url);
-      await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));
-      await page.reload();
-      await page.locator("[data-stage][data-ready]").waitFor();
-      await page.waitForLoadState("networkidle");
-      assert.equal(await line.isVisible(), false, "An old copy of the page drops an alert when it ends");
-      await page.clock.setFixedTime(new Date(fixtureTime));
-      await page.goto(url);
-      await line.click();
-      await page.locator("[data-alert-list] button").first().click();
-      await opened.getByRole("link", { name: "Open the Demo State page" }).click();
-      await official.locator("blockquote").first().waitFor();
-
-      for (const mode of ["", "&large=1"]) {
-        // This small patch lies well inside the second alert polygon.
-        await page.goto(url + "?view=78.665,23.537,13" + mode);
-        await page.locator("[data-legend]").getByText("Official pre-fire alert").waitFor();
-        await page.waitForLoadState("networkidle");
-        const withAlert = await mapPatch(page, 24);
-        await switchLayer();
-        await page.waitForLoadState("networkidle");
-        assert.deepEqual(await mapPatch(page, 24), withAlert, "The alert leaves the ground inside its edge unchanged");
-      }
-      assert.deepEqual(errors, []);
-      await close();
-    }
-
-    {
-      const { page, close } = await open(state, { viewport: sizes.phone, colorScheme: "light" });
-      await page.keyboard.press("Tab");
-      assert.equal(await page.locator(":focus").textContent(), "Skip to content");
-      const menu = page.locator("header summary");
-      await menu.press("Enter");
-      await axe(page, "new menu", "header");
-      await page.locator("header").getByRole("button", { name: "Light or dark" }).press("Enter");
-      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
-      await page.keyboard.press("Escape");
-      assert.equal(await menu.evaluate(item => item === document.activeElement), true);
-      await page.reload();
-      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "The chosen theme is kept");
-      await page.keyboard.press("/");
-      await page.getByRole("dialog", { name: "Search Open FIMRA" }).waitFor();
-      await close();
-    }
-
-    for (const path of ["", ...Object.values(routes), "large-fires/", "data/", "privacy/"]) {
-      const { page, close } = await open(path, { viewport: { width: 320, height: 700 } }, "h1");
-      await page.waitForLoadState("networkidle");
-      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-      // The longest name of a district has no space.
-      await page.evaluate(() => { for (const name of document.querySelectorAll(".places li > * > span:first-of-type")) name.prepend("Thiruvananthapuram"); });
-      const width = await page.evaluate(() => document.documentElement.scrollWidth);
-      assert.ok(width <= 320, `${path} reflows to ${width}px`);
-      await close();
-    }
-    console.log("New look: map, filters, TV view, past months, week, near me, my places, places, season, fires, large fires, one fire, map pictures, satellite, about, chosen time, retry, menu, theme, search and 200% text passed");
+export async function checkLive({ browser, axe, sizes, group }) {
+  const captures = process.env.SITE_LOOK_CAPTURES;
+  if (captures) await mkdir(captures, { recursive: true });
+  try {
+    await withSite({ browser, sizes }, false, site => checks[group]({ ...site, axe, sizes, captures }));
   } catch (error) {
     // A slow machine can fail where others pass. Say what the open pages show.
     for (const page of browser.contexts().flatMap(context => context.pages())) {
@@ -1349,17 +1402,5 @@ export async function checkLook({ browser, axe, sizes }) {
       console.error("Open page:", page.url(), shown);
     }
     throw error;
-  }
-  });
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { chromium } = await import("playwright");
-  const { axe } = await import("./check-atlas-layout.mjs");
-  const browser = await chromium.launch();
-  try {
-    await checkLook({ browser, axe, sizes: { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } } });
-  } finally {
-    await browser.close();
   }
 }

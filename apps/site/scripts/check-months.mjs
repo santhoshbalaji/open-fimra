@@ -4,17 +4,22 @@ import { starter } from "./check-map-facts.mjs";
 const state = "places/?place=demo-state-999", district = state + "/demo-district-9999";
 const live = ["official-line", "delay", "feed-delay", "weather", "near", "week", "filters-button", "info", "satellite", "coverage"];
 
-/** The size of the map decides where the marks are, so the name under the pointer finds the one with this text. */
-const findMark = (page, text) => page.waitForFunction(source => {
-  scrollTo(0, 0);
-  const canvas = document.querySelector("[data-canvas] canvas"), card = document.querySelector("[data-hover]");
-  const box = canvas.getBoundingClientRect();
-  for (let y = box.top + 4; y < box.bottom; y += 8) for (let x = box.left + 4; x < box.right; x += 8) {
-    canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
-    if (!card.hidden && new RegExp(source).test(card.innerText)) return { x, y };
-  }
-  return null;
-}, text.source, { polling: 500, timeout: 20_000 }).then(found => found.jsonValue());
+/** Frame the district before looking for the mark by the text under the pointer. */
+async function findDistrictMark(page, text) {
+  await page.getByRole("button", { name: "Show all of Demo District" }).press("Enter");
+  await page.waitForLoadState("networkidle");
+  const found = await page.waitForFunction(source => {
+    scrollTo(0, 0);
+    const canvas = document.querySelector("[data-canvas] canvas"), card = document.querySelector("[data-hover]");
+    const box = canvas.getBoundingClientRect();
+    for (let y = box.top + 4; y < box.bottom; y += 8) for (let x = box.left + 4; x < box.right; x += 8) {
+      canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+      if (!card.hidden && new RegExp(source).test(card.innerText)) return { x, y };
+    }
+    return null;
+  }, text.source, { polling: 500, timeout: 20_000 });
+  return found.jsonValue();
+}
 
 /** A past month on the map and on the pages of the places. */
 export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
@@ -97,7 +102,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await page.locator(mapReady).waitFor();
       await part("month-fires").waitFor();
       const spot = part("spot-view");
-      const at = await findMark(page, /^Large possible fire\s*(8|9|1[0-5]) hotspots/);
+      const at = await findDistrictMark(page, /^Large possible fire\s*(8|9|1[0-5]) hotspots/);
       await page.mouse.click(at.x, at.y);
       await part("spot-fires").getByRole("heading", { name: "8 large possible fires here" }).waitFor();
       const list = part("spot-fires");
@@ -302,7 +307,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
       await page.waitForFunction(() => document.querySelector("[data-large-count]").textContent === "9");
       await page.getByRole("button", { name: "Done", exact: true }).filter({ visible: true }).press("Enter");
       // One press lists the fires whose dots lie on top of each other.
-      const at = await findMark(page, /\D(8|9|1[0-5]) hotspots\. Seen over/);
+      const at = await findDistrictMark(page, /\D(8|9|1[0-5]) hotspots\. Seen over/);
       await page.mouse.click(at.x, at.y);
       await page.getByRole("heading", { name: "8 large possible fires here" }).waitFor();
       const here = part("here-view");

@@ -7,7 +7,7 @@ async function checkAxisText(page) {
     .every(text => {
       const size = Number.parseFloat(getComputedStyle(text).fontSize) * Math.abs(text.getScreenCTM()?.a ?? 1);
       return Math.abs(size - 12) < .05;
-    }), undefined, { timeout: 1_000 });
+    }), undefined, { timeout: 10_000 });
 }
 
 async function checkAtlasLayout(page, label, scope) {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dossierIds } from "./dossier-fixture.mjs";
 
 async function checkDesign(page, axe, label) {
   const charts = page.locator(".data-specimen");
@@ -75,7 +76,8 @@ export async function checkSitePages({ open, url, axe, sizes }) {
       for (const colorScheme of ["light", "dark"]) {
         const label = `${name} ${viewport.width} ${colorScheme}`;
         const phone = size === "phone";
-        const { page, errors, requests, bytes, close } = await open(path, { viewport, colorScheme, deviceScaleFactor: phone ? 2 : 1 }, "h1");
+        const { page, errors, requests, bytes, close } = await open(path, { viewport, colorScheme, measure: phone,
+          deviceScaleFactor: phone ? 2 : 1 }, "h1");
         if (path === "data/") await page.getByRole("link", { name: "Publication rights (JSON)" }).waitFor();
         await page.waitForLoadState("networkidle");
         await page.evaluate(() => document.fonts.ready);
@@ -83,8 +85,10 @@ export async function checkSitePages({ open, url, axe, sizes }) {
         assert.match(await notice.innerText(), /Not an official government service\./);
         assert.equal(await notice.getByRole("link", { name: "112", exact: true }).getAttribute("href"), "tel:112");
         assert.doesNotMatch(await page.locator("body").innerText(), /\balert\b|undefined|NaN/);
-        const initial = await bytes();
-        if (phone) assert.ok(initial > 0 && initial <= 250_000, `${label}: ${initial} bytes first view`);
+        if (phone) {
+          const initial = await bytes();
+          assert.ok(initial > 0 && initial <= 250_000, `${label}: ${initial} bytes first view`);
+        }
         const ids = await page.locator("[id]").evaluateAll(nodes => nodes.map(node => node.id));
         assert.equal(new Set(ids).size, ids.length, `${label} has duplicate IDs`);
         const links = await page.locator("a[href]").evaluateAll(anchors => anchors.map(link => link.href));
@@ -149,6 +153,14 @@ export async function checkSitePages({ open, url, axe, sizes }) {
           assert.ok(!requests.some(request => request.url().endsWith("/downloads.json")), "The archive waits for the picker");
           const rights = page.getByRole("table", { name: "Published source terms and credits" });
           await rights.getByText("Contains modified Copernicus Sentinel data 2025–2026.").waitFor();
+          const snapshot = page.getByRole("link", { name: "Last 24 hours (GeoJSON)" });
+          assert.match(await snapshot.getAttribute("href"), /\/hotspots-24h\.geojson$/);
+          assert.match(await snapshot.locator("..").innerText(), /KB gzip/);
+          await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+          const gis = page.getByRole("region", { name: "Add Fire Map data to GIS" });
+          const endpoint = await gis.getByRole("link").getAttribute("href");
+          await gis.getByRole("button", { name: "Copy URL" }).press("Enter");
+          await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, endpoint);
           await picker.press("Enter");
           const csv = page.getByRole("link", { name: "Hotspots (CSV)" });
           await csv.waitFor();
@@ -176,6 +188,27 @@ export async function checkSitePages({ open, url, axe, sizes }) {
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= 320, `${path} reflows to ${width}px`);
+    await close();
+  }
+
+  {
+    const { page, requests, close } = await open("data/", { viewport: sizes.phone }, "h1");
+    await page.locator("[data-count-week]:visible").waitFor();
+    await page.route("**/published/latest.json", async route => {
+      const pointer = await (await route.fetch()).json();
+      delete pointer.areas;
+      pointer.map_budget.points_24h_gzip_bytes = 60_001;
+      await route.fulfill({ json: pointer });
+    });
+    const first = requests.length;
+    await page.reload();
+    const loadCounts = page.getByRole("button", { name: "Load snapshot counts" });
+    const getPoints = () => requests.slice(first).filter(request => request.url().endsWith("/hotspots-24h.geojson"));
+    await loadCounts.waitFor();
+    assert.equal(getPoints().length, 0, "A large points file waits for the reader");
+    await loadCounts.press("Enter");
+    await page.locator("[data-count-week]:visible").waitFor();
+    assert.equal(getPoints().length, 1);
     await close();
   }
 
@@ -209,6 +242,53 @@ export async function checkSitePages({ open, url, axe, sizes }) {
   }
   console.log("Tour stills, theme overrides and keyboard clip playback passed");
 
+  {
+    const { page, close } = await open("agency/", { viewport: sizes.phone }, "h1");
+    const opener = page.getByRole("button", { name: "Search place or fire ID" });
+    const dialog = page.getByRole("dialog", { name: "Search Open FIMRA" });
+    const field = dialog.getByRole("combobox", { name: "Place name or fire ID" });
+    const focus = page.locator(":focus");
+    await opener.press("Enter");
+    await field.and(focus).waitFor();
+    await page.keyboard.press("Tab");
+    assert.equal(await focus.innerText(), "Close");
+    await page.keyboard.press("Shift+Tab");
+    await field.and(focus).waitFor();
+    await page.keyboard.press("Escape");
+    await opener.and(focus).waitFor();
+    await page.keyboard.press("Control+k");
+    await field.fill("IN-2026-CG-0418");
+    await dialog.getByText("Enter the full fire ID.").waitFor();
+    await field.fill(dossierIds.large);
+    await dialog.getByRole("option", { name: new RegExp(dossierIds.large) }).waitFor();
+    await field.fill(dossierIds.absent);
+    await dialog.getByText("No matching fire ID.", { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole("option").count(), 0);
+    await field.fill("not a place");
+    await dialog.getByText("No places found.", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await opener.and(focus).waitFor();
+    await page.locator("#main").focus();
+    await page.keyboard.press("/");
+    await field.fill("demo");
+    const options = dialog.getByRole("option");
+    await options.nth(1).waitFor();
+    await axe(page, "Global search", "#site-search-dialog");
+    await field.press("ArrowUp");
+    assert.equal(await field.getAttribute("aria-activedescendant"), await options.last().getAttribute("id"));
+    await field.press("ArrowDown");
+    assert.equal(await field.getAttribute("aria-activedescendant"), await options.first().getAttribute("id"));
+    await field.fill("Demo District");
+    const match = options.filter({ hasText: /^Demo District/ }).first();
+    await match.waitFor();
+    await field.press("ArrowDown");
+    assert.equal(await field.getAttribute("aria-activedescendant"), await match.getAttribute("id"));
+    await field.press("Enter");
+    await page.waitForURL(url + "places/demo-state-999/demo-district-9999/");
+    await page.getByRole("heading", { name: "Demo District", exact: true, level: 1 }).waitFor();
+    await close();
+  }
+
   const { page, close } = await open("agency/", { javaScriptEnabled: false, viewport: sizes.phone, colorScheme: "dark" }, "h1");
   await checkTourStill(page, "monitor", "dark");
   await page.locator('header summary[aria-label="Menu"]').press("Enter");
@@ -221,7 +301,7 @@ export async function checkSitePages({ open, url, axe, sizes }) {
   const software = await page.request.get(url + "licenses/third-party.txt");
   assert.equal(software.status(), 200);
   const licences = await software.text();
-  for (const name of ["d3-dsv", "flatgeobuf", "maplibre-gl", "pmtiles", "satellite.js"]) {
+  for (const name of ["flatgeobuf", "maplibre-gl", "pmtiles", "satellite.js"]) {
     assert.ok(licences.includes(`\n${name}@`), `Missing licence for ${name}`);
   }
   assert.match(licences, /Apache License/);

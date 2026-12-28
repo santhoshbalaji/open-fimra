@@ -7,9 +7,10 @@ export async function checkAddresses({ open, url }) {
   const district = state + "/demo-district-9999";
   const map = "[data-stage][data-ready]";
   const firePanel = "[data-fire-board] [data-headline]";
-  const place = '[data-place-board] [data-observations]';
+  const place = "[data-place-board] [data-observations]";
   const rows = [
     ["map/", "", map],
+    ["map/?view=75.5000,29.5000,6.80", "?view=75.5000,29.5000,6.80", map],
     ["map/?window=7d#place=999", "?window=7d#place=999", "[data-place-view]:visible"],
     ["#place=999-9999", "#place=999-9999", "[data-place-view]:visible"],
     ["large-fires/", "?large=1&window=season", "[data-large-count]"],
@@ -28,13 +29,16 @@ export async function checkAddresses({ open, url }) {
     [`places/${district}/`, `places/${district}/`, place, "Demo District"],
     ["season/#numbers", "season/#numbers", "#numbers"],
     ...["pass", "limits", "pipeline", "weekly", "fire-feed-methods", "footprints", "tree-cover", "glossary", "detection-recurrence",
-      "fire-events", "satellite-pictures", "download", "credits"].map(id =>
+      "fire-events", "satellite-pictures", "fire-weather-outlook", "download", "credits"].map(id =>
       [`methods/#${id}`, `methods/#${id}`, ["pipeline", "weekly"].includes(id) ? "h1" : `#${id}`]),
     ...["agency/", "agency/deploy/", "agency/integrate/", "data/"].map(path => [path, path, "h1"]),
   ];
   const { page, close } = await open("fires/#season", {}, "[data-fire-list]");
   try {
-    for (const [path, target, marker, heading] of rows) {
+    const fallback = await page.request.get(url + "404.html");
+    await page.route(url + "fires/" + fire + "/", route => route.fulfill({ response: fallback, status: 404 }));
+    const formerFirePath = [`fires/${fire}/`, `?fire=${fire}`, firePanel];
+    for (const [path, target, marker, heading] of [...rows, formerFirePath]) {
       await page.goto(url + path);
       const expected = new URL(target, url);
       await page.waitForURL(address => address.pathname === expected.pathname &&
@@ -42,6 +46,10 @@ export async function checkAddresses({ open, url }) {
         (!expected.hash || address.hash === expected.hash));
       await page.locator(marker).filter({ visible: true }).first().waitFor();
       if (heading) await page.getByRole("heading", { name: heading, exact: true, level: 1 }).waitFor();
+      if (marker === firePanel) {
+        const query = new URL(page.url()).searchParams;
+        assert.ok(!query.has("id") && !query.has("month"), path);
+      }
     }
     for (const path of ["data/live-map.svg", "data/season-map.svg"]) {
       const response = await page.request.get(url + path);
