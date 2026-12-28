@@ -1,16 +1,15 @@
 import type { APIRoute } from "astro";
 import { deserialize } from "flatgeobuf/geojson";
 import { cellToBoundary, latLngToCell } from "h3-js";
-import { publication } from "../../lib/fire-map/config";
-import { openPublication } from "../../lib/fire-map/publication";
+import { buildPublication } from "../../lib/portal/build-publication";
 import { weeklyHeat } from "../../lib/heat";
 import { cellPath, hexPoster } from "../../lib/hex-poster";
 
-export const GET: APIRoute = async ({ site, url }) => {
-  if (publication) {
+export const GET: APIRoute = async ({ site }) => {
+  const pinned = buildPublication(site);
+  if (pinned) {
     try {
-      const publisher = openPublication(publication, (site ?? url).href);
-      const version = publisher.version(await publisher.latest());
+      const version = await pinned;
       const counts = new Map<string, number>();
       for await (const { geometry } of deserialize(await version.weekFile())) {
         if (geometry?.type !== "Point") continue;

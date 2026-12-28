@@ -17,5 +17,5 @@ export function builtMapFiles(site?: URL) {
 async function read(site?: URL) {
   if (!publication || !URL.canParse(publication)) return undefined;
   return openPublication(publication, site?.href ?? publication, (url, init) =>
-    fetch(url, { ...init, signal: AbortSignal.timeout(20_000) })).indiaMapList();
+    fetch(url, { ...init, headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20_000) })).indiaMapList();
 }
