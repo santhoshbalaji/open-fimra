@@ -58,6 +58,8 @@ jobs:
         run: shellcheck scripts/*.sh
       - name: Run repository checks
         run: make check
+      - name: Verify generated logo artwork
+        run: node scripts/generate-logo.mjs --check
       - uses: ./.github/actions/passed
         with:
           marker: ${{ fromJSON(needs.plan.outputs.jobs)['repository'] }}

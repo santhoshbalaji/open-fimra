@@ -27,7 +27,7 @@
         }
       }
       @if (sidebar.drawer()) {
-        <img class="compact-logo" [src]="appearance.theme() === 'dark' ? 'logo/mark-small-dark.svg' : 'logo/mark-small.svg'"
+        <img class="compact-logo" [src]="'logo/mark-' + appearance.theme() + '.svg'"
              width="24" height="24" alt="Open FIMRA">
       } @else {
         <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
@@ -93,7 +93,7 @@
     <main id="task" tabindex="-1" [class.welcome]="(!workspace.current() || !destination) && !showBootstrap()"
           [class.page-frame]="!!workspace.current() && !!destination" [class.page-full]="destination?.group === 'Monitor'">
       @if (workspace.failed()) {
-        <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA">
+        <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
         <h1>{{ msg('Workspace unavailable') }}</h1>
         <p>{{ msg('Open FIMRA could not load your workspace.') }}</p>
         <button class="shell-button" (click)="workspace.reload()">{{ msg('Retry') }}</button>
@@ -106,7 +106,7 @@
         @defer (on immediate) { <fimra-bootstrap /> }
       } @else if (!workspace.current() || navigation.path() === '/restricted') {
         @if (!workspace.current()) {
-          <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA">
+          <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
         }
         <fimra-page-header [title]=" msg('Restricted access') " />
         <p>{{ msg('Signed in as') }} <strong>{{ name }}</strong>@if (user.profile.email && user.profile.email !== name) { ({{ user.profile.email }})}.</p>

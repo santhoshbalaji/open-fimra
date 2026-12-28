@@ -1,40 +1,52 @@
 # Open FIMRA logo
 
-![Bow-tie swath identity sheet with light and dark lockups, standalone marks, favicons and launcher icons](overview.png)
+![Bow-tie swath identity sheet with light and dark lockups, small marks, one ink and launcher icons](overview.png)
 
-**Bow-tie swath** shows five curved cross-track scans from a polar-orbiting satellite. The bands tilt 18° upward to the right and widen from nadir, directly beneath the satellite, toward both swath edges. This flare recalls the VIIRS bow-tie effect. A copper disc in the middle scan marks one thermal hotspot.
+The **Bow-tie swath** shows three curved cross-track scans from a polar-orbiting satellite. They tilt 18° upward to the right and widen away from nadir, the point directly beneath the satellite. The break in the centre scan frames a copper hotspot. Every size uses the same drawing.
 
-## Files
+## Use
 
-| File | Use |
+- Place the logo directly on the page. Use a tile only for app and browser tab icons. Keep at least one hotspot diameter clear around the artwork.
+- Use the horizontal lockup at widths of 120 px and above. Use the standalone mark down to 16 px. The lockup uses the same outlined IBM Plex Sans wordmark in both themes. Its asset dimensions are 249 × 48.
+- Use the one-ink assets for single-colour work. Set `color` for inline SVG or use the default black for external images. The gap around the hotspot separates it from the scans in one ink.
+
+| Files | Use |
 |---|---|
-| `lockup-light.svg`, `lockup-dark.svg` | Mark and outlined Inter wordmark for light and dark backgrounds |
-| `lockup-mono.svg` | One-colour lockup using `currentColor` |
-| `mark-light.svg`, `mark-dark.svg`, `mark-mono.svg` | Standalone five-band mark in light, dark and one-colour variants |
-| `mark-small.svg`, `mark-small-dark.svg`, `mark-small-mono.svg` | Three-band mark drawn for 24 px |
-| `mark-animated-light.svg`, `mark-animated-dark.svg` | Loading or splash mark with a staggered scan animation and a static reduced-motion state |
-| `favicon.svg` | Pixel-snapped 16 px tab icon that follows the system colour scheme |
-| `favicon-16.png`, `favicon-32.png`, `favicon-48.png` | Transparent tab and shortcut icons for light surfaces |
-| `app-icon.svg`, `app-192.png`, `app-512.png` | Launcher artwork on a full-bleed night tile |
-| `app-icon-maskable.svg` | Night tile with the mark inside the PWA maskable safe circle. Its paths also fit the central 66 dp safe circle of the Android adaptive icon. |
-| `overview.png` | Visual identity sheet |
+| `lockup-light.svg`, `lockup-dark.svg`, `lockup-mono.svg` | Three scans and the outlined wordmark |
+| `mark-light.svg`, `mark-dark.svg`, `mark-mono.svg` | Standalone mark at all sizes |
+| `mark-animated-light.svg`, `mark-animated-dark.svg` | Loading mark with three staggered scans and a static reduced-motion state |
+| `favicon.svg`, `favicon-16.png`, `favicon-32.png`, `favicon-48.png` | Browser tab artwork on the night tile |
+| `app-icon.svg`, `app-192.png`, `app-512.png` | Square launcher artwork on the night tile |
+| `app-icon-maskable.svg`, `app-maskable-512.png` | PWA launcher artwork within the central 40% radius |
+| `overview.png` | Identity sheet |
 
-## Colours and contrast
+## Colour
 
 | Role | Colour | Contrast on the example surface |
 |---|---|---|
-| Thermal hotspot | Copper `#D46838` | 3.25:1 on paper, 5.09:1 on dark, 4.93:1 on the night tile |
-| Scan bands on light | Petrol `#0C2D39` | 13.08:1 on paper |
-| Scan bands on dark | Estuary tint `#97B5C1` | 8.46:1 on dark, 8.18:1 on the night tile |
-| Wordmark on light | Ink `#14191B` | 16.01:1 on paper |
-| Wordmark on dark | Pale ink `#EDF2F4` | 16.24:1 on dark |
+| Thermal hotspot | Copper `#D46838` | 3.60:1 on white, 5.20:1 on the site dark canvas, 4.93:1 on the night tile |
+| Scans on light | Petrol `#0C2D39` | 14.48:1 on white |
+| Scans on dark | Estuary tint `#97B5C1` | 8.63:1 on the site dark canvas, 8.18:1 on the night tile |
+| Wordmark on light | Ink `#14191B` | 17.73:1 on white |
+| Wordmark on dark | Pale ink `#EDF2F4` | 16.56:1 on the site dark canvas |
 
-The examples use paper `#F7F3EA` and dark `#09161F`. Reserve the night tile `#0A1A23` for app icons and copper for the logo. The circular gap keeps the hotspot distinct from the bands in the one-colour mark.
+The site dark canvas is `#0D1318`. Copper is reserved for the hotspot. The night tile `#0A1A23` maintains contrast even with a browser’s mid-tone tab chrome. Use at least 3:1 contrast for the marks, including single-colour applications.
 
-## Rules
+## Generation
 
-- **Clear space.** Keep at least one hotspot diameter of space between the visible artwork and nearby text, controls or edges.
-- **Minimum sizes.** Use the full five-band mark at 32 px and above, the three-band mark from 24 to 31 px, and the pixel-snapped favicon from 16 to 23 px. Use the lockup at 120 px wide and above. Below that, use the standalone mark.
-- **One colour.** Use the mono files with a single ink or set `color` for inline SVG. Choose a colour with at least 3:1 contrast against the surface.
-- **Placement.** Place the logo directly on a quiet, contrasting surface. The logo never sits inside a box or tile except when used as an app icon or favicon.
-- **Artwork.** Keep the original proportions, tilt and spacing. Use the supplied variants and preserve the gap around the hotspot.
+[`source.json`](source.json) holds the scan paths, circle and outlined wordmark. Colours come from [`tokens.json`](../tokens.json). The wordmark uses IBM Plex Sans Medium and Semibold under the [SIL Open Font License](../../../apps/site/public/fonts/ibmplexsans-OFL.txt).
+
+From the repository root, use the locked Playwright install in `apps/site` to render artwork:
+
+```sh
+cd apps/site
+pnpm install --frozen-lockfile
+pnpm exec playwright install --only-shell chromium
+cd ../..
+node scripts/generate-logo.mjs
+node scripts/generate-logo.mjs --check
+```
+
+The generator writes the reference files, site and Flutter copies, PWA icons, Android adaptive drawables and five legacy launcher densities. The agency web build reads the reference SVGs directly through `apps/web/linked/logo`. The Android adaptive foreground and notification drawable use the same paths with a projection inside the central 66 dp safe circle.
+
+The repository CI job runs `--check` without a browser. It compares SVG and XML bytes, hashes each PNG’s current render inputs and verifies the committed output hash and all copies. This makes the check independent of platform rasterisation differences. When the inputs match, regeneration reuses the recorded PNG bytes.

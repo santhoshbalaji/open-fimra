@@ -1,6 +1,6 @@
 <header class="border-b border-border bg-card">
   <div class="guide-header">
-    <img [src]="'/logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA" width="132">
+    <img [src]="'/logo/lockup-' + appearance.theme() + '.svg'" alt="Open FIMRA" width="249" height="48" class="w-[132px] h-auto">
     <button hlmBtn variant="outline" (click)="appearance.toggle()">
       {{ appearance.theme() === 'light' ? 'Use dark theme' : 'Use light theme' }}
     </button>
