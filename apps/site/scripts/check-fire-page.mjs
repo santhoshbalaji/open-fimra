@@ -26,8 +26,8 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       await part("observations").waitFor();
       await page.locator("[data-canvas] canvas").waitFor();
     };
-    const done = async () => {
-      assert.deepEqual(errors.filter(message => !/Failed to load resource.*(503|404)/.test(message)), []);
+    const done = async (expected = []) => {
+      assert.deepEqual(errors.filter(message => !/Failed to load resource.*(503|404)/.test(message)), expected);
       await close();
     };
     return { page, part, go, done };
@@ -173,7 +173,7 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       await page.goto(url + "fires/?id=" + id);
       await page.getByText("There is no page for this fire ID.").waitFor();
     }
-    await done();
+    await done(["https://files.example/summary.json", "https://files.example/missing.json"]);
   }
 
   async function oldRecords() {
