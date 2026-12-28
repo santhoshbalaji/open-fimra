@@ -841,9 +841,7 @@ const checks = {
       const peak = /Most (\d+) on (\d+ \w+)/.exec(await page.locator("[data-peak]").innerText());
       assert.ok((await daily.locator("tbody tr").allInnerTexts()).some(text => text.startsWith(peak[2]) && text.replace(" so far", "").trim().endsWith(peak[1])),
         "The busiest day is in the table");
-      const more = page.getByRole("button", { name: "See all 2 districts" });
-      await more.press("Enter");
-      await more.waitFor({ state: "hidden" });
+      assert.equal(await page.getByRole("button", { name: "See all 2 districts" }).count(), 0, "All districts already fit");
       await districts.getByRole("link", { name: /Demo District/ }).press("Enter");
       await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
       await page.locator("[data-observations]").waitFor();

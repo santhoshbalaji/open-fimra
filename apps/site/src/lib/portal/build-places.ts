@@ -1,6 +1,6 @@
 import {
   districtIndexMinimum, nationalFacts, periodFacts, placeSeasonFacts, seasonHistory, statePeriodCount,
-  validateStates, districtRanks, type StateCounts,
+  validateStates, districtRanks, type DistrictCounts, type StateCounts,
 } from "../../look/facts";
 import { times } from "../../look/times";
 import { areaPath, collect, openAreas, type Place } from "./areas";
@@ -13,11 +13,13 @@ export interface PlaceRoute {
   path: string;
   facts: {
     asOf: string;
+    publication: string;
     recent: ReturnType<typeof periodFacts>;
     season: ReturnType<typeof periodFacts>;
     days: ReturnType<typeof dailySeries>;
     history: Awaited<ReturnType<typeof placeSeasonFacts>>;
     districts?: Place[];
+    districtCounts?: DistrictCounts;
     recentRanks: ReturnType<typeof districtRanks>;
     seasonRanks: ReturnType<typeof districtRanks>;
   };
@@ -68,19 +70,21 @@ async function readRegistry(site?: URL): Promise<PlaceRoute[]> {
   const places = states.flatMap(({ state, districts }) => [
     { state, place: state, districts }, ...districts.map(place => ({ state, place, districts: undefined })),
   ]);
-  return collect(places, async ({ state, place, districts }) => {
+  const counts = new Map<string, DistrictCounts[string]>();
+  const routes: PlaceRoute[] = await collect(places, async ({ state, place, districts }) => {
     const path = areaPath(place);
     const district = place !== state ? place : undefined;
     if (!path || (district && !path.startsWith(areaPath(state) + "/"))) throw new Error("Invalid place route");
     try {
       const [summary, past] = await Promise.all([areas.summary(place), placeSeasonFacts(areas, place, history)]);
       if (summary.place.lgd_code !== place.lgd_code) throw new Error("Summary is for another place");
-      for (const { period } of times) periodFacts(summary, period);
+      const periods = Object.fromEntries(times.map(({ period }) => [period, periodFacts(summary, period).tree])) as DistrictCounts[string];
+      if (district) counts.set(path, periods);
       const noindex = !!district && past.lastCompleteCount! < districtIndexMinimum;
       return {
         state, district, path, noindex,
         facts: {
-          asOf: areas.index.as_of, history: past, districts, days: dailySeries(summary, areas),
+          asOf: areas.index.as_of, publication: areas.version.snapshot.version, history: past, districts, days: dailySeries(summary, areas),
           recent: periodFacts(summary, "last_24h"), season: periodFacts(summary, "season_to_date"),
           recentRanks: districtRanks(summary, "last_24h", districts ?? []),
           seasonRanks: districtRanks(summary, "season_to_date", districts ?? []),
@@ -90,4 +94,10 @@ async function readRegistry(site?: URL): Promise<PlaceRoute[]> {
       throw new Error(`Could not build facts for ${path}`, { cause });
     }
   });
+  for (const { facts } of routes) {
+    if (facts.districts) {
+      facts.districtCounts = Object.fromEntries(facts.districts.map(district => [district.lgd_code, counts.get(areaPath(district)!)!]));
+    }
+  }
+  return routes;
 }

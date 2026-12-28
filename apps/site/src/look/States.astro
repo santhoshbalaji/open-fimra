@@ -36,7 +36,7 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
         <div class="big" data-count style={recent && `--characters:${Math.max(3, recent.count.length)}`}>{recent?.count}</div>
         <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{recent?.unit ?? "hotspots in forest or tree cover"}</p><p class="sub">Possible fires, not confirmed</p></div>
       </div>
-      <div class="number-tile" hidden={!dossierEnabled}><div class="big" data-large>—</div><p>large possible fires</p></div>
+      <div class="number-tile" data-js-only hidden={!dossierEnabled}><div class="big" data-large>—</div><p>large possible fires</p></div>
       <div class="actions"><a class="main-button" data-map href={pageHref("map")}>See on the map</a></div>
     </div>
     <div class="finder" data-waiting data-state-finder>
@@ -53,7 +53,7 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
     </section>
     <section data-ranked>
       <h2 data-ranked-title>States and territories</h2>
-      <div data-rows><LinkedTable heading={columns[0]} {columns} {rows} first={firstStates} /></div>
+      <div data-rows data-large-column={dossierEnabled ? "" : undefined}><LinkedTable heading={columns[0]} {columns} {rows} first={firstStates} /></div>
       <p class="note" role="status" data-none hidden>No state or district matches.</p>
       <button type="button" class="more" data-more data-waiting hidden={!ranked || ranked.rows.length <= firstStates}>
         {ranked && `See all ${ranked.rows.length} states and territories`}
@@ -61,7 +61,6 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
       <p class="note">A low number never means there is no fire. Larger states often show more.</p>
     </section>
   </PublicationPanel>
-  <noscript><style is:inline>[data-extra-state] { display: table-row !important; }</style></noscript>
 </div>
 
 <script>
@@ -71,7 +70,6 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
 </script>
 
 <style>
-  [data-ranked] :global([data-extra-state]) { display: none; }
   .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px; margin-block-start: 20px; }
   .finder .find { flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 28rem; margin: 0; }
   .number-band { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) auto; }

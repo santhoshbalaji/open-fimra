@@ -9,7 +9,7 @@ import { firePageHref, pageHref } from "../lib/pages";
 import { mapHref, numbersHref } from "./number-links";
 import { areaPath, collect, displayPlace, openPage, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
 import { dailySeries } from "../lib/portal/charts";
-import { element, link } from "../lib/portal/dom";
+import { link } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
 import { isPlaceKey, placeByCode } from "../lib/portal/place-key";
 import { loadPanel } from "../lib/portal/panels";
@@ -29,68 +29,67 @@ import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
-import { districtRanks, firstDistricts, periodFacts, placeSeasonFacts, seasonHistory } from "./facts";
+import {
+  allDistrictRanks, districtRanks, firstDistricts, periodFacts, placeSeasonFacts, placeSeasonText,
+  seasonDistrictLead, seasonDistrictLinks, seasonHistory, type DistrictCounts,
+} from "./facts";
 import { placeSearch } from "../lib/seo";
 import { ago, showCutoff } from "./cutoff";
 
 const firstRows = firstDistricts;
 
 function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary, districts: Place[], reading: Promise<Awaited<ReturnType<typeof largeDirectory>> | null> | undefined, largeMode: boolean) {
-  const ranking = section.querySelector<HTMLElement>("[data-season-ranks]")!;
-  const seasonLinks = section.querySelector<HTMLElement>("[data-season-rank-links]")!;
-  const directoryLinks = section.querySelector<HTMLElement>("[data-directory-links]")!;
-  const ordered = districts.slice().sort((a, b) => displayPlace(a.name).localeCompare(displayPlace(b.name)));
-  const busiest = districtRanks(summary, "season_to_date", districts);
-  ranking.hidden = !busiest.length;
-  seasonLinks.replaceChildren(...busiest.flatMap(({ place, count }, i) => {
-    const anchor = link(`${displayPlace(place.name)} (${formatCount(count)})`, numbersHref(placeHref(place), { window: "season", large: largeMode }));
-    anchor.dataset.proseLink = "";
-    return i ? [" · ", anchor] : [anchor];
-  }));
-  directoryLinks.parentElement!.hidden = !districts.length;
-  const children = ordered.map(place => {
-    const row = element("li"), anchor = link(displayPlace(place.name), placeHref(place));
-    row.append(anchor);
-    return { row, anchor, path: placeHref(place) };
-  });
-  directoryLinks.replaceChildren(...children.map(({ row }) => row));
   const list = section.querySelector<HTMLElement>("[data-rows]")!;
   const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
   const none = section.querySelector<HTMLElement>("[data-none]")!;
-  let everyDistrict: { place: Place; summary: Summary }[] | null = null;
+  let all = section.dataset.publication === areas.version.snapshot.version && section.dataset.districtCounts
+    ? JSON.parse(section.dataset.districtCounts) as DistrictCounts : undefined;
+  let expanded = false;
   let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
   let time: Time = times[0];
   function show(next: Time) {
     time = next;
-    const rows = everyDistrict
-      ? everyDistrict.map(entry => ({ place: entry.place, count: entry.summary.periods[time.period].map_detections }))
-        .sort((a, b) => b.count - a.count || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)))
-      : districtRanks(summary, time.period, districts);
-    for (const { anchor, path } of children) anchor.href = numbersHref(path, { window: time.key, large: largeMode });
+    const ranked = districtRanks(summary, time.period, districts);
+    const rows = all ? allDistrictRanks(ranked, districts, all, time.period) : ranked;
     const fires = directory && inWindow(directory, time);
-    list.replaceChildren(...rows.length ? [linkTable("Districts", ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []],
+    const table = rows.length ? linkTable("Districts", ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []],
       rows.map(({ place, count }) => ({
         label: displayPlace(place.name), href: numbersHref(placeHref(place), { window: time.key, large: largeMode }),
         cells: [count, ...dossierEnabled ? [fires
           ? fires.filter(fire => inFirePlace(fire, { ...place, state_lgd_code: state.lgd_code })).length : directory === null ? null : ""] : []],
-      })), [1, 2])] : []);
-    none.hidden = rows.length > 0;
+      })), [1, 2]) : null;
+    if (table && !expanded) {
+      for (const row of [...table.querySelectorAll<HTMLElement>("tbody tr")].slice(ranked.length)) row.dataset.extraRow = "";
+    }
+    list.replaceChildren(...table ? [table] : []);
+    none.hidden = (expanded ? rows : ranked).length > 0;
+    more.hidden = expanded || districts.length <= ranked.length;
+    return ranked.length;
   }
   void reading?.then(found => { directory = found; show(time); });
   more.textContent = `See all ${districts.length} districts`;
-  more.hidden = districts.length < 2;
+  delete more.dataset.waiting;
   more.addEventListener("click", async () => {
-    more.disabled = true;
-    more.textContent = "Loading districts…";
-    try {
-      everyDistrict = await collect(districts, async place => ({ place, summary: await areas.summary(place) }));
-      show(time);
-      more.hidden = true;
-      list.querySelector("a")?.focus();
-    } catch {
-      more.textContent = "Couldn’t load every district. Try again";
-      more.disabled = false;
+    if (!all) {
+      more.disabled = true;
+      more.textContent = "Loading districts…";
+      try {
+        const read = await collect(districts, async place => {
+          const summary = await areas.summary(place);
+          const counts = Object.fromEntries(times.map(({ period }) => [period, periodFacts(summary, period).tree])) as DistrictCounts[string];
+          return [place.lgd_code, counts] as const;
+        });
+        all = Object.fromEntries(read);
+      } catch {
+        more.textContent = "Couldn’t load every district. Try again";
+        return;
+      } finally {
+        more.disabled = false;
+      }
     }
+    expanded = true;
+    const firstNew = show(time);
+    list.querySelectorAll("a")[firstNew]?.focus();
   });
   section.hidden = false;
   return {
@@ -290,12 +289,22 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     dayNumbers(part("day-numbers"), days);
     const season = periodFacts(summary, "season_to_date");
     drawBig(part("season-count"), season.count);
-    part("season-count").nextElementSibling!.textContent = season.unit + " this season";
-    part("season-dates").textContent = facts.dates;
-    part("comparison").textContent = facts.matched?.place ?? "";
+    part("comparison-lead").textContent = facts.matched?.placeLead ?? "";
+    part("comparison-tail").textContent = facts.matched?.placeTail ?? "";
     part("comparison").hidden = !facts.matched;
-    part("usual-months").textContent = facts.usual;
-    part("usual").hidden = false;
+    part("place-season-title").textContent = `This season in ${name}`;
+    const seasonText = part("place-season-text");
+    seasonText.textContent = placeSeasonText(season, facts);
+    const seasonDistricts = seasonDistrictLinks(districtRanks(summary, "season_to_date", districts));
+    if (seasonDistricts.length) {
+      seasonText.append(seasonDistrictLead, ...seasonDistricts.map(({ text, place }) => {
+        if (!place) return text;
+        const anchor = link(text, numbersHref(placeHref(place), { window: "season", large: largeMode }));
+        anchor.dataset.proseLink = "";
+        return anchor;
+      }), ".");
+    }
+    part("place-season").hidden = false;
     const updateDistricts = isDistrict ? null : showDistricts(part("districts"), areas, state, summary, districts, directory, largeMode);
     const archive = months && monthView(part("month-view"), { areas, months, place, large: largeMode });
     const mapPlace = { state: state.lgd_code, district: isDistrict ? place.lgd_code : undefined, large: largeMode };

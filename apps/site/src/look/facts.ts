@@ -8,6 +8,7 @@ import type { SeasonCounts } from "./draw";
 export const firstDistricts = 6;
 export const firstStates = 10;
 export const districtIndexMinimum = 50;
+export type DistrictCounts = Record<string, Record<Period, number>>;
 
 export interface StateCounts { schema_version: number; as_of: string; periods: Period[]; rows: [Place, ...number[]][] }
 
@@ -41,10 +42,12 @@ export function matchedFacts({ national, bins }: SeasonCounts) {
   const { change } = comparison;
   const both = `${formatCount(now)} now and ${formatCount(before)} last season`;
   const satellites = national.coverage.comparison.satellites.join(" and ");
+  const placeLead = change === null ? "" : change ? `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}` : "about the same";
   return {
-    now, before,
-    place: change === null ? `${formatCount(now)}, against ${formatCount(before)} on the same days last season.`
-      : `${both} on the same days, ${change ? `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}` : "about the same"}.`,
+    now, before, placeLead,
+    placeTail: change === null ? `${formatCount(now)}, against ${formatCount(before)} on the same days last season.`
+      : ` ${change ? "than" : "as"} the same days last season.`,
+    placeSentence: `On ${formatCount(days)} matching ${days === 1 ? "day" : "days"}, ${satellites} recorded ${formatCount(now)} this season and ${formatCount(before)} last season.`,
     change: change === null ? `${formatCount(now)}, against ${formatCount(before)}`
       : change ? `${Math.abs(change)}% ${change < 0 ? "fewer" : "more"} hotspots` : "About the same",
     matched: `${change === null ? "On" : `${both}, on`} the same ${formatCount(days)} finished days, from ${satellites} only.`,
@@ -91,15 +94,30 @@ export async function placeSeasonFacts(areas: Areas, place: Place, { current, pa
   const high = counts.length && busyMonths(counts);
   const span = words.format(past.map(season => seasonLabel(season.start_year)));
   const usual = high
-    ? words.format(full[0].bins.monthly.filter((_, i) => high[i]).map(([month]) => monthName.format(new Date(month + "-01T00:00:00Z"))))
-      + ` had the most activity in forest or tree cover in ${span}.`
-    : counts.length ? `Too few hotspots in forest or tree cover in ${span} to say.` : "No complete earlier seasons are available.";
+    ? `Counts were high in ${words.format(full[0].bins.monthly.flatMap(([month], i) => high[i]
+      ? [monthName.format(new Date(month + "-01T00:00:00Z"))] : []))} in the complete ${span} ${past.length === 1 ? "season" : "seasons"}.`
+    : counts.length ? `The complete ${span} ${past.length === 1 ? "season had" : "seasons had"} too few hotspots to identify the usual fire months.`
+      : "No complete earlier seasons are available.";
   return {
     seasons: [first, ...full],
     dates: seasonDates(areas, current), matched: matchedFacts(first), usual,
     lastCompleteCount: counts[0]?.reduce((sum, value) => sum + value, 0),
   };
 }
+
+export function placeSeasonText(season: ReturnType<typeof periodFacts>, history: Awaited<ReturnType<typeof placeSeasonFacts>>) {
+  const match = history.matched?.placeSentence ?? "There are no matching days to compare yet.";
+  return `From ${history.dates}, the map counted ${season.count} ${season.unit} across all its satellite feeds. ${match} ${history.usual}`;
+}
+
+export function seasonDistrictLinks(ranked: ReturnType<typeof districtRanks>) {
+  const places = ranked.slice(0, 3);
+  const names = places.map(({ place, count }) => `${displayPlace(place.name)} (${formatCount(count)})`);
+  let next = 0;
+  return words.formatToParts(names).map(({ type, value }) => ({ text: value, place: type === "element" ? places[next++].place : undefined }));
+}
+
+export const seasonDistrictLead = " The highest district counts were in ";
 
 export function nationalFacts(areas: Areas, india: Summary, current: NationalSeason) {
   const count = periodFacts(india, "season_to_date");
@@ -120,6 +138,15 @@ export function districtRanks(summary: Summary, period: Period, districts: Place
     if (!place) throw new Error("Ranked district is missing from the directory");
     return { place, count: checkedCount(value) };
   });
+}
+
+/** Keep the published ranking first, then show the other districts in count order. */
+export function allDistrictRanks(ranked: ReturnType<typeof districtRanks>, districts: Place[], counts: DistrictCounts, period: Period) {
+  const shown = new Set(ranked.map(({ place }) => place.lgd_code));
+  const others = districts.filter(place => !shown.has(place.lgd_code))
+    .map(place => ({ place, count: checkedCount(counts[place.lgd_code]?.[period]) }))
+    .sort((a, b) => b.count - a.count || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)));
+  return [...ranked, ...others];
 }
 
 export function validateStates(counts: StateCounts | null, areas: Areas) {

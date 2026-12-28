@@ -7,7 +7,7 @@ interface Props { heading: string; columns: string[]; rows: LinkRow[]; first?: n
 const { heading, columns, rows, first } = Astro.props;
 ---
 {rows.length > 0 && <DataTable caption={heading} {columns} numeric={[1, 2]} linked hideCaption>
-  {rows.map(({ label, href, detail, cells, share }, i) => <tr data-row-link={href ? "" : undefined} data-extra-state={first !== undefined && i >= first && href ? "" : undefined}>
+  {rows.map(({ label, href, detail, cells, share }, i) => <tr data-row-link={href ? "" : undefined} data-extra-row={first !== undefined && i >= first && href ? "" : undefined}>
     <th scope="row">{href ? <a href={href}>{label}</a> : <span>{label}{detail && <> <small>{detail}</small></>}</span>}</th>
     {cells.map((cell, i) => <td class="numeric-cell">
       {typeof cell === "number" ? share !== undefined && i === 0

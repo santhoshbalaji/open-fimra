@@ -2,7 +2,6 @@
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import AsyncState from "../components/ui/AsyncState.astro";
 import { dossierEnabled } from "../lib/fire-map/config";
-import { formatCount } from "../lib/numbers";
 import { pageHref } from "../lib/pages";
 import type { PlaceRoute } from "../lib/portal/build-places";
 import { displayPlace, type Place } from "../lib/portal/areas";
@@ -16,16 +15,20 @@ import DayFacts from "./DayFacts.astro";
 import LinkedTable from "./LinkedTable.astro";
 import { mapHref, numbersHref } from "./number-links";
 import { areaPath } from "../lib/portal/areas";
+import { allDistrictRanks, placeSeasonText, seasonDistrictLead, seasonDistrictLinks } from "./facts";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string; facts?: PlaceRoute["facts"] }
 const { endpoint, state, district, path, facts } = Astro.props;
 const place = district ?? state;
 const placeLink = (entry: Place) => pageHref("places") + areaPath(entry) + "/";
 const columns = ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []];
-const ranked = facts?.recentRanks.map(({ place, count }) => ({
-  label: displayPlace(place.name), href: placeLink(place), cells: [count, ...dossierEnabled ? [""] : []],
-}));
-const districts = facts?.districts?.slice().sort((a, b) => displayPlace(a.name).localeCompare(displayPlace(b.name)));
+const districts = facts?.districts;
+const ranked = facts?.districtCounts && districts && allDistrictRanks(facts.recentRanks, districts, facts.districtCounts, "last_24h")
+  .map(({ place, count }) => ({ label: displayPlace(place.name), href: placeLink(place), cells: [count, ...dossierEnabled ? [""] : []] }));
+const moreDistricts = ranked && ranked.length > facts!.recentRanks.length;
+const matched = facts?.history.matched;
+const seasonText = facts && placeSeasonText(facts.season, facts.history);
+const seasonLinks = facts ? seasonDistrictLinks(facts.seasonRanks) : [];
 const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_code }) : pageHref("map");
 ---
 <div data-place-board={endpoint} data-path={path} hidden={!place}>
@@ -52,7 +55,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
             <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{facts?.recent.unit}</p><p class="sub">Possible fires, not confirmed · <span data-other>{facts?.recent.other}</span> on other land</p></div>
             <p class="note" data-caution hidden={facts?.recent.tree !== 0}><strong>This does not rule out fire.</strong></p>
           </div>
-          <div class="number-tile" hidden={!dossierEnabled}>
+          <div class="number-tile" data-js-only hidden={!dossierEnabled}>
             <div class="big" data-large>—</div>
             <p>large possible fires</p>
             <p class="sub" data-large-window>Last 24 hours</p>
@@ -60,9 +63,8 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
           </div>
           <div class="number-tile">
             <div class="big" data-season-count style={facts && `--characters:${Math.max(3, facts.season.count.length)}`}>{facts?.season.count}</div>
-            <p>{facts ? facts.season.unit + " this season" : "this season"}</p>
-            <p class="sub" data-season-dates>{facts?.history.dates}</p>
-            <p class="sub" data-comparison hidden={!facts?.history.matched}>{facts?.history.matched?.place}</p>
+            <p>this season</p>
+            <p class="sub" data-comparison hidden={!matched}><b data-comparison-lead>{matched?.placeLead}</b><span data-comparison-tail>{matched?.placeTail}</span></p>
           </div>
           <div class="actions">
             <a class="main-button" data-map href={map}>See on the map</a>
@@ -73,21 +75,15 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
           <DayFacts days={facts?.days} />
         </div>
         <div class="number-columns">
-          <section data-districts hidden={!districts}>
+          <section data-districts hidden={!districts} data-publication={districts && facts?.publication}
+            data-district-counts={districts && JSON.stringify(facts?.districtCounts)}>
             <h2>Districts</h2>
             <p>Choose a district to see its numbers.</p>
-            <div data-rows>{ranked && <LinkedTable heading="Districts" {columns} rows={ranked} />}</div>
-            <p class="note" data-none hidden={!ranked || ranked.length > 0}>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
-            <button type="button" class="more" data-more hidden>{districts && `See all ${districts.length} districts`}</button>
-            <p class="sub" data-season-ranks hidden={!facts?.seasonRanks.length}>
-              Busiest districts this season: <span data-season-rank-links>{facts?.seasonRanks.map(({ place, count }, i) => <>
-                {i > 0 && " · "}<a data-prose-link href={numbersHref(placeLink(place), { window: "season" })}>{displayPlace(place.name)} ({formatCount(count)})</a>
-              </>)}</span>
-            </p>
-            <details data-district-directory hidden={!districts?.length}>
-              <summary class="more">District directory</summary>
-              <ul class="places" data-directory-links>{districts?.map(entry => <li><a href={placeLink(entry)}>{displayPlace(entry.name)}</a></li>)}</ul>
-            </details>
+            <div data-rows data-large-column={dossierEnabled ? "" : undefined}>{ranked && <LinkedTable heading="Districts" {columns} rows={ranked} first={facts?.recentRanks.length} />}</div>
+            <p class="note" data-none hidden={!ranked || facts!.recentRanks.length > 0}>No hotspots in forest or tree cover in this time. A low number never means there is no fire.</p>
+            <button type="button" class="more" data-more data-js-only data-waiting hidden={!moreDistricts}>
+              {districts && `See all ${districts.length} districts`}
+            </button>
           </section>
           <section data-fires-here hidden>
             <h2>Possible fires</h2>
@@ -115,10 +111,15 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
         <button type="button" class="more" data-forecast-line hidden></button>
         {/* The forecast comes late, so it stands where it moves nothing on the first screen. */}
         <Forecast intro="A forecast for the middle of the district. It does not say where a fire will start or spread." />
+        <section class="place-season" data-place-season hidden={!facts}>
+          <h2 data-place-season-title>This season in {place && displayPlace(place.name)}</h2>
+          <p data-place-season-text>{seasonText}{seasonLinks.length > 0 && <>{seasonDistrictLead}{seasonLinks.map(({ text, place }) =>
+            place ? <a data-prose-link href={numbersHref(placeLink(place), { window: "season" })}>{text}</a> : text
+          )}.</>}</p>
+        </section>
         <Weeks />
-        <section>
+        <section data-js-only>
           <h2>Month by month</h2>
-          <p class="sub" data-usual hidden={!facts}><strong>Usual fire months.</strong> <span data-usual-months>{facts?.history.usual}</span></p>
           <p>Hotspots in forest or tree cover each month. We do not cover July to October. <a data-prose-link href={pageHref("season") + "#numbers"}>Why numbers differ</a></p>
           <PublicationPanel name="months" loading="Loading past seasons…" error="Couldn’t load past seasons." />
         </section>
@@ -148,9 +149,8 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
   .number-band .actions { flex-direction: column; align-items: end; }
   .number-band .count .note { flex-basis: 100%; margin: 0; }
   .official { margin-block-start: 0; }
-  [data-season-ranks], [data-usual] { margin-block: 8px; }
-  [data-district-directory] .places { columns: 2; }
-  @media (width < 600px) { [data-district-directory] .places { columns: 1; } }
+  .place-season { margin-block-start: 28px; }
+  .place-season p { max-inline-size: 64ch; }
   @media (width < 960px) {
     .number-band .actions { flex-direction: row; align-items: center; justify-content: space-between; }
   }

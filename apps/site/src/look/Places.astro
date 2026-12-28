@@ -37,5 +37,15 @@ const structuredData = state ? {
     }
   </script>}
   <Place endpoint={publication} {state} {district} {path} {facts} />
+  <noscript><style is:inline>
+    [data-extra-row] { display: table-row !important; }
+    [data-js-only], [data-large-column] tr > :last-child { display: none !important; }
+    [data-place-board] .number-band { grid-template-columns: minmax(0, 1fr) minmax(0, .55fr) auto; }
+    [data-states-board] .number-band { grid-template-columns: minmax(0, 1fr) auto; }
+    @media (width < 960px) {
+      [data-place-board] .number-band, [data-states-board] .number-band { grid-template-columns: 1fr; }
+      [data-place-board] .number-tile { padding-inline-start: 0; border-inline-start: 0; }
+    }
+  </style></noscript>
   {!state && <States endpoint={publication} />}
 </Look>
