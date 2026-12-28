@@ -114,7 +114,7 @@ export async function checkPublishedFacts(webkit, url, sizes) {
       }
       if (!javaScriptEnabled) {
         assert.equal(await page.locator("[data-large]").isVisible(), false);
-        assert.equal(await page.getByText("Large possible fires", { exact: true }).isVisible(), false);
+        assert.equal(await page.getByText("Large possible fires", { exact: true }).filter({ visible: true }).count(), 0);
         assert.equal(await page.getByText("Loading past seasons…").isVisible(), false);
       }
       return [count, await find("[data-season-count]"), await find("[data-comparison]"), await paragraph.innerText()];
