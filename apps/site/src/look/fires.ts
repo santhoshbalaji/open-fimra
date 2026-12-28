@@ -1,172 +1,224 @@
-import { listFires } from "../lib/dossier/data";
 import { dossierPublication } from "../lib/fire-map/config";
-import { monthDays, newestFire, openMonths, type MonthSummary } from "../lib/fire-map/months";
-import type { FireGroup } from "../lib/fire-map/publication";
+import { biggestFire, monthDays, newestFire, openMonths, type MonthSummary } from "../lib/fire-map/months";
 import { formatCount } from "../lib/numbers";
-import { largeMapHref, pageHref } from "../lib/pages";
-import { pageAreas } from "../lib/portal/areas";
-import { istDate, plusDays } from "../lib/portal/charts";
+import { firePageHref } from "../lib/pages";
+import { mapHref } from "./number-links";
+import { displayPlace, pageAreas } from "../lib/portal/areas";
+import { istDate, seasonLabel } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
 import { loadPanel } from "../lib/portal/panels";
-import { placeKey } from "../lib/portal/place-key";
 import { shortTime } from "../lib/timestamps";
 import { fireFilters, fireTotals, placeWords } from "./browse";
-import { countDays, liveFires, matches, monthFires, partWords, type ListedFire } from "./fire-list";
-import { byForestSurveyRule } from "./large-rule";
-import { seenWords } from "./passes-time";
+import { inWindow, seasonOf, windowStart, countDays, matches, monthFires, partWords, type ListedFire } from "./fire-list";
+import { fireDirectory } from "./large-directory";
+import { byForestSurveyRule, showRule } from "./large-rule";
+import { seenOver } from "./passes-time";
 import { ago, showCutoff } from "./cutoff";
-import { drawBig, fillPlaces, steps, timeChoice } from "./draw";
-import { india, type Mark } from "./map/view";
-import { marksPicture } from "./marks-picture";
+import { choice, drawBig, peakDay, steps, timeChoice } from "./draw";
 import { times, type Time } from "./times";
-import { monthHref, monthWords, sourceLine } from "./month";
-import { dayOf, fireRows, firesAtOnce } from "./month-view";
-
-/** The first of November before a date, in India. */
-export function seasonStart(cutoff: string) {
-  const [year, monthOfYear] = istDate(Date.parse(cutoff)).split("-").map(Number);
-  return `${year - Number(monthOfYear < 11)}-11-01`;
-}
-
-/** The large possible fires of a month, with one small dot each. */
-export const monthMarks = (fires: readonly ListedFire[]) => fires.flatMap(({ id, at, hotspots }): Mark[] =>
-  at ? [{ count: Math.max(1, hotspots / 12), age: 3, group: { id, lon: at[0], lat: at[1] } as FireGroup }] : []);
+import { keepMonthRoom, monthWords, sourceLine } from "./month";
+import { dayOf, fireRows, firesAtOnce } from "./month-numbers";
+import { linkTable } from "./rows";
 
 export function firesBoard(board: HTMLElement) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => board.querySelector<T>(`[data-${name}]`)!;
   board.hidden = false;
+  keepMonthRoom(board);
   let tries = 0;
-  void loadPanel(board, "fires", async content => {
+  void loadPanel(board, "fires", async () => {
     const reload = tries++ > 0;
     const areas = await pageAreas(dossierPublication);
+    showRule(board, areas.version);
     const months = await openMonths(areas.version).catch(() => null);
-    /** The list of every fire is large, so a past month does not load it. */
-    let kept: Promise<{ cutoff: string; fires: ListedFire[] }> | undefined;
-    const live = () => kept ??= listFires(reload).then(({ items, asOf, updatedAt }) => {
-      const cutoff = asOf ?? updatedAt;
-      if (!cutoff || !Number.isFinite(Date.parse(cutoff))) throw new Error("The fire list has no time");
-      return { cutoff, fires: liveFires(items, areas.index.states).sort(newestFire) };
-    }).catch(error => { kept = undefined; throw error; });
-    if (months?.has(location.hash.slice(1))) showCutoff(part("cutoff"), areas.index.as_of); else await live();
+    let kept: ReturnType<typeof fireDirectory> | undefined;
+    const live = () => kept ??= fireDirectory(areas.index.states, reload).catch(error => { kept = undefined; throw error; });
+    if (months?.has(location.hash.slice(1))) showCutoff(part("cutoff"), areas.index.as_of);
+    else await live();
 
-    const map = part<HTMLAnchorElement>("map"), source = sourceLine(part("cutoff")), form = part("filters"), problem = part("problem");
-    const updatePicture = marksPicture(part("map-picture"), areas, { bounds: india, districts: false });
-    const filters = fireFilters(form, areas, push => {
+    const map = part<HTMLAnchorElement>("map"), source = sourceLine(part("cutoff")), form = part("filters");
+    const toggle = part("filter-toggle"), fields = part("filter-fields"), phone = matchMedia("(width < 960px)");
+    const switcher = part<HTMLButtonElement>("large-only");
+    const showFields = () => {
+      fields.hidden = phone.matches && toggle.getAttribute("aria-expanded") !== "true";
+    };
+    toggle.addEventListener("click", () => {
+      toggle.setAttribute("aria-expanded", String(fields.hidden));
+      showFields();
+    });
+    phone.addEventListener("change", showFields);
+    showFields();
+
+    let time: Time = times[0], month: string | undefined, large = false, year: number | undefined;
+    let order = "new", ordered = false, turn = 0, named = 0;
+    let cutoff = 0;
+    const emptyNext = part<HTMLButtonElement>("empty-next");
+    const filters = fireFilters(form, areas, writeAddress);
+    function writeAddress(push: boolean) {
       const url = new URL(location.href);
       filters.write(url.searchParams);
+      if (large) url.searchParams.set("large", "1"); else url.searchParams.delete("large");
       if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
-      draw();
-    });
-    const totals = fireTotals(part("totals"), areas, (state, district) => {
-      void filters.pick(state, district);
-      form.scrollIntoView({ block: "nearest" });
-    });
-    let turn = 0, draw = () => {};
-    /** The page shows when the first list is there, so nothing moves. */
-    let first: Promise<void> | undefined;
-    let named = 0;
-    let when: (fire: Pick<ListedFire, "id" | "first" | "last">) => string = () => "";
-    const list = steps<ListedFire>(part("fire-list"), firesAtOnce, async rows => {
-      const current = ++named, { state, district } = filters.chosen;
-      const window = times.find(time => time.key === location.hash.slice(1))?.key;
-      const filled = await fireRows(areas, rows, district ? "district" : state ? "state" : "india", when, window).catch(() => []);
-      if (current === named) fillPlaces(part("fire-rows"), filled, false);
-    });
-    const chosenFires = (fires: readonly ListedFire[]) => fires.filter(fire => matches(fire, filters.chosen));
-    /** Show the fires that are left after the filters, with the words for their time. */
-    function show(fires: readonly ListedFire[], words: string, none: string, whole?: MonthSummary) {
-      const place = placeWords(filters.chosen);
-      drawBig(part("count"), formatCount(whole?.large_fires ?? fires.length));
-      part("list-title").textContent = "S" + words.slice(1) + (place ? ` in ${place}` : "");
-      list(fires);
-      filters.lead(fires.length);
-      part("none").hidden = fires.length > 0;
-      part("none").textContent = `${none} A low number never means there is no fire.`;
-      void totals.places(fires, filters.chosen, whole);
-      problem.hidden = true;
-      part("fire-list").hidden = part("totals").hidden = false;
-      const key = location.hash.slice(1);
-      const time = months?.has(key) || times.some(item => item.key === key) ? key : "24h";
-      const { state, district } = filters.chosen;
-      part<HTMLAnchorElement>("on-map").href = largeMapHref(time, state?.lgd_code, district?.lgd_code);
+      void draw();
     }
-    const failed = (retry: () => void) => {
-      drawBig(part("count"), "–");
-      part("unit").textContent = "";
-      part("large").hidden = part("fire-list").hidden = part("totals").hidden = true;
-      const again = element("button", "Try again", "more");
-      again.type = "button";
-      again.addEventListener("click", retry);
-      problem.replaceChildren("Couldn’t load the fires. ", again);
-      problem.hidden = false;
+    const totals = fireTotals(part("totals"), areas, (state, district) => {
+      void filters.pick(state, district).then(() => {
+        const target = fields.hidden ? toggle : part("filter-state");
+        target.focus();
+      });
+    });
+    const showOrder = choice(part("order"), value => { order = value; ordered = true; void draw(); });
+    switcher.addEventListener("click", () => {
+      large = !large;
+      writeAddress(true);
+    });
+    const read = async () => {
+      const query = new URLSearchParams(location.search), asked = query.get("season") ?? "";
+      large = query.get("large") === "1";
+      year = /^\d{4}$/.test(asked) ? Number(asked) : undefined;
+      return filters.read(query);
     };
 
-    await filters.read(new URLSearchParams(location.search));
-    const showTime = async (time: Time) => {
-      const current = ++turn;
-      source.today();
-      let found: Awaited<ReturnType<typeof live>>;
-      try { found = await live(); } catch { if (current === turn) failed(() => dispatchEvent(new Event("hashchange"))); return; }
-      if (current !== turn) return;
-      showCutoff(part("cutoff"), found.cutoff);
-      const { cutoff, fires } = found, first = seasonStart(cutoff), last = istDate(Date.parse(cutoff));
-      const start = time.key === "season" ? Date.parse(first + "T00:00:00+05:30") : Date.parse(cutoff) - time.days * 86_400_000;
-      const recent = fires.filter(fire => Date.parse(fire.last) >= start);
-      const words = time.key === "season" ? "seen this season" : `seen in the ${time.words}`;
-      when = fire => `${(fire as ListedFire).large ? "Large · " : ""}${seenWords(fire, ago(fire.last))}`;
-      part("order-words").textContent = "Newest first.";
-      draw = () => {
-        const seen = chosenFires(recent), large = seen.filter(fire => fire.large), place = placeWords(filters.chosen);
-        show(seen, words, "No tracked fires in this time.");
-        part("unit").textContent = `${seen.length === 1 ? "possible fire" : "possible fires"}${place ? ` in ${place}` : ""} ${words}`;
-        part("meaning").textContent = `Not confirmed. ${byForestSurveyRule(areas.version) ? "Each one is large or was seen in two satellite passes or more." : "At least two satellite passes saw each one."}`;
-        const note = part("large");
-        note.replaceChildren(element("b", `${formatCount(large.length)} ${large.length === 1 ? "is" : "are"} large`), ".");
-        note.hidden = !large.length;
-        const days = countDays(chosenFires(fires).map(fire => fire.first), first, last);
-        totals.days({ title: "First seen each day this season", days, first: "1 Nov", last: "Today so far", running: true,
-          note: `${formatCount(days.reduce((sum, [, count]) => sum + count, 0))} possible fires first seen since 1 November.`,
-          subject: "Possible fires first seen each day", since: "since 1 November" }, time.days);
-        map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + (filters.chosen.state ? `#place=${placeKey(filters.chosen.district ?? filters.chosen.state)}` : "");
-        const ids = new Set(seen.map(fire => fire.id));
-        updatePicture.show(time, map.href, group => ids.has(group.event ?? ""));
-      };
-      draw();
-    };
-    const showMonth = async (key: string) => {
-      const current = ++turn;
-      void source.month(months!, key);
-      try {
-        let { fires: inMonth, summary, whole } = await monthFires(months!, key, filters.chosen);
-        if (current !== turn) return;
-        const words = `last seen in ${monthWords(months!, key)}`;
-        when = fire => seenWords(fire, shortTime(new Date(fire.last)));
-        const drawMonth = () => {
-          const seen = chosenFires(inMonth), place = placeWords(filters.chosen), number = whole?.large_fires ?? seen.length;
-          show(seen, words, "No large fires in this month and place.", whole);
-          part("order-words").textContent = whole ? partWords(seen.length, number) : "Biggest first.";
-          part("list-title").textContent = `Large possible fires ${words}${place ? ` in ${place}` : ""}`;
-          part("unit").textContent = `large possible ${number === 1 ? "fire" : "fires"}${place ? ` in ${place}` : ""} ${words}`;
-          part("meaning").textContent = "Not confirmed. Past months list large fires only, not every fire.";
-          part("large").hidden = true;
-          const first = summary.first_day, last = plusDays(first, summary.days.length - 1);
-          const days = whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(seen.map(fire => fire.last), first, last);
-          totals.days({ title: "Last seen each day", days, first: dayOf(first), last: summary.until ? "Today so far" : dayOf(last), running: Boolean(summary.until),
-            note: "Each large fire counts once, on the day that a satellite last saw it.", subject: "Large possible fires last seen each day", since: `in ${monthWords(months!, key)}` });
-          map.href = monthHref("map", key) + (filters.chosen.state ? `#place=${placeKey(filters.chosen.district ?? filters.chosen.state)}` : "");
-          updatePicture.fires(monthMarks(seen), "Large possible fire", map.href);
+    const list = steps<ListedFire>(part("fire-list"), firesAtOnce, async rows => {
+      const current = ++named, { state, district } = filters.chosen, window = month ?? time.key;
+      const when = (fire: ListedFire) => month || Date.parse(fire.last) < cutoff - 14 * 86_400_000
+        ? shortTime(new Date(fire.last)) : ago(fire.last);
+      const filled = await fireRows(areas, rows, district ? "district" : state ? "state" : "india", fire =>
+        [fire.large && "Large", seenOver(fire.first, fire.last)].filter(Boolean).join(" · "), window).catch(() => []);
+      if (current !== named) return;
+      const grid = linkTable("The fires", [district ? "Last seen" : "Place", "Hotspots", "Last seen"], filled.map(({ label, detail }, i) => {
+        const fire = rows[i];
+        const last = when(fire);
+        const where = [district && displayPlace(district.name), district && fire.large && "Large"].filter(Boolean).join(" · ");
+        return {
+          label: district ? last : label, detail: district ? [where, `First seen ${shortTime(new Date(fire.first))}`].filter(Boolean).join(" · ") : detail,
+          href: firePageHref(fire.id, { window, large: large || Boolean(month), state: state?.lgd_code ?? fire.state,
+            district: district?.lgd_code ?? fire.district, ...(month && { month }) }),
+          cells: [fire.hotspots, last],
         };
-        // Another state has a file of its own.
-        draw = () => void monthFires(months!, key, filters.chosen).then(found => {
+      }), [1]);
+      if (district) grid.classList.add("in-district");
+      for (const [i, name] of [...grid.querySelectorAll("tbody small")].entries()) {
+        if (!district) {
+          const row = rows[i], compact = [!state && displayPlace(row.stateName ?? areas.index.states.find(place => place.lgd_code === row.state)?.name ?? ""),
+            row.large && "Large", when(row)].filter(Boolean).join(" · ");
+          name.replaceChildren(element("span", name.textContent ?? "", "wide-detail"), element("span", compact, "compact"));
+        }
+      }
+      part("fire-rows").replaceChildren(...rows.length ? [grid] : []);
+    });
+
+    async function draw() {
+      const current = ++turn;
+      const chosen = { ...filters.chosen }, { state, district, find } = chosen;
+      switcher.setAttribute("aria-checked", String(large || Boolean(month)));
+      switcher.disabled = Boolean(month);
+      const key = month;
+      try {
+        let fires: ListedFire[], first: string, last: string, words: string, windowWords: string, whole: MonthSummary | undefined;
+        let running = true, recent: number | undefined;
+        if (key) {
+          const archive = await monthFires(months!, key, chosen, order === "new");
+          ({ fires, whole } = archive);
+          ({ first_day: first, last_day: last } = archive.summary);
+          running = Boolean(archive.summary.until);
+          windowWords = monthWords(months!, key);
+          words = `last seen in ${windowWords}`;
+        } else {
+          const data = await live();
           if (current !== turn) return;
-          ({ fires: inMonth, summary, whole } = found);
-          drawMonth();
-        }).catch(() => { if (current === turn) failed(draw); });
-        drawMonth();
-      } catch { if (current === turn) failed(() => dispatchEvent(new Event("hashchange"))); }
-    };
-    timeChoice(content, time => { const shown = showTime(time); first ??= shown; }, { months, show: key => { const shown = showMonth(key); first ??= shown; } });
+          cutoff = data.cutoff;
+          showCutoff(part("cutoff"), data.date);
+          const currentYear = seasonOf(cutoff);
+          const season = time.key === "season" && year && year < currentYear ? year : undefined;
+          running = !season;
+          first = istDate(windowStart(cutoff, time, season));
+          last = season ? `${season + 1}-06-30` : istDate(cutoff);
+          windowWords = season ? seasonLabel(season) : time.key === "season" ? "This season" : `Last ${time.label}`;
+          words = time.key === "season" ? season ? `in ${windowWords}` : "this season" : `in ${time.label}`;
+          fires = inWindow(data, time, season);
+        }
+        if (current !== turn) return;
+        const seen = fires.filter(fire => matches(fire, chosen) && (!large || fire.large));
+        const count = whole?.large_fires ?? seen.length;
+        const largeFires = seen.filter(fire => fire.large);
+        const largeCount = whole?.large_fires ?? largeFires.length;
+        if (!key && running && time.key === "season") {
+          recent = largeFires.filter(fire => cutoff - Date.parse(fire.last) <= 3 * 86_400_000).length;
+        }
+        drawBig(part("count"), formatCount(count));
+        part("unit").textContent = `${key || large ? "large " : ""}possible ${count === 1 ? "fire" : "fires"} ${words}`;
+        const place = placeWords(chosen);
+        part("filter-place").textContent = place;
+        part("filter-place").hidden = !place;
+        part("meaning").textContent = key ? "Not confirmed. Past months list large fires only, not every fire."
+          : `Not confirmed. ${byForestSurveyRule(areas.version) ? "Each one is large or was seen in two satellite passes or more." : "At least two satellite passes saw each one."}`;
+        drawBig(part("large"), formatCount(largeCount));
+        part("large-window").textContent = windowWords;
+        part("recent").textContent = recent === undefined ? "" : `Seen in the last 3 days: ${formatCount(recent)}.`;
+        part("part-note").textContent = whole ? partWords(seen.length, count) : "";
+        part("table-note").hidden = !seen.length;
+        part("none").hidden = Boolean(seen.length);
+        const filtered = Boolean(state || find || large && !key);
+        emptyNext.hidden = Boolean(key) && !filtered;
+        emptyNext.textContent = filtered ? "Clear filters" : time.key === "7d" ? "See this season" : "See the last 7 days";
+        emptyNext.onclick = () => {
+          if (filtered) {
+            large = false;
+            part<HTMLInputElement>("filter-find").value = filters.chosen.find = "";
+            void filters.pick().then(() => (fields.hidden ? toggle : part("filter-state")).focus());
+          } else {
+            const tab = board.querySelector<HTMLButtonElement>(`[data-times] button[value="${time.key === "7d" ? "season" : "7d"}"]`)!;
+            tab.click();
+            tab.focus();
+          }
+        };
+        const rows = list(seen.sort(order === "new" && !whole ? newestFire : biggestFire));
+        filters.lead(seen.length);
+        const places = totals.places(seen, chosen, whole);
+        part("by-place-help").textContent = `Choose a ${state ? "district" : "state"} to filter this list.`;
+        const days = whole ? monthDays({ first_day: first, days: whole.large_days }) : countDays(seen.map(fire => fire.last), first, last);
+        totals.days({ title: "Last seen each day", days, first: dayOf(first), last: running ? "Today so far" : dayOf(last), running,
+          note: "Each fire counts once, on the day that a satellite last saw it.", subject: "Possible fires last seen each day", since: words });
+        peakDay(part("day-peak"), days);
+        const labelled = days.length > 1 && days.length <= 8;
+        part("day-counts").hidden = part("day-dates").hidden = !labelled;
+        part("day-ends").hidden = labelled;
+        if (labelled) {
+          part("day-counts").replaceChildren(...days.map(([, count]) => element("span", formatCount(count))));
+          part("day-dates").replaceChildren(...days.map(([day]) => element("span", String(Number(day.slice(8))))));
+        }
+        map.href = mapHref({ window: key ?? time.key, large: large || Boolean(key), state: state?.lgd_code, district: district?.lgd_code,
+          find, season: time.key === "season" && !key ? year : undefined });
+        await Promise.all([rows, places]);
+        if (current !== turn) return;
+        part("problem").hidden = true;
+        part("summary").hidden = part("results").hidden = false;
+      } catch {
+        if (current !== turn) return;
+        part("summary").hidden = part("results").hidden = true;
+        part("problem").hidden = false;
+      }
+    }
+
+    await read();
+    let first: Promise<void> | undefined;
+    timeChoice(board, next => {
+      time = next;
+      month = undefined;
+      if (!ordered) showOrder(order = "new");
+      source.today();
+      const shown = draw();
+      first ??= shown;
+    }, { months, show: key => {
+      month = key;
+      if (!ordered) showOrder(order = "big");
+      void source.month(months!, key);
+      const shown = draw();
+      first ??= shown;
+    } });
     await first;
-    addEventListener("popstate", async () => { if (await filters.read(new URLSearchParams(location.search))) draw(); });
+    delete part("times-room").dataset.waiting;
+    addEventListener("popstate", async () => { if (await read()) void draw(); });
+    part("retry").addEventListener("click", () => void draw());
   });
 }

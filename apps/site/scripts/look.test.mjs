@@ -5,13 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
-import { countDays, countPlaces, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
+import { countDays, countPlaces, inFirePlace, inWindow, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { dotInk, dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
 import { newestPasses } from "../src/look/newest.ts";
 import { dayCounts, dayRange, laterPasses, passDays, passStarts, seenBy, seenOver, seenWords, spanWords } from "../src/look/passes-time.ts";
-import { largeFires, nearPosition, placeFires } from "../src/look/place-fires.ts";
+import { nearPosition, placeFires } from "../src/look/place-fires.ts";
 import { archiveTimes } from "../src/lib/timestamps.ts";
 import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { monthFixture } from "./month-fixture.mjs";
@@ -35,7 +35,7 @@ test("small seasons give both counts in place of a percentage", () => {
   assert.equal(compareSeasons(500, 501).change, 0);
 });
 
-test("a fire in two districts keeps its whole count in both, and counts as large once", () => {
+test("a fire in two districts keeps its whole hotspot count in both", () => {
   const mark = (id, district, last, hotspots, more = {}) => ({ id, event: "A", district_lgd_code: district, lon: 80 + Number(id), lat: 20,
     last: `2026-04-1${last}T08:00:00Z`, hotspots, large: true, ...more });
   const groups = [mark("1", "10", 2, 9), mark("2", "11", 3, 4), mark("3", "10", 1, 1, { event: undefined, large: false }),
@@ -43,10 +43,25 @@ test("a fire in two districts keeps its whole count in both, and counts as large
   const inside = code => placeFires(groups, [], group => group.district_lgd_code === code);
   assert.deepEqual(inside("11").map(({ id, hotspots, position }) => [id, hotspots, position]), [["A", 13, [82, 20]]]);
   assert.deepEqual(inside("10").map(({ id, hotspots, large }) => [id, hotspots, large]), [["A", 13, true], ["3", 1, false]], "Steady heat is not a possible fire");
-  const byDistrict = since => Object.fromEntries(largeFires(groups, Date.parse(since), group => group.district_lgd_code));
-  assert.deepEqual(byDistrict("2026-04-10"), { 11: 1 }, "Where it was last seen");
-  assert.deepEqual(byDistrict("2026-04-14"), {});
   assert.equal(nearPosition([80.0784, 20.08]), "20.080° N, 80.078° E");
+});
+
+test("large fires count by directory ID, last sighting and district", () => {
+  const state = { name: "Demo State", lgd_code: "99" };
+  const district = { name: "Demo District", lgd_code: "11", state_lgd_code: "99" };
+  const row = (id, last_seen, tier = "large") => ({ id, last_seen, tier, first_seen: "2025-10-30T08:00:00Z",
+    state_name: state.name, district_name: district.name, location: [80, 20], viirs_count: 3 });
+  const fires = liveFires([
+    row("A", "2025-11-10T08:00:00Z"), row("B", "2025-11-10T08:00:00Z"),
+    row("C", "2025-11-01T00:10:00+05:30"), row("D", "2025-10-31T23:59:00+05:30"),
+    row("E", "2025-11-10T08:00:00Z", "tracked"), row("F", "2025-11-10T09:00:01Z"),
+  ], [state]).filter(fire => fire.large);
+  const directory = { cutoff: Date.parse("2025-11-10T09:00:00Z"), fires };
+  const ids = (key, days) => inWindow(directory, { key, days }).filter(fire => inFirePlace(fire, district)).map(fire => fire.id);
+  assert.deepEqual(ids("24h", 1), ["A", "B"], "Two fires share a location and both count");
+  assert.deepEqual(ids("7d", 7), ["A", "B"]);
+  assert.deepEqual(ids("season", Infinity), ["A", "B", "C"], "The season starts at midnight in India and counts by last sighting");
+  assert.ok(fires.every(fire => !inFirePlace(fire, { ...district, state_lgd_code: "100" })));
 });
 
 test("an archive day in UTC is also said in Indian time", () => {

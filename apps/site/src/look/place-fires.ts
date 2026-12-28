@@ -34,19 +34,6 @@ export function placeFires(groups: readonly FireGroup[], again: readonly SeenAga
     .sort((a, b) => b.last - a.last || b.hotspots - a.hotspots || a.id.localeCompare(b.id));
 }
 
-/** Count the large fires by place since a time. A fire with several marks counts once, where it was last seen. */
-export function largeFires(groups: readonly FireGroup[], since: number, placeOf: (group: FireGroup) => string | undefined) {
-  const newest = new Map<string, FireGroup>();
-  for (const group of groups) {
-    if (group.steady || !group.large || Date.parse(group.last) < since) continue;
-    const id = group.event ?? group.id, other = newest.get(id);
-    if (!other || Date.parse(group.last) > Date.parse(other.last)) newest.set(id, group);
-  }
-  const counts = new Map<string | undefined, number>();
-  for (const group of newest.values()) counts.set(placeOf(group), (counts.get(placeOf(group)) ?? 0) + 1);
-  return counts;
-}
-
 /** About 100 metres, because one satellite pixel is 375 metres wide or more. */
 export const nearPosition = ([longitude, latitude]: readonly [number, number]) =>
   `${latitude.toFixed(3)}° N, ${longitude.toFixed(3)}° E`;

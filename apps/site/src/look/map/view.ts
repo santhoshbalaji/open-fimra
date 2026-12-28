@@ -61,7 +61,6 @@ export function keyItem(kind: string, label: string) {
   item.append(dot, label);
   return item;
 }
-export const noSeasonMarks = "Choose 24 hours or 7 days to see hotspots on the map";
 
 /** Open and close a panel over the map with its button. Escape or a tap outside closes it.
  * On a small screen a dialog is a sheet, and nothing behind it can be reached. */

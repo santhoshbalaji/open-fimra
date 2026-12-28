@@ -8,7 +8,7 @@ import { placeKey } from "../../lib/portal/place-key";
 import { shortTime } from "../../lib/timestamps";
 import { choice, fillPlaces, fillRows, steps, type PlaceRow, type Row } from "../draw";
 import { monthSpan, monthWords } from "../month";
-import { fillMonth, fireRows, firesAtOnce } from "../month-view";
+import { fillMonth, fireRows, firesAtOnce } from "../month-numbers";
 import { positionText } from "../position";
 import { satelliteName } from "./day";
 import { kmBetween, readNear, type Seen } from "./dots";

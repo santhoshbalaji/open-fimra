@@ -6,7 +6,7 @@ import { link } from "../lib/portal/dom";
 import { dayNumbers, drawDays, fillRows } from "./draw";
 import type { MonthSummary } from "../lib/fire-map/months";
 import { countPlaces, type Filters, type ListedFire } from "./fire-list";
-import { firesAtOnce } from "./month-view";
+import { firesAtOnce } from "./month-numbers";
 
 /** The chosen place in words, or nothing for India. */
 export const placeWords = ({ state, district }: Filters) =>

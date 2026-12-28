@@ -6,21 +6,22 @@ import { patientFetch } from "../lib/fire-map/patience";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
-import { collect, displayPlace, openPage, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
+import { mapHref, numbersHref } from "./number-links";
+import { areaPath, collect, displayPlace, openPage, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
 import { dailySeries, orderedSeasons } from "../lib/portal/charts";
 import { element } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
-import { placeKey } from "../lib/portal/place-key";
+import { isPlaceKey, placeByCode } from "../lib/portal/place-key";
 import { loadPanel } from "../lib/portal/panels";
 import { stateNames } from "../lib/place-search";
 import { shortTime } from "../lib/timestamps";
 import { dayNumbers, drawBig, drawDays, drawMonths, pages, peakDay, timeChoice } from "./draw";
 import { saveButton } from "./my-places";
-import { inFirePlace, inLastDays, largeDirectory } from "./large-directory";
-import { largeFires, nearPosition, placeFires, type PlaceFire } from "./place-fires";
+import { largeDirectory } from "./large-directory";
+import { inFirePlace, inWindow } from "./fire-list";
+import { nearPosition, placeFires, type PlaceFire } from "./place-fires";
 import { linkTable } from "./rows";
 import { showSteady, type Labels } from "./map/view";
-import { marksPicture } from "./marks-picture";
 import { readForecast } from "./forecast";
 import { keepMonthRoom, sourceLine } from "./month";
 import { monthView } from "./month-view";
@@ -33,26 +34,23 @@ import { ago, showCutoff } from "./cutoff";
 
 function showComparison(line: HTMLElement, current: number, previous: number) {
   const { change } = compareSeasons(current, previous);
-  line.textContent = "This season: ";
+  line.replaceChildren();
   if (change === null) line.append(`${formatCount(current)}, against ${formatCount(previous)} on the same days last season.`);
   else if (!change) line.append(element("b", "about the same"), " as the same days last season.");
   else line.append(element("b", `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}`), " than the same days last season.");
-  delete line.dataset.waiting;
+  line.hidden = false;
 }
 
 /** The rows that fit beside the map, and on a phone before scrolling. */
 const firstRows = 6;
 
-async function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary, groups: Promise<FireGroup[]>) {
+async function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary, reading: Promise<Awaited<ReturnType<typeof largeDirectory>> | null> | undefined, largeMode: boolean) {
   const districts = await areas.districts(state);
   const byCode = new Map(districts.map(district => [district.lgd_code, district]));
   const list = section.querySelector<HTMLElement>("[data-rows]")!;
   const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
   const none = section.querySelector<HTMLElement>("[data-none]")!;
-  const note = section.querySelector<HTMLElement>("[data-large-note]")!;
-  const cutoff = Date.parse(areas.version.snapshot.map_as_of);
   let everyDistrict: { place: Place; summary: Summary }[] | null = null;
-  let marks: FireGroup[] | null | undefined;
   let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
   let time: Time = times[0];
   function show(next: Time) {
@@ -64,23 +62,16 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
         const place = byCode.get(code);
         return place ? [{ place, count }] : [];
       });
-    // The marks reach back seven days, so a season has no count of large fires here.
-    const seasonal = time.key === "season";
-    const fires = !seasonal && directory && inLastDays(directory, time.days);
-    const large = marks && largeFires(marks, cutoff - time.days * 86_400_000,
-      group => group.state_lgd_code === state.lgd_code ? group.district_lgd_code : undefined);
-    list.replaceChildren(...rows.length ? [linkTable("Districts", ["District", "Hotspots", ...seasonal ? [] : ["Large possible fires"]],
+    const fires = directory && inWindow(directory, time);
+    list.replaceChildren(...rows.length ? [linkTable("Districts", ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []],
       rows.map(({ place, count }) => ({
-        label: displayPlace(place.name), href: placeHref(place) + (time === times[0] ? "" : "#" + time.key),
-        cells: [count, ...seasonal ? [] : [dossierEnabled
-          ? fires ? fires.filter(fire => inFirePlace(fire, { ...place, state_lgd_code: state.lgd_code })).length : directory === null ? null : ""
-          : marks === undefined ? "" : large ? large.get(place.lgd_code) ?? 0 : null]],
+        label: displayPlace(place.name), href: numbersHref(placeHref(place), { window: time.key, large: largeMode }),
+        cells: [count, ...dossierEnabled ? [fires
+          ? fires.filter(fire => inFirePlace(fire, { ...place, state_lgd_code: state.lgd_code })).length : directory === null ? null : ""] : []],
       })), [1, 2])] : []);
     none.hidden = rows.length > 0;
-    note.hidden = !seasonal || !dossierEnabled;
   }
-  if (dossierEnabled) void largeDirectory(areas.index.states).then(found => { directory = found; show(time); }, () => { directory = null; show(time); });
-  else void groups.then(found => { marks = found; show(time); }, () => { marks = null; show(time); });
+  void reading?.then(found => { directory = found; show(time); });
   more.textContent = `See all ${districts.length} districts`;
   more.hidden = districts.length < 2;
   more.addEventListener("click", async () => {
@@ -97,11 +88,14 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
     }
   });
   section.hidden = false;
-  return show;
+  return {
+    show,
+    setDirectory(found: typeof directory) { directory = found; show(time); },
+  };
 }
 
 /** List every possible fire of a district, so that two with the same time can be told apart. */
-function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, place: Place, state: Place, groups: Promise<FireGroup[]>) {
+function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, place: Place, state: Place, groups: Promise<FireGroup[]>, large: boolean) {
   const part = (name: string) => section.querySelector<HTMLElement>(`[data-${name}]`)!;
   const more = part("more");
   let fires: PlaceFire[] | undefined;
@@ -118,12 +112,15 @@ function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, pla
         const when = shortTime(new Date(fire.last)), where = nearPosition(fire.position);
         return {
           label: when, detail: fire.large ? "Large" : fire.again ? "Seen more than once" : undefined, spoken: where,
-          href: fire.event && dossierEnabled ? firePageHref(fire.event, { window: time.key, state: state.lgd_code, district: place.lgd_code }) : `${pageHref("map")}?window=7d&hotspot=${encodeURIComponent(fire.id)}`,
+          href: fire.event && dossierEnabled ? firePageHref(fire.event, { window: time.key, state: state.lgd_code, district: place.lgd_code, large }) : `${pageHref("map")}?window=7d&hotspot=${encodeURIComponent(fire.id)}`,
           cells: [where, fire.hotspots],
         };
       }), [2])] : []);
     more.hidden = all || seen.length <= firstRows;
     more.textContent = `See all ${formatCount(seen.length)} possible fires`;
+    const allFires = part("all-fires") as HTMLAnchorElement;
+    allFires.hidden = !dossierEnabled;
+    allFires.href = numbersHref(pageHref("dossier"), { state: state.lgd_code, district: place.lgd_code, window: time.key, large });
   }
   more.addEventListener("click", () => {
     all = true;
@@ -143,7 +140,7 @@ function showFiresHere(section: HTMLElement, endpoint: string, areas: Areas, pla
 }
 
 /** List the fires of a state seen more than once. A state without one in the last seven days has no list. */
-function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: Place) {
+function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: Place, large: boolean) {
   const part = (name: string) => section.querySelector<HTMLElement>(`[data-${name}]`)!;
   const fill = pages(section, 10);
   let fires: SeenAgain[] | undefined;
@@ -158,9 +155,11 @@ function showFires(section: HTMLElement, endpoint: string, areas: Areas, place: 
     fill(seen.map(fire => ({
       label: displayPlace(fire.districtName ?? place.name),
       detail: `${fire.large ? "Large, last" : "Last"} seen ${ago(new Date(fire.last).toISOString())}`,
-      href: firePageHref(fire.id, { window: time.key, state: place.lgd_code }), count: fire.hotspots,
+      href: firePageHref(fire.id, { window: time.key, state: place.lgd_code, large }), count: fire.hotspots,
     })));
-    (part("all-fires") as HTMLAnchorElement).href = pageHref("dossier") + (time === times[0] ? "" : "#" + time.key);
+    const allFires = part("all-fires") as HTMLAnchorElement;
+    allFires.href = numbersHref(pageHref("dossier"), { window: time.key, state: place.lgd_code, large });
+    allFires.textContent = "See all on Fires";
   }
   void loadPanel(section, "again", async () => {
     try {
@@ -187,7 +186,9 @@ async function districtForecast({ version }: Areas, code: string) {
 
 export function placeBoard(board: HTMLElement, endpoint: string) {
   const query = new URLSearchParams(location.search);
-  const path = board.dataset.path || query.get("place") || query.get("districts");
+  const hashPlace = new URLSearchParams(location.hash.slice(1)).get("place");
+  const path = board.dataset.path || query.get("place") || query.get("districts") || hashPlace;
+  const largeMode = query.get("large") === "1";
   const legacy = query.get("state");
   const part = (name: string) => board.querySelector<HTMLElement>(`[data-${name}]`)!;
   if (!board.dataset.path) part("name").textContent = stateNames.find(name => name === legacy) ?? "Place";
@@ -196,7 +197,13 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
   void loadPanel(board, "place", async content => {
     const links = preparePlaceLinks();
     const { areas, files: found } = await openPage(endpoint, "place", async (_, opened) => {
-      const all = await opened, place = await findPlace(all, path, legacy);
+      const all = await opened;
+      if (isPlaceKey(path)) {
+        const place = await placeByCode(all, path);
+        const state = place && all.index.states.find(item => item.lgd_code === (place.state_lgd_code ?? place.lgd_code));
+        if (place && state) return { place, state, summary: await all.summary(place) };
+      }
+      const place = await findPlace(all, path, legacy);
       return place && { ...place, summary: await all.summary(place.place) };
     });
     if (found === undefined) throw new Error("The numbers did not load");
@@ -207,6 +214,12 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       return;
     }
     const { place, state, summary } = found;
+    if (hashPlace) {
+      const url = new URL(location.href);
+      if (!board.dataset.path && !query.has("place")) url.searchParams.set("place", areaPath(place) ?? "");
+      url.hash = "";
+      history.replaceState(history.state, "", url);
+    }
     const isDistrict = Boolean(place.state_lgd_code);
     const name = displayPlace(place.name);
     part("name").textContent = name;
@@ -221,13 +234,14 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const markDays = drawDays(part("days"), days);
     peakDay(part("peak"), days);
     dayNumbers(part("day-numbers"), days);
-    part("season-count").textContent = formatCount(summary.periods.season_to_date.map_detections);
+    drawBig(part("season-count"), formatCount(summary.periods.season_to_date.map_detections));
+    const directory = dossierEnabled ? largeDirectory(areas.index.states).catch(() => null) : undefined;
     const reading = areas.version.fireGroups("groups");
     let groups: FireGroup[] = [];
     let showLine = () => {};
     void reading.then(found => { groups = found; showLine(); }, () => { /* The count is complete without it. */ });
-    const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary, reading);
-    const firesHere = isDistrict ? showFiresHere(part("fires-here"), endpoint, areas, place, state, reading) : null;
+    const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary, directory, largeMode);
+    const firesHere = isDistrict ? showFiresHere(part("fires-here"), endpoint, areas, place, state, reading, largeMode) : null;
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
     const official = ask(board, "official", async () => {
@@ -243,23 +257,30 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     // These stand above other parts of the page, so give them a moment before the page shows.
     const shown = Promise.race([Promise.allSettled([official, reading, firesHere?.ready]), new Promise(resolve => setTimeout(resolve, 2000))]);
     if (isDistrict) void ask(board, "forecast", () => readForecast(board, () => districtForecast(areas, code)));
-    // A phone has a button to the map in place of a picture, and does not load one.
-    let updatePicture: ReturnType<typeof marksPicture> | undefined;
-    let chosen: Time = times[0];
-    const wide = matchMedia("(width >= 960px)");
-    const frame = place.map_bounds && { bounds: place.map_bounds, focus: `${isDistrict ? "district" : "state"}-${code}`, names: isDistrict ? "all" : code };
-    const openPicture = () => {
-      // A hidden picture has no size yet.
-      if (live.hidden || !wide.matches || updatePicture) return;
-      updatePicture = marksPicture(part("map-picture"), areas, frame && {
-        ...frame, inside: ({ group }) => (isDistrict ? group.district_lgd_code : group.state_lgd_code) === code,
-      });
-      updatePicture.show(chosen, map.href);
-    };
-    const updateFires = dossierEnabled && !isDistrict ? showFires(part("fires"), endpoint, areas, place) : undefined;
+    const updateFires = dossierEnabled && !isDistrict ? showFires(part("fires"), endpoint, areas, place, largeMode) : undefined;
     const live = part("live"), source = sourceLine(part("cutoff"));
     const [months] = await Promise.all([past, shown]);
-    const archive = months && monthView(part("month-view"), { areas, months, place, picture: frame });
+    const archive = months && monthView(part("month-view"), { areas, months, place, large: largeMode });
+    const mapPlace = { state: state.lgd_code, district: isDistrict ? place.lgd_code : undefined, large: largeMode };
+    let chosen: Time = times[0];
+    let foundFires: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
+    function showLargeCount() {
+      const count = foundFires ? inWindow(foundFires, chosen).filter(fire => inFirePlace(fire, place)).length : undefined;
+      const tile = part("large").parentElement!;
+      tile.hidden = !dossierEnabled;
+      drawBig(part("large"), count === undefined ? "—" : formatCount(count));
+      part("large-retry").hidden = foundFires !== null;
+      part("large-window").textContent = foundFires === null ? "Count unavailable" : chosen.key === "season" ? "This season" : `Last ${chosen.label}`;
+    }
+    void directory?.then(fires => { foundFires = fires; showLargeCount(); });
+    part("large-retry").addEventListener("click", async event => {
+      const button = event.currentTarget as HTMLButtonElement;
+      button.disabled = true;
+      foundFires = await largeDirectory(areas.index.states, true).catch(() => null);
+      button.disabled = false;
+      updateDistricts?.setDirectory(foundFires);
+      showLargeCount();
+    });
     part("observations").hidden = false;
     delete part("times-room").dataset.waiting;
     timeChoice(board, time => {
@@ -268,27 +289,25 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       live.hidden = false;
       source.today();
       const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
-      back.href = above + (time === times[0] ? "" : "#" + time.key);
+      back.href = numbersHref(above, { window: time.key, large: largeMode });
+      showLargeCount();
       drawBig(part("count"), formatCount(tree));
       showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
       showLine();
       part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
       part("caution").hidden = tree > 0;
       part("other").textContent = formatCount(all - tree);
-      map.href = pageHref("map") + (time.key === "24h" ? "" : `?window=${time.key}`) + `#place=${placeKey(place)}`;
-      updatePicture?.show(time, map.href);
-      openPicture();
+      map.href = mapHref({ ...mapPlace, window: time.key });
       markDays(time);
-      updateDistricts?.(time);
+      updateDistricts?.show(time);
       firesHere?.show(time);
       updateFires?.(time);
     }, { months, show: month => {
-      back.href = `${above}#${month}`;
+      back.href = numbersHref(above, { window: month, large: largeMode });
       live.hidden = true;
       void source.month(months!, month);
       void archive!.show(month);
     } });
-    wide.addEventListener("change", openPicture);
 
     void loadPanel(content, "months", async section => {
       const seasons = orderedSeasons(await areas.seasons());

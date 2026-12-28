@@ -1,3 +1,4 @@
+import { dossierPublication } from "../lib/fire-map/config";
 import { feedLabels } from "../lib/fire-map/feed-status";
 import { pagePublication, publicSources, recurrenceCoverageLabel } from "../lib/fire-map/publication";
 import { sourceLabels } from "../lib/map-symbols";
@@ -5,9 +6,11 @@ import { table } from "../lib/portal/dom";
 import { feedAges } from "../lib/portal/methods";
 import { loadPanel } from "../lib/portal/panels";
 import { timeLabel } from "../lib/timestamps";
+import { showRule } from "./large-rule";
 
 /** Open the row a link points to. Load its data only when it is opened. */
 export function aboutPage() {
+  void pagePublication(dossierPublication).then(version => showRule(document, version), () => { /* The older words stay. */ });
   const feeds = document.querySelector<HTMLDetailsElement>("[data-feeds]")!;
   const recurrence = document.querySelector<HTMLDetailsElement>("[data-recurrence]");
   const endpoint = feeds.dataset.feeds!;

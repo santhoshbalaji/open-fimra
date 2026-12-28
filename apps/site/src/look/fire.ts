@@ -9,6 +9,7 @@ import { creditNote, firePlaces, history, isHeat, meteosat, percent, progression
   units } from "../lib/dossier/render";
 import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
+import { numbersHref } from "./number-links";
 import { asset } from "../lib/paths";
 import { dossierPublication } from "../lib/fire-map/config";
 import { pagePublication } from "../lib/fire-map/publication";
@@ -33,7 +34,7 @@ import { directions } from "./numbers";
 import { dayRange, seenBy, seenOver, spanWords } from "./passes-time";
 import { monthHref } from "./month";
 import { isMonth, openMonths } from "../lib/fire-map/months";
-import { placeKey } from "../lib/portal/place-key";
+import { isPlaceKey, placeKey } from "../lib/portal/place-key";
 import { showTimeline } from "./timeline";
 
 export { fireLayer, fireKey } from "./map/fire-layer";
@@ -52,6 +53,20 @@ export interface FirePanelOptions {
   state?: string;
   point?: [number, number];
   window: string;
+}
+
+function fireNumberLinks(board: HTMLElement, window: string, path: string, state?: string, district?: string) {
+  const query = new URLSearchParams(location.search);
+  const large = query.get("large") === "1";
+  const key = new URLSearchParams(location.hash.slice(1)).get("place");
+  const context = isPlaceKey(key) ? key.split("-") : undefined;
+  const season = window === "season" ? Number(query.get("season")) || undefined : undefined;
+  const place = context ? pageHref("places") + "?place=" + key : path;
+  board.querySelector<HTMLAnchorElement>("[data-fire-numbers]")!.href = numbersHref(place, { window, large });
+  board.querySelector<HTMLAnchorElement>("[data-fire-all]")!.href = numbersHref(pageHref("dossier"), {
+    window, large, season, state: context?.[0] ?? state, district: context ? context[1] : district,
+  });
+  board.querySelector<HTMLElement>("[data-fire-links]")!.hidden = false;
 }
 
 let markup: Promise<string> | undefined;
@@ -261,10 +276,8 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     topDuration.dataset.fireDuration = "";
     place.append(topDuration);
   }
-  const numbers = board.querySelector<HTMLAnchorElement>("[data-fire-numbers]")!;
-  numbers.href = (district ?? state)?.href ?? pageHref("places");
-  if (options.window !== "24h") numbers.hash = options.window;
-  part("fire-links").hidden = false;
+  fireNumberLinks(board, options.window, (district ?? state)?.href ?? pageHref("places"),
+    event.state_lgd_code ? String(event.state_lgd_code) : undefined, event.district_lgd_code ? String(event.district_lgd_code) : undefined);
   if (district) {
     const more = board.querySelector<HTMLAnchorElement>("[data-district]")!;
     more.textContent = `See ${displayPlace(district.name)} district`;
@@ -484,8 +497,7 @@ async function showPast(board: HTMLElement, id: string, options: FirePanelOption
   const area = home && (district ? { ...district, state_lgd_code: home.lgd_code } : home);
   part<HTMLAnchorElement>("past-map").href = monthHref("map", month) + (area ? `#place=${placeKey(area)}` : "");
   const numbers = board.hasAttribute("data-state-in-back") ? home ?? area : area;
-  part<HTMLAnchorElement>("fire-numbers").href = (numbers ? placeHref(numbers) : pageHref("places")) + "#" + month;
-  part("fire-links").hidden = false;
+  fireNumberLinks(board, month, numbers ? placeHref(numbers) : pageHref("places"), fire.state, fire.district);
   const [lng, lat] = fire.at;
   options.fit([lng, lat, lng, lat]);
   options.draw({ main: [], earlier: [], nearby: [], age: 3, heat: false, point: fire.at });

@@ -1,18 +1,23 @@
 ---
-/** How many fires each place and each day has. The lists of fires come after them. */
+interface Props { labelled?: boolean }
+const { labelled } = Astro.props;
 ---
 <div class="fire-totals" data-totals>
   <section data-by-place>
     <h2 data-by-place-title>By state</h2>
+    {labelled && <p class="sub" data-by-place-help>Choose a state to filter this list.</p>}
     <ul class="places is-single" data-place-rows></ul>
     <p class="note" data-unplaced hidden></p>
     <button type="button" class="more" data-all-places hidden></button>
   </section>
   <section data-by-day>
-    <h2 data-by-day-title></h2>
-    <p data-by-day-note></p>
+    {labelled ? <div class="by-day"><h2 data-by-day-title></h2><span data-day-peak></span></div> : <h2 data-by-day-title></h2>}
+    {!labelled && <p data-by-day-note></p>}
+    {labelled && <div class="day-labels" aria-hidden="true" data-day-counts hidden></div>}
     <div class="days" data-days></div>
-    <div class="ends"><span data-first-day></span><span data-last-day></span></div>
+    {labelled && <div class="day-labels" aria-hidden="true" data-day-dates hidden></div>}
+    <div class="ends" data-day-ends><span data-first-day></span><span data-last-day></span></div>
     <div data-day-numbers></div>
+    {labelled && <p class="sub" data-by-day-note></p>}
   </section>
 </div>

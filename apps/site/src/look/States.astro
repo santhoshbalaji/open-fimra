@@ -2,9 +2,10 @@
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { displayPlace } from "../lib/portal/areas";
 import { placeRoutes } from "../lib/portal/build-places";
-import { largeMapHref, pageHref } from "../lib/pages";
+import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import Head from "./Head.astro";
+import "./numbers-page.css";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
@@ -16,15 +17,17 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 <div data-states-board={endpoint}>
   <Head title="States" line="States and union territories" back={{ label: "India", href: pageHref("map") }} />
   <PublicationPanel name="states" loading="Loading hotspots by state…" error="Couldn’t load hotspots by state.">
-    <div class="finder">
+    <div class="number-band">
       <div class="count">
         <div class="big" data-count></div>
         <div><p data-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
       </div>
-      <div>
-        <input class="find" type="search" placeholder="Find a state or district" aria-label="Find a state or district" autocomplete="off" data-find />
-        <button type="button" class="more" aria-expanded="false" aria-controls="my-places" data-mine-open>My places</button>
-      </div>
+      <div class="number-tile"><div class="big" data-large></div><p>large possible fires</p></div>
+      <div class="actions"><a class="main-button" data-map href={pageHref("map")}>See on the map</a></div>
+    </div>
+    <div class="finder">
+      <input class="find" type="search" placeholder="Find a state or district" aria-label="Find a state or district" autocomplete="off" data-find />
+      <button type="button" class="more" aria-expanded="false" aria-controls="my-places" data-mine-open>My places</button>
     </div>
     <section id="my-places" data-mine hidden>
       <h2 tabindex="-1">My places</h2>
@@ -35,11 +38,10 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
       <button type="button" class="more" data-mine-add>Add a place</button>
     </section>
     <section data-ranked>
-      <div class="actions"><h2 data-ranked-title>States and territories</h2><a class="more" data-map href={pageHref("map")}>Show on the map</a></div>
+      <h2 data-ranked-title>States and territories</h2>
       <div data-rows></div>
       <p class="note" role="status" data-none hidden>No state or district matches.</p>
       <button type="button" class="more" data-more></button>
-      <p class="note" data-large-note hidden>Large possible fires of the season are on <a data-prose-link href={largeMapHref("season")}>the large fires map</a>.</p>
       <p class="note">A low number never means there is no fire. Larger states often show more.</p>
     </section>
   </PublicationPanel>
@@ -54,8 +56,9 @@ const states = (await placeRoutes(Astro.site)).filter(route => !route.district)
 
 <style>
   .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px; margin-block-start: 20px; }
-  .finder > :last-child { display: flex; flex: 1 1 20rem; align-items: center; gap: 20px; max-inline-size: 32rem; }
-  .finder .find { flex: 1; min-inline-size: 0; margin: 0; }
+  .finder .find { flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 28rem; margin: 0; }
+  .number-band { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) auto; }
+  @media (width < 960px) { .number-band { grid-template-columns: minmax(0, 1fr); } }
   .finder .more { flex: none; }
   section { margin-block-start: 20px; }
   section h2 { font-size: 1.25rem; }
