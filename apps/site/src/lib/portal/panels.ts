@@ -36,12 +36,13 @@ export function loadPanel(board: HTMLElement, name: string, read: (content: HTML
   const error = panel.querySelector<HTMLElement>("[data-async=error]")!;
   const retry = error.querySelector<HTMLButtonElement>("[data-async-retry]")!;
   async function load() {
-    loading.hidden = false;
+    loading.hidden = panel.hasAttribute("data-built") && !document.documentElement.hasAttribute("data-requested-window");
     error.hidden = true;
     const done = sayWhenSlow(loading.querySelector<HTMLElement>("p span"));
     try {
       await read(content);
       content.hidden = false;
+      panel.dataset.loaded = "";
     } catch {
       error.hidden = false;
     } finally {

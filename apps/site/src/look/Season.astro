@@ -1,7 +1,10 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { farmlandRule, publication } from "../lib/fire-map/config";
-import { months } from "../lib/portal/charts";
+import { dailySeries, months } from "../lib/portal/charts";
+import { buildNational } from "../lib/portal/build-places";
+import { seasonSearch } from "../lib/seo";
+import DayFacts from "./DayFacts.astro";
 import Again from "./Again.astro";
 import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
@@ -12,36 +15,37 @@ import { pageHref } from "../lib/pages";
 import { mapHref, numbersHref } from "./number-links";
 import "./numbers-page.css";
 import Weeks from "./Weeks.astro";
+
+const built = await buildNational(Astro.site);
+const facts = built?.facts;
+const days = built && dailySeries(built.india, built.areas);
 ---
-<Look page="season" title="This season" description="India’s fire season so far, compared with the same days last season.">
+<Look page="season" {...seasonSearch} fullTitle>
   <div data-season-board={publication}>
-    <Head title="This season" line="1 November to 30 June" only="This season" />
-    <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season.">
+    <Head title="This season" line="1 November to 30 June" asOf={built?.areas.index.as_of} only="This season" />
+    <PublicationPanel name="season" loading="Loading the fire season…" error="Couldn’t load the fire season." ready={Boolean(built)}>
       <div data-live>
       <div class="hero season-hero">
         <div>
           <div class="count">
-            <div class="big" data-count></div>
-            <div><p data-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
+            <div class="big" data-count style={facts && `--characters:${Math.max(3, facts.count.length)}`}>{facts?.count}</div>
+            <div><p data-unit>{facts?.unit ?? "hotspots in forest or tree cover"}</p><p class="sub">Possible fires, not confirmed</p></div>
           </div>
-          <p class="sub">Since 1 November, from every satellite. The map counts the same way. Hotspots on other land: <span data-other></span></p>
+          <p class="sub"><span data-season-dates>{facts?.dates ?? "Since 1 November"}</span>, from every satellite. The map counts the same way. Hotspots on other land: <span data-other>{facts?.other}</span></p>
           <div class="actions season-links">
             <a class="main-button" href={mapHref({ window: "season" })}>See on the map</a>
             <a class="more" href={numbersHref(pageHref("places"), { window: "season" })}>By state</a>
           </div>
-          <section data-against hidden>
+          <section data-against hidden={!facts?.matched}>
             <h2>Against last season</h2>
-            <p class="change" data-change></p>
-            <p class="sub" data-matched></p>
-            <p class="sub" data-why></p>
+            <p class="change" data-change>{facts?.matched?.change}</p>
+            <p class="sub" data-matched>{facts?.matched?.matched}</p>
+            <p class="sub" data-why>{facts?.why}</p>
             <a class="more" href="#numbers">Why numbers differ</a>
           </section>
         </div>
         <div>
-          <div class="by-day"><b>Hotspots by day</b><span data-peak></span></div>
-          <div class="days is-tall" data-days></div>
-          <div class="ends"><span>1 Nov</span><span>Today so far</span></div>
-          <div data-day-numbers></div>
+          <DayFacts {days} tall />
           <div class="month-links" data-month-links hidden>
             <p class="sub">Open a month on the map</p>
             <div class="links" data-month-map-links></div>
@@ -68,7 +72,7 @@ import Weeks from "./Weeks.astro";
           <div><dt>Points with no state</dt><dd>A few hotspots lie where our boundaries name no state. They count for India only, so the states add up to slightly less.</dd></div>
         </dl>
       </section>
-      <section data-busiest>
+      <section data-busiest hidden>
         <h2>High months in each state</h2>
         <p>From <span data-past></span>, all land. This shows timing, not how many fires.</p>
         <div class="choice is-filled" role="group" aria-label="Month" data-month>
@@ -96,7 +100,7 @@ import Weeks from "./Weeks.astro";
   .season-links { justify-content: start; }
   [data-against] { margin-block-start: 16px; }
   [data-against] h2 { font-size: 1.25rem; }
-  .days.is-tall { margin-block-start: 8px; block-size: 164px; }
+  :global([data-season-board] .days.is-tall) { margin-block-start: 8px; block-size: 164px; }
   .month-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--site-divider); }
   .month-links .links { margin: 0; }
   .month-links a { text-decoration: none; }

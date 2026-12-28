@@ -1,4 +1,5 @@
 /* Shared layout for the numbers pages. */
+:root[data-requested-window] [data-built]:not([data-loaded]) > [data-panel-content] { visibility: hidden; }
 .number-band {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, .36fr) minmax(0, .55fr) auto;

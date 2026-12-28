@@ -8,8 +8,8 @@ import { formatCount } from "../lib/numbers";
 import { firePageHref, pageHref } from "../lib/pages";
 import { mapHref, numbersHref } from "./number-links";
 import { areaPath, collect, displayPlace, openPage, placeHref, preparePlaceLinks, type Areas, type Place, type Summary } from "../lib/portal/areas";
-import { dailySeries, orderedSeasons } from "../lib/portal/charts";
-import { element } from "../lib/portal/dom";
+import { dailySeries } from "../lib/portal/charts";
+import { element, link } from "../lib/portal/dom";
 import { findPlace } from "../lib/portal/find-place";
 import { isPlaceKey, placeByCode } from "../lib/portal/place-key";
 import { loadPanel } from "../lib/portal/panels";
@@ -29,24 +29,31 @@ import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
 import { times, type Time } from "./times";
-import { compareSeasons } from "./numbers";
+import { districtRanks, firstDistricts, periodFacts, placeSeasonFacts, seasonHistory } from "./facts";
+import { placeSearch } from "../lib/seo";
 import { ago, showCutoff } from "./cutoff";
 
-function showComparison(line: HTMLElement, current: number, previous: number) {
-  const { change } = compareSeasons(current, previous);
-  line.replaceChildren();
-  if (change === null) line.append(`${formatCount(current)}, against ${formatCount(previous)} on the same days last season.`);
-  else if (!change) line.append(element("b", "about the same"), " as the same days last season.");
-  else line.append(element("b", `${Math.abs(change)}% ${change < 0 ? "lower" : "higher"}`), " than the same days last season.");
-  line.hidden = false;
-}
+const firstRows = firstDistricts;
 
-/** The rows that fit beside the map, and on a phone before scrolling. */
-const firstRows = 6;
-
-async function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary, reading: Promise<Awaited<ReturnType<typeof largeDirectory>> | null> | undefined, largeMode: boolean) {
-  const districts = await areas.districts(state);
-  const byCode = new Map(districts.map(district => [district.lgd_code, district]));
+function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary: Summary, districts: Place[], reading: Promise<Awaited<ReturnType<typeof largeDirectory>> | null> | undefined, largeMode: boolean) {
+  const ranking = section.querySelector<HTMLElement>("[data-season-ranks]")!;
+  const seasonLinks = section.querySelector<HTMLElement>("[data-season-rank-links]")!;
+  const directoryLinks = section.querySelector<HTMLElement>("[data-directory-links]")!;
+  const ordered = districts.slice().sort((a, b) => displayPlace(a.name).localeCompare(displayPlace(b.name)));
+  const busiest = districtRanks(summary, "season_to_date", districts);
+  ranking.hidden = !busiest.length;
+  seasonLinks.replaceChildren(...busiest.flatMap(({ place, count }, i) => {
+    const anchor = link(`${displayPlace(place.name)} (${formatCount(count)})`, numbersHref(placeHref(place), { window: "season", large: largeMode }));
+    anchor.dataset.proseLink = "";
+    return i ? [" · ", anchor] : [anchor];
+  }));
+  directoryLinks.parentElement!.hidden = !districts.length;
+  const children = ordered.map(place => {
+    const row = element("li"), anchor = link(displayPlace(place.name), placeHref(place));
+    row.append(anchor);
+    return { row, anchor, path: placeHref(place) };
+  });
+  directoryLinks.replaceChildren(...children.map(({ row }) => row));
   const list = section.querySelector<HTMLElement>("[data-rows]")!;
   const more = section.querySelector<HTMLButtonElement>("[data-more]")!;
   const none = section.querySelector<HTMLElement>("[data-none]")!;
@@ -58,10 +65,8 @@ async function showDistricts(section: HTMLElement, areas: Areas, state: Place, s
     const rows = everyDistrict
       ? everyDistrict.map(entry => ({ place: entry.place, count: entry.summary.periods[time.period].map_detections }))
         .sort((a, b) => b.count - a.count || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)))
-      : (summary.top_areas?.[time.period] ?? []).slice(0, firstRows).flatMap(([code, count]) => {
-        const place = byCode.get(code);
-        return place ? [{ place, count }] : [];
-      });
+      : districtRanks(summary, time.period, districts);
+    for (const { anchor, path } of children) anchor.href = numbersHref(path, { window: time.key, large: largeMode });
     const fires = directory && inWindow(directory, time);
     list.replaceChildren(...rows.length ? [linkTable("Districts", ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []],
       rows.map(({ place, count }) => ({
@@ -198,13 +203,21 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const links = preparePlaceLinks();
     const { areas, files: found } = await openPage(endpoint, "place", async (_, opened) => {
       const all = await opened;
+      async function read(place: Place, state: Place) {
+        const [summary, history, districts] = await Promise.all([
+          all.summary(place), all.seasons().then(seasons => seasonHistory(all, seasons)),
+          place.state_lgd_code ? [] : all.districts(state),
+        ]);
+        const facts = await placeSeasonFacts(all, place, history);
+        return { place, state, summary, districts, history, facts };
+      }
       if (isPlaceKey(path)) {
         const place = await placeByCode(all, path);
         const state = place && all.index.states.find(item => item.lgd_code === (place.state_lgd_code ?? place.lgd_code));
-        if (place && state) return { place, state, summary: await all.summary(place) };
+        if (place && state) return read(place, state);
       }
       const place = await findPlace(all, path, legacy);
-      return place && { ...place, summary: await all.summary(place.place) };
+      return place && read(place.place, place.state);
     });
     if (found === undefined) throw new Error("The numbers did not load");
     const past = openMonths(areas.version).catch(() => null);
@@ -213,7 +226,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       part("missing").hidden = false;
       return;
     }
-    const { place, state, summary } = found;
+    const { place, state, summary, districts, history: seasons, facts } = found;
     if (hashPlace) {
       const url = new URL(location.href);
       if (!board.dataset.path && !query.has("place")) url.searchParams.set("place", areaPath(place) ?? "");
@@ -223,24 +236,33 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const isDistrict = Boolean(place.state_lgd_code);
     const name = displayPlace(place.name);
     part("name").textContent = name;
-    document.title = `${name} | Open FIMRA`;
+    const search = placeSearch(state, isDistrict ? place : undefined);
+    document.title = search.title;
+    if (!board.dataset.path) {
+      const href = placeHref(place);
+      const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!;
+      if (!href.includes("?")) {
+        canonical.href = new URL(href, canonical.href).href;
+        document.querySelector<HTMLMetaElement>('meta[property="og:url"]')!.content = canonical.href;
+      }
+      for (const selector of ['meta[property="og:title"]', 'meta[name="twitter:title"]']) {
+        document.querySelector<HTMLMetaElement>(selector)!.content = search.title;
+      }
+      for (const selector of ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+        document.querySelector<HTMLMetaElement>(selector)!.content = search.description;
+      }
+    }
     const back = board.querySelector<HTMLAnchorElement>("[data-back]")!;
     const above = back.href = isDistrict ? placeHref(state) : pageHref("places");
     back.querySelector("span")!.textContent = isDistrict ? displayPlace(state.name) : "States";
-    showCutoff(part("cutoff"), areas.index.as_of);
     saveButton(board.querySelector<HTMLButtonElement>("[data-save]")!, areas, place);
 
-    const days = dailySeries(summary, areas);
-    const markDays = drawDays(part("days"), days);
-    peakDay(part("peak"), days);
-    dayNumbers(part("day-numbers"), days);
-    drawBig(part("season-count"), formatCount(summary.periods.season_to_date.map_detections));
     const directory = dossierEnabled ? largeDirectory(areas.index.states).catch(() => null) : undefined;
     const reading = areas.version.fireGroups("groups");
     let groups: FireGroup[] = [];
     let showLine = () => {};
     void reading.then(found => { groups = found; showLine(); }, () => { /* The count is complete without it. */ });
-    const updateDistricts = isDistrict ? null : await showDistricts(part("districts"), areas, state, summary, directory, largeMode);
+
     const firesHere = isDistrict ? showFiresHere(part("fires-here"), endpoint, areas, place, state, reading, largeMode) : null;
     const map = board.querySelector<HTMLAnchorElement>("[data-map]")!;
     const code = place.lgd_code;
@@ -258,8 +280,23 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const shown = Promise.race([Promise.allSettled([official, reading, firesHere?.ready]), new Promise(resolve => setTimeout(resolve, 2000))]);
     if (isDistrict) void ask(board, "forecast", () => readForecast(board, () => districtForecast(areas, code)));
     const updateFires = dossierEnabled && !isDistrict ? showFires(part("fires"), endpoint, areas, place, largeMode) : undefined;
-    const live = part("live"), source = sourceLine(part("cutoff"));
+    const live = part("live");
     const [months] = await Promise.all([past, shown]);
+    showCutoff(part("cutoff"), areas.index.as_of);
+    const source = sourceLine(part("cutoff"));
+    const days = dailySeries(summary, areas);
+    const markDays = drawDays(part("days"), days);
+    peakDay(part("peak"), days);
+    dayNumbers(part("day-numbers"), days);
+    const season = periodFacts(summary, "season_to_date");
+    drawBig(part("season-count"), season.count);
+    part("season-count").nextElementSibling!.textContent = season.unit + " this season";
+    part("season-dates").textContent = facts.dates;
+    part("comparison").textContent = facts.matched?.place ?? "";
+    part("comparison").hidden = !facts.matched;
+    part("usual-months").textContent = facts.usual;
+    part("usual").hidden = false;
+    const updateDistricts = isDistrict ? null : showDistricts(part("districts"), areas, state, summary, districts, directory, largeMode);
     const archive = months && monthView(part("month-view"), { areas, months, place, large: largeMode });
     const mapPlace = { state: state.lgd_code, district: isDistrict ? place.lgd_code : undefined, large: largeMode };
     let chosen: Time = times[0];
@@ -288,15 +325,15 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       archive?.hide();
       live.hidden = false;
       source.today();
-      const { map_detections: tree, all_land_detections: all } = summary.periods[time.period];
+      const { tree, count, unit, other } = periodFacts(summary, time.period);
       back.href = numbersHref(above, { window: time.key, large: largeMode });
       showLargeCount();
-      drawBig(part("count"), formatCount(tree));
+      drawBig(part("count"), count);
       showLine = () => showSteady(part("steady-line"), groups, time, tree, place);
       showLine();
-      part("unit").textContent = `${tree === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
+      part("unit").textContent = unit;
       part("caution").hidden = tree > 0;
-      part("other").textContent = formatCount(all - tree);
+      part("other").textContent = other;
       map.href = mapHref({ ...mapPlace, window: time.key });
       markDays(time);
       updateDistricts?.show(time);
@@ -310,15 +347,11 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     } });
 
     void loadPanel(content, "months", async section => {
-      const seasons = orderedSeasons(await areas.seasons());
-      const counts = await Promise.all(seasons.slice(0, 3).map(async national => ({ national, bins: await areas.areaSeason(place, national) })));
+      const known = new Map(facts.seasons.map(row => [row.national.start_year, row]));
+      const counts = await Promise.all(seasons.chart.map(async national => known.get(national.start_year)
+        ?? { national, bins: await areas.areaSeason(place, national) }));
       drawMonths(section, counts, areas);
       drawWeeks(part("weeks-section"), counts, areas);
-      const comparison = counts[0]?.bins.comparison;
-      const line = part("comparison");
-      if (comparison && counts[0].national.coverage.comparison.matched_days) {
-        showComparison(line, comparison.viirs_map_detections, comparison.previous_viirs_map_detections);
-      } else line.hidden = true;
     });
   });
 }

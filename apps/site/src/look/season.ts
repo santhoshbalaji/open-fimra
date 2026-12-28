@@ -1,4 +1,3 @@
-import { formatCount } from "../lib/numbers";
 import { mapHref } from "./number-links";
 import { link } from "../lib/portal/dom";
 import { openPage } from "../lib/portal/areas";
@@ -12,7 +11,7 @@ import { keepMonthRoom, monthWords, sourceLine } from "./month";
 import { monthView } from "./month-view";
 import { drawWeeks } from "./weeks";
 import { times } from "./times";
-import { compareSeasons } from "./numbers";
+import { nationalFacts } from "./facts";
 import { showCutoff } from "./cutoff";
 
 export function seasonBoard(board: HTMLElement, endpoint: string) {
@@ -31,27 +30,21 @@ export function seasonBoard(board: HTMLElement, endpoint: string) {
     const [all, india] = files, past = await openMonths(areas.version).catch(() => null);
     const seasons = orderedSeasons(all).map(national => ({ national, bins: national }));
     const part = (name: string) => content.querySelector<HTMLElement>(`[data-${name}]`)!;
-    const { map_detections: tree, all_land_detections: land } = india.periods.season_to_date;
+    const facts = nationalFacts(areas, india, seasons[0].national);
     showCutoff(board.querySelector<HTMLElement>("[data-cutoff]")!, areas.index.as_of);
     const days = dailySeries(india, areas);
     drawDays(part("days"), days)(times[2]);
     peakDay(part("peak"), days);
     dayNumbers(part("day-numbers"), days);
     // The same total as on the map, so it comes first. The comparison has fewer satellites and days.
-    drawBig(part("count"), formatCount(tree));
-    part("other").textContent = formatCount(land - tree);
-
-    const { comparison, coverage } = seasons[0].national;
-    const matched = coverage.comparison;
-    if (comparison && matched.matched_days) {
-      const { viirs_map_detections: now, previous_viirs_map_detections: before } = comparison;
-      const { change } = compareSeasons(now, before);
-      part("change").textContent = change === null ? `${formatCount(now)}, against ${formatCount(before)}`
-        : change ? `${Math.abs(change)}% ${change < 0 ? "fewer" : "more"} hotspots` : "About the same";
-      part("matched").textContent = `${change === null ? "" : `${formatCount(now)} now and ${formatCount(before)} last season, `}on the same ${formatCount(matched.matched_days)} finished days, from ${matched.satellites.join(" and ")} only.`.replace(/^o/, "O");
-      part("why").textContent = now < tree ? `This leaves out ${formatCount(tree - now)} hotspots of other satellites and other days, so that both seasons are counted in the same way.` : "";
-      part("against").hidden = false;
-    }
+    drawBig(part("count"), facts.count);
+    part("unit").textContent = facts.unit;
+    part("season-dates").textContent = facts.dates;
+    part("other").textContent = facts.other;
+    part("against").hidden = !facts.matched;
+    part("change").textContent = facts.matched?.change ?? "";
+    part("matched").textContent = facts.matched?.matched ?? "";
+    part("why").textContent = facts.why;
     drawWeeks(part("weeks-section"), seasons, areas);
     const months = part("months");
     drawMonths(months, seasons, areas);

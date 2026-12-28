@@ -1,0 +1,18 @@
+---
+import DataTable from "../components/ui/DataTable.astro";
+import { formatCount } from "../lib/numbers";
+import type { LinkRow } from "./rows";
+
+interface Props { heading: string; columns: string[]; rows: LinkRow[]; first?: number }
+const { heading, columns, rows, first } = Astro.props;
+---
+{rows.length > 0 && <DataTable caption={heading} {columns} numeric={[1, 2]} linked hideCaption>
+  {rows.map(({ label, href, detail, cells, share }, i) => <tr data-row-link={href ? "" : undefined} data-extra-state={first !== undefined && i >= first && href ? "" : undefined}>
+    <th scope="row">{href ? <a href={href}>{label}</a> : <span>{label}{detail && <> <small>{detail}</small></>}</span>}</th>
+    {cells.map((cell, i) => <td class="numeric-cell">
+      {typeof cell === "number" ? share !== undefined && i === 0
+        ? <div class="share"><span><i style={`inline-size:${100 * share}%`}></i></span><span>{formatCount(cell)}</span></div>
+        : <span>{formatCount(cell)}</span> : cell}
+    </td>)}
+  </tr>)}
+</DataTable>}

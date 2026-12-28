@@ -99,10 +99,24 @@ export function preparePlaceLinks() {
     }).catch(() => { /* Place links use the query route while the manifest is unavailable. */ });
 }
 
+export function placePathHref(path: string) {
+  if (staticPaths?.has(path)) return pageHref("places") + path + "/";
+  return pageHref("places") + "?" + new URLSearchParams({ place: path });
+}
+
+export function placeCodeHref(state: string, district?: string) {
+  for (const path of staticPaths ?? []) {
+    const [stateSlug, districtSlug] = path.split("/");
+    if (stateSlug.endsWith("-" + state) && (district ? districtSlug?.endsWith("-" + district) : !districtSlug)) {
+      return placePathHref(path);
+    }
+  }
+  return placePathHref(district ? `${state}-${district}` : state);
+}
+
 export function placeHref(place: Place) {
   const path = areaPath(place);
-  if (path && staticPaths?.has(path)) return pageHref("places") + path + "/";
-  return path ? pageHref("places") + "?" + new URLSearchParams({ place: path }) : pageHref("places");
+  return path ? placePathHref(path) : pageHref("places");
 }
 
 export async function openAreas(version: PublishedVersion) {

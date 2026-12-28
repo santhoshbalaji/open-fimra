@@ -7,12 +7,14 @@ interface Props {
   numeric?: readonly number[];
   rows?: readonly (readonly (string | number)[])[];
   keyValue?: boolean;
+  linked?: boolean;
+  hideCaption?: boolean;
 }
-const { caption, columns, rows, keyValue, numeric = numericColumns(rows ?? [], columns?.length ?? rows?.[0]?.length ?? 0) } = Astro.props;
+const { caption, columns, rows, keyValue, linked, hideCaption, numeric = numericColumns(rows ?? [], columns?.length ?? rows?.[0]?.length ?? 0) } = Astro.props;
 ---
-<div class="data-table" data-stacked={keyValue ? "key-value" : undefined} role="region" aria-label={caption} tabindex="0">
+<div class:list={["data-table", { linked }]} data-stacked={keyValue ? "key-value" : undefined} role="region" aria-label={caption} tabindex="0">
   <table role={keyValue ? "table" : undefined}>
-    <caption>{caption}</caption>
+    <caption class:list={{ "sr-only": hideCaption }}>{caption}</caption>
     {columns && <thead role={keyValue ? "rowgroup" : undefined}><tr role={keyValue ? "row" : undefined}>{columns.map((column, i) => <th scope="col" role={keyValue ? "columnheader" : undefined} class:list={[numeric.includes(i) && "numeric-cell"]}>{column}</th>)}</tr></thead>}
     <tbody role={keyValue ? "rowgroup" : undefined}>
       {rows?.map(([label, ...cells]) => <tr role={keyValue ? "row" : undefined}><th scope="row" role={keyValue ? "rowheader" : undefined}>{label}</th>{cells.map((cell, i) => <td role={keyValue ? "cell" : undefined} class:list={[(numeric.includes(i + 1) || typeof cell === "number") && "numeric-cell"]}>{cell}</td>)}</tr>)}
