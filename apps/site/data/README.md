@@ -10,16 +10,15 @@ number of fires nor the area burned.
 
 | View | NASA FIRMS standard-processing product | Time coverage |
 | --- | --- | --- |
-| Night globe and season map | `VIIRS_NOAA20_SP` | November 2025–June 2026 |
-| Five-season comparison | `VIIRS_SNPP_SP` | November–June in each season from 2021–22 to 2025–26 |
+| Season SVG | `VIIRS_NOAA20_SP` | November 2025–June 2026 |
+| Archived five-season summary | `VIIRS_SNPP_SP` | November–June in each season from 2021–22 to 2025–26 |
 
 The source CSVs cover a South Asia bounding box (68°E–98°E, 6°N–38°N).
 Within each product the pipeline keeps only `type == 0` (presumed vegetation
 fire), restricts dates to each season, and deduplicates on numeric latitude and
 longitude, acquisition date and UTC acquisition time. The Natural Earth 1:10m
 India point-of-view country geometry is used for the spatial filter. It is never
-published or rendered. Physical land and coastline come from the NASA terrain
-imagery.
+published or rendered. Physical land and coastline come from Natural Earth.
 
 The forest proxy is ESA WorldCover 2021 v200 class 10 at the detection centre.
 The script groups locations by COG and window, reads native 10 m blocks through
@@ -29,8 +28,7 @@ layer for all five seasons. It does not classify legal forest,
 and a centre falling outside a tree-cover pixel does not establish that the
 whole satellite footprint was outside tree cover. The vegetation denominator is
 computed after the product, time, type, duplicate and country filters.
-The map groups detections by month and H3 resolution 4 cell. The downsampled
-tree-cover layer is for display and is not used for classification. The 2025–26
+The map groups detections by month and H3 resolution 4 cell. The 2025–26
 NOAA-20 series contains 190,010 detections over tree cover out of 583,798
 vegetation-fire detections (32.5%).
 
@@ -44,17 +42,7 @@ definitions. [India State of Forest Report 2023](https://fsi.nic.in/uploads/isfr
 ESA WorldCover 2021 is produced by the ESA WorldCover consortium and made
 available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) is public
-domain. NASA Black Marble 2016 and Blue Marble shaded relief are NASA Earth
-Observatory imagery. Black Marble uses VIIRS day/night band observations.
-[Black Marble imagery](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/).
-[Blue Marble via NASA GIBS](https://www.earthdata.nasa.gov/data/projects/gibs).
-
-The ground example contains modified Copernicus Sentinel data 2026, provided
-under the [Copernicus Sentinel terms](https://sentinels.copernicus.eu/web/sentinel/terms-conditions).
-It uses true colour from Sentinel-2C L2A scene `S2C_44QNH_20260328_0_L2A`, sampled
-at native 10 m resolution. The 375 m square and its centre are illustrated
-over that imagery. They represent a nominal nadir pixel, independent of the
-predicted pass, with no claim that a fire occurred there.
+domain.
 
 ## Rebuild the processed assets
 
@@ -69,22 +57,15 @@ uv run apps/site/scripts/forest.py \
   --output apps/site/public/data \
   --summary apps/site/data/season.json
 
-uv run apps/site/scripts/imagery.py \
-  --cache "$RESEARCH/imagery" --output apps/site/public/media
 ```
 
-The imagery asset build cuts the 2016 Black Marble 3 km image into four levels
-of tiled Web Mercator WebP, renders a globe poster and assembles the terrain
-backdrop. The static Astro build reads the committed outputs. For the orbit it
+For the standalone `data/orbit.json` export, the static site build
 fetches two-line elements for catalogue number 43013 from
 [CelesTrak](https://celestrak.org/), using a committed fallback when unavailable.
 Satellite.js propagates the orbit, searches for the first estimated daytime
 pass within a nominal half-swath of central India, then samples the track and
 its cross-track footprint. If the elements are over seven days from their
-epoch, the site depicts a historical simulation anchored to that epoch.
-The generated orbit file remains available at `data/orbit.json`. The current site
-illustrations and playback use a separate archived pass, documented in
-[the illustration pipeline](../scripts/art/README.md).
+epoch, the export describes a historical simulation anchored to that epoch.
 
 `make site-build` installs from the site lockfile and writes static files to
 `apps/site/dist`. `make site-dev` starts Astro's local development server.
@@ -92,10 +73,10 @@ Both accept the repository's `PNPM` override.
 
 ## Live counts, SVG exports and Pages
 
-Home, Data and Methods read the Fire Map publication in the browser. The
-24-hour count uses the published GeoJSON points. The seven-day count reads the
-feature count from the FlatGeobuf header using a byte range. Both counts use
-the map cutoff and cover tree-cover hotspots outside confirmed fixed heat sites.
+The public pages read the pinned Fire Map publication in the browser. On
+Data, snapshot counts come from the national summary when available. For
+earlier snapshots, the 24-hour count comes from the GeoJSON points and the
+seven-day count from the FlatGeobuf header using a byte range.
 
 The build still exports `data/season-map.svg` from the archive. It produces
 `data/live-map.svg` from the published seven-day points, grouped into H3
@@ -120,8 +101,4 @@ clip records a short sequence of real UI states and plays on request. Original
 screenshots and review captures are kept outside the repository. The site ships
 compressed WebP stills and WebM clips only.
 
-To check the published path locally, install the locked site dependencies,
-build with `SITE_BASE=/open-fimra/`, install Chromium with
-`pnpm exec playwright install chromium`, and run `pnpm test:browser` from
-`apps/site`. Set `SITE_CAPTURES` to an outside directory to save full-page
-screenshots of each route at 390 and 1440 px in both themes.
+See the [public site checks](../README.md#checks) for browser commands.

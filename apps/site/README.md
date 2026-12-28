@@ -1,9 +1,12 @@
 # Public site
 
-The Fire Map is an Astro page that reads immutable data from the [Fire Map
-publisher](../../services/geo-worker/README.md#publishing). The browser uses
-GET requests for static files. It needs no API session or third-party
-cartography services.
+The public site is built with Astro. The Fire Map is its home page. Fires,
+States and Season give the numbers, with links back to the map. The browser
+reads static files from the [Fire Map publisher](../../services/geo-worker/README.md#publishing)
+without an API session.
+
+Open FIMRA is an independent open-source project. It is not an official
+system of the Government of India or of any state government.
 
 ## Configuration
 
@@ -18,17 +21,18 @@ the site's origin and support GET, HEAD and single byte ranges for FlatGeobuf.
 At a site base of `/`, the default when the setting is absent is `/published/`.
 The GitHub Pages build for `https://fimra.cloud` passes the repository Actions
 variable `FIRE_MAP_DATA_URL` as `PUBLIC_FIRE_MAP_DATA_URL`. When the variable
-is unset or empty, Vite receives an empty string and the map shows a host
-notice. The optional `FIRE_MAP_HOST_URL` repository variable provides a link
-in that notice through `PUBLIC_FIRE_MAP_HOST_URL`. Follow the
+is unset or empty, the map says that the site has no published hotspots.
+`PUBLIC_FIRE_MAP_HOST_URL` can still set the destination of a fire record's
+map link when there is no configured publication. Follow the
 [public launch runbook](../../deploy/README.md#public-launch) to enable live data.
 
 The event dossier route is omitted from the build by default. After D5 wording
 approval, set the GitHub repository variable `FIRE_DOSSIER=1` and run the Public
 site workflow on `main`. For a local build use `PUBLIC_FIRE_DOSSIER=1`.
-The resulting `/fires/?id=<event ID>` page is unlinked and carries `noindex`.
-The static host's `404.html` also forwards `/fires/<event ID>` to the same lookup.
-It uses the configured publication root or `https://data.fimra.cloud/published/`.
+This adds the Fires list and the fire panel on the home page.
+`/fires/?id=<event ID>` opens that panel. The static host's `404.html` also
+forwards `/fires/<event ID>` to the same lookup. The fire lookup uses the
+configured publication root or `https://data.fimra.cloud/published/`.
 
 The page of one fire starts with the newest passes in its `summary.json`. It
 says “last N passes” only when the file lists every later pass and none is
@@ -45,7 +49,7 @@ reports only for the resolved event. See the
 Detection recurrence is off by default. To enable it after reviewing the
 published files, set the GitHub repository variable `RECURRENCE=1` and run the
 Public site workflow on `main`. For a local build use `PUBLIC_RECURRENCE=1`.
-The map loads the recurrence archive on demand using HTTP byte ranges.
+About the data shows the archive coverage, and Briefs can show repeated detections.
 
 The words about heat mostly on mapped cropland are off by default. When the
 publisher runs with `FIMRA_PUBLISH_FARMLAND_RULE=1`, set the repository variable
@@ -90,7 +94,7 @@ Each place has one static route with a period selector and a
 `?period=<key>` link. Briefs load the pinned JSON in the browser and the print
 stylesheet keeps the report, its coverage and comparisons.
 
-The repeated-detection page and the map’s repeated-detection view also require
+The repeated-detection page also requires
 `PUBLIC_RECURRENCE=1` and the publisher’s repeated-detection objects. Event
 dossier links require `PUBLIC_FIRE_DOSSIER=1`.
 
@@ -100,10 +104,10 @@ dossier links require `PUBLIC_FIRE_DOSSIER=1`.
 | --- | --- |
 | `latest.json` | Short-lived pointer to an immutable version, its original map cutoff and gzip budgets. Retry explicitly revalidates it. |
 | `freshness.json`, `rights.json` | Per-source status, original observation times, attribution, licences and the independent-monitor notice. |
-| `h3-r3.json` through `h3-r6.json` | National overview and progressively finer aggregates. The slider uses the exact published 6 h, 24 h, 72 h and 168 h boundaries. |
-| `hotspots-24h.geojson` | Lightweight tree-cover points for the 24 h list and map. |
-| `hotspots-7d.fgb` | Spatially indexed tree-cover points. Load on zoom or request, in the visible area, using HTTP ranges. |
-| `daily/<UTC day>/points.csv` | On selection, join by `hotspot_id` on the original UTC observation day. Carries FRP, scan and track, satellite and linked source records. |
+| `fire-groups.json` | Map marks, pixel outlines, pass counts and links to tracked fires. |
+| `hotspots-24h.geojson` | Tree-cover points and observation times for the last 24 hours. |
+| `hotspots-7d.fgb` | Spatially indexed tree-cover points. The map loads a subset by area using HTTP ranges. |
+| `daily/<UTC day>/points.csv` | Download on Data. Includes source and observation details. |
 | `manifest.json` | Direct link on Data. Maps logical file names to their published paths, lengths and checksums. |
 | `areas/recurrence/index.json` | National detection recurrence counts and loaded VIIRS satellites by UTC calendar year. |
 | `areas/recurrence/grid.pmtiles`, `areas/recurrence/district/<LGD>.json` | Counts of distinct seasons and years per 5 km EPSG:6933 cell or district. District files carry names and LGD codes. |
@@ -113,13 +117,9 @@ its area and download indexes. It also reads legacy version-local files while
 those snapshots remain available. The archive picker fetches the download
 inventory when opened.
 
-The compact map point formats carry optional `confidence`, `state`,
-`state_lgd_code`, `district` and `district_lgd_code` fields. Older files
-display unknown confidence. Region counts appear for published tree-cover
-points with assigned names. The map draws physical geography only. At close
-zoom, density represents observations without a displayed point. Confidence
-filters apply to points because the aggregate files have no confidence
-dimension. Low and unknown observations share a hollow core.
+The map groups nearby hotspots and draws the satellite pixel outlines at
+close zoom. The publication assigns states and districts to observations.
+The map uses the same place codes in its links and saved places.
 
 The cutoff is stale after two hours. A failed poll or six hours since a
 poll's last success is reported as delayed. A source marked `false` in
@@ -131,60 +131,31 @@ to publication and feed health. The newest observation can be older after a
 successful poll. All ages refer to the original published timestamps.
 
 The 650 KB cold-load budget includes scripts, fonts, cartography and required
-data. The client reserves up to 60,000 compressed bytes for resolution 3
-and 24 h points combined, and checks the publisher's flags as well as the
-measured byte sizes. Oversize files wait for explicit loading or zoom.
-Caddy compresses the site and JSON/GeoJSON/CSV publication files. FlatGeobuf
-is served without compression so byte offsets remain valid.
+data. The Data page checks the publisher's gzip size before loading a large
+24-hour points file to count it. Caddy compresses the site and JSON,
+GeoJSON and CSV publication files. FlatGeobuf is served without compression
+so byte offsets remain valid.
 
 ## Shareable map URLs
 
-| Key | Value |
-| --- | --- |
-| `window` | `7d` selects seven days. The default is 24 hours. Existing `168` links still work. |
-| `age` | Oldest observation in hours, one of `6`, `24`, `72` or `168` within the selected window. The default is the full window. |
-| `source` | `firms`, `noaa_nodd`, `cdse` or `lsasaf`. |
-| `confidence` | `high`, `nominal` or `low` (includes unknown). |
-| `layers` | Comma-separated keys from `density`, `hotspots`, `hillshade`, `tree`. Omit for all layers or use an empty value for none. |
-| `recurrence` | `1` opens the detection recurrence layer when the feature is enabled. Grid cells appear at zoom 5 and closer. |
-| `hotspot` | Numeric hotspot ID within the window, filters and loaded area. |
-| `view` | Comma-separated longitude, latitude and zoom. Omit for the national view. |
-
-The national seven-day view loads density first. Zoom in or use “Load
-additional observations” to request the indexed points for the current view.
+The Fire Map is at `/`. `/map/` forwards its query and fragment. Old
+`/large-fires/` links open Large fires in the map with their time and place.
+`window` accepts `24h`, `7d`, `season` or an archived month as `YYYY-MM`.
+Older links with `window=168` still open the seven-day view. `view` gives
+longitude, latitude and zoom. `#place=<state>-<district>` gives the two LGD
+codes. A single state or district code also works.
 
 ## Basemap assets
 
-The site ships simplified Natural Earth 1:10m land, coast, rivers and lakes
-covering 43–122° E and 8° S–52° N. The land rings supply the coastline.
-A reduced Web Mercator ETOPO 2022 hillshade from the `india-v1` reference
-build blends into the vector colors at its edges. Copernicus GLO-90 relief
-fades in from map zoom 5 to 6, and WorldCover tree cover from 5.5 to 6.5.
-The ETOPO backdrop eases back between zoom 6 and 7. The archives contain
-256 px tiles at tile zooms 5 through 10. MapLibre reuses the finest tiles at
-closer views up to the map's zoom limit of 13. Physical labels identify
-landforms and water bodies.
-The vector file is about 78 KB gzip. The national relief is 13 KB for light
-mode and 6 KB for dark mode. The map draws physical geography only.
-
-To regenerate the national assets, run the following from the repository
-root with Shapely 2.1, Pillow and NumPy installed. Get the
-`ne_10m_land.geojson`, `ne_10m_rivers_lake_centerlines.geojson` and
-`ne_10m_lakes.geojson` files from the
-[Natural Earth v5.1.2 release](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson).
+The site uses [boundary and tree-cover pictures](../../tools/reference-data/README.md#boundary-pictures-for-the-fire-map)
+from `basemap/india/latest.json`. It also ships simplified Natural Earth land,
+coast, rivers and lakes for the area around India. To rebuild the local file,
+get the 1:10m land, river centreline and lake GeoJSON files and run this from
+the repository root with Shapely 2.1.
 
 ```sh
-python apps/site/scripts/compact-basemap.py /path/to/india-v1/public /path/to/natural-earth apps/site/public/fire-map
-mv apps/site/public/fire-map/etopo-placement.json apps/site/src/assets/fire-map/
+python apps/site/scripts/compact-basemap.py /path/to/natural-earth apps/site/public/fire-map
 ```
-
-The site discovers the optional terrain archives via
-`basemap/latest.json` relative to the publication root. It uses HTTP byte
-ranges for the two PMTiles archives and keeps the ETOPO overview if the
-terrain is unavailable. The Hillshade toggle controls both elevation
-layers and the tree-cover toggle controls the WorldCover archive. See the
-[terrain build](../../services/geo-worker/README.md#fire-map-terrain) and
-[deployment steps](../../deploy/README.md#fire-map-terrain).
 
 ## Fonts
 
@@ -205,13 +176,13 @@ whose npm tarballs omit licence files.
 ## Checks
 
 From `apps/site`, run `pnpm lint`, `pnpm test`, `pnpm check`,
-`SITE_BASE=/open-fimra/ pnpm build` and `pnpm test:browser`. The browser
-suite runs axe on every HTML route in both themes and viewport sizes. It
-also checks the root Pages build with an empty data URL and a live build
-using synthetic cross-origin publication files with HTTP range support,
-including the terrain archives.
-Set `SITE_FIRE_MAP_CAPTURES=/tmp/s15-check` for
-national, close-zoom and selected screenshots in both themes.
+`SITE_BASE=/open-fimra/ pnpm build` and `pnpm test:browser`. Install
+Playwright Chromium and WebKit first. Set `SITE_PART` to `pages`, `map`,
+`numbers`, `fires` or `slow` to run one group. The browser checks use
+synthetic publications with HTTP range support, check axe, keyboard access,
+narrow screens and old addresses, and exercise the map in WebKit.
+`pnpm test:briefs` checks the optional Briefs pages. Set `SITE_LOOK_CAPTURES`
+to a directory outside the repository to save review pictures.
 
 The indexed weekly test file is synthetic. Regenerate it with GDAL:
 
@@ -222,22 +193,14 @@ FIRE_MAP_FIXTURE_EXPORT=/tmp/fire-map-fixture node --input-type=module -e \
 ogr2ogr -overwrite -f FlatGeobuf -oo DATE_AS_STRING=YES scripts/fixtures/hotspots-7d.fgb /tmp/fire-map-fixture/hotspots-7d.geojson
 ```
 
-## New page design
+## Public pages
 
-The new page design is off by default. It lives in `src/look`. The place,
-season, fire and methods pages have new layouts. The Fire Map becomes the home
-page, and `/map/` sends old links there. It needs `fire_groups` in the
-publication and the [boundary pictures](../../tools/reference-data/README.md#boundary-pictures-for-the-fire-map)
-at `basemap/india/latest.json`. Every other page keeps its content inside the new header, footer, type and colours.
-`scripts/page-design.mjs` picks the current or the new page before bundling, so
-a build contains only one of them. After wording review, set the GitHub
-repository variable `NEW_LOOK=1` and run the Public site workflow on `main`. For
-a local build use `PUBLIC_NEW_LOOK=1`. `node scripts/check-look.mjs` builds and
-checks the new pages on their own. The browser suite includes it. The pages use
-the variable Latin subset of IBM Plex Sans. See the [IBM copyright and SIL Open
-Font License](public/fonts/ibmplexsans-OFL.txt).
+Pages in `src/pages` import their implementation directly. The public
+layout and the map and numbers pages live in `src/look`. The pages use the
+variable Latin subset of IBM Plex Sans. See the
+[IBM copyright and SIL Open Font License](public/fonts/ibmplexsans-OFL.txt).
 
-### Places on the new Fire Map
+### Places on the Fire Map
 
 The India panel starts on **Top districts** even when this browser has saved
 places. States and My places share the same space. Select a row to open a
@@ -367,7 +330,7 @@ biggest fires. A state lists every one. A large fire without a page opens the
 same address with its month and state, and shows the facts of that month.
 `src/look/LargeRule.astro` holds the words of both rules.
 
-`node scripts/check-look.mjs` runs `scripts/check-months.mjs` on made-up months
+`SITE_PART=numbers pnpm test:browser` runs `scripts/check-months.mjs` on made-up months
 from `scripts/month-fixture.mjs`.
 
 ## Satellite pictures
@@ -386,7 +349,7 @@ newest clear Sentinel-2 day from zoom 11 and lays its 10 m tiles over the pictur
 from NASA. The service is free, needs no key and gives no uptime promise. It
 refuses requests when it is busy, so the site asks for six tiles at a time, tries
 again and keeps the picture from NASA below. Clear the variable and run the Public
-site workflow to go back to NASA alone. This applies to the new design only.
+site workflow to go back to NASA alone.
 
 With the repository secret `DETAILED_SATELLITE_KEY` as well
 (`PUBLIC_DETAILED_SATELLITE_KEY` for a local build), the reader can also choose
@@ -402,5 +365,5 @@ workflow to remove the choice.
 The fire weather outlook is off by default. After wording review and validation
 of the publisher output, set the GitHub repository variable
 `FIRE_WEATHER_OUTLOOK=1` and run the Public site workflow on `main`. For a local
-build use `PUBLIC_FIRE_WEATHER_OUTLOOK=1`. The map toggle loads the outlook on
-demand, and state and district pages show their model-based regional summaries.
+build use `PUBLIC_FIRE_WEATHER_OUTLOOK=1`. About the data and Data explain
+the index and regional summaries for readers using the published files.
