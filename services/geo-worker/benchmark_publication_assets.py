@@ -10,7 +10,7 @@ import hashlib
 from datetime import date, timedelta
 
 from publication_events import id_shards, json_bytes, write_event_index
-from publication_formats import FILES
+from publication_formats import FILES, MAP_RESOLUTIONS
 from publication_objects import object_path
 
 
@@ -41,7 +41,7 @@ def snapshot(store, existing, stamp, changed):
     current_month = (start + timedelta(days=1039)).isoformat()[:7]
     areas = [f"areas/district/{district}/{file}" for district in range(1000, 1850)
              for file in ["summary.json", *(f"seasons/{year}.json" for year in range(2020, 2025))]]
-    extras = ["hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)),
+    extras = ["hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in MAP_RESOLUTIONS),
               "areas/index.json", "areas/states.json", "areas/india/summary.json",
               "seasons/2024/summary.json", "freshness.json", "rights.json", "changes.ndjson.gz", "agency-observations.ndjson.gz"]
     files = {}
@@ -72,7 +72,7 @@ def main():
     newest_day = max(name.split("/")[1] for name in base if name.startswith("daily/"))
     today = {name for name in base if name.startswith((f"daily/{newest_day}/", f"monthly/{newest_day[:7]}/"))
              and not name.endswith("README.txt")}
-    today.update({"hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)),
+    today.update({"hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in MAP_RESOLUTIONS),
                   "areas/states.json", "areas/india/summary.json", "seasons/2024/summary.json",
                   "changes.ndjson.gz", "agency-observations.ndjson.gz"})
     today.update(f"areas/district/{district}/summary.json" for district in range(1000, 1008))

@@ -10,7 +10,7 @@ import { checkAddresses } from "./check-addresses.mjs";
 import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
 import { checkMonths } from "./check-months.mjs";
-import { checkMapFacts } from "./check-map-facts.mjs";
+import { checkMapFacts, checkOtherLand } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
 import { checkSearch, checkPublishedFacts } from "./check-search.mjs";
@@ -61,11 +61,13 @@ export async function checkSeasonMap({ browser, webkit, sizes }) {
   try {
     const { dist, published } = await buildFixtureSite(root);
     site = await serveDist({ base: "/", directory: dist, published: () => published });
+    await checkOtherLand(browser, site.url, sizes);
     await checkSeasonAndHome(browser, site.url, sizes);
     const start = performance.now();
     safari = await webkit.launch();
+    await checkOtherLand(safari, site.url, sizes);
     await checkSafariMap(safari, site.url);
-    console.log(`WebKit hotspot pixels and selected place passed in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    console.log(`WebKit hotspot pixels, selected place and other-land cards passed in ${((performance.now() - start) / 1000).toFixed(1)} s`);
   } finally {
     await safari?.close();
     if (site) await new Promise(resolve => site.server.close(resolve));
@@ -341,7 +343,7 @@ const checks = {
       await button("25 on other land").press("Enter");
       await page.getByText("hotspots on other land", { exact: true }).waitFor();
       assert.equal(query().get("land"), "other");
-      assert.match(await page.locator("[data-legend]").innerText(), /Areas about \d+ km wide, not exact places/);
+      assert.match(await page.locator("[data-legend]").innerText(), /Areas about \d+(?:\.\d+)? km wide, not exact places/);
       await button("Season").press("Enter");
       await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
       await page.locator("[data-legend]").getByText("Heat since 1 Nov").waitFor();

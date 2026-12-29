@@ -1137,7 +1137,7 @@ switching database installations or restoring a database to an earlier point.
 | `o/<first-two-hex>/<sha256>-<basename>` | Immutable public object. The final filename preserves the extension for HTTP content types, download names and range handling. |
 | `downloads.json` | Daily and monthly logical names with byte lengths and checksums. The pointer exposes its URL as `downloads`. Resolve an archive download using its checksum and logical basename. |
 | `rights.json` and `freshness.json` | Data terms, attribution, feed status, observation times, delays and known gaps. Both URLs are on the pointer. |
-| `hotspots-24h.geojson`, `hotspots-7d.fgb` and `h3-r{3,4,5,6}.json` | Point and grid products. Use byte ranges against the original FlatGeobuf encoding or GET the full file with gzip. |
+| `hotspots-24h.geojson`, `hotspots-7d.fgb` and `h3-r{3,4,5,6,7,8}.json` | Point and grid products. Use byte ranges against the original FlatGeobuf encoding or GET the full file with gzip. |
 | `months/index.json` | Calendar months in India with their hotspots, large fires and `month.json` file. The pointer exposes it as `months`. See [Prepare past months](#prepare-past-months-after-the-live-update). |
 | `daily/YYYY-MM-DD/` and `monthly/YYYY-MM/` | Each period has `points.csv`, `points.geoparquet`, `aggregates.csv`, `aggregates.parquet` and `README.txt`. Days and months start at midnight UTC. The pointer's `daily_points` gives the recent UTC-day CSV URLs for map details. |
 | `changes.ndjson.gz` | Gzip-compressed newline-delimited point changes from the previous version. Resolve `manifest.changes.file` through `manifest.files`, or use the pointer's `changes` URL. |
@@ -1222,7 +1222,9 @@ positional `rows`. Aggregate counts are exclusive by preferred source and
 tree-cover class. Each H3 resolution sums to the same number. Use only one
 resolution when computing totals. Confirmed fixed heat sites remain in counts.
 The files contain no boundary geometry or exact coordinates for excluded
-observations.
+observations. The live map shows hotspots on other land in cells about 2.5 km
+wide at level 7 and about 1 km wide at level 8. The map card gives the middle
+of the cell.
 
 Live feed failures preserve the prior observation and success timestamps. The
 delay continues to grow from the original observation time. Healthy sources
@@ -1394,9 +1396,9 @@ Aggregate tables have `resolution`, `h3_cell` (hexadecimal H3 ID),
 `tree_cover_class` (`in_tree_cover`, `outside_tree_cover` or `unclassified`,
 where `in_tree_cover` also holds hotspots on recorded forest, and
 `outside_tree_cover` holds those at places that are hot all year),
-`source` and integer `count`. Monthly summaries add up the daily counts. The
-aggregate Parquet contains H3 identifiers, which readers can expand into
-their hexagon geometry.
+`source` and integer `count`. Daily and monthly tables use levels 3 to 6.
+Monthly summaries add up the daily counts. The aggregate Parquet contains H3
+identifiers, which readers can expand into their hexagon geometry.
 
 Read changes in manifest order using `changes.previous_version`. Each line
 has `op` (`added`, `updated` or `removed`) and either a complete `point`
@@ -1423,7 +1425,7 @@ idle cycle took 10.2 seconds.
 | 24-hour point GeoJSON | 151 KB raw, 18 KB gzip |
 | Resolution 3 overview | 0.7 KB gzip |
 | Seven-day point FlatGeobuf | 838 KB |
-| All four seven-day H3 tables | 618 KB raw |
+| Seven-day H3 tables at levels 3 to 6 | 618 KB raw |
 | Daily archive, points and summaries | 350 MB |
 | Monthly archive, points and summaries | 214 MB |
 | Initial and 100-observation change files | 25.6 MB and 418 bytes |
@@ -2081,7 +2083,7 @@ the index names the last day in a file that still grows.
 | `state.json` | Totals and days of each district, and the [large fires](#large-fires) last seen in the month, the newest first. Fires without a state are under `none`. |
 | `hotspot-counts-YYYY-MM.csv` | Hotspots for each day, state and district. |
 
-Hotspots on other land appear as totals only, never with a position.
+The monthly map shows hotspots on other land as totals only.
 
 ### Large fires
 

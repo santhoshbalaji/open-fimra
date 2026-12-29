@@ -1,9 +1,74 @@
 import assert from "node:assert/strict";
+import { cellToLatLng, latLngToCell } from "h3-js";
 import { dossierIds } from "./dossier-fixture.mjs";
-import { fixtureTime } from "./fire-map-fixture.mjs";
+import { fixtureTime, otherLandAt, otherLandOlderAt } from "./fire-map-fixture.mjs";
 
 const hour = 3_600_000;
 const trouble = "Part of the map could not load. The numbers and lists still work.";
+
+export async function checkOtherLand(browser, url, sizes) {
+  for (const hasTouch of [false, true]) {
+    const page = await browser.newPage({ hasTouch, isMobile: hasTouch, viewport: hasTouch ? sizes.phone : sizes.desktop,
+      colorScheme: hasTouch ? "dark" : "light", reducedMotion: "reduce" });
+    try {
+      await page.clock.setFixedTime(fixtureTime);
+      const map = page.locator("[data-canvas] canvas"), card = page.locator("[data-hover]"), legend = page.locator("[data-legend]");
+      const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+      const middle = (level, at) => cellToLatLng(latLngToCell(...at, level));
+      const show = async (zoom, level, width, at = otherLandAt, period = "24h") => {
+        const [lat, lon] = middle(level, at);
+        const loaded = page.waitForResponse(response => response.url().endsWith(`h3-r${level}.json`));
+        await page.goto(`${url}?land=other&window=${period}&view=${lon},${lat},${zoom}`);
+        await loaded;
+        await legend.getByText(`Areas about ${width} km wide, not exact places`).waitFor();
+        await page.waitForLoadState("networkidle");
+      };
+      const cardSays = async (level, at = otherLandAt, count = 9) => {
+        const [lat, lon] = middle(level, at);
+        await card.getByText(`${count} hotspots on other land`, { exact: true }).waitFor();
+        await card.getByText(`Middle of this area: ${lat.toFixed(3)}° N, ${lon.toFixed(3)}° E`, { exact: true }).waitFor();
+      };
+      if (hasTouch) {
+        await show(2.5, 7, 2.5);
+        await map.tap();
+        await page.waitForURL(target => target.searchParams.get("alert") === "100000002");
+        await show(2.5, 7, 2.5, otherLandOlderAt, "7d");
+        await map.tap();
+        await cardSays(7, otherLandOlderAt, 10);
+        await zoomIn.tap();
+        await card.waitFor({ state: "hidden" });
+      } else {
+        await show(4, 7, 2.5, otherLandOlderAt, "7d");
+        await map.hover();
+        await cardSays(7, otherLandOlderAt, 10);
+        await map.click();
+        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 1 }).waitFor();
+      }
+      await page.emulateMedia({ colorScheme: hasTouch ? "light" : "dark" });
+      await show(9.2, 8, 1);
+      if (hasTouch) {
+        await map.tap();
+        await cardSays(8);
+        await map.tap({ position: { x: 40, y: 115 } });
+        await card.waitFor({ state: "hidden" });
+      } else {
+        await map.hover();
+        await cardSays(8);
+        await map.click();
+        await cardSays(8);
+        await page.route("**/published/latest.json", async route => {
+          const response = await route.fetch(), json = await response.json();
+          json.version += "-coarse";
+          delete json.h3[7];
+          delete json.h3[8];
+          await route.fulfill({ response, json });
+        });
+        await show(6, 5, 17);
+        await show(7, 6, 6.5);
+      }
+    } finally { await page.close(); }
+  }
+}
 
 /** Open the map with a few helpers. A test changes a published file with `change`, or takes it away with `fail`. */
 export const starter = ({ open, url, mapReady }) => async (path, options) => {
@@ -205,7 +270,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await returns("labels.json", "", loads("labels.json"));
     await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
     assert.ok(!asked.some(address => /h3-r\d\.json$/.test(address)), "The areas load only for other land");
-    await returns("h3-r5.json", "?land=other", loads("h3-r5.json"));
+    await returns("h3-r7.json", "?land=other", loads("h3-r7.json"));
     await returns("hotspots-24h.geojson", "?view=78.38,22.46,11", loads("hotspots-24h.geojson"));
 
     // The drawn map comes in parts, when the reader moves.

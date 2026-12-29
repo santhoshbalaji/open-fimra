@@ -8,7 +8,7 @@ import { satelliteZoom } from "../../lib/fire-map/satellite";
 import type { Cell } from "./cells";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
-import { boundsOf, closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
+import { boundsOf, closeZoom, fineCellZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
 /** The tree cover file starts at zoom 3. The map rounds to the nearest zoom, so tree cover shows from here on, and so do the names. */
 const landZoom = 2.5;
@@ -76,7 +76,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
   alert?: (order: number) => void;
   place: (state: string, district: string | null) => void;
   moved: (byHand: boolean) => void;
-  hover: (text: string | null, x: number, y: number) => void;
+  hover: (text: string | null, x: number, y: number, middle?: Cell["middle"]) => void;
   trouble: () => void;
 }) {
   const india = openIndiaMap(files, options.trouble);
@@ -104,7 +104,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         outlines: { type: "geojson", data: collection() },
         marks: { type: "geojson", data: collection(), promoteId: "id" },
         points: { type: "geojson", data: collection() },
-        cells: { type: "geojson", data: collection() },
+        cells: { type: "geojson", data: collection(), tolerance: 0 },
         names: { type: "geojson", data: collection() },
         day: { type: "geojson", data: collection() },
         here: { type: "geojson", data: collection() },
@@ -118,9 +118,9 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
         baseLayer,
         // An area is not a place of a fire, so the ground stays visible in it. Far out the edge keeps a small area in sight.
-        { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, .6, 9, .25], "fill-antialias": false } },
+        { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, .55, 8, .28], "fill-antialias": false } },
         { id: "cell-line", type: "line", source: "cells", layout: { "line-join": "round" },
-          paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 2, 2, 5, 1.6, 9, 1.4] } },
+          paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 2.5, 2.2, 5, 1.6, 8, 1.15] } },
         // A transparent area still opens the alert when pressed. Only the edge colours the ground.
         { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": 0 } },
         { id: "alert-line", type: "line", source: "alerts", minzoom: 6, layout: { "line-join": "round" },
@@ -322,21 +322,44 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     return map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]],
       { layers: ["alert-signs", "alert-area"] })[0]?.properties.order;
   }
+  function showCell(x: number, y: number, distance = 0) {
+    const layers = ["cells", "cell-line"];
+    let cell = map.queryRenderedFeatures([x, y], { layers })[0];
+    if (!cell && distance) {
+      const nearby = map.queryRenderedFeatures([[x - distance, y - distance], [x + distance, y + distance]], { layers });
+      const away = ({ properties }: typeof cell) => {
+        const middle = map.project([properties.lon, properties.lat]);
+        return Math.hypot(x - middle.x, y - middle.y);
+      };
+      cell = nearby.sort((a, b) => away(a) - away(b))[0];
+    }
+    if (!cell) return false;
+    const { count, lat, lon } = cell.properties;
+    options.hover(`cell ${count}`, x, y, [lat, lon]);
+    return true;
+  }
+  let hoverToken = 0, touch = false;
+  surface.addEventListener("pointerdown", event => { touch = event.pointerType === "touch"; });
+  const closeHover = () => { hoverToken++; options.hover(null, 0, 0); };
+  map.on("movestart", closeHover);
   map.on("click", event => {
+    closeHover();
+    const { x, y } = event.point;
     const at = event.lngLat.toArray(), km = reach(event) * 40_075 * Math.cos(at[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
-    const [group, ...others] = marksAt(event.point.x, event.point.y, reach(event));
+    const [group, ...others] = marksAt(x, y, reach(event));
     if (group) return options.mark(group, [group, ...others], at, km);
-    const alert = alertAt(event.point.x, event.point.y, reach(event));
+    const alert = alertAt(x, y, reach(event));
     if (alert !== undefined) return options.alert?.(alert);
+    if ((touch || map.getZoom() >= fineCellZoom) && showCell(x, y, touch ? 6 : 0)) return;
     void (async () => {
       if (await options.ground?.(at, km)) return;
       const place = await india.placeAt(...at);
       if (place) options.place(place.state, place.district);
     })().catch(options.trouble);
   });
-  let hoverToken = 0;
   if (matchMedia("(hover: hover)").matches) {
     map.on("mousemove", event => {
+      if (map.isMoving()) return;
       const token = ++hoverToken;
       const { x, y } = event.point;
       const [group] = marksAt(x, y, 5);
@@ -344,8 +367,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       if (group) return options.hover(`group ${group}`, x, y);
       const alert = alertAt(x, y, 3);
       if (alert !== undefined) return options.hover(`alert ${alert}`, x, y);
-      const [cell] = map.queryRenderedFeatures([x, y], { layers: ["cells"] });
-      if (cell) return options.hover(`cell ${cell.properties.count}`, x, y);
+      if (showCell(x, y)) return;
       void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
         if (token !== hoverToken) return;
         surface.style.cursor = place ? "pointer" : "";
@@ -353,7 +375,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         options.hover(place && (useDistrict && place.district ? `district ${place.district}` : `state ${place.state}`), x, y);
       }).catch(() => {});
     });
-    surface.addEventListener("mouseleave", () => { hoverToken++; options.hover(null, 0, 0); });
+    surface.addEventListener("mouseleave", closeHover);
   }
   map.on("zoom", drawNames);
   map.on("moveend", event => options.moved(Boolean((event as { originalEvent?: Event }).originalEvent)));
@@ -415,8 +437,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     },
     /** Show the areas with hotspots on other land, or none. */
     setCells(cells: readonly Cell[]) {
-      (map.getSource("cells") as GeoJSONSource).setData(collection(cells.map(({ ring, count, age }) =>
-        shape({ type: "Polygon", coordinates: [ring] }, { count, age }))));
+      (map.getSource("cells") as GeoJSONSource).setData(collection(cells.map(({ ring, count, age, middle: [lat, lon] }) =>
+        shape({ type: "Polygon", coordinates: [ring] }, { count, age, lat, lon }))));
     },
     /** Show one day on its own, with the day before it faded. Without a day, the usual marks come back. */
     setDay(points?: readonly PlaybackPoint[], before: readonly PlaybackPoint[] = [], steady: (id: string) => boolean = () => false) {
