@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { cellToLatLng, latLngToCell } from "h3-js";
 import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { countDays, countPlaces, inFirePlace, inWindow, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
@@ -401,8 +402,8 @@ test("a fire counts on its day in India, and days without one stay", () => {
 });
 
 test("areas join the satellites, keep the newest age and leave out tree cover", () => {
-  const cell = "853c0a4ffffffff", other = "853c1043fffffff";
-  const file = { resolution: 5, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows: [
+  const cell = latLngToCell(22.45, 78.41, 8), other = latLngToCell(23.4, 77.2, 8);
+  const file = { resolution: 8, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows: [
     [cell, "outside_tree_cover", "firms", "3d_7d", 6], [cell, "outside_tree_cover", "noaa_nodd", "6h_24h", 2],
     [cell, "in_tree_cover", "firms", "lt_6h", 9], [other, "outside_tree_cover", "cdse", "1d_3d", 1]] };
   const week = otherLand(file, false);
@@ -410,6 +411,7 @@ test("areas join the satellites, keep the newest age and leave out tree cover", 
   assert.deepEqual(otherLand(file, true).map(({ count, age }) => [count, age]), [[2, 0]]);
   // Longitude first, and the shape closes.
   const { ring } = week[0];
+  assert.deepEqual(week.map(({ middle }) => middle), [cellToLatLng(cell), cellToLatLng(other)]);
   assert.deepEqual(ring[0], ring.at(-1));
   assert.ok(ring.every(([lng, lat]) => lng > 60 && lng < 100 && lat > 0 && lat < 40));
   assert.throws(() => otherLand({ ...file, rows: [[cell, "outside_tree_cover", "firms", "soon", 1]] }, false));

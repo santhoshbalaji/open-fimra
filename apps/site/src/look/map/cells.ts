@@ -1,9 +1,9 @@
-import { cellToBoundary } from "h3-js";
+import { cellToBoundary, cellToLatLng } from "h3-js";
 import type { Position } from "geojson";
 import type { AreaCells } from "../../lib/fire-map/publication";
 
 /** An area with hotspots on other land. Its colour is the age of the newest one. */
-export interface Cell { ring: Position[]; count: number; age: 0 | 1 | 2 }
+export interface Cell { ring: Position[]; middle: [lat: number, lon: number]; count: number; age: 0 | 1 | 2 }
 
 const ages: Record<string, Cell["age"]> = { lt_6h: 0, "6h_24h": 0, "1d_3d": 1, "3d_7d": 2 };
 
@@ -23,5 +23,5 @@ export function otherLand(file: AreaCells, day: boolean): Cell[] {
     const before = found.get(String(row[cell]));
     found.set(String(row[cell]), { count: (before?.count ?? 0) + Number(row[count]), age: before && before.age < seen ? before.age : seen });
   }
-  return [...found].map(([id, facts]) => ({ ring: cellToBoundary(id, true), ...facts }));
+  return [...found].map(([id, facts]) => ({ ring: cellToBoundary(id, true), middle: cellToLatLng(id), ...facts }));
 }

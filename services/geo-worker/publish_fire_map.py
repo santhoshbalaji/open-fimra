@@ -38,9 +38,13 @@ from publication_map_links import HOTSPOT_EVENTS, hotspot_events, large_events
 from publication_large_fires import LargeFires
 from publication_formats import (
     FILES,
+    FINE_RESOLUTIONS,
+    MAP_RESOLUTIONS,
     changed_points,
     daily,
     has_activity,
+    has_fine_cells,
+    map_cells,
     map_layers,
     monthly,
 )
@@ -67,7 +71,7 @@ from publication_steps import StepTimes
 from publication_warm import site_origin, warm
 from steady_heat import steady_places
 
-# Bump when changing cached formats or publication selection.
+# Bump for incompatible cached formats or changes to observation selection.
 SCHEMA_VERSION = 4
 DAY = timedelta(days=1)
 AGENCY_POINTS = "agency-observations.ndjson.gz"
@@ -75,7 +79,8 @@ AGENCY_POINTS = "agency-observations.ndjson.gz"
 FARMLAND_MARK = ".farmland"
 # A private note of the last day in a month's files.
 LAST_DAY = "last-day.json"
-MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in range(3, 7)))
+MAP_FILES = ("hotspots-24h.geojson", "hotspots-7d.fgb", *(f"h3-r{n}.json" for n in MAP_RESOLUTIONS))
+FINE_MAP_FILES = tuple(f"h3-r{n}.json" for n in FINE_RESOLUTIONS)
 MAP_POINT_FIELDS = 2
 # Leave this many seconds free before the next update.
 MONTHS_MARGIN = 60
@@ -178,6 +183,22 @@ def day_builds(db, root, inputs, threshold, sites, mask, admin_version, farmland
                                               threshold=threshold, sites=sites, mask=mask,
                                               admin_version=admin_version, farmland=farmland))
     return builds
+
+
+def map_day_builds(days, cutoff, build):
+    """Supply fine cells for the map window without changing the archive day paths."""
+    builds, fine_days = [], []
+    for day in dates((cutoff - 7 * DAY).date(), cutoff.date() + DAY):
+        path = days.get(day.isoformat())
+        if path is None:
+            continue
+        if not has_fine_cells(path):
+            # A legacy day is immutable. Only the map reads its second artifact.
+            path = artifact(path.with_name(f"{path.name}-r8"),
+                            partial(build, start=as_datetime(day)))
+            fine_days.append(path)
+        builds.append(path)
+    return builds, fine_days
 
 
 def build_month(path, days, admin_version):
@@ -308,6 +329,7 @@ def prune(root, latest, keep, crops=None):
     for version in survivors:
         state = read_json(version / ".state.json")
         paths.update(state["days"].values())
+        paths.update(state.get("fine_days", ()))
         paths.update(state["months"].values())
         ogc_bundles.update(state.get("ogc_bundles", ()))
         map_months.update(state.get("map_months", {}).values())
@@ -471,6 +493,11 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                       and state["policy"] == policy and unchanged_observations(old_days, days))
         if retain_map:
             data_cutoff = datetime.fromisoformat(state["map_as_of"])
+        fine_map_days, fine_days = map_day_builds(
+            old_days | days if retain_map else days, data_cutoff,
+            partial(build_day, db=db, threshold=threshold, sites=sites, mask=mask,
+                    admin_version=admin_version, farmland=farmland),
+        )
         places = place_registry(db, admin_version)
         stationary = stationary_roots(db, archive)
         recurrence = recurrence_inputs(archive, inputs, stationary, policy)
@@ -494,6 +521,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             "policy": policy,
             "admin_version": admin_version,
             "days": {stamp: str(path.relative_to(root)) for stamp, path in days.items()},
+            "fine_days": [str(path.relative_to(root)) for path in fine_days],
             "months": {stamp: str(path.relative_to(root)) for stamp, path in months.items()},
             "daily_start": day_start.isoformat(),
             "map_as_of": utc_text(data_cutoff),
@@ -604,11 +632,19 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 })
                 map_days = [path for stamp, path in days.items() if stamp >= map_start.isoformat()]
                 if retain_map and state.get("map_point_fields") == MAP_POINT_FIELDS:
+                    # An older publisher held these points and coarse cells at the
+                    # same cutoff, but had no fine cells yet.
+                    missing = tuple(n for n in FINE_RESOLUTIONS if f"h3-r{n}.json" not in previous_files)
+                    if missing:
+                        map_cells(scratch, fine_map_days, data_cutoff, missing)
                     for file in MAP_FILES:
-                        output.reuse(file)
+                        if file in FINE_MAP_FILES and file not in previous_files:
+                            output.move(file, scratch / file)
+                        else:
+                            output.reuse(file)
                     map_budget = prior_manifest["map_budget"]
                 else:
-                    map_budget = map_layers(scratch, map_days, data_cutoff)
+                    map_budget = map_layers(scratch, fine_map_days, data_cutoff)
                     for file in MAP_FILES:
                         output.move(file, scratch / file)
                 steps("map layers")
@@ -706,7 +742,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                 "state_directory": STATE_DIRECTORY, "downloads": "downloads.json",
                 "recurrence": RECURRENCE_INDEX, "fire_groups": FIRE_GROUPS,
             }.items()},
-            "h3": {str(n): files[f"h3-r{n}.json"]["path"] for n in range(3, 7)},
+            "h3": {str(n): files[f"h3-r{n}.json"]["path"] for n in MAP_RESOLUTIONS},
             "daily_points": {day: files[f"daily/{day}/points.csv"]["path"]
                              for day in map(str, recent_days) if f"daily/{day}/points.csv" in files},
             "map_budget": manifest["map_budget"],

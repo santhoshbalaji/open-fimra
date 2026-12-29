@@ -14,6 +14,8 @@ export interface Mark { group: MapGroup; count: number; age: 0 | 1 | 2 | 3 }
 export const india: Bounds = [68, 6.5, 97.5, 37.2];
 /** From here on, a group shows as an outline with its hotspots inside. */
 export const closeZoom = 9.6;
+// Level 8 cells are about six CSS pixels wide here across India.
+export const fineCellZoom = 9.1;
 /** The outline for the chosen time. A day seen only by a coarse sensor has none. */
 export const outlineFor = (group: MapGroup, day: boolean) => day && group.day?.lon !== undefined ? group.day.outline : group.outline;
 export const shortName = (name: string) => displayPlace(name).replace(" and ", " & ");

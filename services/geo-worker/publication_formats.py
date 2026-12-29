@@ -17,6 +17,8 @@ from publication_rows import compact, utc_text
 
 BATCH_SIZE = 8192
 RESOLUTIONS = (3, 4, 5, 6)
+FINE_RESOLUTIONS = (7, 8)
+MAP_RESOLUTIONS = (*RESOLUTIONS, *FINE_RESOLUTIONS)
 MAP_INITIAL_BYTES = 110_000
 MAP_POINT_TEXT = ("hotspot_id", "source", "confidence", "state", "state_lgd_code", "district", "district_lgd_code")
 MAP_DETAIL_TEXT = ("satellite", "instrument")
@@ -39,7 +41,7 @@ AGGREGATES = pa.schema([
 ])
 ACTIVITY = pa.schema([
     ("observed_at", pa.timestamp("us", tz="UTC")), ("cell", pa.uint64()),
-    ("tree_cover_class", pa.string()), ("source", pa.string()),
+    ("tree_cover_class", pa.string()), ("source", pa.string()), ("cell_r8", pa.uint64()),
 ])
 FILES = ("points.csv", "points.geoparquet", "aggregates.csv", "aggregates.parquet", "README.txt")
 DOWNLOAD_METADATA = {
@@ -65,6 +67,11 @@ def parquet_rows(path, columns=None):
 def has_activity(path):
     with pq.ParquetFile(path / "activity.parquet") as reader:
         return reader.metadata.num_rows > 0
+
+
+def has_fine_cells(path):
+    with pq.ParquetFile(path / "activity.parquet") as reader:
+        return "cell_r8" in reader.schema_arrow.names
 
 
 def write_parquet(writer, schema, rows):
@@ -110,9 +117,10 @@ def daily(path, rows):
             downloads(path, "points", "geoparquet", POINTS) as points:
         def points_and_activity():
             for observed, lat, lon, classification, source, point in rows:
+                # Keep the coarse hierarchy rooted in the direct level 6 cell.
                 cell = h3.latlng_to_cell(lat, lon, RESOLUTIONS[-1])
                 activity.append({"observed_at": observed, "cell": cell, "tree_cover_class": classification,
-                                 "source": source})
+                                 "source": source, "cell_r8": h3.latlng_to_cell(lat, lon, FINE_RESOLUTIONS[-1])})
                 if len(activity) >= BATCH_SIZE:
                     write_parquet(writer, ACTIVITY, iter(activity))
                     activity.clear()
@@ -148,8 +156,32 @@ def age_bucket(duration):
     raise ValueError("Detection falls outside the map window")
 
 
-def map_layers(path, days, cutoff):
+def map_cells(path, days, cutoff, resolutions=MAP_RESOLUTIONS):
     counts = Counter()
+    week = cutoff - timedelta(days=7)
+    for day in days:
+        for row in parquet_rows(day / "activity.parquet"):
+            observed = row["observed_at"]
+            if week < observed <= cutoff:
+                age = age_bucket(cutoff - observed)
+                fine = row["cell_r8"]
+                for res, cell in (*cells(row["cell"]), (7, h3.cell_to_parent(fine, 7)), (8, fine)):
+                    if res in resolutions:
+                        counts[res, cell, row["tree_cover_class"], row["source"], age] += 1
+    sorted_counts = sorted(counts.items())
+    for resolution in resolutions:
+        rows = [[h3.int_to_str(cell), classification, source, age, count]
+                for (res, cell, classification, source, age), count in sorted_counts if res == resolution]
+        (path / f"h3-r{resolution}.json").write_text(compact({
+            "resolution": resolution,
+            "columns": ["h3_cell", "tree_cover_class", "source", "age", "count"],
+            "rows": rows,
+        }) + "\n", encoding="utf-8")
+
+
+def map_layers(path, days, cutoff):
+    days = tuple(days)
+    map_cells(path, days, cutoff)
     week = cutoff - timedelta(days=7)
     today = cutoff - timedelta(days=1)
     gdal.UseExceptions()
@@ -168,12 +200,6 @@ def map_layers(path, days, cutoff):
         layer.CreateField(ogr.FieldDefn("frp_mw", ogr.OFTReal))
         first = True
         for day in days:
-            for row in parquet_rows(day / "activity.parquet"):
-                observed = row["observed_at"]
-                if week < observed <= cutoff:
-                    age = age_bucket(cutoff - observed)
-                    for res, cell in cells(row["cell"]):
-                        counts[res, cell, row["tree_cover_class"], row["source"], age] += 1
             details = (*MAP_POINT_TEXT, *MAP_DETAIL_TEXT, "tree_cover_share", "frp_mw")
             fields = [*details, "observed_at", "longitude", "latitude"]
             for row in parquet_rows(day / "points.geoparquet", fields):
@@ -199,15 +225,6 @@ def map_layers(path, days, cutoff):
                     geojson.write(compact({"type": "Feature", "geometry": {"type": "Point", "coordinates": coords},
                                            "properties": props}))
         geojson.write("]}\n")
-    sorted_counts = sorted(counts.items())
-    for resolution in RESOLUTIONS:
-        rows = [[h3.int_to_str(cell), classification, source, age, count]
-                for (res, cell, classification, source, age), count in sorted_counts if res == resolution]
-        (path / f"h3-r{resolution}.json").write_text(compact({
-            "resolution": resolution,
-            "columns": ["h3_cell", "tree_cover_class", "source", "age", "count"],
-            "rows": rows,
-        }) + "\n", encoding="utf-8")
 
     def gzip_bytes(name):
         return len(gzip.compress((path / name).read_bytes(), compresslevel=5, mtime=0))

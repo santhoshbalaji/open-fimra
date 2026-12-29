@@ -38,7 +38,7 @@ import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
 import { filterPanel, filterWords, matches, needsDay, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
-import { ageAt, closeZoom, inArea, india, keyItem, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
+import { ageAt, closeZoom, fineCellZoom, inArea, india, keyItem, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
 
 export function fireMap(root: HTMLElement, endpoint: string) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
@@ -971,6 +971,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const steady = directory && !month && time.key !== "season" && steadyShown()
       ? timedGroups().filter(item => item.steady) : [];
     const fires = directory ? large?.marks() ?? [] : [];
+    const otherLevel = cellLevel();
     offerWeek(timed ? `${directory ? "large" : "hotspots"} ${place ? placeKey(place) : "india"} ${find} ${choices()}` : "",
       Boolean(canvas && (!directory || largeReady)));
     const key = part("legend");
@@ -985,9 +986,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     } else if (time.key === "season") key.replaceChildren(...(heatMonths().length
       ? [keyItem("past", "Heat since 1 Nov"), element("span", "Dots can overlap", "several")]
       : [element("span", "The hotspot map for this season is unavailable.")]));
-    else if (land === "other") key.replaceChildren(...(areas.version.snapshot.h3 ? [keyItem("cell day", "Last 24 hours"),
+    else if (land === "other") key.replaceChildren(...(otherLevel ? [keyItem("cell day", "Last 24 hours"),
       ...(time.key === "7d" ? [keyItem("cell days", "1–3 days"), keyItem("cell week", "3–7 days")] : []),
-      element("span", `Areas about ${cellLevel() === 5 ? 17 : 6} km wide, not exact places`)]
+      element("span", `Areas about ${cellWidths[otherLevel]} km wide, not exact places`)]
       : [element("span", "Hotspots on other land are counted as a total only.")]));
     else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
@@ -1072,17 +1073,24 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       id => groupOf.get(id), age);
   }
 
-  /** Large cells for the country, and small ones from the size of a state. */
-  const cellLevel = () => (canvas?.map.getZoom() ?? 0) < 6.5 ? 5 : 6;
+  const cellWidths = { 5: 17, 6: 6.5, 7: 2.5, 8: 1 };
+  function cellLevel() {
+    const files = areas?.version.snapshot.h3, zoom = canvas?.map.getZoom() ?? 0;
+    if (files?.[7] && files[8]) return zoom < fineCellZoom ? 7 : 8;
+    if (files?.[5] && files[6]) return zoom < 6.5 ? 5 : 6;
+    return files?.[5] ? 5 : files?.[6] ? 6 : undefined;
+  }
   let cellView = "";
   async function drawCells() {
     if (!canvas || !areas) return;
-    const wanted = land === "other" && !fire && !month && !largeMode() && time.key !== "season" && areas.version.snapshot.h3
-      ? `${cellLevel()} ${time.key} ${areas.version.snapshot.version}` : "";
+    const level = land === "other" && !fire && !month && !largeMode() && time.key !== "season" ? cellLevel() : undefined;
+    const wanted = level ? `${level} ${time.key} ${areas.version.snapshot.version}` : "";
     if (wanted === cellView) return;
     cellView = wanted;
-    if (!wanted) { canvas.setCells([]); loaded("cells"); return; }
-    const level = cellLevel(), day = time.key === "24h";
+    card.hidden = true;
+    canvas.setCells([]);
+    if (!level) { loaded("cells"); return; }
+    const day = time.key === "24h";
     try {
       const [file, { otherLand }] = await Promise.all([areas.version.areaCells(level), import("./cells")]);
       if (wanted !== cellView) return;
@@ -1091,8 +1099,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     } catch {
       if (wanted !== cellView) return;
       cellView = "";
-      // Areas of another time would be wrong here.
-      canvas.setCells([]);
       trouble("cells", drawCells);
     }
   }
@@ -1155,7 +1161,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   }
 
   const card = part("hover");
-  function hover(what: string | null, x: number, y: number) {
+  document.addEventListener("pointerdown", () => { card.hidden = true; });
+  function hover(what: string | null, x: number, y: number, middle?: [lat: number, lon: number]) {
     card.hidden = true;
     if (!what || fire) return;
     const [kind, code] = what.split(" ");
@@ -1198,6 +1205,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       }
     }
     card.replaceChildren(element("b", title), ...(note ? [element("span", note)] : []));
+    if (middle) {
+      const [lat, lon] = middle;
+      card.append(element("span", `Middle of this area: ${Math.abs(lat).toFixed(3)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(3)}° ${lon < 0 ? "W" : "E"}`));
+    }
     card.hidden = false;
     placeCard(card, stage, x, y);
   }
@@ -1332,7 +1343,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         if (byHand) ownMove = false;
         void drawPoints();
         // The key names the width of the areas, which changes with the zoom.
-        if (cellView && !cellView.startsWith(String(cellLevel()))) drawMarks();
+        if (cellView && !cellView.startsWith(`${cellLevel()} `)) drawMarks();
         showCloser();
         // Far out the map has no tree cover, and the key follows.
         if (keyTrees !== treeCoverShown()) drawMarks();
@@ -1345,7 +1356,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     canvas = made;
     enlarge();
     stage.dataset.ready = "";
-    canvas.map.on("movestart", () => { card.hidden = true; });
     settle();
     if (labels) made.setLabels(labels);
     onTheme(() => made.setTheme());

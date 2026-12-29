@@ -9,6 +9,7 @@ import struct
 import tempfile
 import time
 import unittest
+from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import uuid4
 
 import psycopg
 import pyarrow.parquet as pq
+from h3 import cell_to_parent, latlng_to_cell
 from osgeo import gdal
 from psycopg.rows import dict_row
 from psycopg.sql import Identifier, SQL
@@ -25,7 +27,7 @@ import publish_fire_map as publisher
 from admin_assignment import admin_available, assign_admin_day
 from publication_events import event_season_start, in_page_scope
 from publication_objects import GRACE_SECONDS, SWEEP_SECONDS, snapshot_file
-from publication_formats import POINTS, age_bucket, daily, map_layers
+from publication_formats import POINTS, age_bucket, daily, map_layers, monthly
 from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_coverage
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import freshness, product_satellites, satellite_name, utc_text
@@ -99,6 +101,12 @@ def asset(version, name):
 def changes(version):
     with gzip.open(asset(version, "changes.ndjson.gz"), "rt", encoding="utf-8") as file:
         return [json.loads(line) for line in file]
+
+
+def legacy_activity(path):
+    activity = path / "activity.parquet"
+    without_fine = pq.read_table(activity).drop(["cell_r8"])
+    pq.write_table(without_fine, activity)
 
 
 def synthetic_admin_version(db, version, district_name):
@@ -262,6 +270,79 @@ class PublicationUnitTests(unittest.TestCase):
             self.assertEqual(read_json(path / "hotspots-24h.geojson")["features"], [])
             with gdal.OpenEx(str(path / "hotspots-7d.fgb"), gdal.OF_VECTOR) as flat:
                 self.assertEqual(flat.GetLayer().GetFeatureCount(), 0)
+
+    def test_fine_map_cells_preserve_coarse_map_and_download_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            day = root / "day"
+            day.mkdir()
+            monthly_path = root / "month"
+            monthly_path.mkdir()
+            rows = [(NOW - timedelta(hours=hours), lat, lon, land, source, None)
+                    for hours, lat, lon, land, source in (
+                        (1, 22.0057, 78.057, "outside_tree_cover", "firms"),
+                        (20, 22.0057, 78.057, "outside_tree_cover", "noaa_nodd"),
+                        (25, 23, 77, "unclassified", "firms"),
+                        (80, 22, 78, "in_tree_cover", "cdse"),
+                        (168, 22, 78, "in_tree_cover", "noaa_nodd"),
+                    )]
+            daily(day, iter(rows))
+            monthly(monthly_path, [day])
+            map_layers(root, [day], NOW)
+
+            def cells_at(resolution):
+                return read_json(root / f"h3-r{resolution}.json")["rows"]
+
+            def totals(resolution):
+                counts = Counter()
+                for _, land, source, age, count in cells_at(resolution):
+                    counts[land, source, age] += count
+                return counts
+
+            self.assertEqual(sum(totals(6).values()), 4)
+            self.assertEqual(totals(7), totals(6))
+            self.assertEqual(totals(8), totals(6))
+            direct = latlng_to_cell(22.0057, 78.057, 6)
+            fine = latlng_to_cell(22.0057, 78.057, 8)
+            self.assertNotEqual(cell_to_parent(fine, 6), direct)
+            for level, cell in ((6, direct), (7, cell_to_parent(fine, 7)), (8, fine)):
+                self.assertIn([cell, "outside_tree_cover", "firms", "lt_6h", 1], cells_at(level))
+            for path in (day, monthly_path):
+                counts = pq.read_table(path / "aggregates.parquet").to_pylist()
+                self.assertEqual({row["resolution"] for row in counts}, {3, 4, 5, 6})
+                self.assertEqual(sum(row["count"] for row in counts), 20)
+
+    def test_legacy_day_rebuilds_once_and_only_for_the_map_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            days = {}
+            for observed in (NOW - timedelta(days=8), NOW - timedelta(days=7) + timedelta(hours=1)):
+                stamp = observed.date().isoformat()
+                path = root / stamp / "same-key"
+                path.mkdir(parents=True)
+                daily(path, iter([(observed, 22, 78, "outside_tree_cover", "firms", None)]))
+                legacy_activity(path)
+                days[stamp] = path
+            old, recent = days.values()
+            original = (recent / "activity.parquet").read_bytes()
+
+            def build(stage, start):
+                daily(stage, iter([(start + timedelta(hours=13), 22, 78, "outside_tree_cover", "firms", None)]))
+                (stage / "README.txt").touch()
+
+            build = Mock(side_effect=build)
+            selected, fine = publisher.map_day_builds(days, NOW, build)
+            self.assertEqual(selected, fine)
+            self.assertEqual(selected, [recent.with_name("same-key-r8")])
+            build.assert_called_once()
+            self.assertEqual(build.call_args.kwargs["start"].date().isoformat(), recent.parent.name)
+            self.assertEqual((recent / "activity.parquet").read_bytes(), original)
+            self.assertEqual(list(old.parent.iterdir()), [old])
+
+            build.reset_mock()
+            self.assertEqual(publisher.map_day_builds(days, NOW, build), (selected, fine))
+            self.assertEqual(publisher.map_day_builds(days, NOW + timedelta(days=1), build), ([], []))
+            build.assert_not_called()
 
     def test_fire_groups_join_footprints_and_keep_coarse_pixels_as_points(self):
         from publication_fire_groups import fire_groups
@@ -596,6 +677,13 @@ class PublicationIntegration(unittest.TestCase):
             legacy = run(0)
             pointer = read_json(root / "latest.json")
             manifest = read_json(legacy / "manifest.json")
+            fine = {name: (root / manifest["files"].pop(name)["path"]).read_bytes()
+                    for name in publisher.FINE_MAP_FILES}
+            state_path = legacy / ".state.json"
+            old_state = read_json(state_path)
+            old_state.pop("fine_days")
+            legacy_activity(root / old_state["days"][cutoff.date().isoformat()])
+            write_json(state_path, old_state)
             old_names = {}
             for name, info in manifest["files"].items():
                 path = legacy / name
@@ -619,6 +707,16 @@ class PublicationIntegration(unittest.TestCase):
             first = run(5)
             adopted = read_json(root / "latest.json")
             self.assertEqual(adopted["asset_layout"], 1)
+            self.assertEqual(adopted["map_as_of"], pointer["map_as_of"])
+            self.assertEqual(set(adopted["h3"]), set(map(str, range(3, 9))))
+            for name, expected in fine.items():
+                self.assertEqual(asset(first, name).read_bytes(), expected)
+            for level, name in pointer["h3"].items():
+                self.assertEqual((root / adopted["h3"][level]).read_bytes(), (root / name).read_bytes())
+            state = read_json(first / ".state.json")
+            self.assertEqual(state["days"], old_state["days"])
+            self.assertEqual(state["months"], old_state["months"])
+            self.assertEqual(changes(first), [])
             self.assertEqual(adopted["points_7d_bytes"], (root / adopted["points_7d"]).stat().st_size)
             self.assertTrue((root / pointer["points_24h"]).exists())
             self.assertEqual(sha256(root / pointer["points_24h"]), sha256(root / adopted["points_24h"]))
