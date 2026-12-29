@@ -52,6 +52,7 @@ export async function addressPublication(root) {
   for (const field of ["freshness", "rights", "points_24h", "points_7d", "areas", "state_directory", "downloads", "recurrence", "hotspot_events", "fire_groups"]) {
     pointer[field] = lookup(pointer[field]);
   }
+  pointer.h3 = Object.fromEntries(Object.entries(pointer.h3).map(([level, path]) => [level, lookup(path)]));
   pointer.recurrence_tiles = files["areas/recurrence/grid.pmtiles"].path;
   await writeFile(join(root, pointer.manifest), JSON.stringify({ asset_layout: 1, files }));
   for (const path of ["latest.json", "areas/latest.json"]) await writeFile(join(root, path), JSON.stringify(pointer));

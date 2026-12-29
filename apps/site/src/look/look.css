@@ -251,6 +251,7 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 .key .day { background: var(--look-fire); }
 .key .days { display: inline-block; margin: 0; background: var(--look-fire-days); }
 .key .week { background: var(--look-fire-week); box-shadow: inset 0 0 0 1px var(--look-week-edge); }
+.key .cell { inline-size: 13px; block-size: 13px; border-radius: 0; box-shadow: none; clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
 .key .past { background: var(--look-past); }
 .key .large { inline-size: 13px; block-size: 13px; border: 2px solid var(--site-canvas); background: var(--look-past); box-shadow: 0 0 0 1px var(--look-past); }
 .key .strong { border-radius: 2px; background: var(--look-button); }

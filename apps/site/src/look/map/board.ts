@@ -466,6 +466,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     else key.replaceChildren();
     if (!canvas) return;
     if (fire.drawing && fireTools) (fireLayer ??= fireTools.fireLayer(canvas.map)).show(fire.drawing);
+    void drawCells();
     void drawAlerts(official);
   }
 
@@ -984,7 +985,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     } else if (time.key === "season") key.replaceChildren(...(heatMonths().length
       ? [keyItem("past", "Heat since 1 Nov"), element("span", "Dots can overlap", "several")]
       : [element("span", "The hotspot map for this season is unavailable.")]));
-    else if (land === "other") key.replaceChildren(element("span", "Hotspots on other land are counted as a total only."));
+    else if (land === "other") key.replaceChildren(...(areas.version.snapshot.h3 ? [keyItem("cell day", "Last 24 hours"),
+      ...(time.key === "7d" ? [keyItem("cell days", "1–3 days"), keyItem("cell week", "3–7 days")] : []),
+      element("span", `Areas about ${cellLevel() === 5 ? 17 : 6} km wide, not exact places`)]
+      : [element("span", "Hotspots on other land are counted as a total only.")]));
     else key.replaceChildren(keyItem("day", "Last 24 hours"), ...(time.key === "7d" ? [keyItem("days", "1–3 days"), keyItem("week", "3–7 days")] : []),
       ...(steadyShown() ? [keyItem("steady", "Steady heat")] : []));
     const official = alertsShown();
@@ -1007,6 +1011,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       .map(item => ({ group: item, count: hotspots(item), age: age(item.last) }));
     if (directory || !waiting()) canvas.setMarks(marks, day);
     void drawPoints();
+    void drawCells();
     void drawAlerts(official);
   }
 
@@ -1020,6 +1025,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!canvas) return;
     canvas.setMarks(fires.map(({ id, at: [lon, lat] }): Mark => ({ count: 1, age: 3, group: { id, lon, lat } })), false);
     void drawPoints();
+    void drawCells();
     void drawAlerts([]);
   }
 
@@ -1064,6 +1070,31 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     // Points of another view would be wrong here, so a failure takes them away.
     canvas.setPoints((points ?? []).filter(point => pointPasses(point.properties.hotspot_id)),
       id => groupOf.get(id), age);
+  }
+
+  /** Large cells for the country, and small ones from the size of a state. */
+  const cellLevel = () => (canvas?.map.getZoom() ?? 0) < 6.5 ? 5 : 6;
+  let cellView = "";
+  async function drawCells() {
+    if (!canvas || !areas) return;
+    const wanted = land === "other" && !fire && !month && !largeMode() && time.key !== "season" && areas.version.snapshot.h3
+      ? `${cellLevel()} ${time.key} ${areas.version.snapshot.version}` : "";
+    if (wanted === cellView) return;
+    cellView = wanted;
+    if (!wanted) { canvas.setCells([]); loaded("cells"); return; }
+    const level = cellLevel(), day = time.key === "24h";
+    try {
+      const [file, { otherLand }] = await Promise.all([areas.version.areaCells(level), import("./cells")]);
+      if (wanted !== cellView) return;
+      canvas.setCells(otherLand(file, day));
+      loaded("cells");
+    } catch {
+      if (wanted !== cellView) return;
+      cellView = "";
+      // Areas of another time would be wrong here.
+      canvas.setCells([]);
+      trouble("cells", drawCells);
+    }
   }
 
   /** Move to the chosen place, or to India. The view the map leaves must not stay in the address. */
@@ -1132,6 +1163,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (kind === "alert") {
       title = "Official pre-fire alert";
       note = `${agency(alerts[Number(code)])}, until ${timeLabel(alerts[Number(code)].expires)}`;
+    } else if (kind === "cell") {
+      title = `${formatCount(Number(code))} hotspot${code === "1" ? "" : "s"} on other land`;
+      note = `In this area, ${time.words}`;
     } else if (kind === "group" && largeMode() && !group && !groupOf.get(code)?.steady) {
       const info = large?.hover(code);
       if (!info) return;
@@ -1297,6 +1331,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       moved: byHand => {
         if (byHand) ownMove = false;
         void drawPoints();
+        // The key names the width of the areas, which changes with the zoom.
+        if (cellView && !cellView.startsWith(String(cellLevel()))) drawMarks();
         showCloser();
         // Far out the map has no tree cover, and the key follows.
         if (keyTrees !== treeCoverShown()) drawMarks();

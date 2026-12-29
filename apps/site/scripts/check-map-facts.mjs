@@ -204,10 +204,8 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
     await returns("official-alerts.json", "", loads("official-alerts.json"));
     await returns("labels.json", "", loads("labels.json"));
     await returns("official-alert-areas.json", "", loads("official-alert-areas.json"));
-    await go("?land=other");
-    await part("unit").getByText("hotspots on other land", { exact: true }).waitFor();
-    assert.match(await part("legend").innerText(), /counted as a total only/);
-    assert.ok(!asked.some(address => /h3-r[56]\.json$/.test(address)), "Other land needs totals only");
+    assert.ok(!asked.some(address => /h3-r\d\.json$/.test(address)), "The areas load only for other land");
+    await returns("h3-r5.json", "?land=other", loads("h3-r5.json"));
     await returns("hotspots-24h.geojson", "?view=78.38,22.46,11", loads("hotspots-24h.geojson"));
 
     // The drawn map comes in parts, when the reader moves.

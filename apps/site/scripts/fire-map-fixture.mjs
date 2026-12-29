@@ -5,6 +5,7 @@ import { csvFormat } from "d3-dsv";
 import { buildAreas } from "./area-fixture.mjs";
 import { monthFixture } from "./month-fixture.mjs";
 import { writeObject } from "./object-fixture.mjs";
+import { latLngToCell } from "h3-js";
 
 export const fixtureTime = new Date("2026-04-14T10:00:00Z");
 export const fixtureRecurrenceLabel = "Based on fire seasons from 2019-20 (from February, partial) to 2025-26 (in progress). 2 complete seasons.";
@@ -130,6 +131,14 @@ export async function buildPublication(dir) {
   await writeFile(join(maps, "rights.json"), JSON.stringify(rights));
   await writeFile(join(maps, "hotspot-events.json"), JSON.stringify({ 1: firePage }));
   await writeFile(join(maps, "fire-groups.json"), JSON.stringify(fireGroups(now)));
+  // Twenty-five hotspots on other land in two areas. The one in tree cover must not show with them.
+  for (const level of [5, 6]) {
+    const [first, second] = [[22.45, 78.41], [23.4, 77.2]].map(at => latLngToCell(...at, level));
+    await writeFile(join(maps, `h3-r${level}.json`), JSON.stringify({ resolution: level,
+      columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows: [
+        [first, "outside_tree_cover", "firms", "lt_6h", 9], [first, "outside_tree_cover", "noaa_nodd", "3d_7d", 6],
+        [second, "outside_tree_cover", "firms", "1d_3d", 10], [first, "in_tree_cover", "firms", "lt_6h", 4]] }));
+  }
   await writeOutside(maps, prefix);
   await writeFile(join(maps, "manifest.json"), JSON.stringify({ files }));
   await writeFile(join(maps, "downloads.json"), JSON.stringify(
@@ -171,7 +180,7 @@ export async function buildPublication(dir) {
     downloads: prefix + "downloads.json",
     areas: prefix + "areas/index.json", state_directory: prefix + "areas/states.json",
       recurrence: prefix + "areas/recurrence/index.json", hotspot_events: prefix + "hotspot-events.json",
-      fire_groups: prefix + "fire-groups.json", official_alerts: prefix + "official-alerts.json",
+      fire_groups: prefix + "fire-groups.json", h3: { 5: prefix + "h3-r5.json", 6: prefix + "h3-r6.json" }, official_alerts: prefix + "official-alerts.json",
       official_alert_areas: prefix + "official-alert-areas.json",
       months: await monthFixture(dir, writeObject),
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json",
