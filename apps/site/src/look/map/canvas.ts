@@ -5,6 +5,7 @@ import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-camera";
 import { satelliteZoom } from "../../lib/fire-map/satellite";
+import type { Cell } from "./cells";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
 import { boundsOf, closeZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
@@ -103,6 +104,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         outlines: { type: "geojson", data: collection() },
         marks: { type: "geojson", data: collection(), promoteId: "id" },
         points: { type: "geojson", data: collection() },
+        cells: { type: "geojson", data: collection() },
         names: { type: "geojson", data: collection() },
         day: { type: "geojson", data: collection() },
         here: { type: "geojson", data: collection() },
@@ -115,6 +117,10 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         { id: "sea", type: "background", paint: { "background-color": css("map-sea") } },
         { id: "world", type: "fill", source: "world", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": css("map-land"), "fill-antialias": false } },
         baseLayer,
+        // An area is not a place of a fire, so the ground stays visible in it. Far out the edge keeps a small area in sight.
+        { id: "cells", type: "fill", source: "cells", paint: { "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, .6, 9, .25], "fill-antialias": false } },
+        { id: "cell-line", type: "line", source: "cells", layout: { "line-join": "round" },
+          paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 2, 2, 5, 1.6, 9, 1.4] } },
         // A transparent area still opens the alert when pressed. Only the edge colours the ground.
         { id: "alert-area", type: "fill", source: "alerts", paint: { "fill-opacity": 0 } },
         { id: "alert-line", type: "line", source: "alerts", minzoom: 6, layout: { "line-join": "round" },
@@ -180,6 +186,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     map.setPaintProperty("outline", "fill-color", mark);
     map.setPaintProperty("outline-edge", "line-color", edge);
     map.setPaintProperty("outline-line", "line-color", mark);
+    map.setPaintProperty("cells", "fill-color", ages());
+    map.setPaintProperty("cell-line", "line-color", ["match", ["get", "age"], 2, css("week-edge"), ages()]);
     map.setPaintProperty("points", "circle-color", mark);
     map.setPaintProperty("points", "circle-stroke-color", rim());
     map.setPaintProperty("day", "circle-color", ["case", ["get", "steady"], edge, css("fire")]);
@@ -336,6 +344,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
       if (group) return options.hover(`group ${group}`, x, y);
       const alert = alertAt(x, y, 3);
       if (alert !== undefined) return options.hover(`alert ${alert}`, x, y);
+      const [cell] = map.queryRenderedFeatures([x, y], { layers: ["cells"] });
+      if (cell) return options.hover(`cell ${cell.properties.count}`, x, y);
       void india.placeAt(event.lngLat.lng, event.lngLat.lat).then(place => {
         if (token !== hoverToken) return;
         surface.style.cursor = place ? "pointer" : "";
@@ -402,6 +412,11 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
         const group = groupOf(properties.hotspot_id);
         return shape(geometry, { id: group?.id ?? "", age: age(properties.observed_at), steady: Boolean(group?.steady), outlined: Boolean(group?.outline) });
       })));
+    },
+    /** Show the areas with hotspots on other land, or none. */
+    setCells(cells: readonly Cell[]) {
+      (map.getSource("cells") as GeoJSONSource).setData(collection(cells.map(({ ring, count, age }) =>
+        shape({ type: "Polygon", coordinates: [ring] }, { count, age }))));
     },
     /** Show one day on its own, with the day before it faded. Without a day, the usual marks come back. */
     setDay(points?: readonly PlaybackPoint[], before: readonly PlaybackPoint[] = [], steady: (id: string) => boolean = () => false) {

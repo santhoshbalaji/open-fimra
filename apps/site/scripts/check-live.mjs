@@ -341,7 +341,7 @@ const checks = {
       await button("25 on other land").press("Enter");
       await page.getByText("hotspots on other land", { exact: true }).waitFor();
       assert.equal(query().get("land"), "other");
-      assert.match(await page.locator("[data-legend]").innerText(), /Hotspots on other land are counted as a total only/);
+      assert.match(await page.locator("[data-legend]").innerText(), /Areas about \d+ km wide, not exact places/);
       await button("Season").press("Enter");
       await page.getByText("hotspots in forest or tree cover", { exact: true }).waitFor();
       await page.locator("[data-legend]").getByText("Heat since 1 Nov").waitFor();

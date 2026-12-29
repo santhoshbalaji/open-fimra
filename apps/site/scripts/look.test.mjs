@@ -6,6 +6,7 @@ import test from "node:test";
 import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { countDays, countPlaces, inFirePlace, inWindow, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
+import { otherLand } from "../src/look/map/cells.ts";
 import { hospitalTiles, nearestHospitals } from "../src/look/hospitals.ts";
 import { dotInk, dotSize, drawDots, kmBetween, readNear } from "../src/look/map/dots.ts";
 import { nearbyFires, spotsAt } from "../src/look/nearby.ts";
@@ -397,4 +398,19 @@ test("the live list and the files of a month go through the same filters", () =>
 test("a fire counts on its day in India, and days without one stay", () => {
   assert.deepEqual(countDays(["2024-02-28T18:29:00Z", "2024-02-28T18:30:00Z", "2024-02-29T18:30:00Z"], "2024-02-28", "2024-03-02"),
     [["2024-02-28", 1], ["2024-02-29", 1], ["2024-03-01", 1], ["2024-03-02", 0]]);
+});
+
+test("areas join the satellites, keep the newest age and leave out tree cover", () => {
+  const cell = "853c0a4ffffffff", other = "853c1043fffffff";
+  const file = { resolution: 5, columns: ["h3_cell", "tree_cover_class", "source", "age", "count"], rows: [
+    [cell, "outside_tree_cover", "firms", "3d_7d", 6], [cell, "outside_tree_cover", "noaa_nodd", "6h_24h", 2],
+    [cell, "in_tree_cover", "firms", "lt_6h", 9], [other, "outside_tree_cover", "cdse", "1d_3d", 1]] };
+  const week = otherLand(file, false);
+  assert.deepEqual(week.map(({ count, age }) => [count, age]), [[8, 0], [1, 1]]);
+  assert.deepEqual(otherLand(file, true).map(({ count, age }) => [count, age]), [[2, 0]]);
+  // Longitude first, and the shape closes.
+  const { ring } = week[0];
+  assert.deepEqual(ring[0], ring.at(-1));
+  assert.ok(ring.every(([lng, lat]) => lng > 60 && lng < 100 && lat > 0 && lat < 40));
+  assert.throws(() => otherLand({ ...file, rows: [[cell, "outside_tree_cover", "firms", "soon", 1]] }, false));
 });

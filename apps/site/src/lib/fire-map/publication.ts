@@ -36,11 +36,16 @@ export interface Snapshot {
   forest_units?: string;
   points_24h: string;
   points_7d: string;
+  /** Hotspots counted in map cells, by the H3 level of the cells. */
+  h3?: Record<string, string>;
   points_7d_bytes?: number;
   map_budget: {
     points_24h_gzip_bytes: number;
   };
 }
+
+/** Counts for each map cell, kind of land, source and age. */
+export interface AreaCells { resolution: number; columns: string[]; rows: (string | number)[][] }
 
 /** A pre-fire alert from a public agency, in its own words. */
 export interface OfficialAlert {
@@ -451,6 +456,12 @@ export function openPublication(setting: string, page: string, request: typeof p
           if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("Invalid download checksum");
           return url(`o/${sha256.slice(0, 2)}/${sha256}-${path.split("/").at(-1)}`);
         },
+        /** Heat on other land has no public points, only cells of this H3 level. */
+        areaCells: memoize(async (level: number) => {
+          const file = await json<AreaCells>(asset(snapshot.h3?.[level], `h3-r${level}.json`));
+          if (file.resolution !== level || !Array.isArray(file.columns) || !Array.isArray(file.rows)) throw new Error("Unsupported area cells");
+          return file;
+        }, 2),
         dayPoints: memoize(async (_: "points") => {
           const collection = await json<Hotspots>(url(snapshot.points_24h));
           if (collection.type !== "FeatureCollection" || !Array.isArray(collection.features)) {
