@@ -34,9 +34,7 @@ export async function checkOtherLand(browser, url, sizes) {
         await page.waitForURL(target => target.searchParams.get("alert") === "100000002");
         await show(2.5, 7, 2.5, otherLandOlderAt, "7d");
         await map.tap();
-        await cardSays(7, otherLandOlderAt, 10);
-        await zoomIn.tap();
-        await card.waitFor({ state: "hidden" });
+        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 1 }).waitFor();
       } else {
         await show(4, 7, 2.5, otherLandOlderAt, "7d");
         await map.hover();
@@ -47,6 +45,10 @@ export async function checkOtherLand(browser, url, sizes) {
       await page.emulateMedia({ colorScheme: hasTouch ? "light" : "dark" });
       await show(9.2, 8, 1);
       if (hasTouch) {
+        await map.tap();
+        await cardSays(8);
+        await zoomIn.tap();
+        await card.waitFor({ state: "hidden" });
         await map.tap();
         await cardSays(8);
         await map.tap({ position: { x: 40, y: 115 } });

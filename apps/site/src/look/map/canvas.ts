@@ -350,7 +350,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     if (group) return options.mark(group, [group, ...others], at, km);
     const alert = alertAt(x, y, reach(event));
     if (alert !== undefined) return options.alert?.(alert);
-    if ((touch || map.getZoom() >= fineCellZoom) && showCell(x, y, touch ? 6 : 0)) return;
+    // Far out a press chooses the place, because an area is too small to hit.
+    if (map.getZoom() >= fineCellZoom && showCell(x, y, touch ? 6 : 0)) return;
     void (async () => {
       if (await options.ground?.(at, km)) return;
       const place = await india.placeAt(...at);
