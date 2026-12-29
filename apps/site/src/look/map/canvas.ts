@@ -187,7 +187,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     map.setPaintProperty("outline-edge", "line-color", edge);
     map.setPaintProperty("outline-line", "line-color", mark);
     map.setPaintProperty("cells", "fill-color", ages());
-    map.setPaintProperty("cell-line", "line-color", ["match", ["get", "age"], 2, css("week-edge"), ages()]);
+    map.setPaintProperty("cell-line", "line-color", ["match", ["get", "age"], 2, css("week-area"), ages()]);
     map.setPaintProperty("points", "circle-color", mark);
     map.setPaintProperty("points", "circle-stroke-color", rim());
     map.setPaintProperty("day", "circle-color", ["case", ["get", "steady"], edge, css("fire")]);
