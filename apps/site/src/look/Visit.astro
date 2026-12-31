@@ -1,0 +1,29 @@
+---
+import { visitCounter } from "../lib/fire-map/config";
+import type { CountedPage } from "../lib/visit";
+
+interface Props { title: string }
+const page: CountedPage = {
+  website: visitCounter!.website, hostname: Astro.site?.hostname ?? "", url: Astro.url.pathname, title: Astro.props.title,
+};
+---
+<meta name="visit" content={JSON.stringify(page)} data-to={visitCounter!.url} />
+<script>
+  import { visitOf } from "../lib/visit";
+
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="visit"]')!;
+  const send = () => {
+    const visit = visitOf(JSON.parse(meta.content), {
+      hostname: location.hostname, referrer: document.referrer, language: navigator.language, screen,
+      webdriver: navigator.webdriver, doNotTrack: navigator.doNotTrack,
+      globalPrivacyControl: (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl,
+    });
+    // The page never waits for the counter and works the same without it.
+    if (visit) fetch(meta.dataset.to!, {
+      method: "POST", body: JSON.stringify(visit), headers: { "Content-Type": "application/json" },
+      credentials: "omit", referrerPolicy: "no-referrer", keepalive: true, signal: AbortSignal.timeout(10_000),
+    }).catch(() => {});
+  };
+  if (document.readyState === "complete") send();
+  else addEventListener("load", send, { once: true });
+</script>

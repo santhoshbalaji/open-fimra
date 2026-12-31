@@ -56,6 +56,14 @@ publisher runs with `FIMRA_PUBLISH_FARMLAND_RULE=1`, set the repository variable
 `FARMLAND_RULE=1` and run the Public site workflow on `main`. For a local build use
 `PUBLIC_FARMLAND_RULE=1`.
 
+Visits are not counted by default. To count them in your own
+[Umami](https://umami.is), set the repository variables `VISIT_COUNTER_URL` (its
+`/api/send` address) and `VISIT_COUNTER_WEBSITE` (the website ID). The privacy
+notice then explains the count. It describes a server that changes the visitor
+code every day, does not store the city and deletes records after 18 months, so
+set yours up the same way or change the text. The page sends its own small
+request and loads no script from the counter.
+
 Fire briefs are omitted by default. After wording review, verify the publisher
 has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the
 Public site workflow. The daily site build refreshes named week routes when Briefs is enabled.
