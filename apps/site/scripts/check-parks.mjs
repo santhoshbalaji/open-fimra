@@ -5,6 +5,7 @@ import { fixtureTime } from "./fire-map-fixture.mjs";
 export async function checkParks({ browser, url, sizes, axe, pictureServices }) {
   const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce" });
   const page = await context.newPage();
+  const engine = browser.browserType().name(), host = new URL(url).host;
   const errors = [], requests = [], posted = [];
   await page.clock.setFixedTime(new Date(fixtureTime));
   await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { value: false }));
@@ -13,10 +14,10 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     return route.fulfill({ json: {}, headers: { "Access-Control-Allow-Origin": "*" } });
   });
   page.on("pageerror", ({ name, message }) => {
-    // WebKit can report an interrupted canvas tile after the map changes its background.
-    const localTile = browser.browserType().name() === "webkit" && message.includes(`//${new URL(url).host}/`)
-      && /\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12} due to access control checks\.$/i.test(message);
-    if (!localTile) errors.push(`${name}: ${message}`);
+    // WebKit can report canceled fixture tiles when the view changes.
+    const interrupted = engine === "webkit" && message.includes(`${host}/`) && message.endsWith("due to access control checks.");
+    const tile = /\/(?:synthetic-india-(?:base|canopy|places)\.pmtiles|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) due to/i.test(message);
+    if (!interrupted || !tile) errors.push(`${name}: ${message}`);
   });
   page.on("request", request => requests.push(request.url()));
   const count = name => page.locator(`[data-park-${name}]:visible`).first().innerText();
@@ -122,7 +123,7 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     assert.equal(await page.locator('meta[name="visit"]').count(), 0);
 
     await visit("parks/quiet-park/");
-    if (browser.browserType().name() === "chromium") await axe(page, "Park numbers");
+    if (engine === "chromium") await axe(page, "Park numbers");
     await page.getByRole("button", { name: "Search place or fire ID" }).click();
     await page.getByRole("dialog").getByRole("combobox").fill("Example Grove");
     await page.getByRole("option", { name: /Demo National Park/ }).waitFor();
@@ -157,10 +158,11 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     await nasa.waitFor();
     await picture.getByRole("radio", { name: "Map", exact: true }).press("Space");
     await page.waitForLoadState("networkidle");
+    await page.locator("[data-trouble]").waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
   } catch (cause) {
     const shown = await page.locator("main").innerText({ timeout: 2_000 }).catch(() => "");
-    throw new Error(`${browser.browserType().name()} could not check ${page.url()}
+    throw new Error(`${engine} could not check ${page.url()}
 ${errors.join("\n")}
 ${shown.slice(0, 500)}`, { cause });
   } finally {
