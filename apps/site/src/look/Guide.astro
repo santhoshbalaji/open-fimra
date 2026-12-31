@@ -1,0 +1,25 @@
+---
+import Breadcrumb from "../components/ui/Breadcrumb.astro";
+import { pageHref } from "../lib/pages";
+import Look from "./Look.astro";
+
+interface Props { title: string; description: string }
+const { title, description } = Astro.props;
+const items = [{ label: "Map", href: pageHref("home") }, { label: "Guides", href: pageHref("guides") }, { label: title }];
+---
+<Look page="guides" {title} {description}>
+  <Breadcrumb {items} />
+  <article class="guide" data-guide>
+    <h1>{title}</h1>
+    <slot />
+  </article>
+</Look>
+
+<style>
+  .guide { max-inline-size: 47rem; }
+  .guide h1 { margin-block-start: 14px; }
+  .guide :global(.guide-intro) { margin-block-start: 16px; font-size: 1.25rem; line-height: 1.45; }
+  .guide :global(section) { margin-block-start: 32px; }
+  .guide :global(section p) { max-inline-size: none; margin-block-start: 8px; color: var(--site-ink); }
+  .guide :global(ul) { margin-block-start: 8px; }
+</style>

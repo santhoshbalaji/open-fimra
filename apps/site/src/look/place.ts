@@ -34,6 +34,7 @@ import {
   seasonDistrictLead, seasonDistrictLinks, seasonHistory, type DistrictCounts,
 } from "./facts";
 import { placeSearch } from "../lib/seo";
+import { placeSummary } from "./place-summary";
 import { ago, showCutoff } from "./cutoff";
 
 const firstRows = firstDistricts;
@@ -44,7 +45,8 @@ function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary
   const none = section.querySelector<HTMLElement>("[data-none]")!;
   let all = section.dataset.publication === areas.version.snapshot.version && section.dataset.districtCounts
     ? JSON.parse(section.dataset.districtCounts) as DistrictCounts : undefined;
-  let expanded = false;
+  const showAll = section.matches(":target");
+  let expanded = showAll && Boolean(all);
   let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
   let time: Time = times[0];
   function show(next: Time) {
@@ -69,7 +71,7 @@ function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary
   void reading?.then(found => { directory = found; show(time); });
   more.textContent = `See all ${districts.length} districts`;
   delete more.dataset.waiting;
-  more.addEventListener("click", async () => {
+  async function expand(focus: boolean) {
     if (!all) {
       more.disabled = true;
       more.textContent = "Loading districts…";
@@ -89,8 +91,10 @@ function showDistricts(section: HTMLElement, areas: Areas, state: Place, summary
     }
     expanded = true;
     const firstNew = show(time);
-    list.querySelectorAll("a")[firstNew]?.focus();
-  });
+    if (focus) list.querySelectorAll("a")[firstNew]?.focus();
+  }
+  more.addEventListener("click", () => void expand(true));
+  if (showAll && !expanded) void expand(false);
   section.hidden = false;
   return {
     show,
@@ -288,6 +292,8 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     peakDay(part("peak"), days);
     dayNumbers(part("day-numbers"), days);
     const season = periodFacts(summary, "season_to_date");
+    const summaryLine = board.querySelector("[data-place-summary]");
+    if (summaryLine) summaryLine.textContent = placeSummary(name, areas.index.as_of, periodFacts(summary, "last_24h").tree, season.tree);
     drawBig(part("season-count"), season.count);
     part("comparison-lead").textContent = facts.matched?.placeLead ?? "";
     part("comparison-tail").textContent = facts.matched?.placeTail ?? "";

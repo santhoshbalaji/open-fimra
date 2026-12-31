@@ -26,6 +26,13 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
   });
   const nights = [8, 7, 3, 0, 22, 45, 10, 5, 5, 2, 0, 15];
   const daily = nights.map((count, i) => [`2026-04-${String(i + 3).padStart(2, "0")}`, [count, count * 2, count]]);
+  const dailyShare = share => daily.map(([day, [count]]) => {
+    const selected = share(count);
+    return [day, [selected, selected * 2, selected]];
+  });
+  const farCount = count => Math.floor(count / 5);
+  const demoCount = count => count - farCount(count);
+  const firstCount = count => Math.floor(demoCount(count) / 2);
   const power = {
     viirs: { observations: 35, with_frp: 32, min_mw: 3.2, max_mw: 43.1, median_mw: 12.5 },
     slstr: { observations: 11, with_frp: 0, min_mw: null, max_mw: null },
@@ -47,20 +54,22 @@ export async function buildAreas(maps, cutoff, dayCount, weekCount) {
       top_districts: Object.fromEntries(Object.entries(districtTop).map(([key, ranks]) =>
         [key, ranks.map(([code, count]) => [districts.find(place => place.lgd_code === code), count])])),
     },
-    "areas/state/999/summary.json": summary(state, [25, 80, 412], districtTop),
+    "areas/state/999/summary.json": summary(state, [25, 80, 412], districtTop, dailyShare(demoCount)),
     "areas/state/98/summary.json": summary(quiet, [0, 0, 0], { last_24h: [], last_7d: [], season_to_date: [] }, []),
     "areas/state/999/districts.json": { places: districts },
     "areas/state/98/districts.json": { places: [] },
-    "areas/district/9999/summary.json": summary(districts[0], [19, 53, 193]),
-    "areas/district/10000/summary.json": summary(districts[1], [6, 27, 219]),
+    "areas/district/9999/summary.json": summary(districts[0], [19, 53, 193], undefined, dailyShare(firstCount)),
+    "areas/district/10000/summary.json": summary(districts[1], [6, 27, 219], undefined, dailyShare(count => demoCount(count) - firstCount(count))),
   };
   for (const place of otherStates) {
     const top = Object.fromEntries(["last_24h", "last_7d", "season_to_date"].map((period, i) =>
       [period, place === far ? farDistricts.map(district => [district.lgd_code, i + 1]) : []]));
-    files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, place === far ? [2, 4, 6] : [0, 0, 0], top, []);
+    files[`areas/state/${place.lgd_code}/summary.json`] = summary(place, place === far ? [2, 4, 6] : [0, 0, 0], top,
+      place === far ? dailyShare(farCount) : []);
     files[`areas/state/${place.lgd_code}/districts.json`] = { places: place === far ? farDistricts : [] };
   }
-  for (const place of farDistricts) files[`areas/district/${place.lgd_code}/summary.json`] = summary(place, [1, 2, 3]);
+  for (const [i, place] of farDistricts.entries()) files[`areas/district/${place.lgd_code}/summary.json`] = summary(place, [1, 2, 3],
+    undefined, dailyShare(count => Math.floor((farCount(count) + i) / 2)));
   files["areas/states.json"] = {
     schema_version: 1, as_of: cutoff, periods: ["last_24h", "last_7d", "season_to_date"],
     rows: states.map(place => [place, ...(place === state ? [25, 80, 412] : place === far ? [2, 4, 6] : [0, 0, 0])]),

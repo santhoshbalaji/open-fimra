@@ -1,0 +1,25 @@
+---
+import Guide from "../../look/Guide.astro";
+import { guides } from "../../lib/guides";
+import { pageHref } from "../../lib/pages";
+
+const { title, description } = guides[1];
+const firms = "https://firms.modaps.eosdis.nasa.gov/";
+---
+<Guide {title} {description}>
+  <p class="guide-intro">NASA FIRMS is the Fire Information for Resource Management System. It shares satellite observations of heat, including hotspots in India. Open FIMRA uses NASA FIRMS data alongside other satellite sources to show possible fires in India’s forest or tree cover.</p>
+
+  <section>
+    <h2>How Open FIMRA uses the data</h2>
+    <p>NASA FIRMS is one source. The map also uses observations from NOAA, Copernicus and Meteosat. We sort the hotspots using tree cover and recorded forest, and count heat on other land separately as totals. Known places that are hot throughout the year, such as factories and mines, also count under other land.</p>
+    <p>We join nearby hotspots into marks for possible fires. A bigger mark can hold several hotspots, including heat from separate possible fires. A hotspot count is a count of satellite observations. The same possible fire can be seen on several passes.</p>
+    <p>We count hotspots in forest or tree cover by <a href={pageHref("places")}>state and district</a>. The place pages show the last 24 hours and the season. Read the cutoff beside the figures to see how recent they are. A low number never means there is no fire.</p>
+    <p>Tree cover can include orchards or plantations. Recorded forest is land listed as forest in government records, and some of it has few trees.</p>
+  </section>
+
+  <section>
+    <h2>When to use NASA FIRMS directly</h2>
+    <p>Open <a href={firms}>NASA FIRMS</a> to see the source observations, check heat on other land or look outside India. For counts by Indian state or district and the selection of hotspots in forest or tree cover, use the <a href={pageHref("map")}>Open FIMRA map</a>. The <a href={pageHref("data")}>data page</a> lists the sources and downloads.</p>
+    <p>We credit NASA FIRMS for the observations it provides. Open FIMRA is an independent project.</p>
+  </section>
+</Guide>

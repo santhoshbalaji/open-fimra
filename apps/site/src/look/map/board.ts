@@ -1295,6 +1295,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showCloser();
     if (settled) return;
     settled = true;
+    const url = new URL(location.href);
+    if (url.searchParams.get("near") === "1") {
+      url.searchParams.delete("near");
+      history.replaceState(history.state, "", url);
+      part<HTMLButtonElement>("near-button").click();
+    }
     if (alert) void fitAlert(alert);
     else if (startedAt) return;
     else if (group) canvas.fit(groupBounds(group), true);

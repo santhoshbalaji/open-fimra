@@ -1,17 +1,23 @@
 import type { APIRoute } from "astro";
 import { briefsEnabled, dossierEnabled } from "../lib/fire-map/config";
+import { guides } from "../lib/guides";
 import { pageHref, type Page } from "../lib/pages";
 import { buildNational, placeRoutes } from "../lib/portal/build-places";
+import { buildReports } from "../lib/portal/build-reports";
 import { canonicalUrl } from "../lib/seo";
 
-const listed: Page[] = ["home", "places", "season", "data", "methods", "agency", "deploy", "integrate",
+const listed: Page[] = ["home", "places", "season", "guides", "data", "methods", "agency", "deploy", "integrate",
   "privacy", "terms", ...(dossierEnabled ? ["dossier" as const] : []), ...(briefsEnabled ? ["briefs" as const] : []),
 ];
 
 export const GET: APIRoute = async ({ site }) => {
   const asOf = (await buildNational(site))?.areas.index.as_of;
+  const reports = await buildReports(site);
   const paths = [
     ...listed.map(page => ({ path: pageHref(page), lastmod: page === "places" || page === "season" ? asOf : undefined })),
+    ...guides.map(({ slug }) => ({ path: pageHref("guides") + slug + "/", lastmod: undefined })),
+    { path: pageHref("reports"), lastmod: reports[0]?.asOf },
+    ...reports.map(({ week, asOf }) => ({ path: pageHref("reports") + week + "/", lastmod: asOf })),
     ...(await placeRoutes(site)).filter(route => !route.noindex).map(({ path, facts }) =>
       ({ path: `${pageHref("places")}${path}/`, lastmod: facts.asOf })),
   ];

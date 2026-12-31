@@ -21,7 +21,7 @@ const links: { label: string; page: Page }[] = [
   { label: "Season", page: "season" }, { label: "About the data", page: "methods" },
 ];
 const nav = links.map(link => ({ label: link.label, href: pageHref(link.page), current: link.page === page ? "page" as const : undefined }));
-const small: Page[] = ["data", "agency", "privacy", "terms"];
+const small: Page[] = ["reports", "guides", "data", "agency", "privacy", "terms"];
 ---
 <!doctype html>
 <html lang="en-IN" data-look>

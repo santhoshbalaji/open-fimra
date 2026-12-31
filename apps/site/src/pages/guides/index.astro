@@ -1,0 +1,24 @@
+---
+import { guides } from "../../lib/guides";
+import { pageHref } from "../../lib/pages";
+import Look from "../../look/Look.astro";
+
+const title = "Guides to India’s forest fire map";
+const description = "Learn to check for possible fires near you, use NASA FIRMS and read the symbols and numbers on a satellite fire map.";
+---
+<Look page="guides" {title} {description}>
+  <h1>{title}</h1>
+  <ul class="guide-list">
+    {guides.map(({ title, slug, description }) => <li>
+      <h2><a href={pageHref("guides") + slug + "/"}>{title}</a></h2>
+      <p>{description}</p>
+    </li>)}
+  </ul>
+</Look>
+
+<style>
+  .guide-list { max-inline-size: 42rem; list-style: none; margin-block-start: 12px; padding: 0; }
+  .guide-list li { padding-block: 16px; border-block-end: 1px solid var(--site-divider); }
+  .guide-list h2 { font-size: 1.25rem; }
+  .guide-list p { margin-block-start: 4px; color: var(--site-secondary); }
+</style>

@@ -4,7 +4,7 @@ import { asset } from "./paths";
 const publicOrigin = "https://fimra.cloud";
 
 export const homeSearch = {
-  title: "India forest fire map: satellite hotspots today",
+  title: "India forest fire map: satellite hotspots today | Open FIMRA",
   description: "See possible fires on India’s satellite map. Explore hotspots in forest or tree cover from the last 24 hours, the last 7 days or this season.",
 };
 export const statesSearch = {
