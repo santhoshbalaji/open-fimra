@@ -49,6 +49,7 @@ export function parkBoard(board: HTMLElement, live?: PageData) {
     const catalogue = await openParks(areas.version);
     const fresh = catalogue?.find(park.slug);
     if (!fresh || !catalogue) return;
+    if (numbers && fresh.file === park.file && catalogue.index.as_of === index.as_of) return board;
     const latest = await catalogue.read(fresh);
     // The immutable HTML is also usable with an older publication.
     if (catalogue.index.as_of >= index.as_of) {

@@ -82,8 +82,9 @@ export function parkList(board: HTMLElement) {
         return;
       }
       const states = areas.index.states;
+      const known = new Map(built?.entries.map(entry => [entry.park.file, entry.numbers]));
       const entries = await collect(catalogue.parks, async park => ({
-        park, numbers: await catalogue.read(park).catch(() => undefined),
+        park, numbers: known.get(park.file) ?? await catalogue.read(park).catch(() => undefined),
       }));
       built = { index: catalogue.index, entries, states };
       part("cutoff").textContent = `Data as of ${timeLabel(catalogue.index.as_of)}`;
