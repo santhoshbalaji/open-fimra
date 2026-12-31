@@ -60,7 +60,7 @@ Visits are not counted by default. To count them in your own
 [Umami](https://umami.is), set the repository variables `VISIT_COUNTER_URL` (its
 `/api/send` address) and `VISIT_COUNTER_WEBSITE` (the website ID). The privacy
 notice then explains the count. It describes a server that changes the visitor
-code every day, does not store the city and deletes records after 13 months, so
+code every day, does not store the city and deletes records after 18 months, so
 set yours up the same way or change the text. The page sends its own small
 request and loads no script from the counter.
 
