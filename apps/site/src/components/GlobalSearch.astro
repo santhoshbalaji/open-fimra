@@ -45,11 +45,6 @@ const { short = false } = Astro.props;
     const loading = dialog.querySelector<HTMLElement>("[data-search-loading]")!;
     const status = dialog.querySelector(".search-note")!;
     const browse = dialog.querySelector("nav")!;
-    const windowKey = () => {
-      const { month, archiveSeason } = document.documentElement.dataset;
-      const key = month ?? archiveSeason ?? new URLSearchParams(location.search).get("window") ?? location.hash.slice(1);
-      return /^(?:24h|7d|season|20\d{2}-\d{2})$/.test(key) ? key : undefined;
-    };
     let returnFocus: HTMLElement | null = null;
     let results: readonly PlaceSearchResult[] = [];
     let active = -1;
@@ -73,11 +68,13 @@ const { short = false } = Astro.props;
       const result = results[position];
       if (!result) return;
       // A past month stays while the reader goes from place to place.
-      const window = windowKey();
       const fire = isFireId(field.value.trim());
       countAction("Search used");
       if (fire) countAction("Fire opened");
-      const { mapHref, numbersHref } = await import("../look/number-links");
+      const [{ mapHref, numbersHref }, { searchWindow }] = await Promise.all([
+        import("../look/number-links"), import("../lib/search-results"),
+      ]);
+      const window = searchWindow();
       const href = fire ? result.href : result.map && document.querySelector("[data-fire-map]")
         ? mapHref({ ...result.map, window })
         : numbersHref(result.href, { window: result.map ? window : document.documentElement.dataset.month });
@@ -115,12 +112,12 @@ const { short = false } = Astro.props;
         if (version !== searchVersion || !dialog.open) return;
         results = matches;
         status.textContent = results.length ? "" : fire ? "No matching fire ID." : "No places found.";
-        const { showSearchResults } = await import("../lib/search-results");
+        const { searchWindow, showSearchResults } = await import("../lib/search-results");
         if (version !== searchVersion || !dialog.open) return;
         showSearchResults(list, results, fire);
         browse.hidden = fire || !index.parksAvailable;
         if (!browse.hidden) {
-          const window = windowKey();
+          const window = searchWindow();
           for (const anchor of browse.querySelectorAll<HTMLAnchorElement>("a")) anchor.hash = window && window !== "24h" ? window : "";
         }
         list.hidden = !results.length;

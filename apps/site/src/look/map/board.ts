@@ -1532,7 +1532,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       } });
       let backgroundShown: string | undefined;
       showBackground = () => {
-        const archived = (month || parkWindow || askedMonth) && !fire;
+        const archived = (month || parkWindow) && !fire;
         const wanted = archived ? "" : background;
         if (wanted === backgroundShown) return;
         backgroundShown = wanted;
