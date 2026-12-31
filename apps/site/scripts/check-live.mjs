@@ -15,6 +15,7 @@ import { checkMapFacts, checkOtherLand } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
 import { checkSearch, checkRobots, checkRenderedHeadings, checkPublishedFacts } from "./check-search.mjs";
+import { checkParks } from "./check-parks.mjs";
 import { checkSitePages } from "./check-site-pages.mjs";
 import { checkVisits, testCounter } from "./check-visits.mjs";
 import { checkSlow } from "./check-slow.mjs";
@@ -27,9 +28,9 @@ const routes = { states: "places/", state, district, season: "season/", fires: "
 const fireRoutes = { fire: fire("large"), heat: fire("heat") };
 const mapReady = "[data-stage][data-ready]";
 
-async function buildFixtureSite(root, siteUrl, missing = false, counter = false) {
+async function buildFixtureSite(root, siteUrl, missing = false, counter = false, parks = false) {
   const dist = join(root, "dist"), published = join(root, "published");
-  await buildPublication(published);
+  await buildPublication(published, { parks });
   await buildDossiers(published);
   const env = { ...process.env };
   delete env.SITE_URL;
@@ -88,13 +89,13 @@ export async function checkSlowSite({ browser, sizes }) {
   }
 }
 
-async function withSite({ browser, sizes, counter }, registered, check) {
+async function withSite({ browser, sizes, counter, parks }, registered, check) {
   // Astro shares its .astro build output when --outDir is outside the working directory.
   const root = await mkdtemp(join(process.cwd(), "node_modules", ".site-check-"));
   let site;
   try {
     site = await serveDist({ base: "/", directory: join(root, "dist"), published: () => join(root, "published") });
-    await buildFixtureSite(root, registered ? site.url : undefined, false, counter);
+    await buildFixtureSite(root, registered ? site.url : undefined, false, counter, parks);
     const { url } = site;
 
     async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]", engine = browser) {
@@ -168,6 +169,14 @@ export async function checkPublicPages({ browser, webkit, axe, sizes }) {
     await checkPublishedFacts(webkit, url, sizes);
     await checkAddresses({ open, url });
     await checkSitePages({ open, url, axe, sizes });
+  });
+
+  await withSite({ browser, sizes, parks: true }, true, async ({ url, dist }) => {
+    await checkSearch(browser, url, dist);
+    const safari = await webkit.launch();
+    try {
+      for (const engine of [browser, safari]) await checkParks({ browser: engine, url, sizes, axe });
+    } finally { await safari.close(); }
   });
 
   const missing = await mkdtemp(join(process.cwd(), "node_modules", ".site-missing-"));

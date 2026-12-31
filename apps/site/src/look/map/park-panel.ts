@@ -1,3 +1,4 @@
+import { isMonth } from "../../lib/fire-map/months";
 import type { GeoJSON } from "geojson";
 import { parkCounts, parkSeason, parkSeasons, seasonKey, seasonName, type Park, type ParkCatalogue } from "../../lib/fire-map/parks";
 import type { Areas } from "../../lib/portal/areas";
@@ -59,7 +60,7 @@ export function parkPanel(part: Part, choose: (key: string) => void) {
         readout("other").hidden = other === null;
         readout("other").textContent = `About ${parkNumber(other)} hotspots on other land`;
         content.hidden = false;
-        if (window === "season" || parkSeason(window)) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
+        if (window === "season" || isMonth(window) || parkSeason(window)) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
         const past = parkSeasons(index).filter(year => year !== index.current_season && year !== parkSeason(window)).slice(0, 2);
         readout("preview").textContent = past.map(year =>
           `${seasonName(year)}: ${parkNumber(parkCounts(index, numbers, seasonKey(year))[0])}`).join(" · ");

@@ -1,4 +1,4 @@
-import { monthName } from "../lib/fire-map/months";
+import { isMonth, monthName } from "../lib/fire-map/months";
 import { parkCounts, parkMonths, parkSeason, parkSeasons, parkSeasonWords, seasonKey, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
 import { element, table } from "../lib/portal/dom";
 import { parkNumber } from "./park-words";
@@ -19,7 +19,8 @@ export function showHistory(host: HTMLElement, headings: string[], rows: ReturnT
 }
 
 export function parkChart(host: HTMLElement, index: ParkIndex, data: ParkNumbers, window: string, inside: string) {
-  const year = parkSeason(window) ?? index.current_season;
+  const year = parkSeason(window) ?? (isMonth(window)
+    ? Number(window.slice(0, 4)) - Number(window.slice(5) < "11") : index.current_season);
   const keys = parkMonths(year);
   const body = host.querySelector<HTMLElement>("[data-park-bars]")!;
   const title = host.querySelector<HTMLElement>("[data-park-chart-title]")!;

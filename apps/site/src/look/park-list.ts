@@ -2,6 +2,7 @@ import { openParks, parkCounts, type ParkIndex } from "../lib/fire-map/parks";
 import { pageHref } from "../lib/pages";
 import { collect, displayPlace, pageAreas, type Place } from "../lib/portal/areas";
 import type { ParkEntry } from "../lib/portal/build-parks";
+import { timeLabel } from "../lib/timestamps";
 import { matchesName } from "../lib/portal/names";
 import { ask } from "./again";
 import { fillPlaces } from "./draw";
@@ -85,6 +86,7 @@ export function parkList(board: HTMLElement) {
         park, numbers: await catalogue.read(park).catch(() => undefined),
       }));
       built = { index: catalogue.index, entries, states };
+      part("cutoff").textContent = `Data as of ${timeLabel(catalogue.index.as_of)}`;
       filter.replaceChildren(new Option("All states", ""), ...states.filter(state =>
         entries.some(({ park }) => park.states.includes(state.lgd_code))).sort((a, b) => a.name.localeCompare(b.name, "en-IN"))
         .map(state => new Option(displayPlace(state.name), state.lgd_code)));

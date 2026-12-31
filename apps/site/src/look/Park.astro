@@ -90,8 +90,8 @@ const local = districts.filter(district => park && park.districts.includes(distr
 </Look>
 
 <script>
-  import { parkBoard } from "./park-page";
+  import { openNewPark, parkBoard } from "./park-page";
   const board = document.querySelector<HTMLElement>("[data-park-board]")!;
   if (board.dataset.parkData) parkBoard(board);
-  else void import("./park-page").then(({ openNewPark }) => openNewPark(board));
+  else void openNewPark(board);
 </script>

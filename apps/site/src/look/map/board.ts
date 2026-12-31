@@ -364,10 +364,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         parkTools ??= await import("./park-panel");
         if (!current()) return;
         showPark ??= parkTools.parkPanel(part, key => {
-          if (key === "7d" || key === "season") {
-            part("times").querySelector<HTMLButtonElement>(`[value="${key}"]`)?.click();
-            part("name").focus({ preventScroll: true });
-          } else chooseParkWindow(key);
+          if (key === "7d" || key === "season") part("times").querySelector<HTMLButtonElement>(`[value="${key}"]`)?.click();
+          else chooseParkWindow(key);
+          part("name").focus({ preventScroll: true });
         });
         await showPark(catalogue, selected, areas, window, current, geometry => {
           if (parkShape !== geometry) { parkShape = geometry; drawParkOutline(); }
