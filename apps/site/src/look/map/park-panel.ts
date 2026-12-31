@@ -63,7 +63,7 @@ export function parkPanel(part: Part, choose: (key: string) => void) {
         if (window === "season" || isMonth(window) || parkSeason(window)) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
         const past = parkSeasons(index).filter(year => year !== index.current_season && year !== parkSeason(window)).slice(0, 2);
         readout("preview").textContent = past.map(year =>
-          `${seasonName(year)}: ${parkNumber(parkCounts(index, numbers, seasonKey(year))[0])}`).join(" · ");
+          `${seasonName(year)}${year === 2023 ? " part season" : ""}: ${parkNumber(parkCounts(index, numbers, seasonKey(year))[0])}`).join(" · ");
         showHistory(readout("history"), parkColumns, parkHistoryRows(index, numbers, key => mapHref({ park: park.slug, window: key })));
         fold.hidden = false;
         shape(numbers.counted_area);

@@ -105,6 +105,11 @@ export async function checkParks({ browser, url, sizes, axe }) {
     await page.getByRole("dialog").getByRole("combobox").press("Enter");
     await page.waitForURL("**/parks/demo-park/");
     assert.deepEqual(errors, []);
+  } catch (cause) {
+    const shown = await page.locator("main").innerText({ timeout: 2_000 }).catch(() => "");
+    throw new Error(`${browser.browserType().name()} could not check ${page.url()}
+${errors.join("\n")}
+${shown.slice(0, 500)}`, { cause });
   } finally {
     await context.close();
   }

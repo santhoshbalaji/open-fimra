@@ -6,7 +6,7 @@ import { times } from "./times";
 
 export function parkArchive(index: ParkIndex, requested?: string): ArchiveOptions {
   const seasons = parkSeasons(index).filter(year => year !== index.current_season).map(year => ({
-    key: seasonKey(year), label: seasonName(year), words: year === 2023 ? "Feb–Jun 2024 · part season"
+    key: seasonKey(year), label: year === 2023 ? "2023–24 part season" : seasonName(year), words: year === 2023 ? "Feb–Jun 2024 · part season"
       : `Nov ${year}–Jun ${year + 1}${parkSeasonWords(index, year).endsWith("unavailable") ? " · some months unavailable" : ""}`,
   }));
   const months = Object.keys(index.month_coverage).filter(isMonth).sort().reverse().map(key => ({

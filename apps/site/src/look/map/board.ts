@@ -1144,7 +1144,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     offerWeek("", Boolean(canvas));
     const fires = dossierEnabled && place && monthNumbers?.fires || [];
     keyTrees = treeCoverShown();
-    part("legend").replaceChildren(keyItem("past", month && months ? `Heat in ${monthWords(months, month)}` : parkWindow && /^20\d{2}-\d{2}$/.test(parkWindow) ? `Season ${parkWindow.replace("-", "–")}` : "Past hotspots"), ...(fires.length ? [keyItem("large", "Large possible fire")] : []),
+    const words = month && months ? `Heat in ${monthWords(months, month)}`
+      : parkWindow === "2023-24" ? "2023–24 part season"
+      : parkWindow && /^20\d{2}-(?:1[3-9]|[2-9]\d)$/.test(parkWindow) ? `Season ${parkWindow.replace("-", "–")}` : "Past hotspots";
+    part("legend").replaceChildren(keyItem("past", words), ...(fires.length ? [keyItem("large", "Large possible fire")] : []),
       ...(keyTrees ? [keyItem("trees", "Tree cover")] : []), ...(here ? [keyItem("here", "You")] : []), element("span", "Dots can overlap", "several"));
     if (park) part("legend").append(parkLegend());
     if (!canvas) return;
