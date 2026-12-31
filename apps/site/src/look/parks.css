@@ -14,9 +14,7 @@
 .park-finder select { appearance: none; max-inline-size: min(16rem, 70vw); min-block-size: 44px; padding-inline: 12px 34px; border: 1px solid var(--site-boundary); border-radius: 8px; background: var(--site-canvas); color: var(--site-ink); font: inherit; }
 .park-finder .more:last-child { margin-inline-start: auto; }
 .park-section .linked tbody th > a { min-block-size: 44px; }
-.park-metric { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; max-inline-size: 25rem; padding: 3px; margin-block: 8px; border: 1px solid var(--site-divider); border-radius: 10px; background: var(--site-subtle); }
-.park-metric button { min-block-size: 44px; border: 0; border-radius: 7px; background: none; color: var(--site-secondary); font: inherit; font-weight: 600; }
-.park-metric button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
+.park-metric { max-inline-size: 25rem; }
 [data-park-bars] { margin-block-start: 4px; padding-block-start: 0; }
 [data-park-bars] > div > span { justify-content: center; }
 [data-park-bars] i { inline-size: 60%; background: var(--look-past); }

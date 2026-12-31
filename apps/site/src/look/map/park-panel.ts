@@ -1,12 +1,14 @@
 import { isMonth } from "../../lib/fire-map/months";
 import type { GeoJSON } from "geojson";
-import { parkCounts, parkSeason, parkSeasons, seasonKey, seasonName, type Park, type ParkCatalogue } from "../../lib/fire-map/parks";
+import { archiveSeasonYear } from "../../lib/fire-map/archive-seasons";
+import { parkArchive, parkCounts, parkSeasonWords, type Park, type ParkCatalogue } from "../../lib/fire-map/parks";
 import type { Areas } from "../../lib/portal/areas";
+import { link } from "../../lib/portal/dom";
 import { ask } from "../again";
 import { drawBig } from "../draw";
 import { saveParkButton } from "../my-places";
 import { parkChart, parkColumns, parkHistoryRows, showHistory } from "../park-history";
-import { caution, parkAreaNote, parkDetail, parkHref, parkNumber, prepareParkLinks, zeroParkWords } from "../park-words";
+import { caution, parkAreaNote, parkCredit, parkCreditHref, parkDetail, parkHref, parkNumber, otherLandWords, prepareParkLinks, zeroParkWords } from "../park-words";
 import { mapHref } from "../number-links";
 import type { Part } from "./panel";
 import markup from "./park-content.html?raw";
@@ -14,6 +16,7 @@ import "./park-panel.css";
 
 export function parkPanel(part: Part, choose: (key: string) => void) {
   const panel = part("park-panel");
+  part("park-credit").replaceChildren(" · ", link(parkCredit, parkCreditHref));
   panel.insertAdjacentHTML("beforeend", markup);
   part("park-caution").textContent = caution;
   part("park-area-note").textContent = parkAreaNote;
@@ -57,13 +60,15 @@ export function parkPanel(part: Part, choose: (key: string) => void) {
         empty.hidden = inside !== 0 || around !== 0;
         next.hidden = window !== "24h";
         readout("zero").textContent = zeroParkWords(index, window);
-        readout("other").hidden = other === null;
-        readout("other").textContent = `About ${parkNumber(other)} hotspots on other land`;
+        readout("other").hidden = !other;
+        readout("other").textContent = otherLandWords(other);
         content.hidden = false;
-        if (window === "season" || isMonth(window) || parkSeason(window)) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
-        const past = parkSeasons(index).filter(year => year !== index.current_season && year !== parkSeason(window)).slice(0, 2);
-        readout("preview").textContent = past.map(year =>
-          `${seasonName(year)}${year === 2023 ? " part season" : ""}: ${parkNumber(parkCounts(index, numbers, seasonKey(year))[0])}`).join(" · ");
+        if (window === "season" || isMonth(window) || archiveSeasonYear(window)) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
+        const past = parkArchive(index).seasons.filter(({ key }) => key !== window).slice(0, 2);
+        readout("preview").textContent = past.map(({ key, label }) => {
+          const title = archiveSeasonYear(key) === 2023 ? parkSeasonWords(index, 2023).replace(" from February 2024", "") : label;
+          return `${title}: ${parkNumber(parkCounts(index, numbers, key)[0])}`;
+        }).join(" · ");
         showHistory(readout("history"), parkColumns, parkHistoryRows(index, numbers, key => mapHref({ park: park.slug, window: key })));
         fold.hidden = false;
         shape(numbers.counted_area);

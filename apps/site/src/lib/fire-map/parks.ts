@@ -1,6 +1,8 @@
 import type { MultiPolygon, Polygon } from "geojson";
 export { parkSlug } from "../portal/place-key.ts";
 import { parkSlug } from "../portal/place-key.ts";
+import { archiveSeasonYear, pastSeasons, seasonMonths } from "./archive-seasons.ts";
+import { seasonLabel } from "../portal/charts.ts";
 import { isMonth } from "./months.ts";
 import type { PublishedVersion } from "./publication";
 
@@ -38,29 +40,22 @@ interface ParkFile extends ParkNumbers {
   counted_area: Polygon | MultiPolygon;
 }
 
-export const seasonKey = (year: number) => `${year}-${String(year + 1).slice(-2)}`;
-export function parkSeason(key: string | undefined) {
-  const match = /^(20\d\d)-\d\d$/.exec(key ?? "");
-  const year = match && Number(match[1]);
-  return year && seasonKey(year) === key && year >= 2023 ? year : undefined;
+export function parkArchive(index: ParkIndex) {
+  const rows = Object.keys(index.month_coverage).filter(isMonth).sort().reverse()
+    .map(month => ({ month, until: index.month_coverage[month] }));
+  return {
+    months: { rows, has: (key: string) => Object.hasOwn(index.month_coverage, key) },
+    seasons: pastSeasons(rows, index.current_season),
+  };
 }
-export const seasonName = (year: number) => seasonKey(year).replace("-", "–");
-export function parkMonths(year: number) {
-  return [`${year}-11`, `${year}-12`, ...Array.from({ length: 6 }, (_, i) => `${year + 1}-0${i + 1}`)];
-}
-export function parkSeasons(index: ParkIndex) {
-  const months = Object.keys(index.month_coverage).filter(isMonth);
-  return Array.from({ length: Math.max(0, index.current_season - 2022) }, (_, i) => index.current_season - i)
-    .filter(year => year === index.current_season || parkMonths(year).some(key => months.includes(key)));
-}
+
 export function parkSeasonWords(index: ParkIndex, year: number) {
-  const available = parkMonths(year).filter(key => Object.hasOwn(index.month_coverage, key)).length;
   const note = year === index.current_season ? " so far" : year === 2023 ? " · part season from February 2024"
-    : available < 8 ? " · some months unavailable" : "";
-  return seasonName(year) + note;
+    : seasonMonths(year).some(key => !Object.hasOwn(index.month_coverage, key)) ? " · some months unavailable" : "";
+  return seasonLabel(year) + note;
 }
 export function parkCounts(index: ParkIndex, numbers: ParkNumbers | undefined, window: string) {
-  const year = parkSeason(window);
+  const year = archiveSeasonYear(window);
   const values = window === "24h" ? numbers?.last_24h : window === "7d" ? numbers?.last_7d
     : window === "season" || year === index.current_season ? numbers?.season_to_date
     : year ? numbers?.seasons[year] : Object.hasOwn(index.month_coverage, window) ? numbers?.months[window] : undefined;

@@ -1,17 +1,27 @@
 import { seasonLabel } from "../portal/charts.ts";
 import type { MonthRow, MonthSummary } from "./months.ts";
 
+const seasonKey = (year: number) => `${year}-${String(year + 1).slice(-2)}`;
+
+export function archiveSeasonYear(key?: string) {
+  const year = Number(key?.slice(0, 4));
+  return year >= 2023 && key === seasonKey(year) ? year : undefined;
+}
+
+export function seasonMonths(year: number) {
+  return ["11", "12", "01", "02", "03", "04", "05", "06"].map(month => `${month >= "11" ? year : year + 1}-${month}`);
+}
+
 export function pastSeasons(rows: readonly Pick<MonthRow, "month" | "until">[], currentYear: number) {
   const finished = new Set(rows.filter(row => !row.until).map(row => row.month));
   return Array.from({ length: Math.max(0, currentYear - 2023) }, (_, i) => {
     const year = currentYear - 1 - i;
     const end = year + 1;
     const part = year === 2023;
-    const expected = ["11", "12", "01", "02", "03", "04", "05", "06"].slice(part ? 3 : 0)
-      .map(month => `${month >= "11" ? year : end}-${month}`);
+    const expected = seasonMonths(year).slice(part ? 3 : 0);
     const months = expected.filter(month => finished.has(month));
     return {
-      key: `${year}-${String(end).slice(-2)}`,
+      key: seasonKey(year),
       label: seasonLabel(year) + (part ? ", from Feb 2024" : ""),
       span: part ? "Feb–Jun 2024 (part season)" : `Nov ${year}–Jun ${end}`,
       months,

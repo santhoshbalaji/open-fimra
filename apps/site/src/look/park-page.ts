@@ -1,16 +1,15 @@
-import { openParks, parkCounts, type Park, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
+import { openParks, parkArchive, parkCounts, type Park, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
 import { parkSlug } from "../lib/portal/place-key";
 import { pageHref } from "../lib/pages";
 import { areaPath, collect, displayPlace, pageAreas, type Areas } from "../lib/portal/areas";
 import { element, link } from "../lib/portal/dom";
 import { timeLabel } from "../lib/timestamps";
 import { ask } from "./again";
-import { drawBig } from "./draw";
+import { drawBig, timeChoice } from "./draw";
 import { saveParkButton } from "./my-places";
 import { mapHref } from "./number-links";
 import { parkChart, parkColumns, parkHistoryRows, showHistory } from "./park-history";
-import { parkTime } from "./park-time";
-import { parkDetail, parkHref, parkNumber, parksHref, zeroParkWords } from "./park-words";
+import { parkDetail, parkHref, parkNumber, otherLandWords, parksHref, zeroParkWords } from "./park-words";
 
 type PageData = { park: Park; index: ParkIndex; numbers?: ParkNumbers };
 export function parkBoard(board: HTMLElement, live?: PageData) {
@@ -24,7 +23,7 @@ export function parkBoard(board: HTMLElement, live?: PageData) {
   saveParkButton(part("park-save"), park);
   delete part("times-room").dataset.waiting;
   if (live) showHistory(history, parkColumns, parkHistoryRows(index, numbers, window => parkHref(park.slug, window, false)));
-  const control = parkTime(board, index, window => {
+  function draw(window: string) {
     const [inside, around, other] = parkCounts(index, numbers, window);
     drawBig(part("park-inside"), parkNumber(inside));
     drawBig(part("park-around"), parkNumber(around));
@@ -32,8 +31,9 @@ export function parkBoard(board: HTMLElement, live?: PageData) {
     part("park-empty").hidden = inside !== 0 || around !== 0;
     part("park-zero").textContent = zeroParkWords(index, window);
     next.hidden = window !== "24h";
-    part("park-other").hidden = other === null;
-    part("park-other").textContent = `About ${parkNumber(other)} hotspots on other land`;
+    const otherLand = otherLandWords(other);
+    part("park-other").hidden = !otherLand;
+    part("park-other").textContent = otherLand;
     const monthCutoff = index.month_coverage[window];
     cutoff.textContent = monthCutoff ? `Data as of ${timeLabel(monthCutoff)}`
       : window === "24h" || window === "7d" ? `Data as of ${timeLabel(index.as_of)}`
@@ -41,8 +41,9 @@ export function parkBoard(board: HTMLElement, live?: PageData) {
     back.href = parksHref(window);
     map.href = mapHref({ park: park.slug, window });
     if (numbers) parkChart(chart, index, numbers, window, `Inside ${park.name}`);
-  });
-  next.onclick = event => { event.preventDefault(); control.go("7d"); part("times").querySelector<HTMLElement>("[aria-pressed=true]")?.focus(); };
+  }
+  const control = timeChoice(board, time => draw(time.key), { ...parkArchive(index), remember: true, showUnavailable: true, show: draw });
+  next.onclick = event => { event.preventDefault(); control.choose("7d"); part("times").querySelector<HTMLElement>("[aria-pressed=true]")?.focus(); };
   if (live || !board.dataset.parkBoard) return;
   void ask(board, "park", async () => {
     const areas = await pageAreas(board.dataset.parkBoard!);
@@ -56,9 +57,8 @@ export function parkBoard(board: HTMLElement, live?: PageData) {
       park = fresh;
       index = catalogue.index;
       numbers = latest;
-      control.fill(index);
       showHistory(history, parkColumns, parkHistoryRows(index, numbers, window => parkHref(park.slug, window)));
-      control.update();
+      control.setArchive(parkArchive(index));
     }
     return board;
   });

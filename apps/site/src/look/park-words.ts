@@ -1,5 +1,6 @@
 import { isMonth, monthName } from "../lib/fire-map/months";
-import { parkSeason, parkSeasonWords, type Park, type ParkIndex } from "../lib/fire-map/parks";
+import { archiveSeasonYear } from "../lib/fire-map/archive-seasons";
+import { parkSeasonWords, type Park, type ParkIndex } from "../lib/fire-map/parks";
 import { formatCount } from "../lib/numbers";
 import { pageHref } from "../lib/pages";
 import { displayPlace, type Place } from "../lib/portal/areas";
@@ -11,6 +12,8 @@ export const parkCreditHref = "https://www.openstreetmap.org/copyright";
 export const parkAreaNote = "Area we count: the park and 10 km around it. Not an official border.";
 export const caution = "Satellites pass a few times a day, and clouds can hide a fire. This does not mean there is no fire.";
 export const parkNumber = (n: number | null) => n === null ? "–" : formatCount(n);
+export const otherLandWords = (count: number | null) => count
+  ? `About ${formatCount(count)} ${count === 1 ? "hotspot" : "hotspots"} on other land` : "";
 let known: Set<string> | undefined;
 let reading: Promise<void> | undefined;
 export function prepareParkLinks() {
@@ -41,6 +44,6 @@ export function zeroParkWords(index: ParkIndex, window: string) {
   if (window === "24h") return "No hotspots seen in the last 24 hours.";
   if (window === "7d") return "No hotspots seen in the last 7 days.";
   if (window === "season") return "No hotspots seen this season so far.";
-  const season = parkSeason(window);
+  const season = archiveSeasonYear(window);
   return `No hotspots seen in ${season ? parkSeasonWords(index, season) : isMonth(window) ? monthName(window) : "this time"}.`;
 }

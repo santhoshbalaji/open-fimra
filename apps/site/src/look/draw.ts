@@ -1,9 +1,10 @@
-import type { Months } from "../lib/fire-map/months";
+import { isMonth } from "../lib/fire-map/months";
+import { archiveSeasonYear } from "../lib/fire-map/archive-seasons";
 import { formatCount } from "../lib/numbers";
 import type { Areas, NationalSeason, SeasonBins } from "../lib/portal/areas";
 import { months, seasonLabel, unavailable } from "../lib/portal/charts";
 import { element, table } from "../lib/portal/dom";
-import { monthChoice } from "./month";
+import { monthChoice, type ArchiveChoices } from "./month";
 import { peakLabel } from "./numbers";
 import { times, type Time } from "./times";
 
@@ -21,36 +22,47 @@ export function choice(group: HTMLElement, choose: (value: string) => void) {
 
 /** Keep the chosen time in the address, so a link or a reload opens the same view.
  * With past months, a month in the address shows that month in place of a recent time. */
-export function timeChoice(board: HTMLElement, change: (time: Time) => void, past?: {
-  months: Months | null;
-  seasons?: Parameters<typeof monthChoice>[2];
+export function timeChoice(board: HTMLElement, change: (time: Time) => void, past?: ArchiveChoices & {
   remember?: boolean;
   show: (key: string) => void;
+  showUnavailable?: boolean;
 }) {
+  let archive: ArchiveChoices | undefined = past;
   const wanted = () => location.hash.slice(1);
   const fromAddress = () => times.find(time => time.key === wanted()) ?? times[0];
-  const pastFromAddress = () => past?.months?.has(wanted()) || past?.seasons?.some(({ key }) => key === wanted()) ? wanted() : undefined;
+  const pastFromAddress = () => archive?.months?.has(wanted()) || archive?.seasons?.some(({ key }) => key === wanted()) ? wanted() : undefined;
   const plain = () => location.pathname + location.search;
-  const show = choice(board.querySelector<HTMLElement>("[data-times]")!, key => {
+  const chooseTime = (key: string) => {
     const address = key === times[0].key ? plain() : "#" + key;
     if (!past?.remember || new URL(address, location.href).href !== location.href) {
       history[past?.remember || pastFromAddress() ? "pushState" : "replaceState"](null, "", address);
     }
     update();
-  });
-  const pick = past && monthChoice(board, month => {
-    history.pushState(null, "", month ? "#" + month : plain());
+  };
+  const show = choice(board.querySelector<HTMLElement>("[data-times]")!, chooseTime);
+  const pick = past && monthChoice(board, key => {
+    history.pushState(null, "", key ? "#" + key : plain());
     update();
   }, past.seasons);
   pick?.fill(past!.months);
   function update() {
     const key = pastFromAddress();
-    show(key ? "" : fromAddress().key);
-    pick?.show(key, wanted());
-    if (key) past!.show(key); else change(fromAddress());
+    const requested = wanted();
+    const unavailable = past?.showUnavailable && (isMonth(requested) || archiveSeasonYear(requested)) ? requested : undefined;
+    show(key || unavailable ? "" : fromAddress().key);
+    pick?.show(key, requested);
+    if (key || unavailable) past!.show((key ?? unavailable)!); else change(fromAddress());
   }
   addEventListener("hashchange", update);
   update();
+  return {
+    choose: chooseTime,
+    setArchive(next: ArchiveChoices) {
+      archive = next;
+      pick?.fill(next.months, next.seasons);
+      update();
+    },
+  };
 }
 
 /** Longer numbers are drawn a little smaller, so they always fit. */

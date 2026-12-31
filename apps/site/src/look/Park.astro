@@ -11,8 +11,9 @@ import Look from "./Look.astro";
 import ParkNotes from "./ParkNotes.astro";
 import { mapHref } from "./number-links";
 import { historyTitle, parkColumns, parkHistoryRows } from "./park-history";
-import { caution, parkDetail, parkHref, parkNumber, parksTitle } from "./park-words";
+import { caution, otherLandWords, parkDetail, parkHref, parkNumber, parksTitle } from "./park-words";
 import "./numbers-page.css";
+import "./map-mode.css";
 import "./parks.css";
 
 interface Props { park?: Park; index?: ParkIndex; numbers?: ParkNumbers; states?: Place[]; districts?: Place[] }
@@ -56,7 +57,7 @@ const local = districts.filter(district => park && park.districts.includes(distr
           <button class="more" type="button" data-park-save hidden>Save to My places</button>
         </div>
       </div>
-      <p class="sub" data-park-other hidden={other === null}>{other === null ? "" : `About ${parkNumber(other)} hotspots on other land`}</p>
+      <p class="sub" data-park-other hidden={!other}>{otherLandWords(other)}</p>
       <ParkNotes area={park?.area_km2} />
       <p class="note">Some heat in parks comes from planned burning by the forest department.</p>
       <section class="park-section">

@@ -2,12 +2,12 @@
 import { visitCounter } from "../lib/fire-map/config";
 import type { CountedPage } from "../lib/visit";
 
-interface Props { title: string; actionsOnly?: boolean }
+interface Props { title: string }
 const page: CountedPage = {
   website: visitCounter!.website, hostname: Astro.site?.hostname ?? "", url: Astro.url.pathname, title: Astro.props.title,
 };
 ---
-<meta name="visit" content={JSON.stringify(page)} data-to={visitCounter!.url} data-host={page.hostname} data-actions-only={Astro.props.actionsOnly ? "" : undefined} />
+<meta name="visit" content={JSON.stringify(page)} data-to={visitCounter!.url} data-host={page.hostname} />
 {/* Clean the address in the head so the map can restore a saved view as it starts. */}
 <script is:inline>
   (() => {

@@ -1,3 +1,4 @@
+import { archiveSeasonYear, seasonMonths, type ArchiveSeason } from "../../lib/fire-map/archive-seasons";
 import type { GeoJSON } from "geojson";
 import type { Park, ParkCatalogue } from "../../lib/fire-map/parks";
 import { detailedPictureSource, sharpPictureSource } from "../../lib/credits";
@@ -101,6 +102,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let showPark: ReturnType<typeof import("./park-panel")["parkPanel"]> | undefined;
   let shapeOnMap: GeoJSON | undefined;
   let parkMonthsInView: string[] | undefined;
+  let parkSeasons: ArchiveSeason[] = [];
 
   function drawParkOutline() {
     part("park-credit").hidden = !park || Boolean(fire);
@@ -123,6 +125,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     parkCatalogue = next ? catalogue ?? undefined : undefined;
     if (park && !next) {
       parkWindow = parkMonthsInView = undefined;
+      parkSeasons = [];
       monthPick.fill(months);
     }
     if (park !== next) parkShape = undefined;
@@ -131,20 +134,24 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   async function archiveForPark(wanted?: string) {
     if (!parkCatalogue) return;
-    const { parkArchive } = await import("../park-time");
-    const extra = parkArchive(parkCatalogue.index, wanted);
-    monthPick.fill(months, extra);
-    parkWindow = [...extra.months!, ...extra.seasons!].some(({ key }) => key === wanted) ? wanted : undefined;
+    const { parkArchive } = await import("../../lib/fire-map/parks");
+    const archive = parkArchive(parkCatalogue.index);
+    parkSeasons = archive.seasons;
+    monthPick.fill(archive.months, parkSeasons);
+    parkWindow = isMonth(wanted) || archiveSeasonYear(wanted) ? wanted : undefined;
     setParkMonths();
   }
 
   function setParkMonths() {
     const index = parkCatalogue?.index;
     if (!index) { parkMonthsInView = undefined; return; }
-    const year = parkWindow && /^20\d{2}-\d{2}$/.test(parkWindow) ? Number(parkWindow.slice(0, 4))
-      : !parkWindow && time.key === "season" ? index.current_season : undefined;
-    const from = `${year}-11`, to = `${Number(year) + 1}-06`;
-    parkMonthsInView = year ? Object.keys(index.month_coverage).filter(key => key >= from && key <= to) : undefined;
+    if (parkWindow && archiveSeasonYear(parkWindow)) {
+      parkMonthsInView = parkSeasons.find(({ key }) => key === parkWindow)?.months ?? [];
+    } else if (!parkWindow && time.key === "season") {
+      parkMonthsInView = seasonMonths(index.current_season).filter(key => Object.hasOwn(index.month_coverage, key));
+    } else {
+      parkMonthsInView = undefined;
+    }
   }
 
   function chooseParkWindow(next?: string) {
@@ -343,7 +350,6 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("parks-here").hidden = true;
     part("park-kind").hidden = part("park-panel").hidden = !selected;
     part("mode")?.toggleAttribute("hidden", Boolean(selected));
-    part("park-credit").hidden = !selected;
     placeView.hidden = false;
     groupView.hidden = alertView.hidden = spotView.hidden = true;
     const name = selected?.name ?? (area ? displayPlace(area.name) : "India");
@@ -969,7 +975,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     showMode?.(largeMode() ? "large" : "hotspots");
     if (!largeMode() || group || alert) { largeReady = false; large?.hide(); }
     showTime(month || parkWindow ? "" : time.key);
-    monthPick.show(parkWindow ?? month, askedMonth);
+    monthPick.show(parkWindow ?? month, parkWindow ?? askedMonth);
     showBackground();
     drawParkOutline();
     drawMarks();
@@ -1146,7 +1152,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     keyTrees = treeCoverShown();
     const words = month && months ? `Heat in ${monthWords(months, month)}`
       : parkWindow === "2023-24" ? "2023–24 part season"
-      : parkWindow && /^20\d{2}-(?:1[3-9]|[2-9]\d)$/.test(parkWindow) ? `Season ${parkWindow.replace("-", "–")}` : "Past hotspots";
+      : parkSeasons.find(({ key }) => key === parkWindow)?.label ?? "Past hotspots";
     part("legend").replaceChildren(keyItem("past", words), ...(fires.length ? [keyItem("large", "Large possible fire")] : []),
       ...(keyTrees ? [keyItem("trees", "Tree cover")] : []), ...(here ? [keyItem("here", "You")] : []), element("span", "Dots can overlap", "several"));
     if (park) part("legend").append(parkLegend());
@@ -1243,6 +1249,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     place = next;
     if (park || parkAsked) {
       park = parkCatalogue = parkWindow = parkAsked = parkShape = parkMonthsInView = undefined;
+      parkSeasons = [];
       monthPick.fill(months);
     }
     group = spot = undefined;
@@ -1525,11 +1532,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       } });
       let backgroundShown: string | undefined;
       showBackground = () => {
-        // The pictures are from now, so a past month keeps the drawn map.
-        const wanted = (month || park) && !fire ? "" : background;
+        const archived = (month || parkWindow || askedMonth) && !fire;
+        const wanted = archived ? "" : background;
         if (wanted === backgroundShown) return;
         backgroundShown = wanted;
-        made.setClosest((month || park) && !fire ? undefined : closest());
+        made.setClosest(archived ? undefined : closest());
         picture.set(pictureFor(wanted));
       };
       showBackground();

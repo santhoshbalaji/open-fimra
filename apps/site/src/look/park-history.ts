@@ -1,5 +1,6 @@
 import { isMonth, monthName } from "../lib/fire-map/months";
-import { parkCounts, parkMonths, parkSeason, parkSeasons, parkSeasonWords, seasonKey, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
+import { archiveSeasonYear, seasonMonths } from "../lib/fire-map/archive-seasons";
+import { parkArchive, parkCounts, parkSeasonWords, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
 import { element, table } from "../lib/portal/dom";
 import { parkNumber } from "./park-words";
 import { linkTable } from "./rows";
@@ -8,10 +9,10 @@ export const historyTitle = "Seen here before";
 export const parkColumns = ["Season", "Inside park", "Up to 10 km around"];
 
 export function parkHistoryRows(index: ParkIndex, data: ParkNumbers | undefined, href: (window: string) => string) {
-  return parkSeasons(index).map(year => {
-    const key = year === index.current_season ? "season" : seasonKey(year);
-    return { label: parkSeasonWords(index, year), href: href(key), cells: parkCounts(index, data, key).slice(0, 2) };
-  });
+  return ["season", ...parkArchive(index).seasons.map(({ key }) => key)].map(key => ({
+    label: parkSeasonWords(index, archiveSeasonYear(key) ?? index.current_season),
+    href: href(key), cells: parkCounts(index, data, key).slice(0, 2),
+  }));
 }
 
 export function showHistory(host: HTMLElement, headings: string[], rows: ReturnType<typeof parkHistoryRows>) {
@@ -19,9 +20,9 @@ export function showHistory(host: HTMLElement, headings: string[], rows: ReturnT
 }
 
 export function parkChart(host: HTMLElement, index: ParkIndex, data: ParkNumbers, window: string, inside: string) {
-  const year = parkSeason(window) ?? (isMonth(window)
+  const year = archiveSeasonYear(window) ?? (isMonth(window)
     ? Number(window.slice(0, 4)) - Number(window.slice(5) < "11") : index.current_season);
-  const keys = parkMonths(year);
+  const keys = seasonMonths(year);
   const body = host.querySelector<HTMLElement>("[data-park-bars]")!;
   const title = host.querySelector<HTMLElement>("[data-park-chart-title]")!;
   const details = host.querySelector<HTMLElement>("[data-park-month-counts]");

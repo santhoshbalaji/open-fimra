@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openParks, parkCounts, parkMonths, parkSeason, parkSeasons, parkSeasonWords } from "../src/lib/fire-map/parks.ts";
+import { openParks, parkArchive, parkCounts, parkSeasonWords } from "../src/lib/fire-map/parks.ts";
+import { archiveSeasonYear, seasonMonths } from "../src/lib/fire-map/archive-seasons.ts";
 import { parkSaveKey, savedParkSlug } from "../src/lib/portal/place-key.ts";
 
 const index = { current_season: 2026, columns: ["near_10km", "other_land_estimate", "inside"],
@@ -19,11 +20,15 @@ test("a park reads both counts in published order and preserves zero and unavail
 });
 
 test("archive seasons span November to June and label months that are missing", () => {
-  assert.equal(parkSeason("2025-26"), 2025);
-  assert.equal(parkSeason("2025-03"), undefined);
-  assert.equal(parkSeason("2025-28"), undefined);
-  assert.deepEqual(parkSeasons(index), [2026, 2025, 2023]);
-  assert.deepEqual(parkMonths(2025), ["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]);
+  assert.equal(archiveSeasonYear("2025-26"), 2025);
+  assert.equal(archiveSeasonYear("2025-03"), undefined);
+  assert.equal(archiveSeasonYear("2025-28"), undefined);
+  const archive = parkArchive(index);
+  assert.deepEqual(archive.seasons.map(({ key, months }) => [key, months]), [
+    ["2025-26", ["2025-11", "2026-03"]], ["2023-24", ["2024-02"]],
+  ]);
+  assert.equal(archive.months.rows[0].until, index.month_coverage["2026-12"]);
+  assert.deepEqual(seasonMonths(2025), ["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]);
   assert.match(parkSeasonWords(index, 2026), /so far/);
   assert.match(parkSeasonWords(index, 2025), /months unavailable/);
   assert.match(parkSeasonWords(index, 2023), /part season from February 2024/);

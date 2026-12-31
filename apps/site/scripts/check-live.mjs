@@ -171,11 +171,11 @@ export async function checkPublicPages({ browser, webkit, axe, sizes }) {
     await checkSitePages({ open, url, axe, sizes });
   });
 
-  await withSite({ browser, sizes, parks: true }, true, async ({ url, dist }) => {
+  await withSite({ browser, sizes, parks: true, counter: true }, true, async ({ url, dist }) => {
     await checkSearch(browser, url, dist);
     const safari = await webkit.launch();
     try {
-      for (const engine of [browser, safari]) await checkParks({ browser: engine, url, sizes, axe });
+      for (const engine of [browser, safari]) await checkParks({ browser: engine, url, sizes, axe, pictureServices });
     } finally { await safari.close(); }
   });
 

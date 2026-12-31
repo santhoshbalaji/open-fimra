@@ -1,12 +1,11 @@
-import { openParks, parkCounts, type ParkIndex } from "../lib/fire-map/parks";
+import { openParks, parkArchive, parkCounts, type ParkIndex } from "../lib/fire-map/parks";
 import { pageHref } from "../lib/pages";
 import { collect, displayPlace, pageAreas, type Place } from "../lib/portal/areas";
 import type { ParkEntry } from "../lib/portal/build-parks";
 import { timeLabel } from "../lib/timestamps";
 import { matchesName } from "../lib/portal/names";
 import { ask } from "./again";
-import { fillPlaces } from "./draw";
-import { parkTime } from "./park-time";
+import { fillPlaces, timeChoice } from "./draw";
 import { parkDetail, parkHref } from "./park-words";
 import { linkTable, type LinkRow } from "./rows";
 
@@ -68,7 +67,9 @@ export function parkList(board: HTMLElement) {
   filter.addEventListener("change", () => filterChanged(true));
   addEventListener("popstate", filtersFromAddress);
   const showWindow = (key: string) => { window = key; draw(); };
-  let time = built ? parkTime(board, built.index, showWindow) : undefined;
+  const useTime = (index: ParkIndex) => timeChoice(board, time => showWindow(time.key),
+    { ...parkArchive(index), remember: true, showUnavailable: true, show: showWindow });
+  let time = built ? useTime(built.index) : undefined;
   if (built) delete part("times-room").dataset.waiting;
   filtersFromAddress();
   if (!board.dataset.endpoint) return;
@@ -92,8 +93,8 @@ export function parkList(board: HTMLElement) {
         entries.some(({ park }) => park.states.includes(state.lgd_code))).sort((a, b) => a.name.localeCompare(b.name, "en-IN"))
         .map(state => new Option(displayPlace(state.name), state.lgd_code)));
       find.disabled = filter.disabled = false;
-      if (!time) time = parkTime(board, built.index, showWindow);
-      else { time.fill(built.index); time.update(); }
+      if (!time) time = useTime(built.index);
+      else time.setArchive(parkArchive(built.index));
       part("times-room").removeAttribute("data-waiting");
       filtersFromAddress();
       const { readSavedParks, savedParkRows } = await import("./saved-parks");

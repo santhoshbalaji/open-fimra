@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
+import { testCounter } from "./check-visits.mjs";
+import { fixtureTime } from "./fire-map-fixture.mjs";
 
-export async function checkParks({ browser, url, sizes, axe }) {
+export async function checkParks({ browser, url, sizes, axe, pictureServices }) {
   const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce" });
   const page = await context.newPage();
-  const errors = [], requests = [];
+  const errors = [], requests = [], posted = [];
+  await page.clock.setFixedTime(new Date(fixtureTime));
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { value: false }));
+  await context.route(testCounter.url, route => {
+    posted.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ json: {}, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => requests.push(request.url()));
   const count = name => page.locator(`[data-park-${name}]:visible`).first().innerText();
@@ -34,6 +42,7 @@ export async function checkParks({ browser, url, sizes, axe }) {
     assert.equal(await count("inside"), "0");
     assert.equal(await count("around"), "0");
     await page.getByText("No hotspots seen in the last 24 hours.").waitFor();
+    assert.equal(await panel.locator("[data-park-other]").isVisible(), false);
     await panel.getByRole("button", { name: "See the last 7 days" }).click();
     await page.waitForURL("**/?park=demo-park&window=7d");
     await page.locator("[data-park-readout]:visible").waitFor();
@@ -60,6 +69,7 @@ export async function checkParks({ browser, url, sizes, axe }) {
     assert.equal(await count("inside"), "30");
     assert.equal(await page.locator("canvas").count(), 0);
     assert.match(await row("2023–24").innerText(), /part season from February 2024/);
+    assert.equal(await page.locator('meta[name="visit"]').count(), 0);
     await page.getByRole("button", { name: "Up to 10 km around", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "Up to 10 km around", exact: true }).getAttribute("aria-pressed"), "true");
     await page.getByRole("link", { name: "Parks and tiger reserves", exact: true }).click();
@@ -67,6 +77,7 @@ export async function checkParks({ browser, url, sizes, axe }) {
     await page.waitForLoadState("networkidle");
     assert.deepEqual(await page.locator("[data-park-list-rows] tbody th").allTextContents().then(rows => rows.map(text => text.trim().split(/ · /)[0])),
       ["Demo National Park National park", "Quiet Tiger Reserve Tiger reserve"]);
+    assert.equal(await page.locator('meta[name="visit"]').count(), 0);
     await page.getByLabel("Find a park or tiger reserve").fill("Example Grove");
     assert.equal(await page.locator("[data-park-list-rows] tbody tr").count(), 1);
     await page.reload();
@@ -103,6 +114,7 @@ export async function checkParks({ browser, url, sizes, axe }) {
     await page.getByRole("heading", { name: "Demo National Park", exact: true }).waitFor();
     await page.locator("[data-park-content]:visible").waitFor();
     assert.equal(await count("inside"), "30");
+    assert.equal(await page.locator('meta[name="visit"]').count(), 0);
 
     await visit("parks/demo-park/");
     if (browser.browserType().name() === "chromium") await axe(page, "Park numbers");
@@ -112,6 +124,29 @@ export async function checkParks({ browser, url, sizes, axe }) {
     await page.getByRole("dialog").getByRole("combobox").press("ArrowDown");
     await page.getByRole("dialog").getByRole("combobox").press("Enter");
     await page.waitForURL("**/parks/demo-park/");
+    assert.ok(posted.some(({ type, payload }) => type === "event" && payload.url === "/" && !payload.name));
+    assert.doesNotMatch(JSON.stringify(posted), /demo-park|Demo National Park|\/parks\//);
+
+    await page.setViewportSize(sizes.desktop);
+    await pictureServices(page, { nasa: ["2026-04-13"], microsoft: [] }, url);
+    await visit("?park=demo-park");
+    const picture = page.locator("[data-satellite]");
+    const credit = page.locator("[data-credit-line]");
+    const nasa = credit.getByText(/Picture: NASA GIBS/);
+    await picture.getByRole("radio", { name: "Latest", exact: true }).press("Space");
+    await nasa.waitFor();
+    await page.getByRole("button", { name: "7 days", exact: true }).click();
+    await nasa.waitFor();
+    await page.getByRole("button", { name: "Season", exact: true }).click();
+    await nasa.waitFor();
+    await panel.getByText("About 1 hotspot on other land", { exact: true }).waitFor();
+    await page.locator("[data-month]:visible").selectOption("2024-25");
+    await picture.waitFor({ state: "hidden" });
+    await credit.getByText(/Tree cover: ESA WorldCover 2021/).waitFor();
+    await page.getByRole("button", { name: "Back to 24 hours", exact: true }).click();
+    await nasa.waitFor();
+    await picture.getByRole("radio", { name: "Map", exact: true }).press("Space");
+    await page.waitForLoadState("networkidle");
     assert.deepEqual(errors, []);
   } catch (cause) {
     const shown = await page.locator("main").innerText({ timeout: 2_000 }).catch(() => "");

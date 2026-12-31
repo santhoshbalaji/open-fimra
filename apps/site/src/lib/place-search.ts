@@ -66,18 +66,12 @@ export function publishedPlaceIndex(endpoint: string): PlaceSearchIndex {
         if (!found) return fallbackPlaceIndex.search(query);
         await preparePlaceLinks();
         index.parksAvailable = Boolean(matches);
-        const groups: PlaceSearchResult[] = found.map(({ place, called }) => ({
+        const rows = found.map(({ place, called }) => ({
           label: place.name,
           detail: [called && `Also called ${called}`, place.state_name || "State or union territory", `LGD ${place.lgd_code}`].filter(Boolean).join(" · "),
           href: placeHref(place),
-          ...index.parksAvailable && {
-            group: place.state_lgd_code ? "Districts" : "States and territories",
-            map: { state: place.state_lgd_code ?? place.lgd_code, district: place.state_lgd_code ? place.lgd_code : undefined },
-          },
         }));
-        if (!matches) return groups;
-        const states = groups.filter(result => result.group === "States and territories");
-        return [...states.slice(0, matches.length ? 14 : 15), ...matches, ...groups.filter(result => result.group === "Districts")].slice(0, 15);
+        return matches ? matches(found, rows) : rows;
       } catch {
         return fallbackPlaceIndex.search(query);
       }

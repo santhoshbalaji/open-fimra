@@ -10,7 +10,6 @@ import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
 import LargePanel from "./LargePanel.astro";
 import ParkLinks from "./ParkLinks.astro";
-import { parkCredit, parkCreditHref } from "./park-words";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -177,7 +176,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         </div>
       </div>
       <details data-fire-key-summary hidden><summary>Map key · Boundaries: Survey of India</summary></details>
-      <p class="credit" data-credit-line><span data-credit>{credit}</span><span data-park-credit hidden> · <a href={parkCreditHref}>{parkCredit}</a></span></p>
+      <p class="credit" data-credit-line><span data-credit>{credit}</span><span data-park-credit hidden></span></p>
       <div class="float hover" aria-hidden="true" data-hover hidden></div>
     </section>
     <section class="side" aria-label="Numbers and places">

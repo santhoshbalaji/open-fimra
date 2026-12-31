@@ -34,7 +34,7 @@ async function limited<T>(read: () => Promise<T>) {
 async function request(url: string, init?: RequestInit) {
   if (!files.has(url)) files.set(url, limited(() => withRetries(async () => {
     const response = await fetch(url, {
-      ...init, headers: { "User-Agent": "reader/1.0" }, signal: AbortSignal.timeout(20_000),
+      ...init, headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20_000),
     }).catch(cause => { throw new Error(`Could not fetch ${url}`, { cause }); });
     if (!response.ok) {
       await response.body?.cancel();

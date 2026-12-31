@@ -90,40 +90,7 @@ test("an action on a state or district page does not carry the place", () => {
   for (const url of ["/", "/places/", "/data/", "/reports/2026-w52/"]) assert.equal(placeless(url), url);
 });
 
-test("actions on park pages use the section address and suppress Place saved", async () => {
+test("park names are removed from place addresses", () => {
   assert.equal(placeless("/base/parks/demo-park/"), "/base/parks/");
   assert.equal(placeless("/base/parks/"), "/base/parks/");
-  const calls = [];
-  const saved = new Map();
-  const url = "/base/parks/demo-park/";
-  const meta = {
-    content: JSON.stringify({ website: "demo", hostname: "example.org", url, title: "Demo National Park" }),
-    dataset: { labels: "", to: "https://example.org/counter" }, hasAttribute: name => name === "data-actions-only",
-  };
-  const installed = {
-    document: { querySelector: () => meta, readyState: "complete", addEventListener() {} },
-    localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) },
-    screen: { width: 390, height: 844 },
-    fetch: async (_, request) => { calls.push(JSON.parse(request.body)); },
-  };
-  const originals = Object.fromEntries(Object.keys(installed).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  for (const [key, value] of Object.entries(installed)) Object.defineProperty(globalThis, key, { value, configurable: true });
-  try {
-    const { countAction, isPlacePage } = await import("../src/lib/visit.ts?park-actions");
-    assert.equal(isPlacePage(url), true);
-    assert.equal(isPlacePage("/base/parks/"), false);
-    countAction("Place saved");
-    countAction("Search used");
-    assert.equal(calls.length, 1);
-    assert.equal(saved.size, 0);
-    assert.equal(calls[0].payload.name, "Search used");
-    assert.equal(calls[0].payload.url, "/base/parks/");
-    assert.equal(calls[0].payload.title, undefined);
-    assert.doesNotMatch(JSON.stringify(calls), /demo-park|Demo National Park/);
-  } finally {
-    for (const [key, original] of Object.entries(originals)) {
-      if (original) Object.defineProperty(globalThis, key, original);
-      else delete globalThis[key];
-    }
-  }
 });
