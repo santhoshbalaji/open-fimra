@@ -28,6 +28,11 @@ const description = "This address may have changed. Search for a place or fire I
   import { pageHref } from "../lib/pages";
   const base = pageHref("places");
   const path = location.pathname;
+  const parks = pageHref("parks");
+  const park = path.slice(parks.length).replace(/\/$/, "");
+  if (path.startsWith(parks) && park !== "view" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(park)) {
+    location.replace(parks + "view/?" + new URLSearchParams({ park }) + location.hash);
+  }
   const place = path.slice(base.length).replace(/\/$/, "");
   if (path.startsWith(base) && /^[a-z0-9-]+-\d+(\/[a-z0-9-]+-\d+)?$/.test(place)) {
     location.replace(base + "?" + new URLSearchParams({ place }) + location.hash);

@@ -32,6 +32,7 @@ export interface Snapshot {
   weather_forecast?: string;
   /** The calendar months in India that have files. */
   months?: string;
+  parks?: string;
   /** Only on hosts with permission from the Forest Survey of India. */
   forest_units?: string;
   points_24h: string;

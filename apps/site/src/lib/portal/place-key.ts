@@ -20,3 +20,7 @@ export async function placeByCode(areas: Registry, wanted: string): Promise<Plac
   const found = state && (await areas.districts(state)).find(item => item.lgd_code === district);
   return found && { ...found, state_lgd_code: state.lgd_code, state_name: state.name };
 }
+
+export const parkSlug = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+export const parkSaveKey = (slug: string) => `park:${slug}`;
+export const savedParkSlug = (key: string) => key.startsWith("park:") && parkSlug(key.slice(5)) ? key.slice(5) : undefined;

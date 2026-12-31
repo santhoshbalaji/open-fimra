@@ -5,6 +5,7 @@ import { fixtureTime } from "./fire-map-fixture.mjs";
 /** The interactive map uses the same synthetic publication as the place pages. */
 export async function checkMapPanel({ open, url, axe, mapReady }) {
   const { page, errors, close } = await open("", {}, mapReady);
+  await page.waitForLoadState("networkidle");
   const tab = name => page.getByRole("tab", { name });
   const part = name => page.locator(`[data-${name}]`);
   const rows = part("rows").locator("li"), count = part("count");

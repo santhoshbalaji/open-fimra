@@ -6,6 +6,7 @@ export const pages = {
   dossier: { label: "Fire dossier", path: "fires/" },
   largeFires: { label: "Large fires", path: "large-fires/" },
   places: { label: "Places", path: "places/" },
+  parks: { label: "Parks and tiger reserves", path: "parks/" },
   season: { label: "Season", path: "season/" },
   reports: { label: "Weekly reports", path: "reports/" },
   guides: { label: "Guides", path: "guides/" },

@@ -1,4 +1,5 @@
-import { addProtocol, Map as MapLibreMap, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
+import type { Park } from "../../lib/fire-map/parks";
+import { addProtocol, Map as MapLibreMap, Marker, type ExpressionSpecification, type GeoJSONSource, type RasterTileSource } from "maplibre-gl";
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
 import type { Place } from "../../lib/portal/areas";
 import { asset } from "../../lib/paths";
@@ -391,6 +392,21 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
   const duration = () => still.matches ? 0 : 700;
   return {
     map, closeZoom,
+    parkOutline(park: Park, geometry: GeoJSON.GeoJSON) {
+      const id = "counted-park", label = document.createElement("span");
+      label.className = "map-park-name";
+      label.textContent = park.name;
+      const marker = new Marker({ element: label }).setLngLat(park.middle).addTo(map);
+      label.setAttribute("aria-hidden", "true");
+      map.addSource(id, { type: "geojson", data: geometry });
+      map.addLayer({ id, type: "line", source: id, layout: { "line-join": "round" }, paint: {
+        "line-color": css("map-line"), "line-width": 1.5, "line-dasharray": [3, 2],
+      } }, "names");
+      return {
+        theme: () => map.setPaintProperty(id, "line-color", css("map-line")),
+        remove() { marker.remove(); map.removeLayer(id); map.removeSource(id); },
+      };
+    },
     setLabels(next: Labels) { labels = next; nameKey = ""; drawNames(); },
     setTheme() {
       colour();

@@ -35,7 +35,7 @@ const section = Object.fromEntries(all.map(item => [item.id, item]));
     <AtlasSection {...section.browser}>
       <Prose>
         <p>The public site and Fire Map do not use cookies, accounts{visitCounter ? " or advertising. We count visits without cookies, as explained below." : ", analytics or trackers."} When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
-        <p>If you save a state or district to My places, the site stores its code in the same local storage. The list stays in your browser. We never receive it, and clearing your browser’s site data deletes it.</p>
+        <p>If you save a state, district or park to My places, the site stores its code in the same local storage. The list stays in your browser. We never receive it, and clearing your browser’s site data deletes it.</p>
         <p>The Fire Map keeps your last choices in the same local storage: the state or district, the time, the filters and the layers. It opens with them next time. They stay in your browser too, and the filter panel can clear them. If you copy a link to the map, the link holds the same choices.</p>
         <p>The site also remembers which version of the fire data it last loaded, so it can show it when new data is slow. This holds nothing about you.</p>
         <p>If you choose “Near me” on the Fire Map, your browser asks whether to share your location. Your phone or browser finds the location in its own way, which may use a service of its maker. The page then works out your district and the nearest possible fire on your device. Your location is not stored or sent to us. The map then loads the data for your district, as if you had chosen it yourself.</p>

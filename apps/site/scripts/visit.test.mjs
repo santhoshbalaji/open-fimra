@@ -89,3 +89,8 @@ test("an action on a state or district page does not carry the place", () => {
   assert.equal(placeless("/base/places/demo-state-99/"), "/base/places/");
   for (const url of ["/", "/places/", "/data/", "/reports/2026-w52/"]) assert.equal(placeless(url), url);
 });
+
+test("park names are removed from place addresses", () => {
+  assert.equal(placeless("/base/parks/demo-park/"), "/base/parks/");
+  assert.equal(placeless("/base/parks/"), "/base/parks/");
+});

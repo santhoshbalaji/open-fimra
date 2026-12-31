@@ -34,7 +34,7 @@ const order = (a: Row, b: Row) => b.count! - a.count! || a.label.localeCompare(b
 /** Use the summaries for hotspot counts. Filtered counts instead describe
  * matching possible fires, including on saved rows and outside the top five. */
 export function rankings(part: Part, choose: (place: Place) => void, highlight: (place?: Place) => void,
-  readStates: () => Promise<StateCounts | undefined>) {
+  readStates: () => Promise<StateCounts | undefined>, choosePark: (slug: string) => void) {
   const section = part("list-section"), title = part("list-title"), selector = part("place-tabs");
   const results = part("ranking"), list = part("rows"), message = part("none"), more = part("more"), mine = part("mine");
   const tabs = [...selector.querySelectorAll("button")];
@@ -102,10 +102,17 @@ export function rankings(part: Part, choose: (place: Place) => void, highlight: 
     } else if (tab === saved) {
       const codes = savedCodes();
       const found = await collect(codes ?? [], async code => {
+        if (code.startsWith("park:")) return;
         const item = await placeByCode(areas, code);
         return item && countFor(item);
       });
       rows = found.filter(item => item !== undefined);
+      if (areas.version.snapshot.parks && codes?.some(code => code.startsWith("park:"))) {
+        const { readSavedParks, savedParkRows } = await import("../saved-parks");
+        const parks = await readSavedParks(areas.version);
+        const reports = savedParkRows(parks, period === "last_24h" ? "24h" : period === "last_7d" ? "7d" : "season");
+        rows.push(...reports.map(({ label, detail }, i) => ({ label, detail, choose: () => choosePark(parks[i].park.slug) })));
+      }
     } else if (tab === states) {
       if (matches || other) rows = (await collect(areas.index.states, countFor)).filter(item => !matches || item.count).sort(order);
       else {

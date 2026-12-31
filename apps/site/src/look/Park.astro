@@ -1,0 +1,98 @@
+---
+import { parkCounts, type Park, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
+import { pageHref } from "../lib/pages";
+import { areaPath, displayPlace, type Place } from "../lib/portal/areas";
+import { publication } from "../lib/fire-map/config";
+import { absoluteUrl } from "../lib/seo";
+import Again from "./Again.astro";
+import Head from "./Head.astro";
+import LinkedTable from "./LinkedTable.astro";
+import Look from "./Look.astro";
+import ParkNotes from "./ParkNotes.astro";
+import { mapHref } from "./number-links";
+import { historyTitle, parkColumns, parkHistoryRows } from "./park-history";
+import { caution, otherLandWords, parkDetail, parkHref, parkNumber, parksTitle } from "./park-words";
+import "./numbers-page.css";
+import "./map-mode.css";
+import "./parks.css";
+
+interface Props { park?: Park; index?: ParkIndex; numbers?: ParkNumbers; states?: Place[]; districts?: Place[] }
+const { park, index, numbers, states = [], districts = [] } = Astro.props;
+const { slug = "", name = parksTitle } = park ?? {};
+const title = park ? `${name} forest fire map: satellite hotspots today | Open FIMRA` : `${parksTitle} | Open FIMRA`;
+const description = park ? `See possible fire hotspots inside ${name} and up to 10 km around it. Check the last 24 hours, the last 7 days and past seasons on Open FIMRA.` : "See possible fire hotspots inside and around a park.";
+const items = [["Fire Map", pageHref("home")], [parksTitle, pageHref("parks")], [name, parkHref(slug)]];
+const structuredData = park ? {
+  "@context": "https://schema.org", "@type": "BreadcrumbList",
+  itemListElement: items.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: absoluteUrl(path, Astro.site) })),
+} : undefined;
+const [inside, around, other] = index ? parkCounts(index, numbers, "24h") : [null, null, null];
+const local = districts.filter(district => park && park.districts.includes(district.lgd_code)
+  && park.states.includes(district.state_lgd_code ?? "")).sort((a, b) => a.name.localeCompare(b.name, "en-IN"));
+---
+<Look page="parks" {title} {description} {structuredData} fullTitle noindex={!park}>
+  <div data-park-board={publication} data-park-data={park && index && JSON.stringify({ park, index: { ...index, parks: [] }, numbers })}>
+    <Head title={name} line="Data time unavailable" asOf={index?.as_of}
+      summary={park && [parkDetail(park, states), local.length ? local.map(district => displayPlace(district.name)).join(", ") : ""].filter(Boolean).join(" · ")}
+      back={{ label: parksTitle, href: pageHref("parks") }} />
+    <div role="status" data-park-opening data-nosnippet hidden={Boolean(park)}>Loading park numbers…</div>
+    <Again name="park" words="Couldn’t load park numbers." />
+    <div data-park-content hidden={!park}>
+      <div class="number-band park-band" aria-live="polite">
+        <div class="count">
+          <div class="big" data-park-inside>{parkNumber(inside)}</div>
+          <div><p data-park-unit>{inside === 1 ? "hotspot" : "hotspots"} inside {name}</p><p class="sub">Possible fires, not confirmed</p></div>
+          <p class="note" data-park-empty hidden={inside !== 0 || around !== 0}>
+            <strong data-park-zero>No hotspots seen in the last 24 hours.</strong> {caution}
+            <a class="more" href={slug ? parkHref(slug, "7d") : pageHref("parks")} data-park-next>See the last 7 days</a>
+          </p>
+        </div>
+        <div class="number-tile">
+          <div class="big" data-park-around>{parkNumber(around)}</div>
+          <p>Up to 10 km around it</p>
+          <p class="sub">Possible fires, not confirmed</p>
+        </div>
+        <div class="actions">
+          <a class="main-button" href={mapHref({ park: slug })} data-park-map>See on the map</a>
+          <button class="more" type="button" data-park-save hidden>Save to My places</button>
+        </div>
+      </div>
+      <p class="sub" data-park-other hidden={!other}>{otherLandWords(other)}</p>
+      <ParkNotes area={park?.area_km2} />
+      <p class="note">Some heat in parks comes from planned burning by the forest department.</p>
+      <section class="park-section">
+        <h2>{historyTitle}</h2>
+        <div data-park-history><LinkedTable heading={historyTitle} columns={parkColumns}
+          rows={index ? parkHistoryRows(index, numbers, window => parkHref(slug, window)) : []} /></div>
+      </section>
+      <section class="park-section" data-park-chart hidden>
+        <h2>Month by month</h2>
+        <div class="map-mode park-metric" data-park-metric role="group" aria-label="Hotspots to show">
+          <button type="button" value="0" aria-pressed="true">Inside park</button>
+          <button type="button" value="1" aria-pressed="false">Up to 10 km around</button>
+        </div>
+        <p class="sub" data-park-chart-title></p>
+        <div class="months" data-park-bars></div>
+        <div class="folds"><details><summary>See the month numbers</summary><div data-park-month-counts></div></details></div>
+      </section>
+      <section class="park-section" data-park-districts hidden={!local.length}>
+        <h2>Districts around {name}</h2>
+        <ul class="places">{local.map(district =>
+          <li><a href={pageHref("places") + areaPath(district) + "/"}>{displayPlace(district.name)}</a></li>
+        )}</ul>
+      </section>
+      <section class="park-section">
+        <h2>See a fire?</h2>
+        <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
+        <a class="main-button" href="tel:112">Call 112</a>
+      </section>
+    </div>
+  </div>
+</Look>
+
+<script>
+  import { openNewPark, parkBoard } from "./park-page";
+  const board = document.querySelector<HTMLElement>("[data-park-board]")!;
+  if (board.dataset.parkData) parkBoard(board);
+  else void openNewPark(board);
+</script>

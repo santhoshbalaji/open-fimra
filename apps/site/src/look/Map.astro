@@ -9,6 +9,7 @@ import { builtMapFiles } from "../lib/portal/build-map";
 import { placeRoutes } from "../lib/portal/build-places";
 import Again from "./Again.astro";
 import LargePanel from "./LargePanel.astro";
+import ParkLinks from "./ParkLinks.astro";
 import Look from "./Look.astro";
 import Steps from "./Steps.astro";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -175,7 +176,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         </div>
       </div>
       <details data-fire-key-summary hidden><summary>Map key · Boundaries: Survey of India</summary></details>
-      <p class="credit" data-credit-line><span data-credit>{credit}</span></p>
+      <p class="credit" data-credit-line><span data-credit>{credit}</span><span data-park-credit hidden></span></p>
       <div class="float hover" aria-hidden="true" data-hover hidden></div>
     </section>
     <section class="side" aria-label="Numbers and places">
@@ -222,7 +223,13 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" value="hotspots" aria-pressed="true">All hotspots</button>
             <button type="button" value="large" aria-pressed="false">Large fires</button>
           </div>}
+          <p class="sub" data-park-kind hidden></p>
           <Times />
+          <ParkLinks />
+          <section data-park-panel hidden>
+            <div class="note" role="status" data-park-pending data-nosnippet>Loading park numbers…</div>
+            <Again name="park-map" words="Couldn’t load park numbers." />
+          </section>
           <div class="filter-line" data-filter-line hidden><span></span><p class="hint" data-scope hidden>Filters apply to fire groups. NDMA alerts, forecasts and feed checks are unfiltered.<span data-time-scope hidden>Times include hotspots in matching groups.</span></p><button type="button" class="more" data-clear>Clear filters</button></div>
           <div class="note" data-loading-count data-nosnippet hidden>Loading hotspots…</div>
           <div data-summary hidden>

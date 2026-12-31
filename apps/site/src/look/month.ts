@@ -1,10 +1,16 @@
-import { isMonth, monthName, type Months } from "../lib/fire-map/months";
+import { archiveSeasonYear, type ArchiveSeason } from "../lib/fire-map/archive-seasons";
+import { isMonth, monthName, type MonthRow, type Months } from "../lib/fire-map/months";
 import { pageHref } from "../lib/pages";
 import { dateLabel, istDate } from "../lib/portal/charts";
 import { timeLabel } from "../lib/timestamps";
 
+export interface ArchiveChoices {
+  months: { rows: readonly Pick<MonthRow, "month" | "until">[]; has: (key: string) => boolean } | null;
+  seasons?: readonly ArchiveSeason[];
+}
+
 /** A month that is not over says so. */
-export const monthWords = (months: Months, key: string) =>
+export const monthWords = (months: NonNullable<ArchiveChoices["months"]>, key: string) =>
   monthName(key) + (months.rows.find(row => row.month === key)?.until ? " so far" : "");
 
 /** Which days the numbers of a month hold. */
@@ -30,11 +36,13 @@ export function carryMonth(key?: string) {
 
 /** The choice of a month beside the other times, and the line that says a month is chosen. */
 export function monthChoice(host: HTMLElement, choose: (month?: string) => void,
-  seasons: readonly { key: string; label: string; span: string }[] = []) {
+  initialSeasons: ArchiveChoices["seasons"] = []) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
   const room = part("month-pick"), pick = part<HTMLSelectElement>("month"), bar = part("archive"), missing = part("no-month");
   const today = part("today"), archiveLabel = bar.querySelector("b")!;
-  let months: Months | null = null;
+  const monthOption = pick.options[0].text;
+  let months: ArchiveChoices["months"] = null;
+  let seasons = initialSeasons;
   pick.addEventListener("change", () => choose(pick.value || undefined));
   today.addEventListener("click", () => {
     choose();
@@ -42,30 +50,31 @@ export function monthChoice(host: HTMLElement, choose: (month?: string) => void,
     (host.querySelector<HTMLElement>("[data-times] button[aria-pressed=true]") ?? pick).focus();
   });
   return {
-    fill(next: Months | null) {
+    fill(next: ArchiveChoices["months"], nextSeasons = initialSeasons) {
       months = next;
+      seasons = nextSeasons;
       room.hidden = !seasons.length && !months?.rows.length;
-      const label = seasons.length ? "Past" : pick.options[0].text;
-      if (seasons.length) {
-        room.dataset.pastSeasons = "";
-        room.querySelector("span")!.textContent = label;
-      }
+      const label = seasons.length ? "Past" : monthOption;
+      room.toggleAttribute("data-past-seasons", Boolean(seasons.length));
+      room.querySelector("span")!.textContent = seasons.length ? label : "Month";
       pick.replaceChildren(new Option(label, ""), ...seasons.map(({ key, label }) => new Option(label, key)),
         ...(months?.rows ?? []).map(({ month }) => new Option(monthWords(months!, month), month)));
     },
     /** Show the chosen month. An address can also name a month without files. */
-    show(key: string | undefined, wanted?: string) {
+    show(key: string | undefined, wanted = key) {
       pick.value = key ?? "";
+      key = pick.value || undefined;
       room.toggleAttribute("data-chosen", Boolean(key));
       bar.hidden = !key;
       const season = seasons.find(season => season.key === key);
-      if (seasons.length) {
-        archiveLabel.textContent = season ? "Past season" : "Archive";
-        today.textContent = season ? "Back to 24 hours" : "Back to today";
-      }
+      archiveLabel.textContent = season ? "Past season" : "Archive";
+      today.textContent = season ? "Back to 24 hours" : "Back to today";
       part("archive-words").textContent = season?.span ?? (key && months ? monthWords(months, key) : "");
-      missing.hidden = Boolean(key) || !isMonth(wanted);
-      missing.textContent = missing.hidden ? "" : months ? `We have no numbers for ${monthName(wanted!)}.` : "Past months are not available now.";
+      missing.hidden = Boolean(key) || !(isMonth(wanted) || archiveSeasonYear(wanted));
+      missing.textContent = missing.hidden ? "" : archiveSeasonYear(wanted) ? "Numbers are unavailable for this past season."
+        : months ? `We have no numbers for ${monthName(wanted!)}.` : "Past months are not available now.";
+      if (season) document.documentElement.dataset.archiveSeason = season.key;
+      else delete document.documentElement.dataset.archiveSeason;
       carryMonth(season ? undefined : key);
     },
   };

@@ -1,6 +1,7 @@
 ---
 import AsyncState from "./ui/AsyncState.astro";
 import Icon from "./ui/Icon.astro";
+import { pageHref } from "../lib/pages";
 import { publication } from "../lib/fire-map/config";
 
 interface Props { short?: boolean }
@@ -24,6 +25,10 @@ const { short = false } = Astro.props;
     <p class="search-note" role="status"></p>
     <AsyncState state="loading" description="Searching…" data-search-loading hidden />
     <div id="site-search-results" role="listbox" aria-label="Search results" hidden></div>
+    <nav class="search-browse" aria-label="Browse places" hidden>
+      <a href={pageHref("places")} data-search-states>All states</a>
+      <a href={pageHref("parks")} data-search-parks>All parks</a>
+    </nav>
   </dialog>
 </div>
 
@@ -39,6 +44,7 @@ const { short = false } = Astro.props;
     const list = dialog.querySelector<HTMLElement>("[role=listbox]")!;
     const loading = dialog.querySelector<HTMLElement>("[data-search-loading]")!;
     const status = dialog.querySelector(".search-note")!;
+    const browse = dialog.querySelector("nav")!;
     let returnFocus: HTMLElement | null = null;
     let results: readonly PlaceSearchResult[] = [];
     let active = -1;
@@ -58,15 +64,21 @@ const { short = false } = Astro.props;
       option.scrollIntoView({ block: "nearest" });
     }
 
-    function select(position: number) {
+    async function select(position: number) {
       const result = results[position];
       if (!result) return;
       // A past month stays while the reader goes from place to place.
-      const { month } = document.documentElement.dataset;
       const fire = isFireId(field.value.trim());
       countAction("Search used");
       if (fire) countAction("Fire opened");
-      window.location.assign(result.href + (month && !fire && !result.href.includes("#") ? `#${month}` : ""));
+      const [{ mapHref, numbersHref }, { searchWindow }] = await Promise.all([
+        import("../look/number-links"), import("../lib/search-results"),
+      ]);
+      const window = searchWindow();
+      const href = fire ? result.href : result.map && document.querySelector("[data-fire-map]")
+        ? mapHref({ ...result.map, window })
+        : numbersHref(result.href, { window: result.map ? window : document.documentElement.dataset.month });
+      location.assign(href);
     }
 
     async function search() {
@@ -76,6 +88,7 @@ const { short = false } = Astro.props;
       results = [];
       list.replaceChildren();
       list.hidden = true;
+      browse.hidden = true;
       loading.hidden = true;
       field.setAttribute("aria-expanded", "false");
 
@@ -99,26 +112,14 @@ const { short = false } = Astro.props;
         if (version !== searchVersion || !dialog.open) return;
         results = matches;
         status.textContent = results.length ? "" : fire ? "No matching fire ID." : "No places found.";
-        const group = document.createElement("div");
-        group.setAttribute("role", "group");
-        const groupLabel = document.createElement("div");
-        groupLabel.id = "site-search-group";
-        groupLabel.className = "search-group-label";
-        groupLabel.textContent = fire ? "Fire pages" : "Places";
-        group.setAttribute("aria-labelledby", groupLabel.id);
-        group.append(groupLabel);
-        for (const [position, result] of results.entries()) {
-          const option = document.createElement("div");
-          option.id = `site-search-option-${position}`;
-          option.setAttribute("role", "option");
-          option.setAttribute("aria-selected", "false");
-          option.dataset.position = String(position);
-          const detail = document.createElement("small");
-          detail.textContent = result.detail;
-          option.append(result.label, detail);
-          group.append(option);
+        const { searchWindow, showSearchResults } = await import("../lib/search-results");
+        if (version !== searchVersion || !dialog.open) return;
+        showSearchResults(list, results, fire);
+        browse.hidden = fire || !index.parksAvailable;
+        if (!browse.hidden) {
+          const window = searchWindow();
+          for (const anchor of browse.querySelectorAll<HTMLAnchorElement>("a")) anchor.hash = window && window !== "24h" ? window : "";
         }
-        list.append(group);
         list.hidden = !results.length;
         field.setAttribute("aria-expanded", String(!list.hidden));
       } catch {
@@ -175,10 +176,11 @@ const { short = false } = Astro.props;
         dialog.close();
         return;
       }
+      const last = browse.hidden ? field : browse.querySelector<HTMLAnchorElement>("a:last-child")!;
       if (event.key === "Tab" && ((event.shiftKey && document.activeElement === close) ||
-          (!event.shiftKey && document.activeElement === field))) {
+          (!event.shiftKey && document.activeElement === last))) {
         event.preventDefault();
-        (event.shiftKey ? field : close).focus();
+        (event.shiftKey ? last : close).focus();
       }
     });
     document.addEventListener("keydown", event => {
@@ -232,10 +234,14 @@ const { short = false } = Astro.props;
   }
   .search-heading button:hover { background: var(--role-surface-hover); }
   #site-search-query { inline-size: 100%; }
+  .search-browse { display: flex; gap: 12px; margin-block-start: 8px; border-block-start: 1px solid var(--site-divider); }
+  .search-browse a { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--site-accent); }
   .search-note:not(:empty) { color: var(--site-secondary); margin-block-start: var(--space-12); }
   [data-search-loading] { margin-block-start: var(--space-8); }
   :global(.search-group-label) { padding: var(--space-4) var(--space-12); color: var(--site-secondary); font-size: var(--type-meta-size); font-weight: var(--type-ui-title-weight); }
   #site-search-results { margin: var(--space-8) 0 0; padding: 0; max-block-size: 14rem; overflow: auto; }
+  #site-search-results:has(:global([data-park-group])) { max-block-size: min(24rem, calc(100dvh - 15rem)); }
+  #site-search-results :global([role=group] + [role=group]) { border-block-start: 1px solid var(--site-divider); margin-block-start: 4px; padding-block-start: 4px; }
   #site-search-results :global([role=option]) {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
     min-block-size: var(--site-touch); padding: var(--space-8) var(--space-12);

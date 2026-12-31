@@ -29,7 +29,7 @@ export function visitTag(storage: Pick<Storage, "getItem" | "setItem">, now = ne
 }
 
 /** An action or a speed goes out without a title, and from a state or district page without the place. */
-export const placeless = (url: string) => url.replace(/\/places\/.+$/, "/places/");
+export const placeless = (url: string) => url.replace(/\/(places|parks)\/.+$/, "/$1/");
 
 export function referringSite(referrer: string, hostname: string) {
   try {

@@ -1,0 +1,15 @@
+---
+import { parkHref, parksHref } from "./park-words";
+import type { Park } from "../lib/fire-map/parks";
+interface Props { parks?: Park[] }
+const { parks = [] } = Astro.props;
+---
+<p class="sub park-links" data-parks-here hidden={!parks.length}>
+  {parks.length > 0 && <>Parks here: {parks.slice(0, 5).map((park, i) =>
+    <>{i > 0 && ", "}<a href={parkHref(park.slug)}>{park.name}</a></>)}
+    {parks.length > 5 && <> · <a href={parksHref()}>All parks</a></>}</>}
+</p>
+
+<style>
+  .park-links :global(a) { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; text-decoration: underline; text-underline-offset: 3px; }
+</style>

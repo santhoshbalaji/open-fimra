@@ -3,6 +3,7 @@ import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { csvFormat } from "d3-dsv";
 import { buildAreas } from "./area-fixture.mjs";
+import { parkFixture } from "./park-fixture.mjs";
 import { monthFixture } from "./month-fixture.mjs";
 import { writeObject } from "./object-fixture.mjs";
 import { latLngToCell } from "h3-js";
@@ -49,7 +50,7 @@ function fireGroups(now) {
   ] };
 }
 
-export async function buildPublication(dir) {
+export async function buildPublication(dir, { parks = false } = {}) {
   const now = +fixtureTime;
   const time = fixtureTime.toISOString();
   const version = "synthetic-live";
@@ -187,6 +188,7 @@ export async function buildPublication(dir) {
       official_alerts: prefix + "official-alerts.json",
       official_alert_areas: prefix + "official-alert-areas.json",
       months: await monthFixture(dir, writeObject),
+      ...parks && { parks: await parkFixture(dir, writeObject, time) },
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json",
     map_budget: { points_24h_gzip_bytes: gzipSync(dayJson).length },
   });

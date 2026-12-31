@@ -1,3 +1,4 @@
+import { pageHref } from "../lib/pages";
 import { openPage, collect, displayPlace, placeHref, preparePlaceLinks, type Place } from "../lib/portal/areas";
 import { loadPanel } from "../lib/portal/panels";
 import { matchesName } from "../lib/portal/names";
@@ -66,6 +67,11 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
     const chosenRate = () => new URLSearchParams(location.search).get("by") === "rate";
     const activeRate = () => !metric.hidden && chosenRate();
     let mine: Awaited<ReturnType<typeof readMine>> = [];
+    let parks: Awaited<ReturnType<typeof import("./saved-parks")["readSavedParks"]>> = [];
+    let savedRows: typeof import("./saved-parks")["savedParkRows"] | undefined;
+    const parksLink = part<HTMLAnchorElement>("parks-link");
+    parksLink.hidden = !areas.version.snapshot.parks;
+    const mineParks = () => savedRows?.(parks, archiveKey || time.key) ?? [];
     let again: SeenAgain[] = [];
     let directory: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
     const link = (place: Place) => numbersHref(placeHref(place), {
@@ -95,7 +101,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       const current = ++mineTurn;
       const rows = await collect(mine, async ({ place }) => ({ label: displayPlace(place.name), href: link(place), count: await countOf(place),
         detail: place.state_lgd_code ? displayPlace(areas.index.states.find(item => item.lgd_code === place.state_lgd_code)?.name ?? "") : undefined }));
-      if (current === mineTurn) fillPlaces(room, rows.filter(row => season || row.count !== null), false);
+      if (current === mineTurn) fillPlaces(room, [...rows.filter(row => season || row.count !== null), ...mineParks()], false);
     }
 
     function showMine() {
@@ -106,17 +112,17 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       }
       if (archiveKey) {
         void showArchiveMine();
-        part("mine-none").hidden = mine.length > 0 || pending;
+        part("mine-none").hidden = mine.length > 0 || parks.length > 0 || pending;
         return;
       }
       const seen = seenSince(again, cutoff, time);
-      fillPlaces(room, mine.map(({ place, summary }) => {
+      fillPlaces(room, [...mine.map(({ place, summary }) => {
         const state = place.state_lgd_code && areas.index.states.find(item => item.lgd_code === place.state_lgd_code);
         const fires = seen.filter(fire => (state ? fire.district : fire.state) === place.lgd_code).length;
         return { label: displayPlace(place.name), href: link(place), count: summary.periods[time.period].map_detections,
           detail: [state && displayPlace(state.name), fires && `${fires} possible fire${fires === 1 ? "" : "s"} seen more than once${time.key === "season" ? ` in the ${markTime(time).words}` : ""}`].filter(Boolean).join(" · ") };
-      }), false);
-      part("mine-none").hidden = mine.length > 0 || pending;
+      }), ...mineParks()], false);
+      part("mine-none").hidden = mine.length > 0 || parks.length > 0 || pending;
     }
 
     function stateCount(place: Place, values: readonly number[]) {
@@ -267,6 +273,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       seasonState.hidden = retry.hidden = true;
       showLarge(directory && inWindow(directory, time).length);
       showMap(time.key);
+      parksLink.href = numbersHref(pageHref("parks"), { window: time.key });
       void search();
       showMine();
     }, { months, seasons, remember: comparison, show: key => { const shown = showArchive(key); firstArchive ??= shown; } });
@@ -274,6 +281,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
       const current = ++archiveTurn;
       const archivedSeason = seasons.find(({ key: value }) => value === key);
       archiveKey = key;
+      parksLink.href = numbersHref(pageHref("parks"), { window: key });
       archiveReady = false;
       season = month = undefined;
       list.replaceChildren();
@@ -332,6 +340,13 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
         }
       };
       part("mine-retry").addEventListener("click", () => void readFires());
+      if (areas.version.snapshot.parks && myPlaces().some(key => key.startsWith("park:"))) {
+        void import("./saved-parks").then(async tools => {
+          parks = await tools.readSavedParks(areas.version);
+          savedRows = tools.savedParkRows;
+          showMine();
+        }).catch(() => { part("mine-none").textContent = "Couldn’t load saved parks. Reload the page to try again."; });
+      }
       void readMine(areas).then(found => {
         mine = found;
         pending = false;
