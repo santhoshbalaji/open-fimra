@@ -385,7 +385,7 @@ export async function checkMonths({ open, url, axe, mapReady, sizes, only }) {
     assert.match(link.searchParams.get("fire"), /^IN-2026-\w+$/);
     assert.equal(link.searchParams.get("window"), "2026-03");
     assert.equal(link.hash, "#place=999");
-    assert.match(await words(page.locator("[data-fire-board] h1")), /^Possible fire in Demo District$/);
+    assert.match(await words(page.locator("[data-fire-board] [data-panel-title]")), /^Possible fire in Demo District$/);
     assert.match(await words(part("place")), /^Large possible fire · Seen over \d+ days$/);
     assert.equal(await part("fire-numbers").getAttribute("href"), "/places/?place=999&large=1#2026-03");
     assert.match(await words(part("past-facts")), /^First seen 27 Feb 2026, 13:00 IST Last seen \d+ Mar 2026, 13:05 IST Hotspots \d+ Position 22\.4550, 78\.4000 Fire ID IN-2026-\w+$/);

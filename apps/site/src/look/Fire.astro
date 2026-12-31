@@ -8,12 +8,12 @@ import Forecast from "./Forecast.astro";
 import LargeRule from "./LargeRule.astro";
 ---
 <PublicationPanel name="fire" loading={copy.loading} error="Couldn’t load this fire.">
-  <AsyncState state="empty" description={copy.missing} data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
+  <AsyncState state="empty" description={copy.missing} nosnippet data-missing hidden><a class="more" href={pageHref("dossier")}>See all fires</a></AsyncState>
   <div data-past hidden>
     <p class="note">Not confirmed. Only people on the ground can confirm a fire. A fire of a past season can have its main facts only.</p>
     <dl class="facts" data-past-facts></dl>
     <p class="note"><LargeRule /></p>
-    <a class="more" data-past-map>See its month on the map</a>
+    <a class="more" href={pageHref("map")} data-past-map>See its month on the map</a>
   </div>
   <div data-observations hidden>
     <section class="newest" data-newest>
@@ -38,7 +38,7 @@ import LargeRule from "./LargeRule.astro";
         <div>
           <div class="links">
             <button type="button" class="more" data-copy-position>Copy position</button>
-            <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
+            <template class="more" data-maps-app hidden>Open in maps</template>
             <button type="button" class="more" data-show-details>All details</button>
           </div>
           <p class="note">The middle of the newest satellite pixels. The heat can be a few hundred metres away.</p>
@@ -71,7 +71,7 @@ import LargeRule from "./LargeRule.astro";
           <p data-land></p>
           <p data-terrain hidden></p>
           <p class="note">ESA WorldCover 2021. Tree cover can include plantations and orchards.</p>
-          <a class="more" data-district hidden></a>
+          <a class="more" href={pageHref("places")} data-district hidden></a>
           <div data-forest hidden>
             <h3>Forest names</h3>
             <dl class="facts" data-forest-names></dl>
@@ -119,7 +119,7 @@ import LargeRule from "./LargeRule.astro";
           <p class="note" data-weather-unavailable hidden></p>
           <p class="links">
             <a class="more" data-open-map href={pageHref("map")}>Open the map</a>
-            <a class="more" data-open-state hidden></a>
+            <a class="more" href={pageHref("places")} data-open-state hidden></a>
           </p>
           <div hidden><p class="note" data-size-note><LargeRule /></p></div>
           <div class="folds" data-record></div>
@@ -143,7 +143,7 @@ import LargeRule from "./LargeRule.astro";
     </div>
   </div>
   <div class="between" data-fire-links hidden>
-    <a class="more" data-fire-numbers>See the numbers</a>
+    <a class="more" href={pageHref("places")} data-fire-numbers>See the numbers</a>
     <a class="more" href={pageHref("dossier")} data-fire-all>All fires</a>
   </div>
 </PublicationPanel>

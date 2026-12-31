@@ -7,12 +7,13 @@ interface Props extends HTMLAttributes<"div"> {
   state: "loading" | "empty" | "delayed" | "error";
   title?: string;
   description: string;
+  nosnippet?: boolean;
 }
-const { state, title, description, class: className, ...attributes } = Astro.props;
+const { state, title, description, nosnippet, class: className, ...attributes } = Astro.props;
 ---
 <div class:list={["async-state", className]} data-async={state} {...attributes}>
   {state === "loading" && <div class="skeleton" aria-hidden="true"></div>}
-  <div role="status">
+  <div role="status" data-nosnippet={nosnippet ? "" : undefined}>
     {title && <strong>{title}</strong>}
     <p>{state === "delayed" && <Icon name="clock" />}{state === "error" && <Icon name="error" />} <span>{description}</span></p>
   </div>

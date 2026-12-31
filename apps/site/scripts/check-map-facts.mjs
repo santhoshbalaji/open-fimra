@@ -34,13 +34,13 @@ export async function checkOtherLand(browser, url, sizes) {
         await page.waitForURL(target => target.searchParams.get("alert") === "100000002");
         await show(2.5, 7, 2.5, otherLandOlderAt, "7d");
         await map.tap();
-        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 2 }).waitFor();
       } else {
         await show(4, 7, 2.5, otherLandOlderAt, "7d");
         await map.hover();
         await cardSays(7, otherLandOlderAt, 10);
         await map.click();
-        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Quiet and Still Territory", exact: true, level: 2 }).waitFor();
       }
       await page.emulateMedia({ colorScheme: hasTouch ? "light" : "dark" });
       await show(9.2, 8, 1);
@@ -79,7 +79,7 @@ export const starter = ({ open, url, mapReady }) => async (path, options) => {
   return {
     page, close, part, rows: part("rows").locator("li"), count: part("count"),
     button: name => page.getByRole("button", { name, exact: true }),
-    heading: name => page.getByRole("heading", { name, level: 1, exact: true }).waitFor(),
+    heading: name => page.getByRole("heading", { name, level: 2, exact: true }).waitFor(),
     /** A new document. A change of the hash alone keeps the old one and its publication. */
     go: async path => {
       await page.goto("about:blank");
@@ -147,7 +147,7 @@ export async function checkMapFacts({ open, url, mapReady, sizes, only }) {
 
     // The page of the district opens the same map, and My places names the district.
     await part("page").press("Enter");
-    await heading("Still District");
+    await page.getByRole("heading", { name: "Still District", exact: true, level: 1 }).waitFor();
     await page.locator("[data-map][href$='#place=9002-98']").press("Enter");
     await page.waitForURL(target => target.hash === "#place=9002-98" && !target.search);
     await heading("Still District");

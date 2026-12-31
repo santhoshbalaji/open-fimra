@@ -85,7 +85,7 @@ every 15 minutes, so files of an older one can be gone.
 site build puts the same list in the pages with a map, so a first visit also has
 borders at once.
 
-The GitHub Pages build runs every day at 05:57 IST. It pins one publication for
+The GitHub Pages build is scheduled daily at 05:41, 11:41, 17:41 and 23:41 UTC. It pins one publication for
 the state and district pages, the States table and Season. Those pages include
 the data time and their main counts in the HTML. The browser updates the same
 figures from a single publication. If a required file still fails after retries,

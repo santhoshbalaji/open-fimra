@@ -62,7 +62,7 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
   async function answer() {
     const { page, part, go, done } = await starter(fire("large"));
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
+    await page.getByRole("heading", { name: "Possible fire in Example", level: 2 }).waitFor();
     assert.equal(await words(part("headline")), "Last seen 10 Nov 2026");
     assert.equal(await words(part("headline-detail")), "Follow-up ended after seven days. 4 later passes saw no hotspot, "
       + "the newest on 15 Nov, 13:58 IST. Data missing for 1 pass. Check the map for newer heat.");
@@ -199,7 +199,7 @@ export async function checkFirePage({ open, url, axe, sizes, only }) {
       await page.route(`**/${stale}*`, route => route.abort("failed"));
       await page.goto(url + fire("large"));
       const board = page.locator("[data-fire-board]");
-      await board.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
+      await board.getByRole("heading", { name: "Possible fire in Example", level: 2 }).waitFor();
       await board.locator("[data-observations]").waitFor();
       assert.equal(checkpoints, 2, "A pruned shard refreshes the pinned checkpoint once");
       await page.unroute("**/events/latest.json");
