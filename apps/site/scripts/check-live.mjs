@@ -1383,7 +1383,10 @@ const checks = {
       await day(/^2018$/);
       await control.getByText("Not a recent picture. It does not show new fires.").waitFor();
       await control.locator("[data-satellite-status]").waitFor({ state: "hidden" });
-      assert.ok(seen.esri > 0 && !seen.microsoft, "Only the chosen picture is asked for");
+      // The status line is also hidden just before the first request leaves.
+      for (let tries = 0; !seen.esri && tries < 100; tries++) await page.waitForTimeout(100);
+      assert.ok(seen.esri > 0, "The chosen picture is asked for");
+      assert.ok(!seen.microsoft, "No other picture is asked for");
       assert.equal(zoom(), 15, "The map goes further in with a picture");
       assert.equal(await control.getByRole("button", { name: "Older picture" }).isVisible(), false);
       assert.match(await credit.innerText(), /Powered by Esri/);
