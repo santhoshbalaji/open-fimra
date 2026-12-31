@@ -26,7 +26,7 @@ export async function getStaticPaths({ site }: { site?: URL } = {}) {
 const { report, older, newer } = Astro.props;
 const { days, asOf, total, previous } = report;
 const dateRange = weekLabel(report);
-const title = `India forest fires, ${dateRange}: weekly satellite report`;
+const title = `India forest fire report, ${dateRange}: satellite hotspots`;
 const description = `Open FIMRA counted ${formatCount(total)} satellite hotspots in forest or tree cover in India from ${dateRange}. See the figures by day, state and district.`;
 const reportHref = (week: string) => pageHref("reports") + week + "/";
 const crumbs = [{ label: "Map", href: pageHref("home") }, { label: "Weekly reports", href: pageHref("reports") }, { label: dateRange }];
@@ -50,7 +50,7 @@ if (report.unassigned) stateRows.push({ label: "No state assigned", cells: [repo
 <Look page="reports" {title} {description} {structuredData}>
   <Breadcrumb items={crumbs} />
   <article>
-    <h1>India forest fires, {dateRange}</h1>
+    <h1>India forest fire report, {dateRange}</h1>
     <p class="sub" data-cutoff>Weekly satellite report · Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></p>
     <dl class="report-counts">
       <div><dt>Hotspots in forest or tree cover</dt><dd class="big" data-report-total style={`--characters:${Math.max(3, formatCount(total).length)}`}>{formatCount(total)}</dd></div>
