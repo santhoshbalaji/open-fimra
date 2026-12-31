@@ -20,7 +20,8 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     if (!interrupted || !tile) errors.push(`${name}: ${message}`);
   });
   page.on("request", request => requests.push(request.url()));
-  const count = name => page.locator(`[data-park-${name}]:visible`).first().innerText();
+  // The address changes before the numbers do, so wait for the number itself.
+  const count = (name, text) => page.locator(`[data-park-${name}]:visible`).filter({ hasText: new RegExp(`^${text}$`) }).first().waitFor();
   const row = name => page.getByRole("row", { name: new RegExp(name) });
   async function visit(path = "") {
     await page.waitForLoadState("networkidle");
@@ -45,34 +46,34 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     const panel = page.locator("[data-park-panel]");
     await panel.locator("[data-park-readout]:visible").waitFor();
     await page.locator(".map-park-name").waitFor();
-    assert.equal(await count("inside"), "0");
-    assert.equal(await count("around"), "0");
+    await count("inside", "0");
+    await count("around", "0");
     await page.getByText("No hotspots seen in the last 24 hours.").waitFor();
     assert.equal(await panel.locator("[data-park-other]").isVisible(), false);
     await panel.getByRole("button", { name: "See the last 7 days" }).click();
     await page.waitForURL("**/?park=demo-park&window=7d");
     await page.locator("[data-park-readout]:visible").waitFor();
-    assert.equal(await count("inside"), "30");
-    assert.equal(await count("around"), "2");
+    await count("inside", "30");
+    await count("around", "2");
     await page.goBack();
     await page.waitForURL("**/?park=demo-park");
     await page.locator("[data-park-readout]:visible").waitFor();
-    assert.equal(await count("inside"), "0");
+    await count("inside", "0");
     await page.getByRole("button", { name: /Save place: Demo National Park/ }).click();
     await page.locator("[data-month]:visible").selectOption("2024-25");
     await page.waitForURL("**/?park=demo-park&window=2024-25");
     await page.locator("[data-park-readout]:visible").waitFor();
-    assert.equal(await count("inside"), "30");
+    await count("inside", "30");
     await page.reload();
     await page.waitForLoadState("networkidle");
     await page.locator("[data-park-readout]:visible").waitFor();
-    assert.equal(await count("inside"), "30");
+    await count("inside", "30");
     assert.equal(await page.getByRole("link", { name: /Park areas/ }).getAttribute("href"), "https://www.openstreetmap.org/copyright");
     await page.waitForLoadState("networkidle");
     await page.getByRole("link", { name: "See the numbers" }).click();
     await page.waitForURL("**/parks/demo-park/#2024-25");
     await page.getByRole("heading", { name: "Demo National Park", exact: true }).waitFor();
-    assert.equal(await count("inside"), "30");
+    await count("inside", "30");
     assert.equal(await page.locator("canvas").count(), 0);
     assert.match(await row("2023–24").innerText(), /part season from February 2024/);
     assert.equal(await page.locator('meta[name="visit"]').count(), 0);
@@ -119,7 +120,7 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     await visit("parks/view/?park=demo-park#7d");
     await page.getByRole("heading", { name: "Demo National Park", exact: true }).waitFor();
     await page.locator("[data-park-content]:visible").waitFor();
-    assert.equal(await count("inside"), "30");
+    await count("inside", "30");
     assert.equal(await page.locator('meta[name="visit"]').count(), 0);
 
     await visit("parks/quiet-park/");
