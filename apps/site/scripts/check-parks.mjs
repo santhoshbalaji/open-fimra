@@ -135,6 +135,8 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     assert.doesNotMatch(JSON.stringify(posted), /demo-park|Demo National Park|\/parks\//);
 
     await page.setViewportSize(sizes.desktop);
+    // The park page asks for the same file, and it has no map to wait for.
+    await page.waitForLoadState("networkidle");
     await pictureServices(page, { nasa: ["2026-04-13"], microsoft: [] }, url);
     // Let the canvas start while the park is still loading.
     await page.route(url + "published/" + parks, async route => {
