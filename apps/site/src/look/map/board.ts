@@ -1420,10 +1420,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const { indiaMap } = openPublication(endpoint, location.href);
   /** The fire or place that was known when the map started. */
   let startedAt: FireGroup | Place | undefined;
+  let addressRead = false;
   let settled = false;
   /** The map does not wait for the hotspots. Go to what the address names once both are there. */
   function settle() {
-    if (!canvas || !areas) return;
+    if (!canvas || !addressRead) return;
     part("tools").hidden = false;
     if (fire) {
       if (!settled) {
@@ -1698,6 +1699,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       showAge();
       if (!names) void readNames();
       const { open } = await readAddress();
+      addressRead = true;
       part("start").hidden = true;
       render(false, open);
       settle();

@@ -121,7 +121,7 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     assert.equal(await count("inside"), "30");
     assert.equal(await page.locator('meta[name="visit"]').count(), 0);
 
-    await visit("parks/demo-park/");
+    await visit("parks/quiet-park/");
     if (browser.browserType().name() === "chromium") await axe(page, "Park numbers");
     await page.getByRole("button", { name: "Search place or fire ID" }).click();
     await page.getByRole("dialog").getByRole("combobox").fill("Example Grove");
@@ -134,6 +134,11 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
 
     await page.setViewportSize(sizes.desktop);
     await pictureServices(page, { nasa: ["2026-04-13"], microsoft: [] }, url);
+    // Let the canvas start while the park is still loading.
+    await page.route(url + "published/" + parks, async route => {
+      await page.locator("[data-stage][data-ready]").waitFor();
+      await route.continue();
+    }, { times: 1 });
     await visit("?park=demo-park");
     const picture = page.locator("[data-satellite]");
     const credit = page.locator("[data-credit-line]");
