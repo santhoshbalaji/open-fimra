@@ -1,0 +1,7 @@
+---
+import { parkAreaNote, parkCredit, parkCreditHref } from "./park-words";
+import { formatCount } from "../lib/numbers";
+interface Props { area?: number }
+const { area } = Astro.props;
+---
+<p class="note park-note">{parkAreaNote} {area !== undefined && <>The park covers about {formatCount(area)} sq km. </>}<a data-prose-link href={parkCreditHref}>{parkCredit}</a>.</p>

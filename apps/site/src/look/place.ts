@@ -378,7 +378,16 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     });
     part("observations").hidden = false;
     delete part("times-room").dataset.waiting;
+    let parkTurn = 0;
+    function parksHere(window: string) {
+      const turn = ++parkTurn;
+      const host = part("parks-here");
+      if (!areas.version.snapshot.parks) { host.hidden = true; return; }
+      void import("./park-links").then(({ showParksHere }) =>
+        showParksHere(host, areas, place, window, () => turn === parkTurn)).catch(() => {});
+    }
     timeChoice(board, time => {
+      parksHere(time.key);
       chosen = time;
       archive?.hide();
       hidePastSeason();
@@ -399,6 +408,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       firesHere?.show(time);
       updateFires?.(time);
     }, { months, seasons: pastSeasonsHere, show: key => {
+      parksHere(key);
       back.href = numbersHref(above, { window: key, large: largeMode });
       live.hidden = true;
       const season = pastSeasonsHere.find(season => season.key === key);

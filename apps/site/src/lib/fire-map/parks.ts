@@ -1,6 +1,6 @@
 import type { MultiPolygon, Polygon } from "geojson";
-export { parkSlug } from "./park-key.ts";
-import { parkSlug } from "./park-key.ts";
+export { parkSlug } from "../portal/place-key.ts";
+import { parkSlug } from "../portal/place-key.ts";
 import { isMonth } from "./months.ts";
 import type { PublishedVersion } from "./publication";
 

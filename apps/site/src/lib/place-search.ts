@@ -5,10 +5,13 @@ export interface PlaceSearchResult {
   label: string;
   detail: string;
   href: string;
+  group?: "States and territories" | "Parks and tiger reserves" | "Districts";
+  map?: { park?: string; state?: string; district?: string };
 }
 
 /** An adapter can read published static files and returns base-aware site links. */
 export interface PlaceSearchIndex {
+  parksAvailable?: boolean;
   search(query: string): Promise<readonly PlaceSearchResult[]>;
 }
 
@@ -53,23 +56,34 @@ export async function findPlaces(index: Areas, query: string) {
 
 export function publishedPlaceIndex(endpoint: string): PlaceSearchIndex {
   if (!endpoint) return fallbackPlaceIndex;
-  return {
+  const index: PlaceSearchIndex = {
     async search(query) {
       try {
         const { pageAreas, placeHref, preparePlaceLinks } = await import("./portal/areas");
-        const found = await findPlaces(await pageAreas(endpoint), query);
+        const areas = await pageAreas(endpoint);
+        const parks = areas.version.snapshot.parks ? import("./park-search").then(({ searchParks }) => searchParks(areas, query)) : undefined;
+        const [found, matches] = await Promise.all([findPlaces(areas, query), parks]);
         if (!found) return fallbackPlaceIndex.search(query);
         await preparePlaceLinks();
-        return found.map(({ place, called }) => ({
+        index.parksAvailable = Boolean(matches);
+        const groups: PlaceSearchResult[] = found.map(({ place, called }) => ({
           label: place.name,
           detail: [called && `Also called ${called}`, place.state_name || "State or union territory", `LGD ${place.lgd_code}`].filter(Boolean).join(" · "),
           href: placeHref(place),
+          ...index.parksAvailable && {
+            group: place.state_lgd_code ? "Districts" : "States and territories",
+            map: { state: place.state_lgd_code ?? place.lgd_code, district: place.state_lgd_code ? place.lgd_code : undefined },
+          },
         }));
+        if (!matches) return groups;
+        const states = groups.filter(result => result.group === "States and territories");
+        return [...states.slice(0, matches.length ? 14 : 15), ...matches, ...groups.filter(result => result.group === "Districts")].slice(0, 15);
       } catch {
         return fallbackPlaceIndex.search(query);
       }
     },
   };
+  return index;
 }
 
 export const isFireId = (query: string) => /^IN-/i.test(query);

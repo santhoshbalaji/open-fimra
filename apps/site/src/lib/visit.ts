@@ -29,7 +29,8 @@ export function visitTag(storage: Pick<Storage, "getItem" | "setItem">, now = ne
 }
 
 /** An action or a speed goes out without a title, and from a state or district page without the place. */
-export const placeless = (url: string) => url.replace(/\/places\/.+$/, "/places/");
+export const placeless = (url: string) => url.replace(/\/(places|parks)\/.+$/, "/$1/");
+export const isPlacePage = (url: string) => placeless(url) !== url;
 
 export function referringSite(referrer: string, hostname: string) {
   try {
@@ -113,11 +114,14 @@ export function startVisits() {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="visit"][data-labels]');
   if (!meta) return;
   const page: CountedPage = JSON.parse(meta.content);
+  const actionsOnly = meta.hasAttribute("data-actions-only");
   let tag: Tag | undefined;
-  try { tag = visitTag(localStorage); } catch { /* Access to localStorage itself can be blocked. */ }
+  if (!actionsOnly) {
+    try { tag = visitTag(localStorage); } catch { /* Access to localStorage itself can be blocked. */ }
+  }
   const { title, ...general } = page;
   general.url = placeless(page.url);
-  onPlacePage = general.url !== page.url;
+  onPlacePage = isPlacePage(page.url);
   const base = { ...general, language: navigator.language, screen: `${screen.width}x${screen.height}`, tag };
   const post: Send = (type, details) => {
     // A plain-text POST can leave during navigation without waiting for a CORS preflight.
@@ -132,9 +136,11 @@ export function startVisits() {
   const labels = meta.dataset.labels;
   const referrer = referringSite(document.referrer, page.hostname);
   const visit = () => post("event", { url: labels ? `${page.url}?${labels}` : page.url, title, referrer });
-  if (document.readyState === "complete") visit();
-  else addEventListener("load", visit, { once: true });
-  measureSpeed(meta, speed => post("performance", speed));
+  if (!actionsOnly) {
+    if (document.readyState === "complete") visit();
+    else addEventListener("load", visit, { once: true });
+    measureSpeed(meta, speed => post("performance", speed));
+  }
 
   document.addEventListener("click", event => {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

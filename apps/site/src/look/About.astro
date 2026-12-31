@@ -1,4 +1,5 @@
 ---
+import { buildParkIndex } from "../lib/portal/build-parks";
 import FireSourceCredits from "../components/FireSourceCredits.astro";
 import GlossaryNote from "../components/portal/GlossaryNote.astro";
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
@@ -11,6 +12,7 @@ import { briefsEnabled, dossierEnabled, outlookEnabled, publication, recurrenceE
 import { pageHref } from "../lib/pages";
 import LargeRule from "./LargeRule.astro";
 import Look from "./Look.astro";
+const hasParks = Boolean((await buildParkIndex(Astro.site))?.parks.length);
 ---
 <Look page="methods" title="About the data" description="How satellites see heat, what the map shows and what it can miss.">
   <h1>About the data</h1>
@@ -81,6 +83,12 @@ import Look from "./Look.astro";
           <p>A place counts as steady when satellites saw heat there on at least 30 days, in at least 12 different months, including one from July to October.</p>
           <p>Some steady places are not on our list yet. On the map, a hollow ring marks heat that satellites saw again and again in one small spot during the week. These hotspots still count, and a line below the hotspot number says how many there are.</p></div>
       </details>
+      {hasParks && <details id="park-counts">
+        <summary>Parks and tiger reserves</summary>
+        <div>
+          <p>We count hotspots in forest or tree cover inside each park and up to 10 km outside it, and show the two totals separately. The map line shows the counted area. Outlines come from <a data-prose-link href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors under the ODbL</a>.</p>
+        </div>
+      </details>}
       <details id="past-months">
         <summary>Past months</summary>
         <div>

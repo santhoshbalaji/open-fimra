@@ -45,7 +45,7 @@ const small: Page[] = ["reports", "guides", "data", "agency", "privacy", "terms"
       }
     </script>
     <slot name="head" />
-    {visitCounter && <Visit title={pageTitle} />}
+    {visitCounter && <Visit title={pageTitle} actionsOnly={page === "parks"} />}
   </head>
   <body>
     <SkipLink />

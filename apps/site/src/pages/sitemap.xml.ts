@@ -3,6 +3,7 @@ import { briefsEnabled, dossierEnabled } from "../lib/fire-map/config";
 import { guides } from "../lib/guides";
 import { pageHref, type Page } from "../lib/pages";
 import { buildNational, placeRoutes } from "../lib/portal/build-places";
+import { buildParkIndex } from "../lib/portal/build-parks";
 import { buildReports } from "../lib/portal/build-reports";
 import { canonicalUrl } from "../lib/seo";
 
@@ -13,8 +14,11 @@ const listed: Page[] = ["home", "places", "season", "guides", "data", "methods",
 export const GET: APIRoute = async ({ site }) => {
   const asOf = (await buildNational(site))?.areas.index.as_of;
   const reports = await buildReports(site);
+  const parks = await buildParkIndex(site);
   const paths = [
     ...listed.map(page => ({ path: pageHref(page), lastmod: page === "places" || page === "season" ? asOf : undefined })),
+    ...(parks?.parks.length ? [{ path: pageHref("parks"), lastmod: parks.index.as_of },
+      ...parks.parks.map(park => ({ path: pageHref("parks") + park.slug + "/", lastmod: parks.index.as_of }))] : []),
     ...guides.map(({ slug }) => ({ path: pageHref("guides") + slug + "/", lastmod: undefined })),
     { path: pageHref("reports"), lastmod: reports[0]?.asOf },
     ...reports.map(({ week, asOf }) => ({ path: pageHref("reports") + week + "/", lastmod: asOf })),

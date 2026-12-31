@@ -5,6 +5,9 @@ import { dossierEnabled } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 import type { PlaceRoute } from "../lib/portal/build-places";
 import { displayPlace, type Place } from "../lib/portal/areas";
+import ParkLinks from "./ParkLinks.astro";
+import { buildParkIndex } from "../lib/portal/build-parks";
+import { parksIn } from "./park-words";
 import Again from "./Again.astro";
 import Forecast from "./Forecast.astro";
 import Head from "./Head.astro";
@@ -31,6 +34,7 @@ const moreDistricts = ranked && ranked.length > facts!.recentRanks.length;
 const matched = facts?.history.matched;
 const seasonText = facts && placeSeasonText(facts.season, facts.history);
 const seasonLinks = facts ? seasonDistrictLinks(facts.seasonRanks) : [];
+const parks = place ? parksIn((await buildParkIndex(Astro.site))?.parks ?? [], place) : [];
 const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_code }) : pageHref("map");
 ---
 <div data-place-board={endpoint} data-path={path} hidden={!place}>
@@ -40,6 +44,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
   <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place." ready={Boolean(facts)}>
     <AsyncState state="empty" description="We could not find this place." nosnippet data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
     <div data-observations hidden={!facts}>
+      <ParkLinks {parks} />
       <div data-live>
         <section class="official folds" id="official" data-official hidden>
           <details>

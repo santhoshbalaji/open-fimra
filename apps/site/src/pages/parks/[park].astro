@@ -1,0 +1,19 @@
+---
+import { buildParks, type ParkEntry } from "../../lib/portal/build-parks";
+import type { ParkIndex } from "../../lib/fire-map/parks";
+import type { Place } from "../../lib/portal/areas";
+import Park from "../../look/Park.astro";
+
+export async function getStaticPaths() {
+  const site = import.meta.env.SITE;
+  const built = await buildParks(site ? new URL(site) : undefined);
+  if (!built) return [];
+  const { index, states, districts, entries } = built;
+  return entries.map(entry => ({
+    params: { park: entry.park.slug },
+    props: { ...entry, index, states, districts },
+  }));
+}
+const { index, states, districts, ...entry } = Astro.props as ParkEntry & { index: ParkIndex; states: Place[]; districts: Place[] };
+---
+<Park {...entry} {index} {states} {districts} />

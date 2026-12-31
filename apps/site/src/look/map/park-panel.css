@@ -1,0 +1,24 @@
+[data-park-panel] .total .big { font-size: min(3.25rem, calc(100cqi / var(--characters, 3))); }
+[data-fire-map] .park-around { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-block: 8px; padding-block: 8px; border-block: 1px solid var(--site-divider); }
+.park-around [data-park-around] { font-size: 1.5rem; }
+[data-park-kind] { margin-block-end: 8px; }
+.park-mini-chart { padding-block-start: 8px; border-block-start: 1px solid var(--site-divider); font-size: .875rem; }
+.park-mini-chart .months { margin-block-start: 4px; padding-block-start: 0; }
+.park-mini-chart .months span { block-size: 48px; }
+.park-mini-chart .months i { inline-size: 68%; background: var(--look-past); }
+.park-mini-chart .months em { margin-block-start: 2px; font-size: .75rem; }
+[data-park-fold] > details > summary { gap: 6px; min-block-size: 44px; font-size: .9375rem; }
+[data-park-fold] > details > summary > span { flex: auto; }
+[data-park-fold] :is(th, td) { padding-inline: 4px; }
+[data-park-fold] tbody a { min-block-size: 44px; }
+.map-park-name { color: var(--look-map-line); text-shadow: 1px 1px var(--look-map-edge), -1px -1px var(--look-map-edge), -1px 1px var(--look-map-edge), 1px -1px var(--look-map-edge); font-size: .9375rem; font-weight: 700; pointer-events: none; }
+[data-park-credit] a { display: inline-flex; align-items: center; min-block-size: 44px; line-height: 1.2; }
+[data-park-outline] { display: inline-flex; align-items: center; gap: 7px; }
+[data-park-outline]::before { content: ""; inline-size: 16px; border-block-start: 2px dashed var(--look-map-line); }
+@media (width >= 960px) {
+  [data-park-map-view] .legend { inset-block-end: 64px; }
+  [data-park-map-view] .stage > .credit { max-inline-size: calc(100% - 40px); }
+}
+@media (width < 960px) {
+  [data-park-map-view] .legend .several { display: none; }
+}
