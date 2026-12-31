@@ -6,6 +6,7 @@
 .park-note { max-inline-size: 78ch; }
 
 .park-finder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block-start: 20px; }
+.park-finder .find::placeholder { color: var(--site-secondary); opacity: 1; }
 .park-finder .find { flex: 1 1 15rem; min-inline-size: 0; max-inline-size: 24rem; margin: 0; }
 .park-finder .park-state { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
 .park-state { position: relative; }
