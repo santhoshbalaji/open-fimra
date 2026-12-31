@@ -11,7 +11,7 @@
 [data-seen-before] h3 { margin-block: 10px 5px; }
 .nearby-seasons { list-style: none; padding: 0; margin: 6px 0; }
 .nearby-seasons li + li { border-block-start: 1px solid var(--site-divider); }
-.nearby-seasons button { display: grid; grid-template-columns: minmax(0, 1fr) 22% minmax(2.8rem, auto); align-items: center; gap: 8px; inline-size: 100%; min-block-size: 44px; padding: 6px 0; border: 0; background: none; color: var(--site-ink); font: inherit; text-align: start; cursor: pointer; }
+.nearby-seasons button { display: grid; grid-template-columns: minmax(0, 1fr) 22% 6.1rem; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 44px; padding: 6px 0; border: 0; background: none; color: var(--site-ink); font: inherit; text-align: start; cursor: pointer; }
 .nearby-seasons button[aria-pressed="true"] b { text-decoration: underline; text-underline-offset: 3px; }
 .nearby-seasons small { display: block; font-size: .75rem; line-height: 1.25; }
 .nearby-seasons .nearby-number { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
