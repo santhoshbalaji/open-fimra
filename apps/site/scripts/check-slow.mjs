@@ -98,7 +98,7 @@ async function checkSize({ browser, directory, published, captures, name: size, 
         await page.evaluate(() => localStorage.clear());
         await go(path);
         await page.locator(mapReady).waitFor();
-        await page.getByRole("heading", { level: 1, name: words, exact: true }).filter({ visible: true }).waitFor();
+        await page.getByRole("heading", { level: 2, name: words, exact: true }).filter({ visible: true }).waitFor();
         await part("zoom=in").waitFor();
         assert.ok(new URL(page.url()).searchParams.has(kept), `${path} stays in the address with ${wait} ms`);
         assert.equal(await view(), null);

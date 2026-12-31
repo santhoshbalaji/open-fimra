@@ -24,6 +24,21 @@ export function link(label: string, href: string) {
   return node;
 }
 
+/** Create a link only when its destination is known. Later updates keep the focused element. */
+export function setLink(placeholder: HTMLAnchorElement | HTMLTemplateElement, href: string) {
+  if (placeholder instanceof HTMLAnchorElement) {
+    placeholder.href = href;
+    return placeholder;
+  }
+  const anchor = element("a");
+  for (const { name, value } of placeholder.attributes) anchor.setAttribute(name, value);
+  anchor.hidden = false;
+  anchor.href = href;
+  anchor.append(placeholder.content);
+  placeholder.replaceWith(anchor);
+  return anchor;
+}
+
 type TableRows = readonly (readonly (string | number | HTMLElement)[])[];
 
 interface TableOptions {

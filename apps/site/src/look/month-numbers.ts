@@ -2,6 +2,7 @@ import { monthDays, monthName, type MonthNumbers, type Months } from "../lib/fir
 import { formatCount, formatMeasurement } from "../lib/numbers";
 import { firePageHref } from "../lib/pages";
 import { displayPlace, type Areas } from "../lib/portal/areas";
+import { setLink } from "../lib/portal/dom";
 import { shortTime } from "../lib/timestamps";
 import type { ListedFire } from "./fire-list";
 import { seenWords } from "./passes-time";
@@ -25,8 +26,8 @@ export async function fillMonth(part: Part, months: Months, key: string, { summa
   dayNumbers(part("month-numbers"), rows, undefined, undefined, running);
   part("month-first").textContent = dayOf(summary.first_day);
   part("month-last").textContent = running ? "Today so far" : dayOf(summary.last_day);
-  const file = part<HTMLAnchorElement>("month-file"), { href, bytes } = await months.countsFile(key);
-  file.href = href;
+  const { href, bytes } = await months.countsFile(key);
+  const file = setLink(part<HTMLAnchorElement | HTMLTemplateElement>("month-file"), href);
   file.textContent = `Counts for each day and district (CSV, ${formatMeasurement(bytes / 1000)} KB)`;
 }
 

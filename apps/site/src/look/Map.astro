@@ -20,12 +20,13 @@ import { absoluteUrl, homeSearch, siteIdentity } from "../lib/seo";
 const endpoint = publication;
 const { title, description } = homeSearch;
 const { url, organization, website } = siteIdentity(Astro.site);
+const alternateName = ["FIMRA", "OpenFIMRA"];
 const structuredData = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "Organization", "@id": organization, name: "Open FIMRA", url, description: independence,
+    { "@type": "Organization", "@id": organization, name: "Open FIMRA", alternateName, url, description: independence,
       logo: absoluteUrl(asset("media/organization-logo.png"), Astro.site), sameAs: [source] },
-    { "@type": "WebSite", "@id": website, name: "Open FIMRA", url, description, inLanguage: "en-IN",
+    { "@type": "WebSite", "@id": website, name: "Open FIMRA", alternateName, url, description, inLanguage: "en-IN",
       publisher: { "@id": organization } },
   ],
 };
@@ -59,12 +60,12 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
     data-satellite-credit="Boundaries: Survey of India · Picture: NASA GIBS (HLS, 30 m)">
     <section class="stage" aria-label="Fire map" data-stage>
       <div class="canvas" data-canvas></div>
-      <div class="float message" data-no-map hidden>
+      <div class="float message" data-no-map data-nosnippet hidden>
         <p>The map could not start. The numbers and lists still work.</p>
         <button type="button" class="more" data-start-again>Try again</button>
       </div>
       <p class="float message" role="status" data-near-problem hidden></p>
-      <div class="float message" role="status" data-trouble hidden>
+      <div class="float message" role="status" data-trouble data-nosnippet hidden>
         <p>Part of the map could not load. The numbers and lists still work.</p>
         <button type="button" class="more" data-trouble-retry>Try again</button>
       </div>
@@ -180,17 +181,17 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
     <section class="side" aria-label="Numbers and places">
       <div class="panel" data-panel>
         <p class="sr-only" role="status" data-status></p>
+        <h1 data-panel-title data-map-title>India</h1>
         <div data-start>
-          <h1>India</h1>
-          <p class="sub" data-loading>{publication ? "Loading hotspots…" : "This copy of the site has no published hotspots."}</p>
+          <div class="sub" data-loading data-nosnippet>{publication ? "Loading hotspots…" : "This copy of the site has no published hotspots."}</div>
           <p class="note">Satellites see heat. We show where. Only people on the ground can confirm a fire.</p>
           {states.length > 0 && <><h2>States and territories</h2>
           <ul class="places">{states.map(state => <li><a href={state.href}><span>{state.name}</span></a></li>)}</ul></>}
         </div>
         <div data-failed hidden>
-          <h1>India</h1>
-          <p class="note">Couldn’t load the hotspots.</p>
-          <button type="button" class="main-button" data-retry>Try again</button>
+          <h2 data-panel-title>India</h2>
+          <p class="note"><span data-failed-note data-nosnippet>Couldn’t load the hotspots.</span></p>
+          <button type="button" class="main-button" data-retry><span data-nosnippet>Try again</span></button>
           <a class="more" href={pageHref("places")}>See all states</a>
         </div>
         <div data-place-view hidden>
@@ -202,7 +203,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           </div>
           <p class="hint" role="status" data-save-status hidden></p>
           <div class="between place-title">
-            <h1 tabindex="-1" data-name>India</h1>
+            <h2 tabindex="-1" data-panel-title data-name>India</h2>
             <button type="button" class="more" data-info aria-haspopup="dialog">
               <span data-cutoff></span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8v.2" /></svg>
@@ -223,7 +224,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
           </div>}
           <Times />
           <div class="filter-line" data-filter-line hidden><span></span><p class="hint" data-scope hidden>Filters apply to fire groups. NDMA alerts, forecasts and feed checks are unfiltered.<span data-time-scope hidden>Times include hotspots in matching groups.</span></p><button type="button" class="more" data-clear>Clear filters</button></div>
-          <p class="note" data-loading-count hidden>Loading hotspots…</p>
+          <div class="note" data-loading-count data-nosnippet hidden>Loading hotspots…</div>
           <div data-summary hidden>
             <div class="total">
               <div class="big" data-count></div>
@@ -244,7 +245,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12zM12 8v4m0 3v.2" /></svg>
                   <span>Official pre-fire alerts</span><small>via NDMA</small><b></b>
                 </button>
-                <p class="hint" data-official-missing hidden>Official pre-fire alerts via NDMA are unavailable.</p>
+                <p class="hint" data-official-missing hidden><span data-nosnippet>Official pre-fire alerts via NDMA are unavailable.</span></p>
               </div>
             </div>
             <div data-quiet hidden>
@@ -296,8 +297,8 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             </div>
           </div>
           <div class="month-view" data-month-view hidden>
-            <p class="note" role="status" data-month-state hidden></p>
-            <button type="button" class="more" data-month-retry hidden>Try again</button>
+            <div class="note" role="status" data-month-state data-nosnippet hidden></div>
+            <button type="button" class="more" data-month-retry hidden><span data-nosnippet>Try again</span></button>
             <div data-month-body hidden>
               <div class="total">
                 <div class="big" data-month-count></div>
@@ -306,7 +307,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
               <p class="sub">Possible fires, not confirmed.</p>
               <p class="sub" data-month-span></p>
               <p class="sub" data-month-zero hidden><strong>This does not rule out fire.</strong></p>
-              <a class="notice-row" data-month-large hidden>
+              <a class="notice-row" href={pageHref("largeFires")} data-month-large hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></svg>
                 <span>Large possible fires</span><b></b>
               </a>
@@ -335,10 +336,10 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
                 <div data-month-numbers></div>
               </div>
               <p class="hint" data-month-other></p>
-              <a class="more" data-month-file></a>
+              <template class="more" data-month-file hidden></template>
             </div>
           </div>
-          <a class="main-button" data-page hidden>See the numbers</a>
+          <a class="main-button" href={pageHref("places")} data-page hidden>See the numbers</a>
           {dossierEnabled && <LargePanel />}
         </div>
         {dossierEnabled && <template data-fire-template><div data-fire-board>
@@ -346,16 +347,16 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <button type="button" class="back" data-fire-back><b aria-hidden="true">←</b><span>India</span></button>
             <button type="button" class="more" data-fire-share>Share</button>
           </div>
-          <h1 tabindex="-1" aria-live="polite" data-title>Possible fire</h1>
+          <h2 tabindex="-1" aria-live="polite" data-panel-title data-title>Possible fire</h2>
           <p class="sub" data-place><span data-fire-state></span></p>
           <p class="note" role="status" data-share-status></p>
-          <p class="note" role="status" data-fire-wait>Loading this fire…</p>
-          <button type="button" class="more" data-fire-retry hidden>Try again</button>
+          <div class="note" role="status" data-fire-wait data-nosnippet>Loading this fire…</div>
+          <button type="button" class="more" data-fire-retry hidden><span data-nosnippet>Try again</span></button>
           <div data-fire-body></div>
         </div></template>}
         <div data-spot-view hidden>
           <button type="button" class="back" data-spot-back><b aria-hidden="true">←</b><span></span></button>
-          <h1 tabindex="-1" data-spot-title>Heat near this point</h1>
+          <h2 tabindex="-1" data-panel-title data-spot-title>Heat near this point</h2>
           <p class="sub" data-spot-where></p>
           <p class="note" role="status" data-spot-state></p>
           <div data-spot-fires>
@@ -372,7 +373,7 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
         </div>
         <div data-group-view hidden>
           <button type="button" class="back" data-group-back><b aria-hidden="true">←</b><span></span></button>
-          <h1 tabindex="-1" data-group-title></h1>
+          <h2 tabindex="-1" data-panel-title data-group-title></h2>
           <p class="sub" data-group-state></p>
           <div class="big ago" data-group-ago></div>
           <p>last seen by satellite</p>
@@ -390,20 +391,20 @@ const zooms = [["in", "Zoom in", "M12 5v14M5 12h14"], ["out", "Zoom out", "M5 12
             <span data-at></span>
             <button type="button" class="more" data-copy-position>Copy</button>
             <button type="button" class="more" data-share>Share</button>
-            <a class="more" data-maps-app rel="noreferrer">Open in maps</a>
+            <template class="more" data-maps-app hidden>Open in maps</template>
             <p class="hint" role="status" data-copied></p>
           </div>
           <p class="note" data-outline-note></p>
-          <a class="more" data-fire hidden>Open the full record of this fire</a>
+          <template class="more" data-fire hidden>Open the full record of this fire</template>
         </div>
         <div class="official" data-alert-view data-official hidden>
           <button type="button" class="back" data-alert-back><b aria-hidden="true">←</b><span></span></button>
-          <h1 tabindex="-1">Official pre-fire alert</h1>
+          <h2 tabindex="-1" data-panel-title>Official pre-fire alert</h2>
           <p class="sub" data-alert-place></p>
           <article data-alert-words></article>
           <dl class="facts" data-alert-facts></dl>
           <p class="note">This is about the risk of fire, not about a fire that a satellite saw. It comes from a public agency through SACHET, NDMA, not from Open FIMRA.</p>
-          <a class="more" data-alert-source>Read the official alert</a>
+          <template class="more" data-alert-source hidden>Read the official alert</template>
           <div data-alert-pages></div>
         </div>
       </div>

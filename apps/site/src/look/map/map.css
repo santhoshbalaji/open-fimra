@@ -9,9 +9,11 @@ main.map-main { display: flex; max-inline-size: none; padding: 0; }
 .foot a { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 44px; min-block-size: 44px; color: inherit; }
 .foot p a { font-weight: 600; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 0 14px; }
-.panel h1 { font-size: 1.875rem; }
-.panel h1:focus { outline: 0; }
-.panel h2 { margin-block-start: 32px; font-size: 1.125rem; letter-spacing: 0; }
+.panel [data-panel-title] { font-size: 1.875rem; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.panel [data-panel-title]:focus { outline: 0; }
+/* Keep the page heading available to assistive technology when a different panel is visible. */
+[data-map-title]:has(+ [data-start][hidden]) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.panel h2:where(:not([data-panel-title])) { margin-block-start: 32px; font-size: 1.125rem; letter-spacing: 0; }
 .panel .big { margin-block-start: 16px; }
 .panel .big.ago { font-size: 2.75rem; }
 .panel .places { columns: 1; }
@@ -106,8 +108,8 @@ div.week .close { min-inline-size: 44px; min-block-size: 44px; padding: 0; color
 [data-tv] .map { grid-template-columns: 25.5rem minmax(0, 1fr); block-size: 100svh; }
 [data-tv] .panel { overflow: hidden; padding: 1.5rem 2rem; }
 [data-tv] [data-times] { display: none; }
-[data-tv] .panel h1 { font-size: 2.5rem; }
-[data-tv] .panel h2 { margin-block-start: 1.25rem; }
+[data-tv] .panel [data-panel-title] { font-size: 2.5rem; }
+[data-tv] .panel h2:where(:not([data-panel-title])) { margin-block-start: 1.25rem; }
 [data-tv] .panel .days { block-size: 4rem; margin-block-start: .75rem; }
 [data-tv] .panel .places li > * { min-block-size: 2.5rem; }
 /* The number and the five places always fit. Each part after them shows only when all of it fits: a part without room starts a second column, which the panel cuts off. */

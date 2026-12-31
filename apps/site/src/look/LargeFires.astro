@@ -11,7 +11,7 @@ const home = pageHref("home");
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <SearchHead title="Large fires on the Open FIMRA map" description="Open the satellite map to see large possible fires in forest or tree cover." canonicalPath={home} noindex />
+    <SearchHead title="Large fires on the Open FIMRA map" description="Open the satellite map to see large possible fires in forest or tree cover." canonicalPath={home} />
     <script is:inline define:vars={{ home }}>
       const query = new URLSearchParams(location.search);
       query.set("large", "1");

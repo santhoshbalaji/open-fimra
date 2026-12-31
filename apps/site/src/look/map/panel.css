@@ -9,7 +9,7 @@
 [data-fire-map] .foot nav { justify-content: space-between; column-gap: 8px; }
 [data-place-view], [data-details] { line-height: 1.4; overflow-wrap: anywhere; }
 [data-place-view] h2 { margin: 0; }
-[data-fire-map] .panel h1:focus-visible { outline: 3px solid var(--site-focus); outline-offset: 2px; }
+[data-fire-map] .panel [data-panel-title]:focus-visible { outline: 3px solid var(--site-focus); outline-offset: 2px; }
 [data-fire-map] [data-time-scope] { font-weight: 400; }
 [data-place-view] b, [data-place-view] strong { font-weight: 600; }
 [data-place-view] .more, [data-details] .more { gap: 6px; min-block-size: 44px; font-size: .9375rem; text-align: start; }
@@ -118,7 +118,7 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
 .month-view .by-day { margin-block-start: 0; }
 .month-view .list-head h2 { font-size: 1.125rem; }
 .month-view .panel .days, .month-view .days { block-size: 48px; margin-block-start: 6px; }
-[data-spot-view] h2 { margin-block-start: 24px; }
+[data-spot-view] h2:where(:not([data-panel-title])) { margin-block-start: 24px; }
 [data-spot-view] .note { margin-block-start: 16px; }
 
 [data-details] {
@@ -162,7 +162,7 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
 @media (width < 960px) {
   [data-fire-map] :is(.panel, .foot) { padding-inline: clamp(14px, 5vw, 20px); }
   [data-fire-map] .panel { padding-block-start: 8px; }
-  .place-title h1 { font-size: 1.7rem; }
+  .place-title [data-panel-title] { font-size: 1.7rem; }
   .panel .ranked li button { min-block-size: 44px; }
   .total { padding-block: 10px 5px; gap: 4px 13px; }
   .map .total .big { font-size: min(3.55rem, calc(100cqi / var(--characters, 3))); }
@@ -208,8 +208,8 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
 [data-tv] .map-mode { display: none; }
 .filters [type=search] { inline-size: 11.5rem; max-inline-size: 100%; min-block-size: 44px; padding-inline: 8px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
 
-[data-fire-map] [data-fire-board] h1 { margin-block-end: 4px; font-size: 1.5rem; }
-[data-fire-map] [data-fire-board] h1:focus-visible { outline: none; }
+[data-fire-map] [data-fire-board] [data-panel-title] { margin-block-end: 4px; font-size: 1.5rem; }
+[data-fire-map] [data-fire-board] [data-panel-title]:focus-visible { outline: none; }
 [data-fire-board][data-state-in-back] [data-fire-state] { display: none; }
 @media (width < 960px) {
   /* The phone keeps the room of the docked controls as the map and fire data start. */

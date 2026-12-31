@@ -1,3 +1,4 @@
+import { setLink } from "../lib/portal/dom";
 import { copyText } from "./copy";
 import { mapsAppHref, positionText } from "./position";
 
@@ -18,7 +19,8 @@ export function bindShare(button: HTMLButtonElement, status: HTMLElement, share:
 export function bindPosition(part: HTMLElement, position: readonly [number, number], share: Share) {
   const status = part.querySelector<HTMLElement>("[data-copied]")!;
   status.textContent = "";
-  part.querySelector<HTMLAnchorElement>("[data-maps-app]")!.href = mapsAppHref(position, navigator.userAgent);
+  const maps = part.querySelector<HTMLAnchorElement | HTMLTemplateElement>("[data-maps-app]")!;
+  setLink(maps, mapsAppHref(position, navigator.userAgent)).rel = "noreferrer";
   part.querySelector<HTMLButtonElement>("[data-copy-position]")!.onclick = () => void copyText(positionText(position), status, "Position copied.");
   const button = part.querySelector<HTMLButtonElement>("[data-share]");
   if (button) bindShare(button, status, share, position);

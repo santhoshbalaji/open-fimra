@@ -13,7 +13,7 @@ import { checkMonths } from "./check-months.mjs";
 import { checkMapFacts, checkOtherLand } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
-import { checkSearch, checkPublishedFacts } from "./check-search.mjs";
+import { checkSearch, checkRobots, checkRenderedHeadings, checkPublishedFacts } from "./check-search.mjs";
 import { checkSitePages } from "./check-site-pages.mjs";
 import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
@@ -134,6 +134,7 @@ export async function checkPublicPages({ browser, webkit, axe, sizes }) {
   const site = await serveDist({ base: process.env.SITE_BASE ?? "/open-fimra/" });
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: sizes.phone });
   try {
+    checkRobots(await (await page.request.get(site.url + "robots.txt")).text(), site.url);
     for (const [path, url] of [["map/?window=7d#place=999", ""], ["large-fires/", "?large=1&window=7d"]]) {
       await page.goto(site.url + path);
       await page.waitForURL(site.url + url);
@@ -156,6 +157,7 @@ export async function checkPublicPages({ browser, webkit, axe, sizes }) {
 
   await withSite({ browser, sizes }, true, async ({ open, url, dist }) => {
     await checkSearch(browser, url, dist);
+    await checkRenderedHeadings(browser, url);
     await checkPublishedFacts(webkit, url, sizes);
     await checkAddresses({ open, url });
     await checkSitePages({ open, url, axe, sizes });
@@ -323,7 +325,7 @@ const checks = {
     {
       const { page, errors, close } = await open("", {}, mapReady);
       const rows = page.locator("[data-rows] li");
-      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const heading = name => page.getByRole("heading", { name, level: 2 }).waitFor();
       const button = name => page.getByRole("button", { name, exact: true });
       const count = page.locator("[data-count]");
       const query = () => new URL(page.url()).searchParams;
@@ -361,8 +363,8 @@ const checks = {
       await page.waitForFunction(() => document.querySelectorAll("[data-rows] li").length === 3);
       const trigger = rows.first().getByRole("button");
       await trigger.press("Enter");
-      await page.locator("[data-fire-board] h1").waitFor();
-      assert.equal(await page.locator("[data-fire-board] h1").evaluate(node => node === document.activeElement), true);
+      await page.locator("[data-fire-board] [data-panel-title]").waitFor();
+      assert.equal(await page.locator("[data-fire-board] [data-panel-title]").evaluate(node => node === document.activeElement), true);
       await heading("Possible fire in Example");
       await page.getByRole("radio", { name: "Latest" }).waitFor();
       assert.equal(query().get("fire"), dossierIds.tracked);
@@ -409,7 +411,7 @@ const checks = {
     {
       const { page, errors, close } = await open("#place=999", {}, mapReady);
       const button = name => page.getByRole("button", { name, exact: true });
-      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const heading = name => page.getByRole("heading", { name, level: 2 }).waitFor();
       const panel = page.getByRole("dialog", { name: "Filters" });
       const count = page.locator("[data-count]");
       const query = () => Object.fromEntries(new URL(page.url()).searchParams);
@@ -480,7 +482,7 @@ const checks = {
 
     {
       const { page, errors, close } = await open("?window=7d", { viewport: { width: 1920, height: 1080 } }, mapReady);
-      const heading = name => page.getByRole("heading", { name, level: 1 }).waitFor();
+      const heading = name => page.getByRole("heading", { name, level: 2 }).waitFor();
       const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
       const later = milliseconds => page.clock.runFor(milliseconds);
       // Small steps give a request time to finish. One long run would pass its time limit first, and the page would cancel it.
@@ -584,12 +586,12 @@ const checks = {
       await near.getByRole("button").press("Enter");
       await page.getByRole("heading", { name: "Possible fire in Demo District" }).waitFor();
       await page.goto(url + "#place=9999");
-      await page.getByRole("heading", { name: "Demo District", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "Demo District", level: 2 }).waitFor();
       assert.equal(await near.isVisible(), false, "Only the place the person is in names the nearest fire");
       await button("Save place: Demo District").press("Enter");
       await button("Saved: Demo District. Remove from My places").waitFor();
       await page.locator("[data-navigation] [data-back]").press("Enter");
-      await page.getByRole("heading", { name: "Demo State", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "Demo State", level: 2 }).waitFor();
       await page.locator("[data-navigation] [data-back]").press("Enter");
       const mine = page.locator("[data-mine]");
       await page.getByRole("tab", { name: "My places" }).press("Enter");
@@ -717,7 +719,7 @@ const checks = {
       const map = await page.locator("[data-canvas]").boundingBox();
       const centre = [map.x + map.width / 2 - 10, map.y + map.height / 2];
       await opened.getByRole("button", { name: "Back to the map" }).press("Enter");
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "India", level: 2 }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get("alert"), null);
       await page.goto(url + "?view=78.65,23.525,10");
       await page.locator("[data-stage][data-ready]").waitFor();
@@ -733,7 +735,7 @@ const checks = {
         await page.keyboard.press("Escape");
       };
       await switchLayer();
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "India", level: 2 }).waitFor();
       assert.equal(await page.locator("[data-legend]").getByText("Official pre-fire alert").count(), 0);
       // The map takes the shapes away in a worker.
       await new Promise(resolve => setTimeout(resolve, 1000));
@@ -743,7 +745,7 @@ const checks = {
       await switchLayer();
       await page.locator("[data-navigation] [data-back]").press("Enter");
       if (new URL(page.url()).hash) await page.locator("[data-navigation] [data-back]").press("Enter");
-      await page.getByRole("heading", { name: "India", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "India", level: 2 }).waitFor();
       await page.goto(url);
       await page.clock.setFixedTime(new Date("2026-04-21T00:00:00Z"));
       await page.reload();
@@ -945,7 +947,7 @@ const checks = {
       const rows = page.locator("[data-fire-rows] tbody tr");
       await page.waitForFunction(() => document.querySelectorAll("[data-fire-rows] tbody tr").length === 1);
       await rows.getByRole("link").press("Enter");
-      await page.getByRole("heading", { name: "Possible fire in Example", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "Possible fire in Example", level: 2 }).waitFor();
       await page.locator("[data-fire-board] [data-observations]").waitFor();
       await page.locator("[data-weather-section] summary").waitFor();
       await page.locator("[data-weather-section] summary").press("Enter");
@@ -1095,7 +1097,7 @@ const checks = {
         await page.waitForURL(target => target.searchParams.get("fire") === id);
         await page.locator("[data-fire-board] [data-headline]").waitFor();
         assert.equal(await page.locator("[data-fire-panel-style]").count(), 1);
-        const title = page.locator("[data-fire-board] h1");
+        const title = page.locator("[data-fire-board] [data-panel-title]");
         assert.equal(await title.evaluate(node => node === document.activeElement && getComputedStyle(node).outlineStyle === "none"), true);
         await page.evaluate(() => { window.sameMap = true; });
         await page.locator("[data-fire-back]").press("Enter");
@@ -1304,7 +1306,7 @@ const checks = {
       await page.waitForLoadState("networkidle");
       assert.equal(await page.locator("[data-canvas] canvas").count(), 1);
       assert.equal(await page.getByRole("group", { name: "Satellite pass" }).isVisible(), true);
-      const strips = await page.locator("[data-canvas], [data-satellite], [data-fire-steps], [data-fire-key-summary], [data-fire-board] h1").evaluateAll(nodes =>
+      const strips = await page.locator("[data-canvas], [data-satellite], [data-fire-steps], [data-fire-key-summary], [data-fire-board] [data-panel-title]").evaluateAll(nodes =>
         nodes.map(node => node.getBoundingClientRect().top));
       assert.deepEqual(strips, strips.toSorted((a, b) => a - b), "The controls and key are docked below the phone map");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
