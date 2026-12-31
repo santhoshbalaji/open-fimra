@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { cellToLatLng, latLngToCell } from "h3-js";
 import { boxNames, isMonth, monthDays, monthName, openMonths, readDots } from "../src/lib/fire-map/months.ts";
+import { pastSeasons, seasonCounts, seasonCoverageNote } from "../src/lib/fire-map/archive-seasons.ts";
 import { onePerPass } from "../src/lib/dossier/one-pass.ts";
 import { countDays, countPlaces, inFirePlace, inWindow, liveFires, matches, monthFires } from "../src/look/fire-list.ts";
 import { otherLand } from "../src/look/map/cells.ts";
@@ -19,6 +20,39 @@ import { mapsAppHref, middleOf, positionText } from "../src/look/position.ts";
 import { monthFixture } from "./month-fixture.mjs";
 import { writeObject } from "./object-fixture.mjs";
 import { busyMonths, compareSeasons, directions, peakLabel } from "../src/look/numbers.ts";
+import { formatRate, hotspotRate } from "../src/look/state-rates.ts";
+
+test("past seasons group published November to June months, starting in February 2024", async () => {
+  const rows = ["2023-11", "2024-02", "2024-07", "2024-11", "2025-01", "2025-04", "2026-01"].map(month => ({ month, until: null }));
+  rows.push({ month: "2025-06", until: "2025-06-15" });
+  const [last, first] = pastSeasons(rows, 2025);
+  assert.deepEqual([last.key, first.key], ["2024-25", "2023-24"]);
+  assert.deepEqual(last.months, ["2024-11", "2025-01", "2025-04"]);
+  assert.deepEqual(first.months, ["2024-02"]);
+  assert.equal(first.label, "2023–24, from Feb 2024");
+  assert.match(first.span, /part season/);
+  assert.match(seasonCoverageNote(last), /5 months are missing/);
+
+  const files = {
+    "2024-11": { hotspots: 13, states: [["999", 10], ["998", 0], ["997", 1]], no_state: [2] },
+    "2025-01": { hotspots: 4, states: [["999", 4], ["998", 0]], no_state: [0] },
+    "2025-04": { hotspots: 6, states: [["999", 5], ["998", 0]], no_state: [1] },
+  };
+  const { busiest, ...counts } = await seasonCounts(last, async key => files[key]);
+  assert.deepEqual(counts, { hotspots: 23, known: 20, states: new Map([["999", 19], ["998", 0]]), unknown: 3 });
+  assert.deepEqual([busiest(), busiest("999"), busiest("998")], ["2024-11", "2024-11", "2025-04"]);
+  await assert.rejects(seasonCounts(last, async () => { throw new Error("File missing"); }), /File missing/);
+});
+
+test("state hotspot rates use the full area and keep unavailable values distinct from zero", () => {
+  assert.equal(hotspotRate(50, 999.9), null);
+  assert.equal(hotspotRate(50, undefined), null);
+  assert.equal(hotspotRate(null, 1000), null);
+  assert.equal(formatRate(hotspotRate(0, 1000)), "0");
+  assert.equal(formatRate(hotspotRate(8, 1875)), "4.3");
+  assert.equal(formatRate(hotspotRate(9, 1000)), "9.0");
+  assert.equal(formatRate(hotspotRate(1234567, 1000)), "12,34,567");
+});
 
 test("a chart ends at a round number above its largest count", () => {
   assert.deepEqual(peakLabel(0), { top: 1, label: "1" });

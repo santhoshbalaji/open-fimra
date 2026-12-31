@@ -1,5 +1,5 @@
 import type { Areas, NationalSeason } from "./areas";
-import { istDate, plusDays } from "../timestamps";
+import { istDate, plusDays } from "../timestamps.ts";
 
 export { istDate, plusDays };
 

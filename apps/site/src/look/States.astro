@@ -1,6 +1,7 @@
 ---
 import PublicationPanel from "../components/portal/PublicationPanel.astro";
 import { displayPlace } from "../lib/portal/areas";
+import { wc } from "../lib/credits";
 import { buildNational } from "../lib/portal/build-places";
 import { dossierEnabled } from "../lib/fire-map/config";
 import { areaPath } from "../lib/portal/areas";
@@ -10,10 +11,17 @@ import type { LinkRow } from "./rows";
 import { pageHref } from "../lib/pages";
 import { asset } from "../lib/paths";
 import Head from "./Head.astro";
+import { rateLabel } from "./state-rates";
+import treeCoverCsv from "../../../../tools/reference-data/tree-cover-area.csv?raw";
+import "./map-mode.css";
 import "./numbers-page.css";
 
 interface Props { endpoint: string }
 const { endpoint } = Astro.props;
+const treeCover = Object.fromEntries(treeCoverCsv.trim().split(/\r?\n/).flatMap(line => {
+  const [level, code, , area] = line.split(",");
+  return level === "state" ? [[code, Number(area)]] : [];
+}));
 const built = await buildNational(Astro.site);
 const recent = built && periodFacts(built.india, "last_24h");
 const ranked = built && rankStates(built.counts, recent!.tree,
@@ -34,11 +42,19 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
     <div class="number-band">
       <div class="count">
         <div class="big" data-count style={recent && `--characters:${Math.max(3, recent.count.length)}`}>{recent?.count}</div>
-        <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{recent?.unit ?? "hotspots in forest or tree cover"}</p><p class="sub">Possible fires, not confirmed</p></div>
+        <div><noscript><p class="sub">Last 24 hours</p></noscript><p data-unit>{recent?.unit ?? "hotspots in forest or tree cover"}</p><p class="sub">Possible fires, not confirmed<span data-count-scope hidden> · State or territory known</span></p></div>
       </div>
       <div class="number-tile" data-js-only hidden={!dossierEnabled}><div class="big" data-large>—</div><p>large possible fires</p></div>
+      <div class="number-tile" data-rate-tile hidden>
+        <div class="big" data-india-rate></div>
+        <p>{rateLabel.toLowerCase()}</p>
+        <p class="sub" data-india-cover></p>
+      </div>
       <div class="actions"><a class="main-button" data-map href={pageHref("map")}>See on the map</a></div>
     </div>
+    <p class="note" data-states-zero hidden></p>
+    <div class="note" role="status" data-season-state data-nosnippet hidden></div>
+    <button type="button" class="more" data-season-retry hidden><span data-nosnippet>Try again</span></button>
     <div class="finder" data-waiting data-state-finder>
       <input class="find" type="search" placeholder="Find a state or district" aria-label="Find a state or district" autocomplete="off" data-find />
       <button type="button" class="more" aria-expanded="false" aria-controls="my-places" data-mine-open>My places</button>
@@ -51,14 +67,25 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
       <div data-mine-trouble data-nosnippet hidden><p class="note">Couldn’t load the fires seen more than once.</p><button type="button" class="more" data-mine-retry>Try again</button></div>
       <button type="button" class="more" data-mine-add>Add a place</button>
     </section>
-    <section data-ranked>
-      <h2 data-ranked-title>States and territories</h2>
+    <section data-ranked data-tree-cover={JSON.stringify(treeCover)}>
+      <div class="ranked-heading">
+        <h2 data-ranked-title>States and territories</h2>
+        <div class="map-mode" role="group" aria-label="Compare states by" data-metric hidden>
+          <button type="button" value="hotspots" aria-pressed="true">Hotspots</button>
+          <button type="button" value="rate" aria-pressed="false">{rateLabel}</button>
+        </div>
+      </div>
       <div data-rows data-large-column={dossierEnabled ? "" : undefined}><LinkedTable heading={columns[0]} {columns} {rows} first={firstStates} /></div>
       <p class="note" role="status" data-none hidden>No state or district matches.</p>
       <button type="button" class="more" data-more data-waiting hidden={!ranked || ranked.rows.length <= firstStates}>
         {ranked && `See all ${ranked.rows.length} states and territories`}
       </button>
-      <p class="note">A low number never means there is no fire. Larger states often show more.</p>
+      <p class="note" data-hotspot-note>A low number never means there is no fire. Larger states often show more.</p>
+      <p class="note" data-rate-note hidden>We divide the hotspot count by the area of tree cover and scale it to 1,000 sq km.
+        The India comparison uses hotspots with a known state or territory.
+        We show a rate for states and territories with at least 1,000 sq km of tree cover.
+        Tree cover comes from the satellite map <a data-prose-link href={wc}>ESA WorldCover 2021</a>, using cells about 100 m wide. Official forest area is measured separately.
+        A higher rate does not mean fires are larger or more harmful.</p>
     </section>
   </PublicationPanel>
 </div>
@@ -70,12 +97,37 @@ const columns = ["State or territory", "Hotspots", ...dossierEnabled ? ["Large p
 </script>
 
 <style>
-  .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px; margin-block-start: 20px; }
+  .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px; margin-block-start: 14px; }
   .finder .find { flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 28rem; margin: 0; }
+  .finder .find::placeholder { opacity: 1; color: var(--site-secondary); }
+  [data-states-board] > :global(.archive) { flex-wrap: nowrap; }
+  [data-states-board] > :global(.archive p) { flex: 1 1 9rem; min-inline-size: 0; }
+  [data-states-board] > :global(.archive [data-today]) { flex: 0 1 auto; text-align: end; }
   .number-band { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) auto; }
   @media (width < 960px) { .number-band { grid-template-columns: minmax(0, 1fr); } }
   .finder .more { flex: none; }
   section { margin-block-start: 20px; }
+  [data-ranked] { margin-block-start: 12px; }
   section h2 { font-size: 1.25rem; }
+  .ranked-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .ranked-heading .map-mode { grid-template-columns: auto minmax(0, 1fr); margin: 0; }
+  .ranked-heading .map-mode button { min-inline-size: 44px; padding: 4px 12px; font-size: .875rem; }
+  [data-rate-view] :global(.linked .compact-prefix) { display: none; }
+  [data-rate-view] :global(.linked tr > :first-child) { inline-size: 35%; }
+  [data-rate-view] :global(.linked tr > :last-child) { inline-size: 19%; }
+  [data-rate-view] :global(.linked tr > :nth-child(2)) { padding-inline-end: 0; }
+  @media (width < 960px) {
+    .number-band [data-rate-tile] { padding-inline-start: 0; border-inline-start: 0; }
+    .number-band .main-button { white-space: normal; text-align: center; }
+    [data-rate-view] :global(.linked .compact-prefix) { display: inline; }
+    [data-rate-view] :global(.linked tr > :first-child) { inline-size: auto; }
+    [data-rate-view] :global(.linked tr > :last-child) { display: none; }
+    [data-rate-view] :global(.linked tr > :nth-child(2)) { inline-size: 6.5rem; padding-inline-end: 16px; }
+    [data-rate-view] :global(.linked [data-row-link] td:nth-child(2)::after) {
+      content: ""; position: absolute; inset: calc(50% - 4px) 5px auto auto; inline-size: 7px; block-size: 7px;
+      border: solid var(--site-secondary); border-width: 1px 1px 0 0; transform: rotate(45deg);
+    }
+  }
+  @media (width < 480px) { .ranked-heading .map-mode { inline-size: 100%; } }
   @media (width < 960px) { .finder { margin-block-start: 12px; } section { margin-block-start: 12px; } }
 </style>

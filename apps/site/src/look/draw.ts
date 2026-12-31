@@ -21,26 +21,33 @@ export function choice(group: HTMLElement, choose: (value: string) => void) {
 
 /** Keep the chosen time in the address, so a link or a reload opens the same view.
  * With past months, a month in the address shows that month in place of a recent time. */
-export function timeChoice(board: HTMLElement, change: (time: Time) => void, past?: { months: Months | null; show: (month: string) => void }) {
+export function timeChoice(board: HTMLElement, change: (time: Time) => void, past?: {
+  months: Months | null;
+  seasons?: Parameters<typeof monthChoice>[2];
+  remember?: boolean;
+  show: (key: string) => void;
+}) {
   const wanted = () => location.hash.slice(1);
   const fromAddress = () => times.find(time => time.key === wanted()) ?? times[0];
-  const monthFromAddress = () => past?.months?.has(wanted()) ? wanted() : undefined;
+  const pastFromAddress = () => past?.months?.has(wanted()) || past?.seasons?.some(({ key }) => key === wanted()) ? wanted() : undefined;
   const plain = () => location.pathname + location.search;
   const show = choice(board.querySelector<HTMLElement>("[data-times]")!, key => {
-    // Going into a month or out of it is a step that Back can undo.
-    history[monthFromAddress() ? "pushState" : "replaceState"](null, "", key === times[0].key ? plain() : "#" + key);
+    const address = key === times[0].key ? plain() : "#" + key;
+    if (!past?.remember || new URL(address, location.href).href !== location.href) {
+      history[past?.remember || pastFromAddress() ? "pushState" : "replaceState"](null, "", address);
+    }
     update();
   });
   const pick = past && monthChoice(board, month => {
     history.pushState(null, "", month ? "#" + month : plain());
     update();
-  });
+  }, past.seasons);
   pick?.fill(past!.months);
   function update() {
-    const month = monthFromAddress();
-    show(month ? "" : fromAddress().key);
-    pick?.show(month, wanted());
-    if (month) past!.show(month); else change(fromAddress());
+    const key = pastFromAddress();
+    show(key ? "" : fromAddress().key);
+    pick?.show(key, wanted());
+    if (key) past!.show(key); else change(fromAddress());
   }
   addEventListener("hashchange", update);
   update();
@@ -52,16 +59,16 @@ export function drawBig(host: HTMLElement, text: string) {
   host.style.setProperty("--characters", String(Math.max(3, text.length)));
 }
 
-export interface PlaceRow { label: string; detail?: string; href: string; count: number }
+export interface PlaceRow { label: string; detail?: string; href: string; count: number | null }
 export function fillPlaces(list: HTMLElement, rows: readonly PlaceRow[], share = true) {
-  const largest = Math.max(1, ...rows.map(row => row.count));
+  const largest = Math.max(1, ...rows.map(row => row.count ?? 0));
   list.replaceChildren(...rows.map(row => {
     const name = element("span", row.label);
     if (row.detail) name.append(element("small", row.detail));
     const anchor = element("a");
     anchor.href = row.href;
-    anchor.append(name, element("b", formatCount(row.count)));
-    if (share) {
+    anchor.append(name, element("b", row.count === null ? unavailable : formatCount(row.count)));
+    if (share && row.count !== null) {
       const bar = element("i");
       bar.style.setProperty("--share", `${100 * row.count / largest}%`);
       anchor.append(bar);
