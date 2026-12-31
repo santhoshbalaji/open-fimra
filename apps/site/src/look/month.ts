@@ -40,7 +40,7 @@ export function monthChoice(host: HTMLElement, choose: (month?: string) => void,
   const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
   const room = part("month-pick"), pick = part<HTMLSelectElement>("month"), bar = part("archive"), missing = part("no-month");
   const today = part("today"), archiveLabel = bar.querySelector("b")!;
-  const monthLabel = pick.options[0].text;
+  const monthOption = pick.options[0].text;
   let months: ArchiveChoices["months"] = null;
   let seasons = initialSeasons;
   pick.addEventListener("change", () => choose(pick.value || undefined));
@@ -54,9 +54,9 @@ export function monthChoice(host: HTMLElement, choose: (month?: string) => void,
       months = next;
       seasons = nextSeasons;
       room.hidden = !seasons.length && !months?.rows.length;
-      const label = seasons.length ? "Past" : monthLabel;
+      const label = seasons.length ? "Past" : monthOption;
       room.toggleAttribute("data-past-seasons", Boolean(seasons.length));
-      room.querySelector("span")!.textContent = label;
+      room.querySelector("span")!.textContent = seasons.length ? label : "Month";
       pick.replaceChildren(new Option(label, ""), ...seasons.map(({ key, label }) => new Option(label, key)),
         ...(months?.rows ?? []).map(({ month }) => new Option(monthWords(months!, month), month)));
     },
