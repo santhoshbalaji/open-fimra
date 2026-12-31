@@ -6,8 +6,8 @@ import Steps from "./Steps.astro";
 ---
 <div data-large-panel hidden>
   <label class="season-pick" data-season-room hidden>Season<select data-season></select></label>
-  <p class="note" role="status" data-loading-fires>Loading fires…</p>
-  <button type="button" class="more" data-retry-fires hidden>Try again</button>
+  <div class="note" role="status" data-loading-fires data-nosnippet>Loading fires…</div>
+  <button type="button" class="more" data-retry-fires hidden><span data-nosnippet>Try again</span></button>
   <div data-large-list hidden>
     <div class="total">
       <div class="big" data-large-count></div>

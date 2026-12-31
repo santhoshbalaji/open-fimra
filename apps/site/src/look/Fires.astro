@@ -46,7 +46,7 @@ const feed = fireFeedUrl(dossierPublication, Astro.url.href);
         <div class="actions"><a class="main-button" href={pageHref("map")} data-map>See on the map</a></div>
       </div>
       <FireFilters />
-      <div data-problem hidden><p class="note" role="status">Couldn’t load the fires.</p><button class="more" type="button" data-retry>Try again</button></div>
+      <div data-problem data-nosnippet hidden><p class="note" role="status">Couldn’t load the fires.</p><button class="more" type="button" data-retry>Try again</button></div>
       <div class="number-columns" data-results>
         <section data-fire-list>
           <div class="list-heading">

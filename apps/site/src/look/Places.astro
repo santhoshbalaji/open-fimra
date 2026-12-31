@@ -36,7 +36,20 @@ const structuredData = state ? {
       document.head.append(robots);
     }
   </script>}
-  <Place endpoint={publication} {state} {district} {path} {facts} />
+  {state ? <Place endpoint={publication} {state} {district} {path} {facts} />
+    : <template data-legacy-place><Place endpoint={publication} /></template>}
+  <script>
+    import { placeBoard } from "./place";
+    const template = document.querySelector<HTMLTemplateElement>("[data-legacy-place]");
+    const query = new URLSearchParams(location.search);
+    const legacy = new URLSearchParams(location.hash.slice(1)).has("place");
+    if (template && (legacy || ["place", "state", "districts"].some(key => query.has(key)))) {
+      template.replaceWith(template.content);
+      document.querySelector("[data-states-board]")?.remove();
+    }
+    const board = document.querySelector<HTMLElement>("[data-place-board]");
+    if (board) placeBoard(board, board.dataset.placeBoard!);
+  </script>
   <noscript><style is:inline>
     [data-extra-row] { display: table-row !important; }
     [data-js-only], [data-large-column] tr > :last-child { display: none !important; }

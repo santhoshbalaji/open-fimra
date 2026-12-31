@@ -38,7 +38,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
     summary={name && facts && placeSummary(name, facts.asOf, facts.recent.tree, facts.season.tree)}
     back={{ label: district && state ? displayPlace(state.name) : "States", href: district && state ? placeLink(state) : undefined }} />
   <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place." ready={Boolean(facts)}>
-    <AsyncState state="empty" description="We could not find this place." data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
+    <AsyncState state="empty" description="We could not find this place." nosnippet data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
     <div data-observations hidden={!facts}>
       <div data-live>
         <section class="official folds" id="official" data-official hidden>
@@ -62,7 +62,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
             <div class="big" data-large>—</div>
             <p>large possible fires</p>
             <p class="sub" data-large-window>Last 24 hours</p>
-            <button type="button" class="more" data-large-retry hidden>Try again</button>
+            <button type="button" class="more" data-large-retry hidden><span data-nosnippet>Try again</span></button>
           </div>
           <div class="number-tile">
             <div class="big" data-season-count style={facts && `--characters:${Math.max(3, facts.season.count.length)}`}>{facts?.season.count}</div>
@@ -94,7 +94,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
               <p class="sub" data-total></p>
               <div data-rows></div>
               <button type="button" class="more" data-more hidden></button>
-              <a class="more" data-all-fires hidden>See all on Fires</a>
+              <a class="more" href={pageHref("dossier")} data-all-fires hidden>See all on Fires</a>
             </PublicationPanel>
           </section>
           <section data-fires hidden>
@@ -143,17 +143,6 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
     </div>
   </PublicationPanel>
 </div>
-
-<script>
-  import { placeBoard } from "./place";
-  const board = document.querySelector<HTMLElement>("[data-place-board]")!;
-  const query = new URLSearchParams(location.search);
-  const legacy = new URLSearchParams(location.hash.slice(1)).has("place");
-  if (board.dataset.path || legacy || ["place", "state", "districts"].some(key => query.has(key))) {
-    document.querySelector("[data-states-board]")?.remove();
-    placeBoard(board, board.dataset.placeBoard!);
-  } else board.remove();
-</script>
 
 <style>
   .number-band .actions { flex-direction: column; align-items: end; }

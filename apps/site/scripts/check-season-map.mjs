@@ -25,7 +25,7 @@ export async function checkSeasonAndHome(browser, url, sizes) {
       for (const [path, label, name] of cases) {
         await page.goto(url + path);
         await page.locator(ready).waitFor();
-        await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+        await page.getByRole("heading", { level: 2, name, exact: true }).waitFor();
         if (path.startsWith("?fire")) await page.locator("[data-fire-board] [data-headline]").waitFor();
         else await page.locator("[data-summary]").waitFor();
         const home = page.getByRole("button", { name: label, exact: true });
@@ -69,13 +69,13 @@ export async function checkSeasonAndHome(browser, url, sizes) {
     assert.ok(!requests.some(path => path.endsWith("-points.json")), "At country scale the season uses pictures");
 
     await page.goto(url + "?window=season#place=999");
-    await page.getByRole("heading", { level: 1, name: "Demo State" }).waitFor();
+    await page.getByRole("heading", { level: 2, name: "Demo State" }).waitFor();
     await page.locator("[data-legend]").getByText("Heat since 1 Nov").waitFor();
     await page.goto(url + "?window=season&view=78.41,22.45,8.2");
     await page.locator(ready).waitFor();
     await settle(page);
     await page.locator(canvas).click();
-    await page.getByRole("heading", { level: 1, name: "Heat near this point" }).waitFor();
+    await page.getByRole("heading", { level: 2, name: "Heat near this point" }).waitFor();
     await page.getByRole("heading", { name: /^\d+ hotspots here$/ }).waitFor();
     assert.ok(new Set(requests.filter(path => path.endsWith("-points.json"))).size >= 3);
 
@@ -128,7 +128,7 @@ export async function checkSafariMap(browser, url) {
 
     await page.goto(url + "?window=2026-03#place=999");
     await page.locator(ready).waitFor();
-    await page.getByRole("heading", { level: 1, name: "Demo State" }).waitFor();
+    await page.getByRole("heading", { level: 2, name: "Demo State" }).waitFor();
     await settle(page);
     await page.waitForFunction(() => window.tileSamples.focus.length);
     const focus = await page.evaluate(() => window.tileSamples.focus);

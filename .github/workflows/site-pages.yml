@@ -10,7 +10,7 @@ on:
       - .github/workflows/site-pages.yml
   workflow_dispatch:
   schedule:
-    - cron: '27 0 * * *' # 05:57 IST
+    - cron: '41 5,11,17,23 * * *'
 
 permissions:
   contents: read

@@ -1,9 +1,10 @@
 ---
+import { pageHref } from "../lib/pages";
 import Steps from "./Steps.astro";
 ---
 <div data-month-view hidden>
-  <p class="note" role="status" data-month-state></p>
-  <button type="button" class="more" data-month-retry hidden>Try again</button>
+  <div class="note" role="status" data-month-state data-nosnippet></div>
+  <button type="button" class="more" data-month-retry hidden><span data-nosnippet>Try again</span></button>
   <div data-month-body hidden>
     <div class="number-band archive-band">
       <div class="count">
@@ -15,7 +16,7 @@ import Steps from "./Steps.astro";
         <div class="big" data-month-large-count></div>
         <p>large possible fires</p>
       </div>
-      <div class="actions"><a class="main-button" data-month-map>See on the map</a></div>
+      <div class="actions"><a class="main-button" href={pageHref("map")} data-month-map>See on the map</a></div>
     </div>
     <div class="place-days">
       <div class="by-day"><b>Hotspots by day</b><span data-month-peak></span></div>
@@ -36,10 +37,10 @@ import Steps from "./Steps.astro";
         <Steps label="Large possible fires" />
       </section>
     </div>
-    <p><a class="more" data-month-large hidden></a></p>
+    <p><template class="more" data-month-large hidden></template></p>
     <div class="links">
-      <a class="more" data-month-file>Counts for each day and district</a>
-      <a class="more" data-month-data>Files with every hotspot</a>
+      <template class="more" data-month-file hidden>Counts for each day and district</template>
+      <a class="more" href={pageHref("data")} data-month-data>Files with every hotspot</a>
     </div>
   </div>
 </div>

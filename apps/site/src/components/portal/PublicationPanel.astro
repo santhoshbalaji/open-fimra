@@ -5,7 +5,7 @@ interface Props { name: string; loading: string; error: string; class?: string; 
 const { name, loading, error, ready = false, class: className } = Astro.props;
 ---
 <div data-panel={name} data-built={ready ? "" : undefined} class={className}>
-  <AsyncState state="loading" description={loading} hidden={ready} />
+  <AsyncState state="loading" description={loading} data-nosnippet hidden={ready} />
   <div data-panel-content hidden={!ready}><slot /></div>
-  <AsyncState state="error" description={error} hidden />
+  <AsyncState state="error" description={error} data-nosnippet hidden />
 </div>

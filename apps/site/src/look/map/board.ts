@@ -10,7 +10,7 @@ import { formatCount } from "../../lib/numbers";
 import { firePageHref, pageHref } from "../../lib/pages";
 import { collect, displayPlace, openAreas, openPage, placeHref, preparePlaceLinks, type Areas, type Place }
   from "../../lib/portal/areas";
-import { element, link } from "../../lib/portal/dom";
+import { element, link, setLink } from "../../lib/portal/dom";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
 import { istDate, timeLabel } from "../../lib/timestamps";
 import { ago, lookingWords } from "../cutoff";
@@ -512,7 +512,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     root.setAttribute("data-one-fire", "");
     delete document.documentElement.dataset.coldFire;
     dockFireKey();
-    const heading = panel.querySelector<HTMLElement>("h1")!;
+    const heading = panel.querySelector<HTMLElement>("[data-panel-title]")!;
     heading.textContent = record.seed?.title ?? "Possible fire";
     panel.querySelector("[data-fire-state]")!.textContent = record.seed?.where ?? "";
     nameFireBack();
@@ -706,9 +706,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }));
     part("outline-note").textContent = `Facts cover the last 7 days. ${item.outline ? "The outline shows satellite pixels, not the burned edge."
       : "This sensor sees pixels about 1 km wide, so there is no outline."} The position is the middle of the hotspots.`;
-    const fire = part<HTMLAnchorElement>("fire");
+    const recordLink = part<HTMLAnchorElement | HTMLTemplateElement>("fire");
+    const fire = item.event ? setLink(recordLink, firePageHref(item.event)) : recordLink;
     fire.hidden = true;
-    if (item.event) fire.href = firePageHref(item.event);
     const at = markOf(item);
     groupView.querySelector("[data-at]")!.textContent = positionText(at);
     const share = (address: string) => bindPosition(part("group-position"), at, { title: part("group-title").textContent!, address,
@@ -766,7 +766,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       return row;
     }));
     showFacts(coverage(item, []));
-    part<HTMLAnchorElement>("alert-source").href = item.url;
+    setLink(part<HTMLAnchorElement | HTMLTemplateElement>("alert-source"), item.url);
     part("alert-pages").replaceChildren(...covered.map(state => {
       const page = link(`Open the ${displayPlace(state.name)} page`, placeHref(state) + "#official");
       page.className = "more";
@@ -799,7 +799,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     layer("alerts").checked = true;
     render(true, item);
     resetScroll();
-    if (fromList) alertView.querySelector("h1")!.focus({ preventScroll: !phone.matches });
+    if (fromList) alertView.querySelector<HTMLElement>("[data-panel-title]")!.focus({ preventScroll: !phone.matches });
     return fitAlert(item);
   }
 
@@ -1215,7 +1215,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function failed(show: boolean) {
     part("failed").hidden = !show || Boolean(fire);
-    if (show && !fire) part("failed").querySelector("p")!.textContent = largeMode() ? "Couldn’t load the fires." : "Couldn’t load the hotspots.";
+    if (show && !fire) part("failed-note").textContent = largeMode() ? "Couldn’t load the fires." : "Couldn’t load the hotspots.";
     if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = spotView.hidden = true;
     // Without the TV bar the usual page has the way out.
     if (show && !tv.on()) delete document.documentElement.dataset.tv;
@@ -1772,7 +1772,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     leaveFire();
     if (prior && !prior.overviewChanged && back?.view && back.url === location.href) {
       back.view.hidden = false;
-      const name = back.view.querySelector("h1");
+      const name = back.view.querySelector("[data-panel-title]");
       if (name) document.title = `${name.textContent} | Open FIMRA`;
       showBackground();
       drawMarks();
@@ -1801,7 +1801,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       }
       if (back?.focus?.isConnected && back.focus.getClientRects().length) {
         back.focus.focus({ preventScroll: !phone.matches });
-      } else (overview.find(view => !view.hidden)?.querySelector("h1") ?? part("no-map").querySelector("button"))?.focus({ preventScroll: !phone.matches });
+      } else (overview.find(view => !view.hidden)?.querySelector<HTMLElement>("[data-panel-title]") ?? part("no-map").querySelector("button"))?.focus({ preventScroll: !phone.matches });
     });
   };
   if (fireTemplate) {

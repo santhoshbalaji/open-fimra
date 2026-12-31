@@ -3,6 +3,7 @@ import { formatCount } from "../lib/numbers";
 import { pageHref } from "../lib/pages";
 import { mapHref, numbersHref } from "./number-links";
 import { displayPlace, placeHref, type Areas, type Place } from "../lib/portal/areas";
+import { setLink } from "../lib/portal/dom";
 import { drawBig, fillPlaces, steps } from "./draw";
 import { monthHref, monthWords } from "./month";
 import { fillMonth, fireRows, firesAtOnce } from "./month-numbers";
@@ -60,11 +61,12 @@ export function monthView(root: HTMLElement, { areas, months, place, large }: {
       if (current !== turn) return;
       await Promise.all([fillMonth(part, months, key, numbers), showPlaces(numbers)]);
       if (current !== turn) return;
-      const more = part<HTMLAnchorElement>("month-large"), section = part("month-fires");
+      const more = setLink(part<HTMLAnchorElement | HTMLTemplateElement>("month-large"),
+        numbersHref(pageHref("dossier"), { window: key, large: true }));
+      const section = part("month-fires");
       section.hidden = !place;
       drawBig(part("month-large-count"), formatCount(numbers.largeFires));
       more.hidden = Boolean(place) || !numbers.largeFires;
-      more.href = numbersHref(pageHref("dossier"), { window: key, large: true });
       more.textContent = `See the ${formatCount(numbers.largeFires)} large possible fires last seen in ${monthName(key)}`;
       part("month-fires-note").textContent = numbers.fires.length
         ? `${formatCount(numbers.fires.length)} last seen in ${monthWords(months, key)}, the biggest first. The number is all hotspots of that fire.${numbers.summary.until ? "" : " Past months list large fires only."}`
