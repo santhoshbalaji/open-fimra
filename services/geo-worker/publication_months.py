@@ -372,6 +372,14 @@ class Months:
             "download_days": download_days,
         }
 
+    def viewer_inputs(self):
+        """Optional park counts can use the same revision of the day files."""
+        rows = []
+        for _, name in sorted(self.current().items()):
+            record = self.record(name)
+            rows.append({**record["row"], "revision": record["key"], "activity_days": record.get("activity_days")})
+        return rows
+
     def waiting(self, now):
         """The months to build, with the missing ones and the newest first."""
         work = self.waiting_by(self.by_rule, now)
@@ -402,7 +410,11 @@ class Months:
             made = build_month(store, month, self.paths[month], cache, self.places,
                                fires if by_rule else fire_rows(self.root, fires), self.as_of, by_rule)
             store.commit()
-        record = {**made, "key": key, "built_at": utc_text(now), **({"fires": digest(fires)} if by_rule else {})}
+        record = {
+            **made, "key": key, "built_at": utc_text(now),
+            "activity_days": [str(path.relative_to(self.root)) for path in self.paths[month]],
+            **({"fires": digest(fires)} if by_rule else {}),
+        }
         name = f"{month}-{digest(record)[:20]}"
         self.save(f"{name}.json", record)
         self.save(CURRENT_LARGE if by_rule else CURRENT, {**self.current(by_rule), month: name})

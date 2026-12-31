@@ -241,7 +241,7 @@ def download_readme(sentinel_years, admin_version=None, farmland=False):
 
 
 def rights(sentinel_years, admin_version=None, *, event_sources=None, publication_year=None, recurrence=False,
-           outlook_source=None, briefs=False, priority=False, outside=None, farmland=False):
+           outlook_source=None, briefs=False, priority=False, outside=None, farmland=False, parks=False, seen_before=False):
     observations = [item["id"] for item in UPSTREAM if item["id"] not in {"worldcover", "natural_earth"}]
     classified = [source for source in observations if source != "lsasaf"] + ["worldcover", "natural_earth"]
     point_sources = classified + ([item["id"] for item in ADMIN_SOURCES] if admin_version else [])
@@ -252,7 +252,7 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
         elif item["id"] == "lsasaf":
             item = meteosat_attribution(item, publication_year or datetime.now(UTC).year)
         upstream.append(item)
-    upstream.extend(item for item in ADMIN_SOURCES if admin_version or item["id"] in (event_sources or ()))
+    upstream.extend(item for item in ADMIN_SOURCES if admin_version or parks or item["id"] in (event_sources or ()))
     upstream.extend(item for item in (TERRAIN_SOURCE, GIBS_SOURCE, CLOUD_MASK_SOURCE, GHSL_SOURCE, GFS_SOURCE,
                                       SENTINEL_CROP_SOURCE) if item["id"] in (event_sources or ()))
     if ERA5_LAND_SOURCE["id"] in (event_sources or ()):
@@ -272,6 +272,17 @@ def rights(sentinel_years, admin_version=None, *, event_sources=None, publicatio
             "place_search": ["lgd"] if admin_version else [],
         },
     }
+    if parks:
+        upstream.append({
+            "id": "openstreetmap", "dataset": "Park boundaries", "url": "https://www.openstreetmap.org/",
+            "credit": "© OpenStreetMap contributors", "terms": "Open Database License (ODbL) 1.0",
+            "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+            "terms_url": "https://www.openstreetmap.org/copyright",
+            "use": "Boundaries used to count hotspots and draw the simplified counted area",
+        })
+        register["datasets"]["parks"] = classified + [item["id"] for item in ADMIN_SOURCES] + ["openstreetmap"]
+    if seen_before:
+        register["datasets"]["seen_before"] = point_sources
     if event_sources is not None:
         register["datasets"]["fire_events"] = [item["id"] for item in upstream if item["id"] in event_sources]
     if recurrence:

@@ -6,6 +6,7 @@ import gzip
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager
@@ -14,6 +15,7 @@ from functools import partial
 from pathlib import Path
 
 import psycopg
+import pyarrow as pa
 from psycopg.rows import dict_row
 
 import official_alerts
@@ -35,6 +37,7 @@ from publication_files import digest, read_json, sha256, sync, sync_tree, write_
 from publication_fire_groups import FIRE_GROUPS, SCHEMA as FIRE_GROUPS_SCHEMA, fire_groups
 from publication_ground_reports import ground_reports
 from publication_map_links import HOTSPOT_EVENTS, hotspot_events, large_events
+from publication_history import History, INDEX as HISTORY_INDEX
 from publication_large_fires import LargeFires
 from publication_formats import (
     FILES,
@@ -53,6 +56,7 @@ from publication_mask import natural_earth_mask
 from publication_months import DOWNLOADS_AGAIN, INDEX as MONTHS_INDEX, Months, bounds as month_bounds
 from publication_ogc import DEFAULT_URL as OGC_URL, LAYOUT as OGC_LAYOUT, promote_ogc, prune_bundles, publication_url, write_ogc
 from publication_outlook import INDEX as OUTLOOK_INDEX, outlook_at, write_outlook
+from publication_parks import INDEX as PARKS_INDEX, Parks
 from publication_rights import GFS_SOURCE, MASK_VERSION, download_readme, rights
 from publication_recurrence import (
     INDEX as RECURRENCE_INDEX, SCHEMA as RECURRENCE_SCHEMA, TILES as RECURRENCE_TILES, archive_days, recurrence_inputs,
@@ -350,7 +354,7 @@ def prune(root, latest, keep, crops=None):
     month_objects = Months(root).prune(map_months)
 
     def references():
-        live = set(month_objects)
+        live = month_objects | History(root).tile_objects()
         for bundle in ogc_bundles:
             live.update(read_json(versions / bundle / ".objects.json"))
         for version in survivors:
@@ -363,7 +367,10 @@ def prune(root, latest, keep, crops=None):
                 live.update(path for branch in read_json(folder / ".index.json").values() for path in branch[2])
         return live
 
-    retirement.sweep_objects(root, references)
+    try:
+        retirement.sweep_objects(root, references)
+    except sqlite3.Error as error:
+        print(f"Publication object sweep deferred ({error})", flush=True)
     retirement.commit()
     for kind in ("days", "months"):
         for period in (root / ".publisher" / kind).glob("*"):
@@ -411,8 +418,10 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             events_per_cycle=DEFAULT_EVENTS_PER_CYCLE, event_scope=DEFAULT_EVENT_SCOPE,
             outlook_cache=None, outlook_source=CPC_ID, ogc_url=None, ground_registry=None, outside_cache=None, forest_file=None,
             publish_briefs=False, publish_priority=False, steady_heat=False, farmland_rule=False, map_months=None,
-            large_fires=None, steps=None, warm_cache=None):
+            large_fires=None, steps=None, warm_cache=None, parks=None, seen_before=False):
     steps = steps or StepTimes()
+    if (parks or seen_before) and not map_months:
+        raise ValueError("Park and history files need FIMRA_PUBLISH_MONTHS=1")
     if ogc_url is not None:
         ogc_url = publication_url(ogc_url)
     with publisher_lock(root), ExitStack() as stack:
@@ -568,6 +577,17 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                             work / f"area-counts-v{AREA_SCHEMA}.sqlite3", data_cutoff, later,
                             large_fires=large_fires, moved=farmland.events, by_rule=large is not None)
             state_data["map_months"] = map_months.current()
+        viewer = None
+        if parks or seen_before:
+            viewer = History(root)
+            month_index = map_months.index(growing_downloads(months))
+            try:
+                viewer_state = viewer.ready(month_index["months"], data_cutoff, parks, seen_before)
+            except (OSError, ValueError, sqlite3.Error) as error:
+                viewer_state = {}, {}, {}
+                print(f"Prepared park and history files unavailable ({error})", flush=True)
+            state_data["viewer_inputs"] = digest([parks and parks.identity, seen_before, viewer_state])
+            steps("park and history inputs")
         outlook_status, outlook_record = (outlook_at(outlook_cache, outlook_source, cutoff)
                                           if outlook_cache is not None else (None, None))
         if outlook_status:
@@ -590,7 +610,8 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
         snapshot_rights = rights(sentinel_years, admin_version, event_sources=event_sources, recurrence=True,
                                  publication_year=cutoff.year,
                                  outlook_source=outlook_status.get("attribution") if outlook_status else None,
-                                 briefs=publish_briefs, priority=priority_seasons is not None, outside=outside, farmland=farmland_rule)
+                                 briefs=publish_briefs, priority=priority_seasons is not None, outside=outside,
+                                 farmland=farmland_rule, parks=parks is not None, seen_before=seen_before)
         steps("outside data")
         cycle = digest([state_data, feeds, snapshot_rights])
         if state.get("cycle") == cycle:
@@ -697,7 +718,13 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                     publication_forest.write_forest(output, forest)
                 steps("outside files")
                 if map_months:
-                    output.put(MONTHS_INDEX, 20_000, map_months.index(growing_downloads(months)))
+                    output.put(MONTHS_INDEX, 20_000, month_index if viewer else map_months.index(growing_downloads(months)))
+                if seen_before:
+                    viewer.write(output, viewer_state, archive, data_cutoff)
+                if parks:
+                    parks.write(output, fine_map_days, data_cutoff, viewer_state[2])
+                if viewer:
+                    steps("park and history files")
                 area_state_path = previous_path / ".areas.json" if previous else None
                 prior = read_json(area_state_path) if area_state_path and area_state_path.is_file() else {}
                 if prior.get("schema_version") != AREA_SCHEMA:
@@ -757,8 +784,9 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
             pointer["weather_forecast"] = files[weather_forecast.INDEX]["path"]
         if publication_forest.INDEX in files:
             pointer["forest_units"] = files[publication_forest.INDEX]["path"]
-        if MONTHS_INDEX in files:
-            pointer["months"] = files[MONTHS_INDEX]["path"]
+        for key, name in (("months", MONTHS_INDEX), ("parks", PARKS_INDEX), ("seen_before", HISTORY_INDEX)):
+            if name in files:
+                pointer[key] = files[name]["path"]
         if BRIEFS_INDEX in files:
             pointer["briefs"] = files[BRIEFS_INDEX]["path"]
         if RECURRENCE_TILES in files:
@@ -823,7 +851,7 @@ def configured_sources():
     }
 
 
-def after_update(map_months, large_fires, seconds):
+def after_update(map_months, large_fires, seconds, parks=None, seen_before=False):
     """Read the older large fires and build the months that wait, until the time is over."""
     started = time.monotonic()
     if large_fires:
@@ -834,6 +862,12 @@ def after_update(map_months, large_fires, seconds):
         except psycopg.Error as error:
             print(f"Large fires not read (SQLSTATE {error.sqlstate})", flush=True)
     map_months.refresh(seconds - (time.monotonic() - started))
+    if parks or seen_before:
+        day_paths = {path.parent.name: path for paths in map_months.paths.values() for path in paths}
+        history, inputs = History(map_months.root), map_months.viewer_inputs()
+        while history.prepare(inputs, day_paths, parks, seen_before, map_months.as_of,
+                              seconds - (time.monotonic() - started), map_months.keys):
+            pass
 
 
 def main():
@@ -863,6 +897,16 @@ def main():
     marker_roots = os.environ.get("FIMRA_PUBLISH_MARKER_ROOTS")
     ground_registry = os.environ.get("FIMRA_GROUND_REPORT_REGISTRY")
     map_months = Months(root) if os.environ.get("FIMRA_PUBLISH_MONTHS", "0") == "1" else None
+    parks_path = os.environ.get("FIMRA_PUBLISH_PARKS_FILE")
+    seen_before = os.environ.get("FIMRA_PUBLISH_SEEN_BEFORE", "0") == "1"
+    if (parks_path or seen_before) and not map_months:
+        parser.error("Park and history files need FIMRA_PUBLISH_MONTHS=1")
+    parks = None
+    if parks_path:
+        try:
+            parks = Parks.load(Path(parks_path))
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            print(f"Park reference unavailable ({error})", flush=True)
     large_rule = os.environ.get("FIMRA_PUBLISH_LARGE_RULE", "0")
     if large_rule not in ("0", "prepare", "1"):
         parser.error("FIMRA_PUBLISH_LARGE_RULE must be 0, prepare or 1")
@@ -898,7 +942,7 @@ def main():
                                   outlook_cache=outlook_cache, outlook_source=outlook_source, ogc_url=ogc_url,
                                   outside_cache=outside_cache, forest_file=forest_file,
                                   ground_registry=Path(ground_registry) if ground_registry else None, steps=steps,
-                                  warm_cache=warm_cache)
+                                  warm_cache=warm_cache, parks=parks, seen_before=seen_before)
                 if marker_roots and publish_events:
                     try:
                         counts = prune_markers(db, [root, *(Path(path) for path in marker_roots.split(os.pathsep) if path)])
@@ -936,8 +980,8 @@ def main():
                 months_seconds, interval - time.time() % interval - MONTHS_MARGIN)
             try:
                 with publisher_lock(root):
-                    after_update(map_months, large_fires, spare)
-            except OSError as error:
+                    after_update(map_months, large_fires, spare, parks, seen_before)
+            except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error, pa.ArrowException) as error:
                 print(f"Months not built ({error})", flush=True)
         if args.mode == "once":
             return 0
