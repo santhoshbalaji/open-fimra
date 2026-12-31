@@ -113,6 +113,7 @@ export async function checkSearch(browser, url, dist) {
       }
     }
     assert.equal(titles.size, sitemap.size, "Each sitemap entry is an indexable page");
+    assert.equal(metadata.find(entry => entry.url === url).title, "India forest fire map: satellite hotspots today | Open FIMRA");
     for (const path of ["404.html", "design/", low]) {
       assert.equal(metadata.find(entry => entry.url === url + path)?.noindex, true, path);
     }
@@ -136,6 +137,9 @@ export async function checkSearch(browser, url, dist) {
     const share = await (await page.request.get(url + "media/share.png")).body();
     assert.ok(share.length < 300_000);
     assert.deepEqual([share.readUInt32BE(16), share.readUInt32BE(20)], [1200, 630]);
+    await checkReports(page, url, metadata, sitemap);
+    await checkGuides(page, url, sitemap);
+    await checkLiveSearchPages(browser, url);
     console.log(`Search checks: ${parsed.length} HTML files, ${sitemap.size} sitemap entries`);
   } finally {
     await page.close();
@@ -169,6 +173,115 @@ export async function checkRenderedHeadings(browser, url) {
   }
 }
 
+async function checkLiveSearchPages(browser, url) {
+  const page = await browser.newPage({
+    permissions: ["geolocation"], geolocation: { longitude: 78.41, latitude: 22.46 },
+  });
+  try {
+    await page.clock.setFixedTime(new Date(fixtureTime));
+    await page.goto(url + "guides/forest-fires-near-me/");
+    await page.getByRole("link", { name: "Use Near me on the map" }).click();
+    const near = page.locator("[data-near-words]").filter({ hasText: /^You are in / });
+    try {
+      await near.waitFor({ timeout: 10_000 });
+    } catch (cause) {
+      const problem = await page.locator("[data-near-problem], [data-no-map], [data-failed]").filter({ visible: true }).allTextContents();
+      throw new Error(`Near me did not find the fixture location at ${page.url()}. ${problem.join(" ")}`, { cause });
+    }
+    assert.equal(new URL(page.url()).searchParams.has("near"), false);
+
+    await page.route("**/areas/state/999/summary.json", async route => {
+      const response = await route.fetch();
+      const summary = await response.json();
+      summary.periods.last_24h.map_detections = 31;
+      await route.fulfill({ response, json: summary });
+    });
+    await page.goto(url + state);
+    const summary = page.locator("[data-place-summary]");
+    await summary.filter({ hasText: "Satellites saw 31 hotspots" }).waitFor();
+    assert.equal(await page.locator("[data-count]").innerText(), "31");
+    await page.getByRole("button", { name: "7 days", exact: true }).click();
+    assert.equal(await page.locator("[data-count]").innerText(), "80");
+    assert.match(await summary.innerText(), /31 hotspots .+ in the 24 hours to 14 Apr 2026, 15:30 IST/);
+
+    await page.goto(url + district);
+    await page.getByRole("link", { name: "See all districts in Demo State" }).click();
+    await page.locator("[data-built][data-loaded]").waitFor();
+    assert.equal(new URL(page.url()).hash, "#districts");
+    assert.equal(await page.locator("#districts tbody a:visible").count(), 2);
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkReports(page, url, metadata, sitemap) {
+  await page.goto(url + "reports/");
+  const listed = await page.locator("[data-report-list] a").evaluateAll(links => links.map(link => link.href));
+  assert.equal(listed.length, 23, "Full Monday–Sunday weeks from 3 November to 12 April");
+  assert.equal(listed[0], url + "reports/2026-w15/");
+  assert.equal(listed.at(-1), url + "reports/2025-w45/");
+  const number = text => Number(text.replaceAll(",", ""));
+  for (const [i, href] of listed.entries()) {
+    await page.goto(href);
+    const { schemas, cutoff } = metadata.find(entry => entry.url === href);
+    const [crumbs, article] = schemas[0]["@graph"];
+    assert.equal(sitemap.get(href), fixtureTime.toISOString());
+    assert.deepEqual(crumbs.itemListElement.map(item => item.item), [url, url + "reports/", href]);
+    assert.equal(crumbs["@type"], "BreadcrumbList");
+    assert.equal(article["@type"], "Article");
+    assert.equal(article.dateModified, cutoff);
+    const total = number(await page.locator("[data-report-total]").textContent());
+    const dayRows = page.locator("[data-report-days] tbody tr");
+    assert.equal(await dayRows.count(), 7);
+    const published = new Date(await dayRows.last().locator("th").innerText() + " UTC");
+    published.setUTCDate(published.getUTCDate() + 1);
+    assert.equal(article.datePublished, published.toISOString().slice(0, 10));
+    for (const section of ["days", "states"]) {
+      const values = await page.locator(`[data-report-${section}] tbody td`).allTextContents();
+      assert.equal(values.map(number).reduce((sum, count) => sum + count, 0), total, href);
+    }
+    assert.equal(await page.locator("[data-report-states] tbody a").count(), 36);
+    assert.ok(await page.locator("[data-report-districts] tbody a").count() <= 10);
+    assert.equal(await page.locator('a[rel="prev"]').evaluateAll(links => links[0]?.href), listed[i + 1]);
+    assert.equal(await page.locator('a[rel="next"]').evaluateAll(links => links[0]?.href), listed[i - 1]);
+    assert.equal(await page.locator("[data-public-notice] a[href='tel:112']").count(), 1);
+    assert.deepEqual(await page.locator("header nav.wide a").allTextContents(), ["Map", "Fires", "States", "Season", "About the data"]);
+    if (i === 0) {
+      assert.equal(total, 89);
+      assert.equal(await page.locator("[data-report-previous]").innerText(), "18");
+      assert.equal(await page.locator("[data-report-states] tbody a").first().getAttribute("href"), "/" + state);
+      assert.equal(await page.locator("[data-report-districts] tbody a").first().getAttribute("href"), "/" + district);
+    }
+  }
+}
+
+async function checkGuides(page, url, sitemap) {
+  await page.goto(url + "guides/");
+  const guides = ["forest-fires-near-me", "nasa-firms-india", "how-to-read-a-fire-map"];
+  for (const slug of guides) {
+    const path = `guides/${slug}/`;
+    assert.ok(sitemap.has(url + path));
+    assert.equal(await page.locator(`main a[href="/${path}"]`).count(), 1);
+  }
+  for (const slug of guides) {
+    await page.goto(url + `guides/${slug}/`);
+    const paragraphs = await page.locator("[data-guide] p").allTextContents();
+    const words = paragraphs.join(" ").trim().split(/\s+/).length;
+    assert.ok(words >= 250 && words <= 500, `${slug}: ${words} words`);
+    assert.equal(await page.locator("[data-public-notice] a[href='tel:112']").count(), 1);
+    assert.equal(await page.locator('footer a[href="/reports/"]').count(), 1);
+    assert.equal(await page.locator('footer a[href="/guides/"]').count(), 1);
+    if (slug === "forest-fires-near-me") {
+      assert.equal(await page.locator('main a[href="/?near=1"]').count(), 1);
+      const stateLinks = await page.locator("[data-guide-states] a").evaluateAll(links => links.map(link => link.href));
+      assert.equal(stateLinks.length, 36);
+      assert.ok(stateLinks.every(link => sitemap.has(link)));
+    } else if (slug === "nasa-firms-india") {
+      assert.equal(await page.locator('main a[href="https://firms.modaps.eosdis.nasa.gov/"]').count(), 1);
+    }
+  }
+}
+
 export async function checkPublishedFacts(webkit, url, sizes) {
   const browser = await webkit.launch();
   async function read(page, path, javaScriptEnabled) {
@@ -189,13 +302,19 @@ export async function checkPublishedFacts(webkit, url, sizes) {
           "/places/demo-state-999/second-district-10000/#season");
       } else {
         assert.equal(await page.locator("[data-back]").getAttribute("href"), "/" + state);
+        const other = page.locator("[data-other-districts]");
+        assert.deepEqual(await other.locator("li a").allTextContents(), ["Second District"]);
+        assert.equal(await other.getByRole("link", { name: "See all districts in Demo State" }).getAttribute("href"), "/" + state + "#districts");
       }
       if (!javaScriptEnabled) {
         assert.equal(await page.locator("[data-large]").isVisible(), false);
         assert.equal(await page.getByText("Large possible fires", { exact: true }).filter({ visible: true }).count(), 0);
         assert.equal(await page.getByText("Loading past seasons…").isVisible(), false);
       }
-      return [count, await find("[data-season-count]"), await find("[data-comparison]"), await paragraph.innerText()];
+      const season = await find("[data-season-count]");
+      const summary = await find("[data-place-summary]");
+      assert.equal(summary, `Satellites saw ${count} hotspots in forest or tree cover in ${path === state ? "Demo State" : "Demo District"} in the 24 hours to 14 Apr 2026, 15:30 IST, and ${season} since 1 November.`);
+      return [count, season, await find("[data-comparison]"), await paragraph.innerText(), summary];
     }
     if (path === "places/") return [count, await find("[data-ranked] tbody tr td")];
     return [count, await find("[data-other]"), await find("[data-change]")];

@@ -16,10 +16,12 @@ import LinkedTable from "./LinkedTable.astro";
 import { mapHref, numbersHref } from "./number-links";
 import { areaPath } from "../lib/portal/areas";
 import { allDistrictRanks, placeSeasonText, seasonDistrictLead, seasonDistrictLinks } from "./facts";
+import { placeSummary } from "./place-summary";
 
 interface Props { endpoint: string; state?: Place; district?: Place; path?: string; facts?: PlaceRoute["facts"] }
 const { endpoint, state, district, path, facts } = Astro.props;
 const place = district ?? state;
+const name = place && displayPlace(place.name);
 const placeLink = (entry: Place) => pageHref("places") + areaPath(entry) + "/";
 const columns = ["District", "Hotspots", ...dossierEnabled ? ["Large possible fires"] : []];
 const districts = facts?.districts;
@@ -32,7 +34,8 @@ const seasonLinks = facts ? seasonDistrictLinks(facts.seasonRanks) : [];
 const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_code }) : pageHref("map");
 ---
 <div data-place-board={endpoint} data-path={path} hidden={!place}>
-  <Head title={place && displayPlace(place.name)} line={district ? "District" : "State or union territory"} asOf={facts?.asOf}
+  <Head title={name} line={district ? "District" : "State or union territory"} asOf={facts?.asOf}
+    summary={name && facts && placeSummary(name, facts.asOf, facts.recent.tree, facts.season.tree)}
     back={{ label: district && state ? displayPlace(state.name) : "States", href: district && state ? placeLink(state) : undefined }} />
   <PublicationPanel name="place" loading="Loading hotspots for this place…" error="Couldn’t load the hotspots for this place." ready={Boolean(facts)}>
     <AsyncState state="empty" description="We could not find this place." nosnippet data-missing hidden><a class="more" href={pageHref("places")}>See all states</a></AsyncState>
@@ -75,7 +78,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
           <DayFacts days={facts?.days} />
         </div>
         <div class="number-columns">
-          <section data-districts hidden={!districts} data-publication={districts && facts?.publication}
+          <section id={state && !district ? "districts" : undefined} data-districts hidden={!districts} data-publication={districts && facts?.publication}
             data-district-counts={districts && JSON.stringify(facts?.districtCounts)}>
             <h2>Districts</h2>
             <p>Choose a district to see its numbers.</p>
@@ -125,6 +128,13 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
         </section>
       </div>
       <MonthView />
+      {district && state && <section class="other-districts" data-other-districts>
+        <h2>Other districts in {displayPlace(state.name)}</h2>
+        {facts?.otherDistricts?.length ? <ul class="places">
+          {facts.otherDistricts.map(other => <li><a href={placeLink(other)}>{displayPlace(other.name)}</a></li>)}
+        </ul> : null}
+        <a class="more" href={placeLink(state) + "#districts"}>See all districts in {displayPlace(state.name)}</a>
+      </section>}
       <section>
         <h2>See a fire?</h2>
         <p>In an emergency, call 112. To report a fire, contact the local forest department.</p>
@@ -140,6 +150,8 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
   .official { margin-block-start: 0; }
   .place-season { margin-block-start: 28px; }
   .place-season p { max-inline-size: 64ch; }
+  .other-districts { margin-block-start: 28px; }
+  #districts:target :global([data-extra-row]) { display: table-row; }
   @media (width < 960px) {
     .number-band .actions { flex-direction: row; align-items: center; justify-content: space-between; }
   }

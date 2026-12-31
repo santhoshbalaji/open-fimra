@@ -3,8 +3,8 @@ import Times from "./Times.astro";
 import { pageHref } from "../lib/pages";
 import { timeLabel } from "../lib/timestamps";
 
-interface Props { title?: string; line: string; asOf?: string; back?: { label: string; href?: string }; only?: string }
-const { title, line, asOf, back, only } = Astro.props;
+interface Props { title?: string; line: string; asOf?: string; back?: { label: string; href?: string }; only?: string; summary?: string }
+const { title, line, asOf, back, only, summary } = Astro.props;
 ---
 <div class="page-top">
   {back && <div>
@@ -12,7 +12,9 @@ const { title, line, asOf, back, only } = Astro.props;
     <p class="sub" data-cutoff>{asOf ? <>Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></> : line}</p>
   </div>}
   <div>
-    <div><h1 data-name>{title}</h1>{!back && <p class="sub" data-cutoff>{asOf ? <>Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></> : line}</p>}</div>
+    <div><h1 data-name>{title}</h1>{!back && <p class="sub" data-cutoff>{asOf ? <>Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></> : line}</p>}
+      {summary && <p class="summary" data-place-summary>{summary}</p>}
+    </div>
     <div class="time-picker" data-waiting data-times-room><Times {only} /></div>
   </div>
 </div>
@@ -20,6 +22,7 @@ const { title, line, asOf, back, only } = Astro.props;
   .page-top > :last-child { align-items: end; }
   .page-top:has([data-archive]:not([hidden])) > :last-child { align-items: start; }
   h1 + .sub { text-align: start; }
+  .summary { max-inline-size: 56ch; margin-block-start: 6px; }
   .time-picker { max-inline-size: 100%; }
   @media (width < 960px) { .time-picker { inline-size: 100%; margin-block-start: 6px; } }
 </style>

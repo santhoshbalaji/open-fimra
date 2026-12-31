@@ -1,0 +1,36 @@
+---
+import Guide from "../../look/Guide.astro";
+import { guides } from "../../lib/guides";
+import { pageHref } from "../../lib/pages";
+import { areaPath, displayPlace } from "../../lib/portal/areas";
+import { buildNational } from "../../lib/portal/build-places";
+
+const { title, description } = guides[0];
+const built = await buildNational(Astro.site);
+const states = (built?.areas.index.states ?? []).map(state => ({ name: displayPlace(state.name), path: areaPath(state) }))
+  .filter(({ path }) => path !== null).sort((a, b) => a.name.localeCompare(b.name, "en-IN"));
+---
+<Guide {title} {description}>
+  <p class="guide-intro">If you are looking for possible forest fires near you in India, start with the Fire Map. It shows places where satellites saw heat in forest or tree cover. You can use your location or choose a state and district yourself.</p>
+  <a class="main-button" href={pageHref("map") + "?near=1"}>Use Near me on the map</a>
+
+  <section>
+    <h2>Use your location</h2>
+    <p>When you open Near me, your browser asks if it can use your location. The map works out your district and the nearest possible fire on your device. Open FIMRA does not store or receive your location. The map then loads the same data it would load if you picked the district yourself.</p>
+    <p>The <a href={pageHref("privacy")}>privacy notice</a> explains how your phone or browser finds your location and what the map does with it.</p>
+    <p>You can also <a href={pageHref("map")}>open the map</a> and choose Near me there. If you prefer to look up a place yourself, pick a state below and open its district list. Each place page shows a count for the last 24 hours and for the season, with the time the data was current.</p>
+  </section>
+
+  <section>
+    <h2>Check the time and what the marks show</h2>
+    <p>A point can hold one hotspot or several nearby hotspots. The heat can be anywhere within the area the satellite measured. Choose a point to see when the heat was seen. Several images or passes can show heat in the same area.</p>
+    <p>Cloud can block the view, and a small fire or one under thick trees may be missed. A fire can also start between two passes. A low number never means there is no fire. In an emergency, move away and call <a href="tel:112">112</a>. To report a fire, tell the local forest office.</p>
+  </section>
+
+  <section>
+    <h2>Choose a state or union territory</h2>
+    {states.length ? <ul class="places" data-guide-states>
+      {states.map(({ name, path }) => <li><a href={pageHref("places") + path + "/"}>{name}</a></li>)}
+    </ul> : <p><a href={pageHref("places")}>Open the state directory</a></p>}
+  </section>
+</Guide>

@@ -1,0 +1,112 @@
+---
+import Breadcrumb from "../../components/ui/Breadcrumb.astro";
+import DataTable from "../../components/ui/DataTable.astro";
+import LinkedTable from "../../look/LinkedTable.astro";
+import Look from "../../look/Look.astro";
+import { dailyChart } from "../../look/day-facts";
+import type { LinkRow } from "../../look/rows";
+import { formatCount } from "../../lib/numbers";
+import { pageHref } from "../../lib/pages";
+import { buildReports } from "../../lib/portal/build-reports";
+import { dateLabel } from "../../lib/portal/charts";
+import { weekLabel, type WeeklyReport } from "../../lib/portal/weekly-reports";
+import { canonicalUrl, siteIdentity } from "../../lib/seo";
+import { timeLabel } from "../../lib/timestamps";
+
+interface Props { report: WeeklyReport; older?: WeeklyReport; newer?: WeeklyReport }
+
+export async function getStaticPaths({ site }: { site?: URL } = {}) {
+  const canonical = import.meta.env.SITE;
+  const reports = await buildReports(site ?? (canonical ? new URL(canonical) : undefined));
+  return reports.map((report, i) => ({
+    params: { week: report.week }, props: { report, older: reports[i + 1], newer: reports[i - 1] },
+  }));
+}
+
+const { report, older, newer } = Astro.props;
+const { days, asOf, total, previous } = report;
+const dateRange = weekLabel(report);
+const title = `India forest fire report, ${dateRange}: satellite hotspots`;
+const description = `Open FIMRA counted ${formatCount(total)} satellite hotspots in forest or tree cover in India from ${dateRange}. See the figures by day, state and district.`;
+const reportHref = (week: string) => pageHref("reports") + week + "/";
+const crumbs = [{ label: "Map", href: pageHref("home") }, { label: "Weekly reports", href: pageHref("reports") }, { label: dateRange }];
+const url = canonicalUrl(Astro.url.pathname, Astro.site);
+const publisher = { "@type": "Organization", "@id": siteIdentity(Astro.site).organization, name: "Open FIMRA" };
+const structuredData = {
+  "@context": "https://schema.org", "@graph": [
+    { "@type": "BreadcrumbList", itemListElement: crumbs.map(({ label, href }, i) =>
+      ({ "@type": "ListItem", position: i + 1, name: label, item: href ? canonicalUrl(href, Astro.site) : url })) },
+    { "@type": "Article", headline: title, description, mainEntityOfPage: url,
+      inLanguage: "en-IN", datePublished: report.published, dateModified: asOf, author: publisher, publisher },
+  ],
+};
+const chart = dailyChart(days, "Hotspots in forest or tree cover each day", `from ${dateRange}`);
+const rows = (places: WeeklyReport["states"]): LinkRow[] => places.map(({ name, path, count }) => ({
+  label: name, href: pageHref("places") + path + "/", cells: [count],
+}));
+const stateRows = rows(report.states);
+if (report.unassigned) stateRows.push({ label: "No state assigned", cells: [report.unassigned] });
+---
+<Look page="reports" {title} {description} {structuredData}>
+  <Breadcrumb items={crumbs} />
+  <article>
+    <h1>India forest fire report, {dateRange}</h1>
+    <p class="sub" data-cutoff>Weekly satellite report · Data as of <time datetime={asOf}>{timeLabel(asOf)}</time></p>
+    <dl class="report-counts">
+      <div><dt>Hotspots in forest or tree cover</dt><dd class="big" data-report-total style={`--characters:${Math.max(3, formatCount(total).length)}`}>{formatCount(total)}</dd></div>
+      <div>
+        <dt>Week before</dt>
+        <dd class="previous"><span data-report-previous>{previous ? formatCount(previous.count) : "Unavailable"}</span>
+          {previous && previous.days < 7 && <small>{previous.days} of 7 days in the published season</small>}
+        </dd>
+      </div>
+    </dl>
+    <p class="note">Counts cover Monday to Sunday in India time and can still be corrected. Hotspots show possible fires. A low number never means there is no fire.</p>
+    <p class="links"><a href={pageHref("map")}>Open the map</a><a href={pageHref("season")}>See this season</a></p>
+    <div class="report-tables">
+      <div>
+        <section aria-labelledby="by-day" data-report-days>
+          <h2 id="by-day">Hotspots by day</h2>
+          <div class="days is-short" role="img" aria-label={chart.label}>
+            {chart.bars.map(({ height, label }) => <i class="on" style={`block-size:${height}%`} title={label}></i>)}
+          </div>
+          <DataTable caption="Hotspots in forest or tree cover by day" hideCaption columns={["Day in India", "Hotspots"]} rows={days.map(([day, count]) => [dateLabel(day), formatCount(count)])} numeric={[1]} />
+        </section>
+        <section aria-labelledby="by-district" data-report-districts>
+          <h2 id="by-district">Districts with the most hotspots</h2>
+          {report.districts.length ? <LinkedTable heading="Hotspots in forest or tree cover by district" columns={["District", "Hotspots"]} rows={rows(report.districts)} />
+            : <p>No district had hotspots in forest or tree cover this week.</p>}
+        </section>
+      </div>
+      <section aria-labelledby="by-state" data-report-states>
+        <h2 id="by-state">Hotspots by state</h2>
+        <LinkedTable heading="Hotspots in forest or tree cover by state and union territory" columns={["State or union territory", "Hotspots"]} rows={stateRows} />
+      </section>
+    </div>
+  </article>
+  <nav class="links report-neighbours" aria-label="Other weekly reports">
+    {older && <a rel="prev" href={reportHref(older.week)}>Previous week · {weekLabel(older)}</a>}
+    <a href={pageHref("reports")}>All weekly reports</a>
+    {newer && <a rel="next" href={reportHref(newer.week)}>Next week · {weekLabel(newer)}</a>}
+  </nav>
+</Look>
+
+<style>
+  h1 { margin-block-start: 14px; }
+  .sub { margin-block-start: 6px; }
+  .report-counts { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 48px; margin-block-start: 22px; }
+  .report-counts div { display: flex; flex-direction: column-reverse; }
+  .report-counts dt { font-weight: 500; }
+  .report-counts .big { margin-block-start: 0; font-size: min(4.5rem, calc(34rem / var(--characters, 3))); }
+  .previous { display: flex; flex-direction: column; font-size: 1.5rem; font-weight: 500; }
+  .previous small { font-size: .875rem; font-weight: 400; color: var(--site-secondary); }
+  .report-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; }
+  .report-tables section { margin-block-start: 28px; }
+  .report-tables h2 { margin-block-end: 8px; }
+  .days { margin-block-end: 12px; block-size: 64px; }
+  .report-neighbours { border-block-start: 1px solid var(--site-divider); margin-block-start: 28px; }
+  @media (width < 960px) {
+    .report-tables { grid-template-columns: minmax(0, 1fr); }
+    .report-counts .big { font-size: min(3rem, calc(80vw / var(--characters, 3))); }
+  }
+</style>

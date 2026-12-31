@@ -7,6 +7,8 @@ export const pages = {
   largeFires: { label: "Large fires", path: "large-fires/" },
   places: { label: "Places", path: "places/" },
   season: { label: "Season", path: "season/" },
+  reports: { label: "Weekly reports", path: "reports/" },
+  guides: { label: "Guides", path: "guides/" },
   briefs: { label: "Fire briefs", path: "briefs/" },
   agency: { label: "Agency edition", path: "agency/" },
   deploy: { label: "Self-hosting", path: "agency/deploy/" },

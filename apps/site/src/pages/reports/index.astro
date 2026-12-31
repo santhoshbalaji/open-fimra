@@ -1,0 +1,31 @@
+---
+import Look from "../../look/Look.astro";
+import { pageHref } from "../../lib/pages";
+import { buildReports } from "../../lib/portal/build-reports";
+import { weekLabel } from "../../lib/portal/weekly-reports";
+import { formatCount } from "../../lib/numbers";
+import { timeLabel } from "../../lib/timestamps";
+
+const reports = await buildReports(Astro.site);
+const cutoff = reports[0]?.asOf;
+const title = "Weekly forest fire reports for India";
+const description = "Read weekly satellite reports on hotspots in forest or tree cover across India, with figures by day, state and district.";
+---
+<Look page="reports" {title} {description}>
+  <h1>{title}</h1>
+  <p class="note">Hotspots in forest or tree cover for each full Monday to Sunday week of this season, in India time.</p>
+  {cutoff && <p class="sub" data-cutoff>Data as of <time datetime={cutoff}>{timeLabel(cutoff)}</time>. Counts can still be corrected.</p>}
+  {reports.length ? <ul class="report-list" data-report-list>
+    {reports.map(report => <li>
+      <a href={pageHref("reports") + report.week + "/"}>{weekLabel(report)}</a>
+      <span>{formatCount(report.total)} hotspots</span>
+    </li>)}
+  </ul> : <p class="note">Weekly reports appear once published data covers a full week of the season.</p>}
+  <p class="links"><a href={pageHref("map")}>Open the map</a><a href={pageHref("season")}>See this season</a></p>
+</Look>
+
+<style>
+  .report-list { list-style: none; padding: 0; margin-block-start: 24px; max-inline-size: 42rem; }
+  .report-list li { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; padding-block: 10px; border-block-end: 1px solid var(--site-divider); }
+  .report-list span { color: var(--site-secondary); }
+</style>

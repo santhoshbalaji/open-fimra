@@ -1,6 +1,6 @@
 import {
   districtIndexMinimum, nationalFacts, periodFacts, placeSeasonFacts, seasonHistory, statePeriodCount,
-  validateStates, districtRanks, type DistrictCounts, type StateCounts,
+  allDistrictRanks, validateStates, districtRanks, type DistrictCounts, type StateCounts,
 } from "../../look/facts";
 import { times } from "../../look/times";
 import { areaPath, collect, openAreas, type Place } from "./areas";
@@ -19,6 +19,7 @@ export interface PlaceRoute {
     days: ReturnType<typeof dailySeries>;
     history: Awaited<ReturnType<typeof placeSeasonFacts>>;
     districts?: Place[];
+    otherDistricts?: Place[];
     districtCounts?: DistrictCounts;
     recentRanks: ReturnType<typeof districtRanks>;
     seasonRanks: ReturnType<typeof districtRanks>;
@@ -97,10 +98,17 @@ async function readRegistry(site?: URL): Promise<PlaceRoute[]> {
       throw new Error(`Could not build facts for ${path}`, { cause });
     }
   }, buildWidth);
-  for (const { facts } of routes) {
+  const seasonLeaders = new Map<string, Place[]>();
+  for (const { state, facts } of routes) {
     if (facts.districts) {
       facts.districtCounts = Object.fromEntries(facts.districts.map(district => [district.lgd_code, counts.get(areaPath(district)!)!]));
+      const ranked = allDistrictRanks([], facts.districts, facts.districtCounts, "season_to_date");
+      seasonLeaders.set(state.lgd_code, ranked.filter(({ count }) => count > 0).slice(0, 9).map(({ place }) => place));
     }
+  }
+  for (const { state, district, facts } of routes) {
+    if (district) facts.otherDistricts = seasonLeaders.get(state.lgd_code)!
+      .filter(place => place.lgd_code !== district.lgd_code).slice(0, 8);
   }
   return routes;
 }
