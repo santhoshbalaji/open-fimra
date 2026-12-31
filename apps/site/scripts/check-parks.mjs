@@ -12,7 +12,12 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     posted.push(JSON.parse(route.request().postData()));
     return route.fulfill({ json: {}, headers: { "Access-Control-Allow-Origin": "*" } });
   });
-  page.on("pageerror", error => errors.push(error.message));
+  page.on("pageerror", ({ name, message }) => {
+    // WebKit can report an interrupted canvas tile after the map changes its background.
+    const localTile = browser.browserType().name() === "webkit" && message.includes(`//${new URL(url).host}/`)
+      && /\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12} due to access control checks\.$/i.test(message);
+    if (!localTile) errors.push(`${name}: ${message}`);
+  });
   page.on("request", request => requests.push(request.url()));
   const count = name => page.locator(`[data-park-${name}]:visible`).first().innerText();
   const row = name => page.getByRole("row", { name: new RegExp(name) });
