@@ -50,7 +50,7 @@ function fireGroups(now) {
   ] };
 }
 
-export async function buildPublication(dir, { parks = false } = {}) {
+export async function buildPublication(dir, { parks = false, seenBefore = false } = {}) {
   const now = +fixtureTime;
   const time = fixtureTime.toISOString();
   const version = "synthetic-live";
@@ -189,6 +189,7 @@ export async function buildPublication(dir, { parks = false } = {}) {
       official_alert_areas: prefix + "official-alert-areas.json",
       months: await monthFixture(dir, writeObject),
       ...parks && { parks: await parkFixture(dir, writeObject, time) },
+      ...seenBefore && { seen_before: await historyFixture(dir) },
       weather_forecast: prefix + "forecast/index.json", forest_units: prefix + "forest/index.json",
     map_budget: { points_24h_gzip_bytes: gzipSync(dayJson).length },
   });
@@ -196,6 +197,14 @@ export async function buildPublication(dir, { parks = false } = {}) {
   await writeHospitals(dir);
   await mkdir(join(dir, "areas"), { recursive: true });
   await writeFile(join(dir, "areas/latest.json"), pointer);
+}
+
+async function historyFixture(dir) {
+  const put = async (name, value) => (await writeObject(dir, name, JSON.stringify(value))).path;
+  const months = ["2024-02", "2025-03", "2025-11", "2026-03"];
+  const tile = await put("78_22.json", { schema_version: 1, west: 78, south: 22, columns: 200, rows: 200,
+    months: [...months, "2024-03"], cells: [[90 * 200 + 82, 0, 5, 1, 21, 2, 7, 3, 14, 4, 100]] });
+  return put("index.json", { schema_version: 1, months, tiles: { "78_22": tile } });
 }
 
 /** Official alerts, the weather forecast and forest names, which come from other agencies. */

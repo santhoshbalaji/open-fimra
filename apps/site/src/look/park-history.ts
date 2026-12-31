@@ -1,11 +1,10 @@
-import { isMonth, monthName } from "../lib/fire-map/months";
+import { isMonth } from "../lib/fire-map/months";
 import { archiveSeasonYear, seasonMonths } from "../lib/fire-map/archive-seasons";
 import { parkArchive, parkCounts, parkSeasonWords, type ParkIndex, type ParkNumbers } from "../lib/fire-map/parks";
-import { element, table } from "../lib/portal/dom";
-import { parkNumber } from "./park-words";
 import { linkTable } from "./rows";
+import { historyMonths, historyTitle } from "./history";
 
-export const historyTitle = "Seen here before";
+export { historyTitle } from "./history";
 export const parkColumns = ["Season", "Inside park", "Up to 10 km around"];
 
 export function parkHistoryRows(index: ParkIndex, data: ParkNumbers | undefined, href: (window: string) => string) {
@@ -31,26 +30,7 @@ export function parkChart(host: HTMLElement, index: ParkIndex, data: ParkNumbers
   const draw = (metric: number) => {
     const heading = metric ? "Up to 10 km around" : inside;
     title.textContent = `${heading} by month · ${parkSeasonWords(index, year)}`;
-    const maximum = Math.max(1, ...fields.map(values => values[metric] ?? 0));
-    body.setAttribute("aria-hidden", String(Boolean(details)));
-    body.replaceChildren(...keys.map((key, i) => {
-      const count = fields[i][metric];
-      const name = monthName(key);
-      const cell = element("div"), line = element("span");
-      const bar = element("i");
-      bar.style.blockSize = `${100 * (count ?? 0) / maximum}%`;
-      line.append(count === null ? element("small", "–") : bar);
-      cell.append(line, element("em", name.slice(0, 3)));
-      cell.title = `${name}: ${parkNumber(count)}`;
-      if (!details) {
-        line.setAttribute("aria-hidden", "true");
-        cell.lastElementChild!.setAttribute("aria-hidden", "true");
-        cell.append(element("span", `${name}: ${parkNumber(count)}`, "sr-only"));
-      }
-      return cell;
-    }));
-    details?.replaceChildren(table("Hotspots by month", ["Month", heading],
-      keys.map((key, i) => [monthName(key), parkNumber(fields[i][metric])]), [1], { visuallyHideCaption: true }));
+    historyMonths(body, details, heading, keys, fields.map(values => values[metric]));
   };
   let choose = (metric: number) => draw(metric);
   if (switcher) {

@@ -33,6 +33,7 @@ export interface Snapshot {
   /** The calendar months in India that have files. */
   months?: string;
   parks?: string;
+  seen_before?: string;
   /** Only on hosts with permission from the Forest Survey of India. */
   forest_units?: string;
   points_24h: string;

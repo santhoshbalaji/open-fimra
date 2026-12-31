@@ -42,6 +42,7 @@ import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
 import { filterPanel, filterWords, matches, needsDay, readFilters, recall, remember, type Filters } from "./filters";
 import { locate, nearestFire, wayTo, type Here } from "./near";
+import type { NearbyPoint } from "../../lib/fire-map/nearby-history";
 import { ageAt, closeZoom, fineCellZoom, inArea, india, keyItem, placeCard, popup, roomAround, showSteady, type Bounds, type Labels, type Mark } from "./view";
 
 export function fireMap(root: HTMLElement, endpoint: string) {
@@ -92,6 +93,11 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   let spot: Spot | undefined;
   let land: "tree" | "other" = "tree";
   let place: Place | undefined;
+  let nearby: { at: NearbyPoint; address: string; district: Place; state: Place } | undefined;
+  let nearbyView: HTMLElement | undefined;
+  let nearbyTools: typeof import("./nearby-panel") | undefined;
+  let ring: ReturnType<typeof import("./nearby-panel")["nearbyRing"]> | undefined;
+  let ringAt: NearbyPoint | undefined;
   let park: Park | undefined;
   let parkCatalogue: ParkCatalogue | undefined;
   let parkWindow: string | undefined;
@@ -172,6 +178,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   async function choosePark(slug: string) {
     leaveFire();
+    clearNearby();
     const window = month ?? parkWindow;
     await readPark(slug);
     if (!park) return;
@@ -279,11 +286,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function address(push: boolean) {
     // Until the data is there, the address says where to go.
-    if (!areas) return;
+    if (!areas || !addressRead) return;
     const url = new URL(location.href);
     const query = url.searchParams;
     const set = (key: string, value: string | false | undefined) => { if (value) query.set(key, value); else query.delete(key); };
     set("park", park?.slug ?? parkAsked);
+    set("at", !fire && nearby?.address);
     set("window", parkWindow ?? month ?? askedMonth ?? (time.key !== "24h" && time.key));
     set("land", land === "other" && "other");
     set("background", background);
@@ -301,13 +309,14 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     set("alert", alert?.id);
     const center = canvas?.map.getCenter();
     // Until the map is there, the view in the address is still to come.
-    if (!fire && (center || place || park || group || alert)) set("view", !ownMove && !place && !park && !group && !alert && center && canvas!.map.getZoom() > 6 &&
+    if (!fire && (center || place || park || group || alert || nearby)) set("view", !ownMove && !place && !park && !group && !alert && !nearby && center && canvas!.map.getZoom() > 6 &&
       [center.lng.toFixed(4), center.lat.toFixed(4), canvas!.map.getZoom().toFixed(2)].join(","));
     set("tv", tv.on() && "1");
     set("tour", tv.on() && tour);
     for (const old of ["hexagons", "age", "source", "confidence", "layers", "recurrence", "outlook", "metric"]) query.delete(old);
     url.hash = place ? `place=${placeKey(place)}` : "";
-    if (url.href.replace(/#$/, "") !== location.href.replace(/#$/, "")) history[push ? "pushState" : "replaceState"](push ? null : history.state, "", url);
+    const href = url.href.replace(/([?&]at=-?[\d.]+)%2C/, "$1,");
+    if (href.replace(/#$/, "") !== location.href.replace(/#$/, "")) history[push ? "pushState" : "replaceState"](push ? null : history.state, "", href);
     if (push && !tv.on()) remember();
   }
 
@@ -562,6 +571,71 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   const fireId = () => fireTemplate ? new URLSearchParams(location.search).get("fire")?.trim().toUpperCase() : undefined;
   const overview = [placeView, groupView, alertView, spotView];
 
+  function drawNearbyRing(at?: NearbyPoint) {
+    ringAt = at;
+    if (!ring && at && canvas && nearbyTools) ring = nearbyTools.nearbyRing(canvas);
+    ring?.(at);
+  }
+
+  function clearNearby() {
+    if (!nearby) return;
+    nearby = undefined;
+    if (nearbyView) {
+      overview.splice(overview.indexOf(nearbyView), 1);
+      nearbyView.remove();
+      nearbyView = undefined;
+    }
+    if (!fire) drawNearbyRing();
+  }
+
+  /** A link that names a point starts its history while the map finds the district. */
+  async function nearbyAhead(version: PublishedVersion, address: string) {
+    if (!version.snapshot.seen_before) return;
+    void import("./nearby-panel").then(tools => { nearbyTools ??= tools; }).catch(() => { /* Asked again with the panel. */ });
+    const { nearbyHistory, nearbyPoint } = await import("../../lib/fire-map/nearby-history");
+    const at = nearbyPoint(address);
+    if (at) await nearbyHistory(version, at);
+  }
+
+  async function locateNearby(at: NearbyPoint) {
+    if (!canvas || !areas.version.snapshot.seen_before) return;
+    const original = await canvas.placeAt(...at);
+    if (!original) return;
+    const data = await import("../../lib/fire-map/nearby-history");
+    const rounded = data.roundedPoint(at);
+    const found = at.some((value, i) => value !== rounded[i]) ? await canvas.placeAt(...rounded) : original;
+    if (!found) return;
+    const state = areas.index.states.find(item => item.lgd_code === found.state);
+    if (!state) return;
+    const district = found.district && (await areas.districts(state)).find(item => item.lgd_code === found.district);
+    nearbyTools ??= await import("./nearby-panel");
+    return { at: rounded, address: data.pointAddress(rounded), state,
+      district: district ? { ...district, state_lgd_code: state.lgd_code } : state };
+  }
+
+  function showNearby(focus = false) {
+    if (!nearby || !nearbyTools) return;
+    const { at, state, district } = nearby;
+    if (!nearbyView) {
+      ++turn;
+      nearbyView = nearbyTools.pointPanel(areas.version, at, displayPlace(district.name), displayPlace(state.name),
+        () => void choosePlace(district, true));
+      overview.push(nearbyView);
+      part("panel").append(nearbyView);
+    }
+    for (const view of overview) view.hidden = view !== nearbyView;
+    document.title = `Place in ${displayPlace(district.name)} | Open FIMRA`;
+    if (ringAt !== at) drawNearbyRing(at);
+    if (focus) {
+      resetScroll();
+      nearbyView.querySelector<HTMLElement>("[data-panel-title]")!.focus({ preventScroll: true });
+    }
+  }
+
+  function fitNearby(at: NearbyPoint) {
+    canvas?.jump({ lng: at[0], lat: at[1], zoom: phone.matches ? 9.4 : 10.4 });
+  }
+
   function fitOpenFire(bounds: Bounds, instant = false) {
     if (!canvas) return;
     const [west, south, east, north] = bounds;
@@ -615,6 +689,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!fire) return;
     fire.panel.remove();
     fire = undefined;
+    drawNearbyRing(nearby?.at);
     root.removeAttribute("data-one-fire");
     labelHome();
     dockFireKey();
@@ -634,6 +709,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const panel = fireTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const record: OpenFire = { id, panel, seed: seed ?? fireSeeds.get(id), restored: Boolean(history.state?.camera) };
     fire = record;
+    drawNearbyRing();
     labelHome();
     part("panel").append(panel);
     root.setAttribute("data-one-fire", "");
@@ -699,6 +775,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
             if (!record.restored) fitOpenFire(bounds, true);
           },
           draw: drawing => { record.drawing = drawing; drawFire(); },
+          nearby: async (at, bounds) => {
+            if (at) nearbyTools ??= await import("./nearby-panel");
+            if (!current()) return;
+            drawNearbyRing(at);
+            if (at && bounds && canvas) {
+              const view = canvas.map.getBounds();
+              if (!view.contains([bounds[0], bounds[1]]) || !view.contains([bounds[2], bounds[3]])) fitNearby(at);
+            }
+          },
         });
       } catch {
         if (!current()) return;
@@ -734,6 +819,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       sideTop: panel.parentElement!.scrollTop, url: location.href });
     history.replaceState({ ...history.state, fireReturn: idToReturn, camera }, "", location.href);
     const url = new URL(location.href);
+    url.searchParams.delete("at");
     url.searchParams.set("fire", id);
     history.pushState({ fireBack: true, fromFire: Boolean(fire) }, "", url);
     showFire(id, seed);
@@ -924,6 +1010,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   function chooseAlert(item: OfficialAlert, fromList = false) {
     leaveFire();
+    clearNearby();
     group = undefined;
     layer("alerts").checked = true;
     render(true, item);
@@ -946,6 +1033,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   /** List what the satellites saw around a point in the chosen period. */
   function openSpot(next: Spot) {
+    clearNearby();
     spot = next;
     ++turn;
     placeView.hidden = groupView.hidden = alertView.hidden = true;
@@ -997,7 +1085,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
     canvas?.setFocus(place ? `${isDistrict(place) ? "district" : "state"}-${place.lgd_code}` : "");
     canvas?.choose(group?.id);
-    if (spot) openSpot(spot);
+    if (nearby) showNearby(push);
+    else if (spot) openSpot(spot);
     else if (group) showGroup();
     else if (alert) void showAlert().then(() => loaded("alert"), () => trouble("alert", () => render(false, alert)));
     else {
@@ -1132,9 +1221,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     keyTrees = treeCoverShown();
     if (keyTrees) key.append(keyItem("trees", "Tree cover"));
     if (here) key.append(keyItem("here", "You"));
+    if (nearby) key.prepend(keyItem("nearby-ring", "5 km around tapped point"));
     if (park) key.append(parkLegend());
     if (directory) key.append(element("span", "Dots can overlap", "several"));
-    else if (!playing && time.key !== "season" && land === "tree") key.append(element("span", "A mark can hold several hotspots", "several"));
+    else if (!nearby && !playing && time.key !== "season" && land === "tree") key.append(element("span", "A mark can hold several hotspots", "several"));
     if (!canvas) return;
     const day = time.key === "24h" && !month;
     const marks: Mark[] = directory ? [...fires, ...steady.map((item): Mark => ({
@@ -1253,14 +1343,18 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     canvas.fit(park?.bounds ?? place?.map_bounds ?? india, instant);
   }
 
+  function clearPark() {
+    if (!park && !parkAsked) return;
+    park = parkCatalogue = parkWindow = parkAsked = parkShape = parkMonthsInView = undefined;
+    parkSeasons = [];
+    monthPick.fill(months);
+  }
+
   async function choosePlace(next: Place | undefined, fromList = false) {
     leaveFire();
+    clearNearby();
     place = next;
-    if (park || parkAsked) {
-      park = parkCatalogue = parkWindow = parkAsked = parkShape = parkMonthsInView = undefined;
-      parkSeasons = [];
-      monthPick.fill(months);
-    }
+    clearPark();
     group = spot = undefined;
     if (land === "other" && time.key === "season") land = "tree";
     render(true);
@@ -1276,6 +1370,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         where: next.state && displayPlace(next.state), point: markOf(next) }, button);
       return;
     }
+    clearNearby();
     group = next;
     if (time.key === "24h" && !next.day) { time = times[1]; showTime(time.key); }
     render(true);
@@ -1365,6 +1460,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     part("failed").hidden = !show || Boolean(fire);
     if (show && !fire) part("failed-note").textContent = largeMode() ? "Couldn’t load the fires." : "Couldn’t load the hotspots.";
     if (show) part("start").hidden = placeView.hidden = groupView.hidden = alertView.hidden = spotView.hidden = true;
+    if (show && nearbyView) nearbyView.hidden = true;
     // Without the TV bar the usual page has the way out.
     if (show && !tv.on()) delete document.documentElement.dataset.tv;
   }
@@ -1374,6 +1470,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
 
   async function readAddress() {
     const query = new URLSearchParams(location.search);
+    clearNearby();
     const wanted = query.get("window") ?? "24h";
     const requestedPark = query.get("park") ?? undefined;
     if (requestedPark || parkAsked) await readPark(requestedPark);
@@ -1412,6 +1509,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (group && time.key === "24h" && !group.day) { time = times[1]; showTime(time.key); }
     place = !park && isPlaceKey(code) ? await placeByCode(areas, code) : undefined;
     if (!park && !place && oldState && isPlaceKey(oldState)) place = await placeByCode(areas, oldState);
+    if (!fire && !park && !group && query.has("at") && areas.version.snapshot.seen_before) {
+      const { nearbyPoint } = await import("../../lib/fire-map/nearby-history");
+      const at = nearbyPoint(query.get("at"));
+      if (at) {
+        await starting;
+        nearby = await locateNearby(at);
+        if (nearby) place = undefined;
+      }
+    }
     // The TV view and the first render change the address, so read where to start before them.
     const view = startingView();
     tv.set(query.get("tv") === "1");
@@ -1464,6 +1570,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       part<HTMLButtonElement>("near-button").click();
     }
     if (alert) void fitAlert(alert);
+    else if (nearby) fitNearby(nearby.at);
     else if (startedAt) return;
     else if (group) canvas.fit(groupBounds(group), true);
     else if (place || park) fitPlace(true);
@@ -1497,14 +1604,31 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         const found = groupOf.get(id);
         if (found) chooseGroup(found);
       },
-      ground: async (at, km) => {
+      ground: async (at, km, close) => {
         const from = months, keys = heatMonths();
-        // Far out a press chooses a place, because it would mean too many hotspots.
-        if (fire || largeMode() || !from || !keys.length || made.map.getZoom() < exactZoom) return false;
-        const [seen, spotPlace] = await Promise.all([readNear(from, keys, at, km), made.placeAt(...at)]);
-        if (!seen.length || keys.join() !== heatMonths().join() || months !== from || fire || largeMode()) return false;
-        openSpot({ at, km, fires: [], state: spotPlace?.state });
-        resetScroll();
+        if (!areas || fire) return false;
+        const before = turn;
+        if (!largeMode() && from && keys.length && made.map.getZoom() >= exactZoom) {
+          const [seen, spotPlace] = await Promise.all([readNear(from, keys, at, km), made.placeAt(...at)]);
+          if (before !== turn || fire) return true;
+          if (seen.length && keys.join() === heatMonths().join() && months === from) {
+            openSpot({ at, km, fires: [], state: spotPlace?.state });
+            resetScroll();
+            return true;
+          }
+        }
+        if (!close || !areas.version.snapshot.seen_before) return false;
+        const next = await locateNearby(at);
+        if (!next || before !== turn || fire) return true;
+        clearNearby();
+        clearPark();
+        nearby = next;
+        place = group = spot = month = askedMonth = undefined;
+        time = times[0];
+        land = "tree";
+        panel.show(filters = noFilters());
+        render(true);
+        fitNearby(next.at);
         return true;
       },
       alert: order => { if (!fire) void chooseAlert(alerts[order]); },
@@ -1528,7 +1652,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     stage.dataset.ready = "";
     settle();
     if (labels) made.setLabels(labels);
-    onTheme(() => { made.setTheme(); parkOutline?.theme(); });
+    if (ringAt) drawNearbyRing(ringAt);
+    onTheme(() => { made.setTheme(); parkOutline?.theme(); ring?.(ringAt); });
     if (satelliteEnabled) {
       const control = part("satellite");
       const [{ bindSatellite, readBackground: pictureFor }, { addProtocol }] = await Promise.all([import("../../lib/fire-map/satellite-map"), import("maplibre-gl")]);
@@ -1666,6 +1791,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     const chosen = group, open = alert?.id;
     older = false;
     use(next, counts, found, official, past, seen);
+    if (nearby) {
+      const selected = nearby;
+      clearNearby();
+      if (next.version.snapshot.seen_before) nearby = selected;
+      else place = selected.district;
+    }
     if (park || parkAsked) {
       const window = parkWindow;
       await readPark(parkAsked);
@@ -1693,8 +1824,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     try {
       const { areas: next, files: found, newest } = await openPage(endpoint, "map", (version, opened) => {
         if (!largeMode() && !location.hash.includes("place=") && !new URLSearchParams(location.search).has("park")) void opened.then(({ india }) => india()).catch(() => { /* Read again below. */ });
-        const slug = new URLSearchParams(location.search).get("park");
+        const named = new URLSearchParams(location.search), slug = named.get("park"), point = named.get("at");
         if (slug) void parkAhead(version, slug).catch(() => { /* Read again below. */ });
+        else if (point && !named.has("fire")) void nearbyAhead(version, point).catch(() => { /* Read again with the panel. */ });
         for (const file of [version.officialAlerts("alerts"), version.stateDirectory(), openMonths(version), preparePlaceLinks()]) file?.catch(() => { /* Read again below. */ });
         return version.fireGroups("groups");
       }, false);
@@ -1925,7 +2057,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   });
   function labelHome() {
     const label = fire ? "Show the whole fire" : alert ? "Show the whole alert area"
-      : group ? "Show all of this heat" : `Show all of ${park?.name ?? (place ? displayPlace(place.name) : "India")}`;
+      : group ? "Show all of this heat" : nearby ? "Show the 5 km area" : `Show all of ${park?.name ?? (place ? displayPlace(place.name) : "India")}`;
     const home = root.querySelector("[data-zoom=home]")!;
     home.setAttribute("aria-label", label);
     home.setAttribute("title", label);
@@ -1936,6 +2068,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     else if (fire?.seed?.point) fitFire(fire.seed.point);
     else if (alert) void fitAlert(alert);
     else if (group) { ownMove = true; canvas?.fit(groupBounds(group)); }
+    else if (nearby) fitNearby(nearby.at);
     else fitPlace();
   });
   const onHistory = async () => {
@@ -1965,6 +2098,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       render(false, open);
       if (!camera) {
         if (group) canvas?.fit(groupBounds(group));
+        else if (nearby) fitNearby(nearby.at);
         else if (open) await fitAlert(open);
         else if (view) canvas?.jump(view);
         else fitPlace();
