@@ -8,12 +8,13 @@ const head = readFileSync(new URL("../src/look/Visit.astro", import.meta.url), "
   .match(/<script is:inline>([\s\S]*?)<\/script>/)[1];
 
 function open({ address = "https://example.org/map/", navigator = {}, window = {}, hidden = false } = {}) {
-  const meta = { dataset: { host: "example.org" } }, state = { camera: true }, changes = [];
+  const meta = { dataset: { host: "example.org" } }, state = { camera: true }, changes = [], removed = [];
   const location = new URL(address);
   const history = { state, replaceState: (...args) => changes.push(args) };
   const document = { hidden, querySelector: () => meta, addEventListener() {} };
-  vm.runInNewContext(head, { document, navigator, window, URL, URLSearchParams, location, history });
-  return { meta: meta.dataset, changes, state };
+  vm.runInNewContext(head, { document, navigator, window, URL, URLSearchParams, location, history,
+    localStorage: { removeItem: key => removed.push(key) } });
+  return { meta: meta.dataset, changes, removed, state };
 }
 
 test("only permitted labels are captured and all utm keys are stripped with state and hash intact", () => {
@@ -34,11 +35,14 @@ test("the head leaves nothing for the counter on other hosts, in automation and 
   for (const options of [{ address: "https://other.example/?utm_source=test" }, { navigator: { webdriver: true } },
     { navigator: { doNotTrack: "1" } }, { window: { doNotTrack: "1" } }, { navigator: { msDoNotTrack: "1" } },
     { navigator: { doNotTrack: "yes" } }, { navigator: { globalPrivacyControl: true } }]) {
-    const { meta, changes } = open({ address, ...options });
+    const { meta, changes, removed } = open({ address, ...options });
     assert.equal(meta.labels, undefined);
-    assert.deepEqual(changes, []);
+    assert.equal(changes[0][2].search, "", "The address is clean for every reader");
+    const optedOut = !options.address && !options.navigator?.webdriver;
+    assert.deepEqual(removed, optedOut ? ["fimra-last-visit"] : [], "Opting out also removes an earlier note");
   }
   assert.ok("openedHidden" in open({ hidden: true }).meta);
+  assert.deepEqual(open().removed, []);
 });
 
 test("the note stays new for the first Indian day and says back from the next Indian midnight", () => {

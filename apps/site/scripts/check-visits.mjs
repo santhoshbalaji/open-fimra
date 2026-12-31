@@ -25,7 +25,10 @@ async function open(browser, sizes, options = {}) {
   });
   await page.addInitScript(({ optOut, background, metrics }) => {
     Object.defineProperty(navigator, "webdriver", { value: false });
-    if (optOut) Object.defineProperty(navigator, optOut, { value: optOut === "doNotTrack" ? "1" : true });
+    if (optOut) {
+      Object.defineProperty(navigator, optOut, { value: optOut === "doNotTrack" ? "1" : true });
+      localStorage.setItem("fimra-last-visit", "2026-04-13 new");
+    }
     if (background) Object.defineProperty(document, "hidden", { value: true, configurable: true });
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copiedText = text; } } });
     if (metrics) {
@@ -176,7 +179,7 @@ export async function checkVisits({ browser, url, sizes, pictureServices }) {
       await page.locator("[data-near-words]").filter({ hasText: "You are in " }).waitFor();
       await showHidden(page);
       await page.waitForLoadState("networkidle");
-      assert.equal(new URL(page.url()).searchParams.get("utm_source"), "guide");
+      assert.equal(new URL(page.url()).searchParams.get("utm_source"), null);
       assert.equal(await page.evaluate(key => localStorage.getItem(key), noteKey), null);
       assert.deepEqual(sent, []);
       assert.deepEqual(errors, []);
