@@ -42,7 +42,11 @@ async function open(browser, sizes, options = {}) {
     }
   }, options);
   if (!options.metrics) await page.clock.setFixedTime(new Date(fixtureTime));
-  page.on("pageerror", error => errors.push(error.message));
+  page.on("pageerror", ({ name, message }) => {
+    // WebKit reports each map picture that is still loading when the test leaves a page. Requests to the counter still fail.
+    const interrupted = /^(Fetch API cannot|Cannot) load (https?|blob)$/.test(name) && message.endsWith("due to access control checks.");
+    if (!interrupted || message.startsWith("/" + new URL(testCounter.url).hostname)) errors.push(`${name}: ${message}`);
+  });
 
   async function expect(matches, run, description) {
     const posted = async () => {
