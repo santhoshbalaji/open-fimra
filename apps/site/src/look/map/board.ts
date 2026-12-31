@@ -119,8 +119,12 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       ? await import("../../lib/fire-map/parks").then(({ openParks, parkSlug }) => parkSlug(slug) ? openParks(areas.version) : null).catch(() => null)
       : null;
     if (parkAsked !== slug) return;
-    parkCatalogue = catalogue ?? undefined;
     const next = slug && catalogue?.find(slug) || undefined;
+    parkCatalogue = next ? catalogue ?? undefined : undefined;
+    if (park && !next) {
+      parkWindow = parkMonthsInView = undefined;
+      monthPick.fill(months);
+    }
     if (park !== next) parkShape = undefined;
     park = next;
   }
