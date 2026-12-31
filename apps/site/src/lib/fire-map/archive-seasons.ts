@@ -5,7 +5,7 @@ const seasonKey = (year: number) => `${year}-${String(year + 1).slice(-2)}`;
 
 export function archiveSeasonYear(key?: string) {
   const year = Number(key?.slice(0, 4));
-  return year >= 2023 && key === seasonKey(year) ? year : undefined;
+  return year >= 2023 && year <= 2099 && key === seasonKey(year) ? year : undefined;
 }
 
 export function seasonMonths(year: number) {
