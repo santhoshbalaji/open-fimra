@@ -27,7 +27,7 @@ export async function checkNearbyHistory({ browser, url, viewport, axe }) {
     await ready();
     await page.locator("[data-summary]:visible").waitFor();
     await settle();
-    const { seen_before } = await (await page.request.get(url + "published/latest.json")).json();
+    const { seen_before, fire_groups } = await (await page.request.get(url + "published/latest.json")).json();
     assert.ok(!requests.some(request => request.endsWith(seen_before)), "The home map leaves history unloaded");
     const index = await (await page.request.get(url + "published/" + seen_before)).json();
     await page.route(url + "published/" + index.tiles["78_22"], route => route.fulfill({ status: 404 }), { times: 1 });
@@ -70,6 +70,13 @@ export async function checkNearbyHistory({ browser, url, viewport, axe }) {
     await page.getByRole("button", { name: "Copy link", exact: true }).click();
     await shared;
     await page.locator("[data-filters-done]").click();
+    // The history of a point in the address starts with the map's files, not after them.
+    const early = page.waitForRequest(request => request.url().endsWith(seen_before));
+    early.catch(() => { /* The held file reports it. */ });
+    await page.route(url + "published/" + fire_groups, async route => {
+      await early;
+      await route.continue();
+    }, { times: 1 });
     await page.reload();
     await place.getByRole("heading", { name: "Place in Synthetic Territory 99" }).waitFor();
     await page.locator(".nearby-ring-label").waitFor();

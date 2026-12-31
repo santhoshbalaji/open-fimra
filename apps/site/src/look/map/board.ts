@@ -588,6 +588,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     if (!fire) drawNearbyRing();
   }
 
+  /** A link that names a point starts its history while the map finds the district. */
+  async function nearbyAhead(version: PublishedVersion, address: string) {
+    if (!version.snapshot.seen_before) return;
+    void import("./nearby-panel").then(tools => { nearbyTools ??= tools; }).catch(() => { /* Asked again with the panel. */ });
+    const { nearbyHistory, nearbyPoint } = await import("../../lib/fire-map/nearby-history");
+    const at = nearbyPoint(address);
+    if (at) await nearbyHistory(version, at);
+  }
+
   async function locateNearby(at: NearbyPoint) {
     if (!canvas || !areas.version.snapshot.seen_before) return;
     const original = await canvas.placeAt(...at);
@@ -1815,8 +1824,9 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     try {
       const { areas: next, files: found, newest } = await openPage(endpoint, "map", (version, opened) => {
         if (!largeMode() && !location.hash.includes("place=") && !new URLSearchParams(location.search).has("park")) void opened.then(({ india }) => india()).catch(() => { /* Read again below. */ });
-        const slug = new URLSearchParams(location.search).get("park");
+        const named = new URLSearchParams(location.search), slug = named.get("park"), point = named.get("at");
         if (slug) void parkAhead(version, slug).catch(() => { /* Read again below. */ });
+        else if (point && !named.has("fire")) void nearbyAhead(version, point).catch(() => { /* Read again with the panel. */ });
         for (const file of [version.officialAlerts("alerts"), version.stateDirectory(), openMonths(version), preparePlaceLinks()]) file?.catch(() => { /* Read again below. */ });
         return version.fireGroups("groups");
       }, false);
