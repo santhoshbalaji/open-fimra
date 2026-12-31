@@ -14,6 +14,12 @@ import LargeRule from "./LargeRule.astro";
     <dl class="facts" data-past-facts></dl>
     <p class="note"><LargeRule /></p>
     <a class="more" href={pageHref("map")} data-past-map>See its month on the map</a>
+    <div class="folds" data-past-history-room hidden>
+      <details data-past-history hidden>
+        <summary>Seen here before <small>Within 5 km</small></summary>
+        <div><p class="note" role="status">Checking past seasons within 5 km…</p></div>
+      </details>
+    </div>
   </div>
   <div data-observations hidden>
     <section class="newest" data-newest>
@@ -79,6 +85,10 @@ import LargeRule from "./LargeRule.astro";
           </div>
           <Again name="forest" words="Couldn’t load the forest names." />
         </div>
+      </details>
+      <details data-fire-history hidden>
+        <summary>Seen here before <small>Within 5 km</small></summary>
+        <div><p class="note" role="status">Checking past seasons within 5 km…</p></div>
       </details>
       {import.meta.env.PUBLIC_FIRE_IMAGERY_CROPS === "1" && <details data-pictures hidden>
         <summary>Satellite pictures <small data-picture-preview></small></summary>

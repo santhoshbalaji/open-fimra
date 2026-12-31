@@ -71,8 +71,8 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
   closest?: number;
   /** The nearest mark to a press, and every mark that the press can mean. */
   mark: (group: string, all: string[], at: [lng: number, lat: number], reach: number) => void;
-  /** A press on the ground. A map with a past month can list what is there, and then says yes. The reach is in kilometres. */
-  ground?: (at: [lng: number, lat: number], reach: number) => Promise<boolean>;
+  /** Let the panel handle a ground press before choosing a state or district. The reach is in kilometres. */
+  ground?: (at: [lng: number, lat: number], reach: number, close: boolean) => Promise<boolean>;
   /** An official alert, by its place in the list. */
   alert?: (order: number) => void;
   place: (state: string, district: string | null) => void;
@@ -354,7 +354,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     // Far out a press chooses the place, because an area is too small to hit.
     if (map.getZoom() >= fineCellZoom && showCell(x, y, touch ? 6 : 0)) return;
     void (async () => {
-      if (await options.ground?.(at, km)) return;
+      if (await options.ground?.(at, km, map.getZoom() >= fineCellZoom)) return;
       const place = await india.placeAt(...at);
       if (place) options.place(place.state, place.district);
     })().catch(options.trouble);
@@ -469,6 +469,9 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
     /** Mark where the person is. */
     setHere(spot?: readonly [lng: number, lat: number]) {
       (map.getSource("here") as GeoJSONSource).setData(collection(spot ? [shape({ type: "Point", coordinates: [...spot] })] : []));
+    },
+    labelMarker(element: HTMLElement) {
+      return new Marker({ element, anchor: "bottom", offset: [0, -5] });
     },
     /** Draw the shapes of the official alerts, in the order of the list. */
     setAlerts(areas: readonly (readonly Position[][][])[]) {

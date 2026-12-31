@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { axe } from "./check-accessibility.mjs";
-import { checkLive, checkPublicPages, checkSeasonMap, checkSlowSite } from "./check-live.mjs";
+import { checkLive, checkNearbySite, checkPublicPages, checkSeasonMap, checkSlowSite } from "./check-live.mjs";
 
 const parts = {
   pages: checkPublicPages,
   map: async options => {
     await checkLive({ ...options, group: "map" });
     await checkSeasonMap(options);
+    await checkNearbySite(options);
   },
   numbers: options => checkLive({ ...options, group: "numbers" }),
   fires: options => checkLive({ ...options, group: "fires" }),

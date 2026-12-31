@@ -16,6 +16,7 @@ import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
 import { checkSearch, checkRobots, checkRenderedHeadings, checkPublishedFacts } from "./check-search.mjs";
 import { checkParks } from "./check-parks.mjs";
+import { checkNearbyHistory } from "./check-nearby-history.mjs";
 import { checkSitePages } from "./check-site-pages.mjs";
 import { checkVisits, testCounter } from "./check-visits.mjs";
 import { checkSlow } from "./check-slow.mjs";
@@ -28,9 +29,9 @@ const routes = { states: "places/", state, district, season: "season/", fires: "
 const fireRoutes = { fire: fire("large"), heat: fire("heat") };
 const mapReady = "[data-stage][data-ready]";
 
-async function buildFixtureSite(root, siteUrl, missing = false, counter = false, parks = false) {
+async function buildFixtureSite(root, siteUrl, missing = false, counter = false, parks = false, seenBefore = false) {
   const dist = join(root, "dist"), published = join(root, "published");
-  await buildPublication(published, { parks });
+  await buildPublication(published, { parks, seenBefore });
   await buildDossiers(published);
   const env = { ...process.env };
   delete env.SITE_URL;
@@ -89,13 +90,13 @@ export async function checkSlowSite({ browser, sizes }) {
   }
 }
 
-async function withSite({ browser, sizes, counter, parks }, registered, check) {
+async function withSite({ browser, sizes, counter, parks, seenBefore }, registered, check) {
   // Astro shares its .astro build output when --outDir is outside the working directory.
   const root = await mkdtemp(join(process.cwd(), "node_modules", ".site-check-"));
   let site;
   try {
     site = await serveDist({ base: "/", directory: join(root, "dist"), published: () => join(root, "published") });
-    await buildFixtureSite(root, registered ? site.url : undefined, false, counter, parks);
+    await buildFixtureSite(root, registered ? site.url : undefined, false, counter, parks, seenBefore);
     const { url } = site;
 
     async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]", engine = browser) {
@@ -132,6 +133,16 @@ async function withSite({ browser, sizes, counter, parks }, registered, check) {
     if (site) await new Promise(resolve => site.server.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
+}
+
+export async function checkNearbySite({ browser, webkit, sizes, axe }) {
+  await withSite({ browser, sizes, seenBefore: true, counter: true }, true, async ({ url }) => {
+    const safari = await webkit.launch();
+    try {
+      await checkNearbyHistory({ browser, url, viewport: sizes.desktop, axe });
+      await checkNearbyHistory({ browser: safari, url, viewport: sizes.phone, axe });
+    } finally { await safari.close(); }
+  });
 }
 
 export async function checkPublicPages({ browser, webkit, axe, sizes }) {

@@ -35,6 +35,7 @@ import { directions } from "./numbers";
 import { dayRange, seenBy, seenOver, spanWords } from "./passes-time";
 import { monthHref } from "./month";
 import { isMonth, openMonths } from "../lib/fire-map/months";
+import type { NearbyPoint } from "../lib/fire-map/nearby-history";
 import { isPlaceKey, placeKey } from "../lib/portal/place-key";
 import { showTimeline } from "./timeline";
 
@@ -46,6 +47,7 @@ export interface FirePanelOptions {
   fit: (bounds: Bounds) => void;
   parent: (state: string, label: string) => void;
   draw: (drawing: FireDrawing) => void;
+  nearby: (at?: NearbyPoint, bounds?: Bounds) => Promise<void>;
   stage: HTMLElement;
   returnTo?: string;
   steps: HTMLElement;
@@ -256,6 +258,33 @@ function details(event: EventSummary, objectUrl: string, facts: HTMLElement, wea
   return rows;
 }
 
+function fireHistory(section: HTMLDetailsElement, id: string, position: () => NearbyPoint | undefined, options: FirePanelOptions) {
+  void pagePublication(dossierPublication).then(version => {
+    if (!options.current() || !section.hidden || !version.snapshot.seen_before || !position()) return;
+    section.hidden = false;
+    if (section.parentElement?.hasAttribute("data-past-history-room")) section.parentElement.hidden = false;
+    let loading = false;
+    const open = async () => {
+      const at = position();
+      if (!section.open || !at || loading) return;
+      loading = true;
+      try {
+        const [{ seenSection }, { nearbyBounds }] = await Promise.all([
+          import("./map/nearby-panel"), import("../lib/fire-map/nearby-history"),
+        ]);
+        if (!options.current()) return;
+        section.removeEventListener("toggle", open);
+        seenSection(version, at, { open: section.open, section, fire: id,
+          changed: expanded => void options.nearby(expanded ? at : undefined, expanded ? nearbyBounds(at) : undefined) });
+      } catch {
+        section.querySelector('[role="status"]')!.textContent = "Couldn’t load past seasons within 5 km. Reopen this section to try again.";
+        loading = false;
+      }
+    };
+    section.addEventListener("toggle", open);
+  }, () => { /* The history is unavailable on this copy. */ });
+}
+
 function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof findEvent>>>, requested: string, options: FirePanelOptions) {
   const { event, path, objectUrl } = found;
   const { current, steps, stage } = options;
@@ -367,6 +396,9 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     message: `${title}${event.state_name ? ", " + displayPlace(event.state_name) : ""}. Last seen by satellite ${timeLabel(event.last_seen)}.` };
   bindShare(options.share, part("share-status"), share);
   let asked = false;
+  let historyPosition = options.point;
+  const offerHistory = () => fireHistory(board.querySelector<HTMLDetailsElement>("[data-fire-history]")!, event.id, () => historyPosition, options);
+  offerHistory();
   /** An older fire gets its outline later, and its row keeps the place. */
   function showFacts(outline?: Outline | null, coming = false) {
     const seen = passes.length > 1 ? [["Seen", `${formatCount(passes.length)} times in ${
@@ -385,6 +417,9 @@ function show(board: HTMLElement, found: NonNullable<Awaited<ReturnType<typeof f
     const shape = passes.find(pass => pass.outline)?.outline ?? outline;
     const position = shape && middleOf(polygons(shape));
     if (position) {
+      const firstPosition = !historyPosition;
+      historyPosition = position;
+      if (firstPosition) offerHistory();
       part("position-text").textContent = positionText(position);
       rows.push(["Position", element("code", positionText(position))]);
       bindPosition(part("position"), position, share);
@@ -510,6 +545,7 @@ async function showPast(board: HTMLElement, id: string, options: FirePanelOption
   const [lng, lat] = fire.at;
   options.fit([lng, lat, lng, lat]);
   options.draw({ main: [], earlier: [], nearby: [], age: 3, heat: false, point: fire.at });
+  fireHistory(board.querySelector<HTMLDetailsElement>("[data-past-history]")!, fire.id, () => fire.at, options);
   bindShare(options.share, part("share-status"), { title, address: () => location.href,
     message: `${title}. Last seen by satellite ${timeLabel(fire.last)}.` }, fire.at);
   part("past").hidden = false;
