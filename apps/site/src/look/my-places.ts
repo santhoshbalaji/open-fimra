@@ -1,5 +1,6 @@
 import { collect, displayPlace, type Areas, type Place, type Summary } from "../lib/portal/areas";
 import { isPlaceKey, placeByCode, placeKey } from "../lib/portal/place-key";
+import { countAction } from "../lib/visit";
 
 const key = "fimra-my-places";
 const most = 20;
@@ -60,6 +61,7 @@ export function saveButton(button: HTMLButtonElement, areas: Areas, place: Place
     }
     try {
       localStorage.setItem(key, JSON.stringify(kept ? others : [code, ...saved]));
+      if (!kept) countAction("Place saved");
       if (status) status.hidden = true;
       show();
     } catch {

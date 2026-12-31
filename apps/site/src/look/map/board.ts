@@ -13,6 +13,7 @@ import { collect, displayPlace, openAreas, openPage, placeHref, preparePlaceLink
 import { element, link, setLink } from "../../lib/portal/dom";
 import { isPlaceKey, isPlaceList, placeByCode, placeKey } from "../../lib/portal/place-key";
 import { istDate, timeLabel } from "../../lib/timestamps";
+import { countAction } from "../../lib/visit";
 import { ago, lookingWords } from "../cutoff";
 import { ask } from "../again";
 import { choice, drawBig, fillRows, pages, type Row } from "../draw";
@@ -26,7 +27,7 @@ import { times, type Time } from "../times";
 import type { ListedFire } from "../fire-list";
 import type { FireMapCanvas, PlaybackPoint } from "./canvas";
 import type { FireDrawing } from "./fire-layer";
-import { copyText } from "../copy";
+import { copyLink } from "../copy";
 import { sayWhenSlow } from "../../lib/slow";
 import { css, nameFontReady, onTheme } from "./colours";
 import { exactZoom, monthTile, readNear } from "./dots";
@@ -530,7 +531,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
       }
     };
     const share = panel.querySelector<HTMLButtonElement>("[data-fire-share]")!;
-    share.onclick = () => void copyText(location.href, panel.querySelector("[data-share-status]")!, "Address copied.");
+    share.onclick = () => void copyLink(location.href, panel.querySelector("[data-share-status]")!, "Address copied.");
     resetScroll();
     heading.focus({ preventScroll: true });
     document.title = `${heading.textContent} | Open FIMRA`;
@@ -609,6 +610,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     url.searchParams.set("fire", id);
     history.pushState({ fireBack: true, fromFire: Boolean(fire) }, "", url);
     showFire(id, seed);
+    countAction("Fire opened");
   }
 
   function openFireLink(event: MouseEvent) {
@@ -1132,6 +1134,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     group = next;
     if (time.key === "24h" && !next.day) { time = times[1]; showTime(time.key); }
     render(true);
+    countAction("Fire opened");
     resetScroll();
     if (!canvas) return;
     const [lon, lat] = markOf(next);
@@ -1327,6 +1330,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
             return;
           }
           openSpot({ at: found?.at ?? at, km, fires: all, state: found?.state });
+          if (found && all.length === 1) countAction("Fire opened");
           resetScroll();
           return;
         }
@@ -1392,6 +1396,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         if (fire) fire.overviewChanged = true;
         address(false);
         showBackground();
+        if (value === "satellite") countAction("Latest picture on");
+        if (value === "detailed") countAction("Detailed picture on");
       });
       addEventListener("popstate", showBackground);
     }
@@ -1615,6 +1621,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
   });
   const nearButton = part<HTMLButtonElement>("near-button"), nearProblem = part("near-problem");
   nearButton.addEventListener("click", async () => {
+    countAction("Near me used");
     nearButton.disabled = true;
     nearProblem.hidden = true;
     try {
@@ -1716,7 +1723,10 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     address(false);
     tv.wait();
   });
-  part("tv-open").addEventListener("click", () => { showTour(); tv.set(true); tv.fill(); part("tv-exit").focus({ preventScroll: true }); });
+  part("tv-open").addEventListener("click", () => {
+    showTour(); tv.set(true); tv.fill(); part("tv-exit").focus({ preventScroll: true });
+    countAction("TV view opened");
+  });
   part("tv-exit").addEventListener("click", () => { tv.set(false); part("tv-open").focus({ preventScroll: true }); });
   document.addEventListener("visibilitychange", () => {
     // A tab left open shows newer data when the person comes back to it.

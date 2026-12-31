@@ -1,5 +1,6 @@
 import { setLink } from "../lib/portal/dom";
-import { copyText } from "./copy";
+import { countAction } from "../lib/visit";
+import { copyLink, copyText } from "./copy";
 import { mapsAppHref, positionText } from "./position";
 
 type Share = { title: string; message: string; address: string | (() => string) };
@@ -9,9 +10,9 @@ export function bindShare(button: HTMLButtonElement, status: HTMLElement, share:
   const message = `${share.message} Not confirmed.${position ? ` Position ${positionText(position)}.` : ""}`;
   button.onclick = () => {
     const url = typeof address === "function" ? address() : address;
-    if (!navigator.share) return void copyText(`${message} ${url}`, status, "Details and link copied.");
+    if (!navigator.share) return void copyLink(`${message} ${url}`, status, "Details and link copied.");
     // Closing the share sheet also rejects, and needs no message.
-    navigator.share({ title, text: message, url }).catch(() => {});
+    navigator.share({ title, text: message, url }).then(() => countAction("Link shared"), () => {});
   };
 }
 
