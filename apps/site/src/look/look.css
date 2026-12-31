@@ -111,6 +111,9 @@ main section > h2 + p { max-inline-size: 40rem; margin-block-start: 4px; color: 
 /* A list is as wide as its longest month, which would break the row on a phone before a month is chosen. */
 .month-pick:not([data-chosen], .is-alone) select { inline-size: 5rem; }
 .month-pick[data-chosen] select { field-sizing: content;  border-color: var(--site-ink); color: var(--site-ink); }
+.month-pick[data-past-seasons] { position: relative; }
+.month-pick[data-past-seasons] select { appearance: none; min-inline-size: 44px; block-size: 44px; padding-inline-end: 18px; }
+.month-pick[data-past-seasons]::after { content: ""; position: absolute; inset: calc(50% - 5px) 5px auto auto; inline-size: 6px; block-size: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
 .archive { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin-block-start: 10px; padding: 2px 14px; border-inline-start: 3px solid var(--look-past); background: var(--site-subtle); }
 .archive p { margin: 0; font-size: .9375rem; }
 .archive b { font-weight: 600; }

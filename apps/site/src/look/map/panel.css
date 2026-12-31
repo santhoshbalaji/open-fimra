@@ -1,3 +1,5 @@
+@import "../map-mode.css";
+
 /* The panel beside the map and below it on phones. */
 [data-fire-map] .panel {
   padding: 12px 27px 16px;
@@ -202,9 +204,6 @@ a.notice-row { border-block-end: 1px solid var(--site-divider); color: inherit; 
 }
 
 
-.map-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; margin-block: 4px 8px; padding: 3px; border: 1px solid var(--site-divider); border-radius: 10px; background: var(--site-subtle); }
-.map-mode button { min-block-size: 44px; border: 0; border-radius: 7px; background: none; color: var(--site-secondary); font-size: .9375rem; font-weight: 600; }
-.map-mode button[aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
 [data-tv] .map-mode { display: none; }
 .filters [type=search] { inline-size: 11.5rem; max-inline-size: 100%; min-block-size: 44px; padding-inline: 8px; border: 1px solid var(--look-lead); border-radius: 8px; background: var(--site-canvas); }
 

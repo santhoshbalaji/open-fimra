@@ -128,6 +128,18 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
         </section>
       </div>
       <MonthView />
+      {!district && <div data-season-view hidden>
+        <div class="note" role="status" data-season-state data-nosnippet></div>
+        <button type="button" class="more" data-season-retry hidden><span data-nosnippet>Try again</span></button>
+        <div class="number-band" data-season-body hidden>
+          <div class="count">
+            <div class="big" data-archived-count></div>
+            <div><p data-archived-unit>hotspots in forest or tree cover</p><p class="sub">Possible fires, not confirmed</p></div>
+          </div>
+          <div class="actions"><a class="main-button" data-archived-map href={pageHref("map")}>See on the map</a></div>
+        </div>
+        <p class="note" data-season-zero hidden>No hotspots seen in this time. Satellites pass a few times a day, and clouds can hide a fire. This does not mean there is no fire.</p>
+      </div>}
       {district && state && <section class="other-districts" data-other-districts>
         <h2>Other districts in {displayPlace(state.name)}</h2>
         {facts?.otherDistricts?.length ? <ul class="places">
@@ -146,6 +158,7 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
 
 <style>
   .number-band .actions { flex-direction: column; align-items: end; }
+  [data-season-view] .number-band { grid-template-columns: minmax(0, 1fr) auto; }
   .number-band .count .note { flex-basis: 100%; margin: 0; }
   .official { margin-block-start: 0; }
   .place-season { margin-block-start: 28px; }
@@ -153,6 +166,8 @@ const map = state ? mapHref({ state: state.lgd_code, district: district?.lgd_cod
   .other-districts { margin-block-start: 28px; }
   #districts:target :global([data-extra-row]) { display: table-row; }
   @media (width < 960px) {
+    [data-season-view] .number-band { grid-template-columns: 1fr; }
+    [data-season-view] .main-button { white-space: normal; text-align: center; }
     .number-band .actions { flex-direction: row; align-items: center; justify-content: space-between; }
   }
 </style>

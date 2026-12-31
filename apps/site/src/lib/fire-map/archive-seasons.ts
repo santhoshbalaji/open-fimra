@@ -22,15 +22,29 @@ export function pastSeasons(rows: readonly Pick<MonthRow, "month" | "until">[], 
 
 export type ArchiveSeason = ReturnType<typeof pastSeasons>[number];
 
+export function seasonCoverageNote({ missing }: ArchiveSeason) {
+  return missing ? `Counts use the available months. ${missing === 1 ? "One month is" : `${missing} months are`} missing.` : "";
+}
+
 /** Add the published month totals. A month absent from the archive is never added as zero. */
 export async function seasonCounts(season: ArchiveSeason, month: (key: string) => Promise<MonthSummary>) {
   const files = await Promise.all(season.months.map(key => month(key)));
   const states = new Map<string, number>();
-  let hotspots = 0, unknown = 0;
+  const seen = new Map<string, number>();
+  const checked = (count: number) => {
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid or missing hotspot count");
+    return count;
+  };
+  let hotspots = 0, known = 0, unknown = 0;
   for (const file of files) {
-    hotspots += file.hotspots;
-    unknown += file.no_state[0];
-    for (const [code, count] of file.states) states.set(code, (states.get(code) ?? 0) + count);
+    hotspots += checked(file.hotspots);
+    unknown += checked(file.no_state[0]);
+    for (const [code, count] of file.states) {
+      known += checked(count);
+      states.set(code, (states.get(code) ?? 0) + count);
+      seen.set(code, (seen.get(code) ?? 0) + 1);
+    }
   }
-  return { hotspots, states, unknown };
+  for (const [code, appearances] of seen) if (appearances !== files.length) states.delete(code);
+  return { hotspots, known, states, unknown };
 }

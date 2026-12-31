@@ -10,6 +10,7 @@ import { checkAddresses } from "./check-addresses.mjs";
 import { checkFirePage } from "./check-fire-page.mjs";
 import { checkLayout } from "./check-layout.mjs";
 import { checkMonths } from "./check-months.mjs";
+import { checkStateRates } from "./check-state-rates.mjs";
 import { checkMapFacts, checkOtherLand } from "./check-map-facts.mjs";
 import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
@@ -96,8 +97,8 @@ async function withSite({ browser, sizes, counter }, registered, check) {
     await buildFixtureSite(root, registered ? site.url : undefined, false, counter);
     const { url } = site;
 
-    async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]") {
-      const context = await browser.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
+    async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]", engine = browser) {
+      const context = await engine.newContext({ viewport: sizes.desktop, reducedMotion: "reduce", ...options });
       const page = await context.newPage();
       const errors = [];
       const requests = [], transfers = [];
@@ -781,7 +782,18 @@ const checks = {
 
     await checkReflow({ open, paths: [""] });
   },
-  async numbers({ open, url, axe, sizes, captures }) {
+  async numbers({ open, url, axe, sizes, captures, webkit }) {
+    const safari = await webkit.launch();
+    try {
+      for (const viewport of [sizes.desktop, sizes.phone, { width: 320, height: 700 }]) {
+        const dark = viewport.width === 320;
+        await checkStateRates({ open, url, axe, viewport, dark });
+        await checkStateRates({ open: (path, options, ready) => open(path, options, ready, safari), url, axe, viewport, dark });
+      }
+      console.log("State rates passed in Chromium and WebKit at 1440, 390 and 320 px");
+    } finally {
+      await safari.close();
+    }
     await checkPageRoutes({ open, axe, sizes, captures, paths: routes });
     await checkMapFacts({ open, url, mapReady, sizes });
     await checkLayout({ open, url, axe, mapReady, sizes, only: ["caution", "still"] });
@@ -1425,11 +1437,11 @@ const checks = {
   },
 };
 
-export async function checkLive({ browser, axe, sizes, group }) {
+export async function checkLive({ browser, webkit, axe, sizes, group }) {
   const captures = process.env.SITE_LOOK_CAPTURES;
   if (captures) await mkdir(captures, { recursive: true });
   try {
-    await withSite({ browser, sizes }, false, site => checks[group]({ ...site, axe, sizes, captures }));
+    await withSite({ browser, sizes }, false, site => checks[group]({ ...site, axe, sizes, captures, webkit }));
   } catch (error) {
     // A slow machine can fail where others pass. Say what the open pages show.
     for (const page of browser.contexts().flatMap(context => context.pages())) {

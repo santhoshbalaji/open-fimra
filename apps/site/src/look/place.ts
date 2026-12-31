@@ -1,7 +1,8 @@
 import { ask } from "./again";
 import { trackedFires } from "../components/fires/tracked-fires";
 import { dossierEnabled } from "../lib/fire-map/config";
-import { openMonths } from "../lib/fire-map/months";
+import { monthName, openMonths } from "../lib/fire-map/months";
+import { pastSeasons, seasonCounts, seasonCoverageNote, type ArchiveSeason } from "../lib/fire-map/archive-seasons";
 import { patientFetch } from "../lib/fire-map/patience";
 import type { FireGroup } from "../lib/fire-map/publication";
 import { formatCount } from "../lib/numbers";
@@ -25,6 +26,7 @@ import { showSteady, type Labels } from "./map/view";
 import { readForecast } from "./forecast";
 import { keepMonthRoom, sourceLine } from "./month";
 import { monthView } from "./month-view";
+import { stateComparisonAvailable } from "./state-rates";
 import { markTime, seenAgain, seenSince, type SeenAgain } from "./seen-again";
 import { alertsFor, showOfficial } from "./official";
 import { drawWeeks } from "./weeks";
@@ -292,7 +294,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     peakDay(part("peak"), days);
     dayNumbers(part("day-numbers"), days);
     const season = periodFacts(summary, "season_to_date");
-    const summaryLine = board.querySelector("[data-place-summary]");
+    const summaryLine = board.querySelector<HTMLElement>("[data-place-summary]");
     if (summaryLine) summaryLine.textContent = placeSummary(name, areas.index.as_of, periodFacts(summary, "last_24h").tree, season.tree);
     drawBig(part("season-count"), season.count);
     part("comparison-lead").textContent = facts.matched?.placeLead ?? "";
@@ -314,6 +316,47 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     const updateDistricts = isDistrict ? null : showDistricts(part("districts"), areas, state, summary, districts, directory, largeMode);
     const archive = months && monthView(part("month-view"), { areas, months, place, large: largeMode });
     const mapPlace = { state: state.lgd_code, district: isDistrict ? place.lgd_code : undefined, large: largeMode };
+    const archiveView = board.querySelector<HTMLElement>("[data-season-view]");
+    const pastSeasonsHere = !isDistrict && archiveView && stateComparisonAvailable(areas.version.snapshot)
+      ? pastSeasons(months?.rows ?? [], areas.index.current_season) : [];
+    const seasonLine = part("season-state"), seasonBody = part("season-body"), seasonRetry = part("season-retry");
+    let seasonTurn = 0, pastSeason: ArchiveSeason | undefined;
+    function hidePastSeason() {
+      seasonTurn++;
+      if (archiveView) archiveView.hidden = true;
+      if (summaryLine) summaryLine.hidden = false;
+    }
+    async function showPastSeason(selected: ArchiveSeason) {
+      const current = ++seasonTurn;
+      pastSeason = selected;
+      archiveView!.hidden = false;
+      if (summaryLine) summaryLine.hidden = true;
+      source.today();
+      seasonRetry.hidden = seasonBody.hidden = part("season-zero").hidden = true;
+      seasonLine.hidden = false;
+      seasonLine.textContent = "Loading the past season…";
+      try {
+        const { states } = await seasonCounts(selected, months!.month);
+        if (current !== seasonTurn) return;
+        const count = states.get(code);
+        drawBig(part("archived-count"), count === undefined ? "–" : formatCount(count));
+        part("archived-unit").textContent = `${count === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
+        const month = selected.months.at(-1)!;
+        const anchor = archiveView!.querySelector<HTMLAnchorElement>("[data-archived-map]")!;
+        anchor.href = mapHref({ ...mapPlace, window: month });
+        anchor.textContent = `See ${monthName(month)} on the map`;
+        seasonBody.hidden = false;
+        part("season-zero").hidden = count !== 0;
+        const note = seasonCoverageNote(selected);
+        seasonLine.hidden = !note;
+        seasonLine.textContent = note;
+      } catch {
+        if (current !== seasonTurn) return;
+        seasonLine.textContent = "Couldn’t load this past season.";
+        seasonRetry.hidden = false;
+      }
+    }
+    seasonRetry?.addEventListener("click", () => void showPastSeason(pastSeason!));
     let chosen: Time = times[0];
     let foundFires: Awaited<ReturnType<typeof largeDirectory>> | null | undefined;
     function showLargeCount() {
@@ -338,6 +381,7 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
     timeChoice(board, time => {
       chosen = time;
       archive?.hide();
+      hidePastSeason();
       live.hidden = false;
       source.today();
       const { tree, count, unit, other } = periodFacts(summary, time.period);
@@ -354,11 +398,18 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       updateDistricts?.show(time);
       firesHere?.show(time);
       updateFires?.(time);
-    }, { months, show: month => {
-      back.href = numbersHref(above, { window: month, large: largeMode });
+    }, { months, seasons: pastSeasonsHere, show: key => {
+      back.href = numbersHref(above, { window: key, large: largeMode });
       live.hidden = true;
-      void source.month(months!, month);
-      void archive!.show(month);
+      const season = pastSeasonsHere.find(season => season.key === key);
+      if (season) {
+        archive?.hide();
+        void showPastSeason(season);
+      } else {
+        hidePastSeason();
+        void source.month(months!, key);
+        void archive!.show(key);
+      }
     } });
 
     void loadPanel(content, "months", async section => {

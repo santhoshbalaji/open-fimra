@@ -165,11 +165,11 @@ export function statePeriodCount(counts: StateCounts, period: Period, values: re
   return checkedCount(values[counts.periods.indexOf(period)]);
 }
 
-export function rankStates(counts: StateCounts, national: number, countFor: (place: Place, values: number[]) => number) {
+export function rankStates<T extends number | null>(counts: StateCounts, national: number, countFor: (place: Place, values: number[]) => T) {
   const rows = counts.rows.map(([place, ...values]) => ({ place, count: countFor(place, values) }))
-    .sort((a, b) => b.count - a.count || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)));
+    .sort((a, b) => (b.count ?? -1) - (a.count ?? -1) || displayPlace(a.place.name).localeCompare(displayPlace(b.place.name)));
   return {
     rows, most: Math.max(1, rows[0]?.count ?? 0),
-    unknown: national - rows.reduce((sum, { count }) => sum + count, 0),
+    unknown: national - rows.reduce((sum, { count }) => sum + (count ?? 0), 0),
   };
 }

@@ -29,12 +29,14 @@ export function carryMonth(key?: string) {
 }
 
 /** The choice of a month beside the other times, and the line that says a month is chosen. */
-export function monthChoice(host: HTMLElement, choose: (month?: string) => void) {
+export function monthChoice(host: HTMLElement, choose: (month?: string) => void,
+  seasons: readonly { key: string; label: string; span: string }[] = []) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>(`[data-${name}]`)!;
   const room = part("month-pick"), pick = part<HTMLSelectElement>("month"), bar = part("archive"), missing = part("no-month");
+  const today = part("today"), archiveLabel = bar.querySelector("b")!;
   let months: Months | null = null;
   pick.addEventListener("change", () => choose(pick.value || undefined));
-  part("today").addEventListener("click", () => {
+  today.addEventListener("click", () => {
     choose();
     // The button is gone, so the focus goes back to the choice of time.
     (host.querySelector<HTMLElement>("[data-times] button[aria-pressed=true]") ?? pick).focus();
@@ -42,18 +44,29 @@ export function monthChoice(host: HTMLElement, choose: (month?: string) => void)
   return {
     fill(next: Months | null) {
       months = next;
-      room.hidden = !months?.rows.length;
-      pick.replaceChildren(new Option(pick.options[0].text, ""), ...(months?.rows ?? []).map(({ month }) => new Option(monthWords(months!, month), month)));
+      room.hidden = !seasons.length && !months?.rows.length;
+      const label = seasons.length ? "Past" : pick.options[0].text;
+      if (seasons.length) {
+        room.dataset.pastSeasons = "";
+        room.querySelector("span")!.textContent = label;
+      }
+      pick.replaceChildren(new Option(label, ""), ...seasons.map(({ key, label }) => new Option(label, key)),
+        ...(months?.rows ?? []).map(({ month }) => new Option(monthWords(months!, month), month)));
     },
     /** Show the chosen month. An address can also name a month without files. */
     show(key: string | undefined, wanted?: string) {
       pick.value = key ?? "";
       room.toggleAttribute("data-chosen", Boolean(key));
       bar.hidden = !key;
-      part("archive-words").textContent = key && months ? monthWords(months, key) : "";
+      const season = seasons.find(season => season.key === key);
+      if (seasons.length) {
+        archiveLabel.textContent = season ? "Past season" : "Archive";
+        today.textContent = season ? "Back to 24 hours" : "Back to today";
+      }
+      part("archive-words").textContent = season?.span ?? (key && months ? monthWords(months, key) : "");
       missing.hidden = Boolean(key) || !isMonth(wanted);
       missing.textContent = missing.hidden ? "" : months ? `We have no numbers for ${monthName(wanted!)}.` : "Past months are not available now.";
-      carryMonth(key);
+      carryMonth(season ? undefined : key);
     },
   };
 }
