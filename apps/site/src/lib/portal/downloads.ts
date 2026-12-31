@@ -36,10 +36,10 @@ function fileRow(label: string, href: string, size: string) {
 }
 
 /** A browser opens these files. It saves the others by itself. */
-function saveInlineFile(event: MouseEvent, panel: HTMLElement) {
+function saveDownload(event: MouseEvent, panel: HTMLElement) {
   const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[download]");
-  if (!anchor || !/\.(geojson|json|csv|txt)$/.test(new URL(anchor.href).pathname)) return;
-  void saveFile(event, anchor, panel.querySelector("[data-save-state]")!);
+  if (!anchor) return;
+  void saveFile(event, anchor, panel.querySelector("[data-save-state]")!, /\.(geojson|json|csv|txt)$/.test(anchor.pathname));
 }
 
 async function measure(row: HTMLLIElement, href: string) {
@@ -320,7 +320,7 @@ async function showDownloads(panel: HTMLElement, endpoint: string) {
 }
 
 export function loadDownloads(panel: HTMLElement, endpoint: string) {
-  panel.addEventListener("click", event => saveInlineFile(event, panel));
+  panel.addEventListener("click", event => saveDownload(event, panel));
   panel.querySelector("[data-async-retry]")!.addEventListener("click", () => void showDownloads(panel, endpoint));
   return showDownloads(panel, endpoint);
 }

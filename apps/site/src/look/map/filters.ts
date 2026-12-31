@@ -1,14 +1,14 @@
 import type { FireGroup } from "../../lib/fire-map/publication";
 import { formatCount } from "../../lib/numbers";
 import { displayPlace, type Areas, type Place } from "../../lib/portal/areas";
-import { copyText } from "../copy";
+import { copyLink } from "../copy";
 import type { Seen } from "./day";
 
 /** What to leave on the map. An empty value leaves everything. */
 export interface Filters { large: boolean; again: boolean; satellite: string; heat: number; seen: number }
 const kept = "fimra-map";
 /** Parts of the address that belong to one visit, not to a person’s settings. */
-const passing = ["hotspot", "fire", "alert", "view", "background", "tv", "tour"];
+const passing = ["hotspot", "fire", "alert", "view", "background", "tv", "tour", "near"];
 
 export function readFilters(query: URLSearchParams): Filters {
   const number = (key: string) => { const value = Number(query.get(key)); return value > 0 && value < 1000 ? value : 0; };
@@ -28,11 +28,16 @@ export const matches = ({ large, again, satellite, heat, seen }: Filters, group:
   (!large || Boolean(group.large)) && (!again || period.passes > 1) && (!satellite || Boolean(period.satellites?.includes(satellite)))
   && (!heat || (period.frp_mw_max ?? 0) >= heat) && (!seen || cutoff - Date.parse(group.last) <= seen * 3_600_000);
 
+function savedView(url: URL) {
+  for (const key of [...url.searchParams.keys()]) {
+    if (passing.includes(key) || key.toLowerCase().startsWith("utm_")) url.searchParams.delete(key);
+  }
+  return url.search + url.hash;
+}
+
 /** Keep the settings in this browser. The address already holds all of them. */
 export function remember() {
-  const url = new URL(location.href);
-  for (const key of passing) url.searchParams.delete(key);
-  try { localStorage.setItem(kept, url.search + url.hash); } catch { /* The address still has them. */ }
+  try { localStorage.setItem(kept, savedView(new URL(location.href))); } catch { /* The address still has them. */ }
 }
 
 /** Open the map as this browser left it. A link with its own settings wins. */
@@ -40,7 +45,7 @@ export function recall() {
   if (location.search || location.hash) return;
   try {
     const saved = localStorage.getItem(kept);
-    if (saved && /^[?#]/.test(saved)) history.replaceState(null, "", location.pathname + saved);
+    if (saved && /^[?#]/.test(saved)) history.replaceState(null, "", location.pathname + savedView(new URL(saved, location.href)));
   } catch { /* Start with the usual view. */ }
 }
 
@@ -67,7 +72,7 @@ export function filterPanel(panel: HTMLElement, options: {
     else options.change({ large: large.checked, again: again.checked, satellite: satellite.value,
       heat: Number(heat.value), seen: Number(seen.value) });
   });
-  panel.querySelector("[data-copy-map]")!.addEventListener("click", () => void copyText(location.href, said, "Link copied."));
+  panel.querySelector("[data-copy-map]")!.addEventListener("click", () => void copyLink(location.href, said, "Link copied."));
 
   /** A value from a link may not be in the list yet. */
   function set(select: HTMLSelectElement, value: string, label: string) {

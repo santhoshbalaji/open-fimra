@@ -29,6 +29,7 @@ const { short = false } = Astro.props;
 
 <script>
   import { publishedPlaceIndex, isFireId, searchFireId, type PlaceSearchIndex, type PlaceSearchResult } from "../lib/place-search";
+  import { countAction } from "../lib/visit";
 
   function setUpSearch(shell: HTMLElement, index: PlaceSearchIndex) {
     const opener = shell.querySelector<HTMLButtonElement>(".search-field")!;
@@ -62,7 +63,10 @@ const { short = false } = Astro.props;
       if (!result) return;
       // A past month stays while the reader goes from place to place.
       const { month } = document.documentElement.dataset;
-      window.location.assign(result.href + (month && !isFireId(field.value.trim()) && !result.href.includes("#") ? `#${month}` : ""));
+      const fire = isFireId(field.value.trim());
+      countAction("Search used");
+      if (fire) countAction("Fire opened");
+      window.location.assign(result.href + (month && !fire && !result.href.includes("#") ? `#${month}` : ""));
     }
 
     async function search() {

@@ -15,6 +15,7 @@ import { checkMapPanel } from "./check-map-panel.mjs";
 import { checkSafariMap, checkSeasonAndHome } from "./check-season-map.mjs";
 import { checkSearch, checkRobots, checkRenderedHeadings, checkPublishedFacts } from "./check-search.mjs";
 import { checkSitePages } from "./check-site-pages.mjs";
+import { checkVisits, testCounter } from "./check-visits.mjs";
 import { checkSlow } from "./check-slow.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
@@ -25,7 +26,7 @@ const routes = { states: "places/", state, district, season: "season/", fires: "
 const fireRoutes = { fire: fire("large"), heat: fire("heat") };
 const mapReady = "[data-stage][data-ready]";
 
-async function buildFixtureSite(root, siteUrl, missing = false) {
+async function buildFixtureSite(root, siteUrl, missing = false, counter = false) {
   const dist = join(root, "dist"), published = join(root, "published");
   await buildPublication(published);
   await buildDossiers(published);
@@ -41,7 +42,8 @@ async function buildFixtureSite(root, siteUrl, missing = false) {
   const build = spawn(process.execPath, ["node_modules/astro/astro.js", "build", "--outDir", dist], {
     env: { ...env, SITE_BASE: "/", PUBLIC_FIRE_DOSSIER: "1", PUBLIC_RECURRENCE: "1",
       PUBLIC_FARMLAND_RULE: "1", PUBLIC_SATELLITE_PICTURES: "1", PUBLIC_SHARP_SATELLITE: "1", PUBLIC_DETAILED_SATELLITE_KEY: "test-key",
-      PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_GROUND_REPORTS: "1", PUBLIC_FIRE_WEATHER_OUTLOOK: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/" },
+      PUBLIC_FIRE_IMAGERY_CROPS: "1", PUBLIC_FIRE_GROUND_REPORTS: "1", PUBLIC_FIRE_WEATHER_OUTLOOK: "1", PUBLIC_FIRE_MAP_DATA_URL: "/published/",
+      PUBLIC_VISIT_COUNTER_URL: counter ? testCounter.url : "", PUBLIC_VISIT_COUNTER_WEBSITE: counter ? testCounter.website : "" },
     stdio: missing ? ["ignore", "pipe", "pipe"] : "inherit",
   });
   let output = "";
@@ -85,13 +87,13 @@ export async function checkSlowSite({ browser, sizes }) {
   }
 }
 
-async function withSite({ browser, sizes }, registered, check) {
+async function withSite({ browser, sizes, counter }, registered, check) {
   // Astro shares its .astro build output when --outDir is outside the working directory.
   const root = await mkdtemp(join(process.cwd(), "node_modules", ".site-check-"));
   let site;
   try {
     site = await serveDist({ base: "/", directory: join(root, "dist"), published: () => join(root, "published") });
-    await buildFixtureSite(root, registered ? site.url : undefined);
+    await buildFixtureSite(root, registered ? site.url : undefined, false, counter);
     const { url } = site;
 
     async function open(path, { measure = false, ...options } = {}, ready = "[data-panel-content]") {
@@ -155,7 +157,11 @@ export async function checkPublicPages({ browser, webkit, axe, sizes }) {
     await new Promise(resolve => site.server.close(resolve));
   }
 
-  await withSite({ browser, sizes }, true, async ({ open, url, dist }) => {
+  await withSite({ browser, sizes, counter: true }, true, async ({ open, url, dist }) => {
+    const safari = await webkit.launch();
+    try {
+      for (const engine of [browser, safari]) await checkVisits({ browser: engine, url, sizes, pictureServices });
+    } finally { await safari.close(); }
     await checkSearch(browser, url, dist);
     await checkRenderedHeadings(browser, url);
     await checkPublishedFacts(webkit, url, sizes);
@@ -1377,7 +1383,10 @@ const checks = {
       await day(/^2018$/);
       await control.getByText("Not a recent picture. It does not show new fires.").waitFor();
       await control.locator("[data-satellite-status]").waitFor({ state: "hidden" });
-      assert.ok(seen.esri > 0 && !seen.microsoft, "Only the chosen picture is asked for");
+      // The status line is also hidden just before the first request leaves.
+      for (let tries = 0; !seen.esri && tries < 100; tries++) await page.waitForTimeout(100);
+      assert.ok(seen.esri > 0, "The chosen picture is asked for");
+      assert.ok(!seen.microsoft, "No other picture is asked for");
       assert.equal(zoom(), 15, "The map goes further in with a picture");
       assert.equal(await control.getByRole("button", { name: "Older picture" }).isVisible(), false);
       assert.match(await credit.innerText(), /Powered by Esri/);

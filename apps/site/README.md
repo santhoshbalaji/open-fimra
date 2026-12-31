@@ -61,8 +61,11 @@ Visits are not counted by default. To count them in your own
 `/api/send` address) and `VISIT_COUNTER_WEBSITE` (the website ID). The privacy
 notice then explains the count. It describes a server that changes the visitor
 code every day, does not store the city and deletes records after 18 months, so
-set yours up the same way or change the text. The page sends its own small
-request and loads no script from the counter.
+set yours up the same way or change the text. For a local build, set both
+`PUBLIC_VISIT_COUNTER_URL` and `PUBLIC_VISIT_COUNTER_WEBSITE` and set `SITE_URL`
+to the site's address. The page sends its own small requests for page views,
+selected actions and page speed. It keeps a daily new-or-returning note locally
+and loads no script from the counter.
 
 Fire briefs are omitted by default. After wording review, verify the publisher
 has a `briefs` pointer, set the repository variable `FIRE_BRIEFS=1` and run the

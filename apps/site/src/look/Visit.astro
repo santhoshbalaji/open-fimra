@@ -7,23 +7,37 @@ const page: CountedPage = {
   website: visitCounter!.website, hostname: Astro.site?.hostname ?? "", url: Astro.url.pathname, title: Astro.props.title,
 };
 ---
-<meta name="visit" content={JSON.stringify(page)} data-to={visitCounter!.url} />
+<meta name="visit" content={JSON.stringify(page)} data-to={visitCounter!.url} data-host={page.hostname} />
+{/* Clean the address in the head so the map can restore a saved view as it starts. */}
+<script is:inline>
+  (() => {
+    const meta = document.querySelector('meta[name="visit"]');
+    const address = new URL(location.href);
+    const labels = new URLSearchParams();
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"]) {
+      const value = address.searchParams.get(key);
+      if (value && /^[a-z0-9_-]{1,40}$/.test(value)) labels.set(key, value);
+    }
+    const remove = [...address.searchParams.keys()].filter(key => key.toLowerCase().startsWith("utm_"));
+    if (remove.length) {
+      for (const key of remove) address.searchParams.delete(key);
+      history.replaceState(history.state, "", address);
+    }
+    if (!meta.dataset.host || location.hostname !== meta.dataset.host || navigator.webdriver) return;
+    if (navigator.globalPrivacyControl
+      || [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack].some(value => value === "1" || value === "yes")) {
+      // The reader may have asked for this after an earlier visit.
+      try { localStorage.removeItem("fimra-last-visit"); } catch {}
+      return;
+    }
+    if (document.hidden) meta.dataset.openedHidden = "";
+    else document.addEventListener("visibilitychange", () => {
+      if (document.hidden) meta.dataset.firstHidden = String(performance.now());
+    }, { once: true });
+    meta.dataset.labels = labels.toString();
+  })();
+</script>
 <script>
-  import { visitOf } from "../lib/visit";
-
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="visit"]')!;
-  const send = () => {
-    const visit = visitOf(JSON.parse(meta.content), {
-      hostname: location.hostname, referrer: document.referrer, language: navigator.language, screen,
-      webdriver: navigator.webdriver, doNotTrack: navigator.doNotTrack,
-      globalPrivacyControl: (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl,
-    });
-    // The page never waits for the counter and works the same without it.
-    if (visit) fetch(meta.dataset.to!, {
-      method: "POST", body: JSON.stringify(visit), headers: { "Content-Type": "application/json" },
-      credentials: "omit", referrerPolicy: "no-referrer", keepalive: true, signal: AbortSignal.timeout(10_000),
-    }).catch(() => {});
-  };
-  if (document.readyState === "complete") send();
-  else addEventListener("load", send, { once: true });
+  import { startVisits } from "../lib/visit";
+  startVisits();
 </script>
