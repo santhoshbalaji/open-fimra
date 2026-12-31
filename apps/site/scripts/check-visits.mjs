@@ -164,12 +164,34 @@ export async function checkVisits({ browser, url, sizes, pictureServices }) {
       assert.equal(payload.tag, "new");
       assert.doesNotMatch(JSON.stringify(payload), /demo.state|demo.district|9999|IN-\d|private|2026-04-14/i);
       assert.equal("id" in payload || "data" in payload, false);
-      if (payload.name || type === "performance") assert.doesNotMatch(payload.url, /[?#]/);
-      if (payload.url.startsWith("/?") || payload.url === "/") assert.equal(payload.title, mapTitle);
+      if (payload.name || type === "performance") {
+        assert.doesNotMatch(payload.url, /[?#]|places\/./);
+        assert.equal(payload.title, undefined);
+      }
+      else if (payload.url.startsWith("/?") || payload.url === "/") assert.equal(payload.title, mapTitle);
     }
     assert.deepEqual(errors, []);
   } finally {
     await page.context().close();
+  }
+
+  {
+    const { page, visit, action, sent, errors } = await open(browser, sizes);
+    try {
+      const { url: counted } = await visit(url + "places/demo-state-999/");
+      assert.equal(counted, "/places/demo-state-999/", "The visit itself names the page");
+      const save = page.locator("[data-place-board] [data-save]");
+      await save.click();
+      await page.waitForFunction(() => localStorage.getItem("fimra-my-places")?.includes("999"));
+      await page.getByRole("button", { name: "Search place or fire ID", exact: true }).click();
+      await page.getByRole("combobox", { name: "Place name or fire ID" }).fill(dossierIds.large);
+      await action("Search used", () => page.getByRole("option", { name: new RegExp(dossierIds.large) }).click());
+      await page.waitForURL(address => address.searchParams.get("fire") === dossierIds.large);
+      const others = sent.filter(({ type, payload }) => payload.name || type === "performance");
+      assert.ok(!others.some(({ payload }) => payload.name === "Place saved"), "A saved place is not counted next to its page");
+      assert.doesNotMatch(JSON.stringify(others), /demo.state|999/i, "Actions and speed do not name the place");
+      assert.deepEqual(errors, []);
+    } finally { await page.context().close(); }
   }
 
   for (const optOut of ["doNotTrack", "globalPrivacyControl"]) {
@@ -197,14 +219,14 @@ export async function checkVisits({ browser, url, sizes, pictureServices }) {
   for (const options of [{ metrics }, { metrics, background: true }, { metrics: { ...metrics, paint: [], "largest-contentful-paint": [] } }]) {
     const { page, visit, expect, sent } = await open(browser, sizes, options);
     try {
-      const { title, language, screen } = await visit(url + "data/?utm_source=guide");
+      const { language, screen } = await visit(url + "data/?utm_source=guide");
       if (options.background || !options.metrics.paint.length) {
         await showHidden(page);
         await page.waitForLoadState("networkidle");
         assert.equal(sent.filter(body => body.type === "performance").length, 0);
       } else {
         const speed = await expect(body => body.type === "performance", () => showHidden(page), "page speed");
-        assert.deepEqual(speed, { website: testCounter.website, hostname, url: "/data/", title, language, screen,
+        assert.deepEqual(speed, { website: testCounter.website, hostname, url: "/data/", language, screen,
           tag: "new", ttfb: 22, fcp: 146, lcp: 216, inp: 88, cls: 0.25 });
         assert.equal(sent.filter(body => body.type === "performance").length, 1);
       }

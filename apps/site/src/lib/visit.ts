@@ -28,6 +28,9 @@ export function visitTag(storage: Pick<Storage, "getItem" | "setItem">, now = ne
   }
 }
 
+/** An action or a speed goes out without a title, and from a state or district page without the place. */
+export const placeless = (url: string) => url.replace(/\/places\/.+$/, "/places/");
+
 export function referringSite(referrer: string, hostname: string) {
   try {
     const from = new URL(referrer);
@@ -100,9 +103,9 @@ function measureSpeed(meta: HTMLMetaElement, sendSpeed: (speed: Speed) => void) 
   else document.addEventListener("visibilitychange", hidden);
 }
 
-type Send = (type: "event" | "performance", details: { name?: CountedAction; url?: string; referrer?: string } & Speed) => void;
+type Send = (type: "event" | "performance", details: { name?: CountedAction; url?: string; title?: string; referrer?: string } & Speed) => void;
 let send: Send | null | undefined;
-let countedNear = false;
+let countedNear = false, onPlacePage = false;
 
 export function startVisits() {
   if (send !== undefined) return send;
@@ -112,7 +115,10 @@ export function startVisits() {
   const page: CountedPage = JSON.parse(meta.content);
   let tag: Tag | undefined;
   try { tag = visitTag(localStorage); } catch { /* Access to localStorage itself can be blocked. */ }
-  const base = { ...page, language: navigator.language, screen: `${screen.width}x${screen.height}`, tag };
+  const { title, ...general } = page;
+  general.url = placeless(page.url);
+  onPlacePage = general.url !== page.url;
+  const base = { ...general, language: navigator.language, screen: `${screen.width}x${screen.height}`, tag };
   const post: Send = (type, details) => {
     // A plain-text POST can leave during navigation without waiting for a CORS preflight.
     void fetch(meta.dataset.to!, {
@@ -125,7 +131,7 @@ export function startVisits() {
 
   const labels = meta.dataset.labels;
   const referrer = referringSite(document.referrer, page.hostname);
-  const visit = () => post("event", { url: labels ? `${page.url}?${labels}` : page.url, referrer });
+  const visit = () => post("event", { url: labels ? `${page.url}?${labels}` : page.url, title, referrer });
   if (document.readyState === "complete") visit();
   else addEventListener("load", visit, { once: true });
   measureSpeed(meta, speed => post("performance", speed));
@@ -145,6 +151,8 @@ export function startVisits() {
 export function countAction(name: CountedAction) {
   const post = startVisits();
   if (!post || (name === "Near me used" && countedNear)) return;
+  // Next to the visit to this page, it would show which place was saved.
+  if (name === "Place saved" && onPlacePage) return;
   if (name === "Near me used") countedNear = true;
   post("event", { name });
 }

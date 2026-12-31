@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { pageSpeed, referringSite, visitTag } from "../src/lib/visit.ts";
+import { pageSpeed, placeless, referringSite, visitTag } from "../src/lib/visit.ts";
 
 const head = readFileSync(new URL("../src/look/Visit.astro", import.meta.url), "utf8")
   .match(/<script is:inline>([\s\S]*?)<\/script>/)[1];
@@ -82,4 +82,10 @@ test("performance requires paint and bounds the measured metrics", () => {
   assert.deepEqual(pageSpeed({ fcp: 18.75, inp: 60_001, cls: 99.1234, ttfb: Infinity }), { fcp: 19, inp: 60_000, cls: 99.1234 });
   assert.deepEqual(pageSpeed({ lcp: 60_000, cls: 101 }), { lcp: 60_000, cls: 100 });
   assert.deepEqual(pageSpeed({ fcp: 0, ttfb: 0 }), { fcp: 0, ttfb: 0 });
+});
+
+test("an action on a state or district page does not carry the place", () => {
+  assert.equal(placeless("/places/demo-state-99/demo-district-999/"), "/places/");
+  assert.equal(placeless("/base/places/demo-state-99/"), "/base/places/");
+  for (const url of ["/", "/places/", "/data/", "/reports/2026-w52/"]) assert.equal(placeless(url), url);
 });
