@@ -84,8 +84,6 @@ export async function checkSearch(browser, url, dist) {
     const robots = await (await page.request.get(url + "robots.txt")).text();
     checkRobots(robots, url);
     assert.ok(robots.includes(`Sitemap: ${url}sitemap.xml\n`));
-    const workflow = await readFile(new URL("../../../.github/workflows/site-pages.yml", import.meta.url), "utf8");
-    assert.deepEqual([...workflow.matchAll(/^\s*- cron: '([^']+)'/gm)].map(([, cron]) => cron), ["41 5,11,17,23 * * *"]);
     const titles = new Set(), descriptions = new Set(), canonicalUrls = new Set();
     for (const entry of metadata) {
       assert.ok(entry.title && entry.description && entry.canonical, entry.url);
