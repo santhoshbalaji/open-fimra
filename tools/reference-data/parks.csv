@@ -1,8 +1,8 @@
 slug,name,aliases,kind,states,osm,outline_kind,reference_km2,reference,omission
 achanakmar,Achanakmar Tiger Reserve,Achanakmar,tiger reserve,22,way/669648404,tiger reserve,914.02,https://ntca.gov.in/tiger-reserves/,
 amrabad,Amrabad,,tiger reserve,36,,,2611.39,https://ntca.gov.in/tiger-reserves/,No matching boundary in the saved OSM inventory.
+anamalai,Anamalai Tiger Reserve,Anamalai|Indira Gandhi|Anaimalai,both,33,relation/11278141,tiger reserve core,958.59,https://ntca.gov.in/tiger-reserves/,
 anamudi-shola,Anamudi Shola,,national park,32,,,7.5,https://www.wii.gov.in/index.php/envis,Mapped outline is about 35 km² against the official 7.5 km².
-anshi,Kali Tiger Reserve,Anshi|Kali|Dandeli-Anshi,both,29,relation/19704103,tiger reserve core,814.88,https://ntca.gov.in/tiger-reserves/,
 balpakram,Balpakram,Balphakram,national park,17,,,220.0,https://www.wii.gov.in/index.php/envis,Mapped outline is about 281 km² against the official 220 km².
 bandhavgarh,Bandhavgarh National Park,Bandhavgarh|Bandhogarh,both,23,relation/15694340,national park,448.842,https://www.wii.gov.in/index.php/envis,
 bandipur,Bandipur National Park,Bandipur,both,29,way/159049291,national park,872.24,https://www.wii.gov.in/index.php/envis,
@@ -40,13 +40,13 @@ gulf-of-mannar-marine,Gulf of Mannar Marine National Park,Gulf of Mannar Marine|
 guru-ghasidas,Guru Ghasidas,Sanjay National Park|Guru Ghasidas-Tamor Pingla|Guru Ghasidas – Tamor Pingla|Tamor Pingla,both,22,,,1440.71,https://www.wii.gov.in/index.php/envis,"Mapped national park is about 1,005 km² against the official 1,441 km²; no complete reserve outline."
 hemis,Hemis,,national park,37,,,3350.0,https://www.wii.gov.in/index.php/envis,"Mapped outline is about 4,623 km² against the official 3,350 km²."
 inderkilla,Inderkilla National Park,Inderkilla|Inderkala,national park,2,way/666695328,national park,94.0,https://www.wii.gov.in/index.php/envis,
-indira-gandhi,Anamalai Tiger Reserve,Indira Gandhi|Anamalai|Anaimalai,both,33,relation/11278141,tiger reserve core,958.59,https://ntca.gov.in/tiger-reserves/,
 indravati,Indravati National Park,Indravati|Kutru,both,22,relation/2123530,national park,1258.37,https://www.wii.gov.in/index.php/envis,
 intanki,Intanki,Ntangki,national park,13,,,202.02,https://www.wii.gov.in/index.php/envis,Mapped outline is about 259 km² against the official 202 km².
 jaldapara,Jaldapara National Park,Jaldapara,national park,19,relation/9462851,national park,216.34,https://www.wii.gov.in/index.php/envis,
 jim-corbett,Jim Corbett National Park,Jim Corbett|Corbett,both,5,relation/16831555,national park,520.82,https://www.wii.gov.in/index.php/envis,
 kalakad-mundanthurai,Kalakad Mundanthurai Tiger Reserve,Kalakad Mundanthurai|Kalakkad Mundanthurai|KMTR,tiger reserve,33,relation/17746132,tiger reserve core,895.0,https://ntca.gov.in/tiger-reserves/,
 kalesar,Kalesar National Park,Kalesar,national park,6,way/666664869,national park,46.82,https://www.wii.gov.in/index.php/envis,
+kali,Kali Tiger Reserve,Kali|Anshi|Dandeli-Anshi,both,29,relation/19704103,tiger reserve core,814.88,https://ntca.gov.in/tiger-reserves/,
 kamlang,Kamlang Tiger Reserve,Kamlang,tiger reserve,12,way/668135085,tiger reserve,783.0,https://ntca.gov.in/tiger-reserves/,
 kanger-valley,Kanger Valley,Kanger Ghati,national park,22,,,200.0,https://www.wii.gov.in/index.php/envis,About 9% of the mapped outline falls in a state outside its official listing.
 kanha,Kanha National Park,Kanha|Kanha Kisli,both,23,relation/15588876,national park,941.793,https://www.wii.gov.in/index.php/envis,
@@ -90,8 +90,7 @@ pambadum-shola,Pambadum Shola,,national park,32,,,1.32,https://www.wii.gov.in/in
 panna,Panna National Park,Panna,both,23,way/160695615,national park,542.66,https://www.wii.gov.in/index.php/envis,
 papikonda,Papikonda National Park,Papikonda|Papi Hills,national park,28,relation/9282307,national park,1012.8588,https://www.wii.gov.in/index.php/envis,
 parambikulam,Parambikulam Tiger Reserve,Parambikulam,tiger reserve,32,relation/11279548,tiger reserve core,390.89,https://ntca.gov.in/tiger-reserves/,
-pench-maharashtra,Pench (Maharashtra),Pench Maharashtra|Pench MH|Pench – MH,both,27,,,257.26,https://www.wii.gov.in/index.php/envis,Mapped national park appears to combine jurisdictions; no distinct verified boundary for state 27.
-pench-mp,Pench (MP),Pench MP|Indira Priyadarshini Pench,both,23,,,292.857,https://www.wii.gov.in/index.php/envis,Mapped national park appears to combine jurisdictions; no distinct verified boundary for state 23.
+pench,Pench National Park,Pench|Indira Priyadarshini Pench,both,23|27,way/155466998,national parks in both states,550.117,https://www.wii.gov.in/index.php/envis,
 periyar,Periyar National Park,Periyar|Thekkady,both,32,relation/21656430,national park,350.0,https://www.wii.gov.in/index.php/envis,
 phawngpui,Phawngpui National Park,Phawngpui|Blue Mountain,national park,15,way/663504914,national park,50.0,https://www.wii.gov.in/index.php/envis,
 pilibhit,Pilibhit,,tiger reserve,9,,,730.25,https://ntca.gov.in/tiger-reserves/,About 22% of the mapped outline falls in a state outside its official listing.

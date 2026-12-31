@@ -864,8 +864,10 @@ def after_update(map_months, large_fires, seconds, parks=None, seen_before=False
     map_months.refresh(seconds - (time.monotonic() - started))
     if parks or seen_before:
         day_paths = {path.parent.name: path for paths in map_months.paths.values() for path in paths}
-        History(map_months.root).prepare(map_months.viewer_inputs(), day_paths, parks, seen_before,
-                                        map_months.as_of, seconds - (time.monotonic() - started), map_months.keys)
+        history, inputs = History(map_months.root), map_months.viewer_inputs()
+        while history.prepare(inputs, day_paths, parks, seen_before, map_months.as_of,
+                              seconds - (time.monotonic() - started), map_months.keys):
+            pass
 
 
 def main():

@@ -2122,8 +2122,8 @@ or estuarine park must touch that state, place at least 95% of its area
 within 5 km of its coastline or land area, and pass the check for overlap
 with other states. Review the report before installing any new download.
 
-The publisher prepares one historical month at a time after the live update,
-using the remaining months time budget. Park months appear as they become
+The publisher prepares historical months one at a time after the live update,
+until the remaining months time budget is used. Park months appear as they become
 ready. The first history index has coverage once the finished months have
 been processed. A correction to a month replaces only the history squares
 whose point files changed. Prepared data carries forward to the next update.

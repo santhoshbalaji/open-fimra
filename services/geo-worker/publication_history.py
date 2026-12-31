@@ -127,9 +127,9 @@ class History:
         })
 
     def prepare(self, month_rows, day_paths, parks, enabled, cutoff, seconds, expected=None):
-        """Update at most one calendar month after the live update."""
+        """Update at most one calendar month after the live update. Return the month it built."""
         if seconds <= 0:
-            return
+            return None
         started = time.monotonic()
         self.work.mkdir(exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db:
@@ -197,6 +197,7 @@ class History:
         if built or changed:
             print(f"Viewer history: {built or 'coverage'}, {len(changed)} squares, "
                   f"{time.monotonic() - started:.1f}s", flush=True)
+        return built
 
     def activity_paths(self, row, current):
         paths = row["activity_days"]
