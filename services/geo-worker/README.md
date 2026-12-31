@@ -2085,6 +2085,94 @@ the index names the last day in a file that still grows.
 
 The monthly map shows hotspots on other land as totals only.
 
+### Park counts and nearby hotspot history
+
+Both files use the calendar-month publication. Keep
+`FIMRA_PUBLISH_MONTHS=1`. Set `FIMRA_PUBLISH_SEEN_BEFORE=1` for the
+history grid. For park counts, prepare the private reference with
+[park_reference.py](../../tools/reference-data/park_reference.py) and set
+`FIMRA_PUBLISH_PARKS_FILE` to the path the publisher can read. In Compose,
+add a read-only bind for that one file in the local publisher override.
+Leave the path unset to switch park counts off. Set
+`FIMRA_PUBLISH_SEEN_BEFORE=0` to switch the history grid off. Recreate the
+publisher to apply the settings or load an updated park reference.
+
+The [catalog](../../tools/reference-data/parks.csv) accounts for the 58
+reserves on the National Tiger Conservation Authority list and the 106
+national parks on the Wildlife Institute of India list. The
+`outline_kind` column names the scope used for counts. The `omission`
+column explains which places have no usable outline. The scripts take the
+installed private administrative inputs, including the crosswalk, as their
+`admin-inputs` directory. Keep the Overpass download, the validation report
+and the output reference under the private reference root.
+
+```sh
+parks() {
+  uv run --no-project --with rasterio --with pyshp --with pyproj --with shapely \
+    tools/reference-data/park_reference.py tools/reference-data/parks.csv "$@"
+}
+parks fetch "$REFERENCE/parks/download"
+parks build "$ADMIN_INPUTS" "$REFERENCE/parks/parks.json" \
+  "$REFERENCE/parks/checks.json" "$REFERENCE"/parks/download/parks-*.json
+```
+
+The validator checks closed rings, holes, polygon validity, an area within
+25% of the named reference, and overlap with the listed LGD state. A marine
+or estuarine park must touch that state, place at least 95% of its area
+within 5 km of its coastline or land area, and pass the check for overlap
+with other states. Review the report before installing any new download.
+
+The publisher prepares one historical month at a time after the live update,
+using the remaining months time budget. Park months appear as they become
+ready. The first history index has coverage once the finished months have
+been processed. A correction to a month replaces only the history squares
+whose point files changed. Prepared data carries forward to the next update.
+A month whose published points are being revised is left out of coverage until
+its new counts are ready.
+
+| Pointer key | Content |
+|---|---|
+| `parks` | Park names and aliases, kind, scope of the source outline, state and district LGD codes, a point in the park, bounds of the counted area, park area in km², and the object URL for each park. The index carries one cutoff and the month coverage for all parks. |
+| `seen_before` | Finished month coverage, first and last month, archive seasons with their completion status, and a dictionary from `west_south` square to object URL. Read the running month separately from the existing month files. |
+
+Each park file contains the counts in `columns` order from the index.
+`last_24h` and `last_7d` use the same rolling windows as the map.
+`months` uses the published month's point positions and cutoff. Read a
+month absent from `month_coverage` as unavailable. `seasons` sums the
+available November–June months. `season_to_date` is the current season's
+sum through the latest prepared month cutoff. The first two counts are
+possible fire hotspots inside the park and up to 10 km outside it. Other
+land is an estimate from the centre of each activity cell in the existing
+cached days. It is a single total for the counted area and can be null
+when the underlying activity is unavailable. The 10 km count uses EPSG:7755.
+Only the counted area is drawn in the public file and its edge is
+simplified at 300 m. See the rights file for OpenStreetMap attribution
+and the ODbL terms.
+
+Each history square gives its southwest corner, the number of evenly
+spaced `columns` and `rows`, and its local list of `months`. The
+`cells` array has sparse rows of the form
+`[cell, month_index, count, month_index, count, ...]`. Cell numbers
+count east first, then north, from zero at the southwest corner. Count
+from the centre of the roughly 500 m cell. Use only the months named
+in the history index, including when a square still holds a superseded
+month pending a rebuild. A nearby view reads the squares intersecting
+its 5 km search bounds. The grid includes only public hotspot points.
+
+The [tree-cover denominators](../../tools/reference-data/tree-cover-area.csv)
+come from WorldCover 2021 class 10 and the same private LGD crosswalk.
+`land_km2` is the administrative area measured by the number of
+100 m equal-area cells assigned to the district. `tree_cover_km2` is the
+sum of the class-10 share of those cells. States sum their coded districts.
+The script's private report records district name differences and the area
+of excluded features with no LGD code.
+
+```sh
+uv run --no-project --with rasterio --with pyshp --with pyproj --with shapely \
+  tools/reference-data/tree_cover_area.py "$CONTEXT/worldcover.tif" "$ADMIN_INPUTS" \
+  tools/reference-data/tree-cover-area.csv "$REFERENCE/tree-cover-area-checks.json"
+```
+
 ### Large fires
 
 The ledger calls an event `large` after 3 passes and 8 VIIRS hotspots.
