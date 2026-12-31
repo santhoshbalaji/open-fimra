@@ -50,9 +50,12 @@ export function parkPanel(part: Part, choose: (key: string) => void) {
     retry.hidden = true;
     await ask(panel, "park-map", async () => {
       try {
-        const [numbers] = await Promise.all([catalogue.read(park), prepareParkLinks()]);
+        // The numbers do not wait for the list of park pages.
+        void prepareParkLinks().then(() => {
+          if (current()) part<HTMLAnchorElement>("page").href = parkHref(park.slug, window);
+        });
+        const numbers = await catalogue.read(park);
         if (!current()) return;
-        part<HTMLAnchorElement>("page").href = parkHref(park.slug, window);
         const [inside, around, other] = parkCounts(index, numbers, window);
         drawBig(readout("inside"), parkNumber(inside));
         drawBig(readout("around"), parkNumber(around));

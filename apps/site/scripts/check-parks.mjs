@@ -110,6 +110,14 @@ export async function checkParks({ browser, url, sizes, axe, pictureServices }) 
     await page.locator("[data-mine-rows]").getByRole("link", { name: /Demo National Park/ }).waitFor();
     await visit("places/demo-state-999/demo-district-9999/");
     await page.locator("[data-parks-here]").getByRole("link", { name: "Demo National Park" }).waitFor();
+    // A park's own file starts with the map's files, not after them.
+    const early = page.waitForRequest(request => request.url().endsWith("-demo-park.json") || request.url().endsWith("/demo-park.json"));
+    early.catch(() => { /* The held file reports it. */ });
+    const { fire_groups } = await (await page.request.get(url + "published/latest.json")).json();
+    await page.route(url + "published/" + fire_groups, async route => {
+      await early;
+      await route.continue();
+    }, { times: 1 });
     await visit("?park=demo-park");
     await page.locator("[data-park-readout]:visible").waitFor();
     await page.getByRole("button", { name: "Demo State", exact: true }).click();

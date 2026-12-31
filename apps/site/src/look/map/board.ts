@@ -36,7 +36,7 @@ import { css, nameFontReady, onTheme } from "./colours";
 import { exactZoom, monthTile, readNear } from "./dots";
 import type { Spot } from "./month-panel";
 import { saveButton, myPlaces } from "../my-places";
-import { openPublication, pointerUrl } from "../../lib/fire-map/publication";
+import { openPublication, pointerUrl, type PublishedVersion } from "../../lib/fire-map/publication";
 import { agency, coverage, inForce, quoteOf } from "../official";
 import { tvView } from "./tv";
 import { notSeen, seenIn, type Seen } from "./day";
@@ -130,6 +130,15 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     }
     if (park !== next) parkShape = undefined;
     park = next;
+  }
+
+  /** A link that names a park starts its files together with the map's, not after them. */
+  async function parkAhead(version: PublishedVersion, slug: string) {
+    if (!version.snapshot.parks) return;
+    void import("./park-panel").then(tools => { parkTools ??= tools; }).catch(() => { /* Asked again with the panel. */ });
+    const catalogue = await import("../../lib/fire-map/parks").then(({ openParks }) => openParks(version));
+    const named = catalogue?.find(slug);
+    if (named) await catalogue!.read(named);
   }
 
   async function archiveForPark(wanted?: string) {
@@ -1684,6 +1693,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     try {
       const { areas: next, files: found, newest } = await openPage(endpoint, "map", (version, opened) => {
         if (!largeMode() && !location.hash.includes("place=") && !new URLSearchParams(location.search).has("park")) void opened.then(({ india }) => india()).catch(() => { /* Read again below. */ });
+        const slug = new URLSearchParams(location.search).get("park");
+        if (slug) void parkAhead(version, slug).catch(() => { /* Read again below. */ });
         for (const file of [version.officialAlerts("alerts"), version.stateDirectory(), openMonths(version), preparePlaceLinks()]) file?.catch(() => { /* Read again below. */ });
         return version.fireGroups("groups");
       }, false);
