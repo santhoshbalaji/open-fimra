@@ -5,34 +5,36 @@ import LegalContents from "../components/ui/LegalContents.astro";
 import Link from "../components/ui/Link.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import Prose from "../components/ui/Prose.astro";
-import { detailedEnabled, satelliteEnabled, sharpEnabled } from "../lib/fire-map/config";
+import { detailedEnabled, satelliteEnabled, sharpEnabled, visitCounter } from "../lib/fire-map/config";
 import { pageHref } from "../lib/pages";
 
 const title = "Privacy notice";
 const description = "What happens when you visit the Open FIMRA site, load Fire Map data or use the hosted agency demo.";
-const sections = [
+const all = [
   { id: "operator", title: "Who runs this site" },
   { id: "browser", title: "Your browser" },
+  ...(visitCounter ? [{ id: "visits", title: "How we count visits" }] : []),
   { id: "hosting", title: "Hosting and request logs" },
   { id: "demo", title: "Hosted agency demo" },
   { id: "contact", title: "Questions and feedback" },
 ];
+const section = Object.fromEntries(all.map(item => [item.id, item]));
 ---
 <Page page="privacy" {title} {description}>
   <PageHeader {title} {description}>
-    <p>Last updated <time datetime="2026-12-27">27 December 2026</time></p>
+    <p>Last updated <time datetime="2026-12-31">31 December 2026</time></p>
   </PageHeader>
 
-  <LegalContents {sections}>
-    <AtlasSection {...sections[0]}>
+  <LegalContents sections={all}>
+    <AtlasSection {...section.operator}>
       <Prose>
         <p>Open FIMRA is an independent project run by Santhosh Balaji S, an individual in India (“we”). We run the public site, serve the Fire Map data and host the agency demo.</p>
       </Prose>
     </AtlasSection>
 
-    <AtlasSection {...sections[1]}>
+    <AtlasSection {...section.browser}>
       <Prose>
-        <p>The public site and Fire Map do not use cookies, accounts, analytics or trackers. When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
+        <p>The public site and Fire Map do not use cookies, accounts{visitCounter ? " or advertising. We count visits without cookies, as explained below." : ", analytics or trackers."} When you change the colour theme, the site stores your choice in your browser’s local storage.</p>
         <p>If you save a state or district to My places, the site stores its code in the same local storage. The list stays in your browser. We never receive it, and clearing your browser’s site data deletes it.</p>
         <p>The Fire Map keeps your last choices in the same local storage: the state or district, the time, the filters and the layers. It opens with them next time. They stay in your browser too, and the filter panel can clear them. If you copy a link to the map, the link holds the same choices.</p>
         <p>The site also remembers which version of the fire data it last loaded, so it can show it when new data is slow. This holds nothing about you.</p>
@@ -41,7 +43,18 @@ const sections = [
       </Prose>
     </AtlasSection>
 
-    <AtlasSection {...sections[2]}>
+    {visitCounter && <AtlasSection {...section.visits}>
+      <Prose>
+        <p>We count visits to learn which pages people use and where they come from, so that we can improve the site. The count uses no cookies and stores nothing in your browser.</p>
+        <p>When you open a page, your browser sends us the page’s address and title, the name of the site that led you here, your language and your screen size. We also record the type of browser, system and device, your country and your approximate state. The state is often wrong on mobile networks.</p>
+        <p>We do not record your city, your location, your searches, or the place, time and filters you choose on the map. The map counts as one page. State and district pages count as pages of their own.</p>
+        <p>We use your IP address for a moment to find the country and state and to make a visitor code. We do not store the address. The code changes every day, so we cannot recognise you the next day.</p>
+        <p>We keep these records on a server we run ourselves and delete them after 13 months. We do not sell them or share them for advertising. Cloudflare carries them to our server.</p>
+        <p>If your browser sends “Do Not Track” or “Global Privacy Control”, we do not count your visit.</p>
+      </Prose>
+    </AtlasSection>}
+
+    <AtlasSection {...section.hosting}>
       <Prose>
         <p>GitHub Pages hosts the site. Cloudflare serves the Fire Map data through its network. These providers process IP addresses and request logs to deliver and protect their services.</p>
         {sharpEnabled && <p>If you turn on satellite pictures on the Fire Map or on a fire’s page, your browser asks NASA for them and, close in, Microsoft. {detailedEnabled && "If you choose the detailed picture, it asks Esri. "}They then receive your IP address and the area you are viewing. The pictures are off until you choose them.</p>}
@@ -51,7 +64,7 @@ const sections = [
       </Prose>
     </AtlasSection>
 
-    <AtlasSection {...sections[3]}>
+    <AtlasSection {...section.demo}>
       <Prose>
         <p><Link data-prose-link href="https://app.fimra.cloud/">app.fimra.cloud</Link> is a shared demo with made-up data and public accounts. Other visitors with the same role or wider access can see and change your entries.</p>
         <p>We reset the demo app’s database and files every night. This clears your entries and the app’s record of changes. Sign-in sessions expire separately.</p>
@@ -61,7 +74,7 @@ const sections = [
       </Prose>
     </AtlasSection>
 
-    <AtlasSection {...sections[4]}>
+    <AtlasSection {...section.contact}>
       <Prose>
         <p>For questions about your personal data or to ask for access, correction or erasure, email <Link data-prose-link href="mailto:privacy@fimra.cloud">privacy@fimra.cloud</Link>. We reply within 30 days and always within 90 days. We keep privacy requests and our replies for one year after we close them, then delete them. Please do not post personal information in public GitHub issues.</p>
         <p>For the sources and licences of the satellite and map data, see <Link data-prose-link href={pageHref("data")}>Fire Map data</Link>.</p>

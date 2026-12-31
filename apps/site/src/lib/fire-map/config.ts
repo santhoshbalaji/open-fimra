@@ -17,3 +17,7 @@ export const recurrenceEnabled = import.meta.env.PUBLIC_RECURRENCE === "1";
 export const farmlandRule = import.meta.env.PUBLIC_FARMLAND_RULE === "1";
 export const briefsEnabled = import.meta.env.PUBLIC_FIRE_BRIEFS === "1";
 export const groundReportsEnabled = import.meta.env.PUBLIC_FIRE_GROUND_REPORTS === "1";
+const counterUrl = import.meta.env.PUBLIC_VISIT_COUNTER_URL?.trim();
+const counterWebsite = import.meta.env.PUBLIC_VISIT_COUNTER_WEBSITE?.trim();
+/** Visits are counted only with both settings, and the privacy notice then says so. */
+export const visitCounter = counterUrl && counterWebsite ? { url: counterUrl, website: counterWebsite } : undefined;

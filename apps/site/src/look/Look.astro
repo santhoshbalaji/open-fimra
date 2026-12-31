@@ -7,10 +7,11 @@ import Brand from "../components/Brand.astro";
 import GlobalSearch from "../components/GlobalSearch.astro";
 import SkipLink from "../components/SkipLink.astro";
 import { shortIndependence, source } from "../lib/credits";
-import { dossierEnabled } from "../lib/fire-map/config";
+import { dossierEnabled, visitCounter } from "../lib/fire-map/config";
 import { pageHref, pages, type Page } from "../lib/pages";
 import { asset } from "../lib/paths";
 import SearchHead from "./SearchHead.astro";
+import Visit from "./Visit.astro";
 
 interface Props { page: Page; title: string; description: string; noindex?: boolean; mainClass?: string; bare?: boolean; structuredData?: object; fullTitle?: boolean }
 const { page, title, description, noindex, mainClass, bare, structuredData, fullTitle } = Astro.props;
@@ -21,6 +22,7 @@ const links: { label: string; page: Page }[] = [
   { label: "Season", page: "season" }, { label: "About the data", page: "methods" },
 ];
 const nav = links.map(link => ({ label: link.label, href: pageHref(link.page), current: link.page === page ? "page" as const : undefined }));
+const pageTitle = fullTitle ? title : `${title} | Open FIMRA`;
 const small: Page[] = ["reports", "guides", "data", "agency", "privacy", "terms"];
 ---
 <!doctype html>
@@ -28,7 +30,7 @@ const small: Page[] = ["reports", "guides", "data", "agency", "privacy", "terms"
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <SearchHead title={fullTitle ? title : `${title} | Open FIMRA`} {description} {noindex} {structuredData}
+    <SearchHead title={pageTitle} {description} {noindex} {structuredData}
       canonicalPath={page === "notFound" ? pageHref("notFound") : undefined} />
     <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin="anonymous" />
     <link rel="icon" href={asset("media/icon.svg")} type="image/svg+xml" />
@@ -43,6 +45,7 @@ const small: Page[] = ["reports", "guides", "data", "agency", "privacy", "terms"
       }
     </script>
     <slot name="head" />
+    {visitCounter && <Visit title={pageTitle} />}
   </head>
   <body>
     <SkipLink />
