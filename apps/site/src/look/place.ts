@@ -336,12 +336,12 @@ export function placeBoard(board: HTMLElement, endpoint: string) {
       seasonLine.hidden = false;
       seasonLine.textContent = "Loading the past season…";
       try {
-        const { states } = await seasonCounts(selected, months!.month);
+        const { states, busiest } = await seasonCounts(selected, months!.month);
         if (current !== seasonTurn) return;
         const count = states.get(code);
         drawBig(part("archived-count"), count === undefined ? "–" : formatCount(count));
         part("archived-unit").textContent = `${count === 1 ? "hotspot" : "hotspots"} in forest or tree cover`;
-        const month = selected.months.at(-1)!;
+        const month = busiest(code);
         const anchor = archiveView!.querySelector<HTMLAnchorElement>("[data-archived-map]")!;
         anchor.href = mapHref({ ...mapPlace, window: month });
         anchor.textContent = `See ${monthName(month)} on the map`;

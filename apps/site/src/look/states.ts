@@ -291,7 +291,7 @@ export function statesBoard(board: HTMLElement, endpoint: string) {
           const found = await seasonCounts(archivedSeason, months!.month);
           if (current !== archiveTurn) return;
           season = found;
-          showMap(archivedSeason.months.at(-1)!, true);
+          showMap(found.busiest(), true);
         } else {
           const found = await months!.month(key);
           if (current !== archiveTurn) return;

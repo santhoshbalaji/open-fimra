@@ -7,6 +7,7 @@ on:
       - apps/site/**
       - packages/map-symbols/**
       - docs/design-system/tokens.json
+      - tools/reference-data/tree-cover-area.csv
       - .github/workflows/site-pages.yml
   workflow_dispatch:
   schedule:

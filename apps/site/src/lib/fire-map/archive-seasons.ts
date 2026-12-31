@@ -46,5 +46,10 @@ export async function seasonCounts(season: ArchiveSeason, month: (key: string) =
     }
   }
   for (const [code, appearances] of seen) if (appearances !== files.length) states.delete(code);
-  return { hotspots, known, states, unknown };
+  /** The month with the most hotspots, in one state or in India. The latest one stands for an empty season. */
+  const busiest = (code?: string) => files.reduce((most, file, i) => {
+    const count = code ? file.states.find(([state]) => state === code)?.[1] ?? 0 : file.hotspots;
+    return count > most.count ? { count, month: season.months[i] } : most;
+  }, { count: 0, month: season.months.at(-1)! }).month;
+  return { hotspots, known, states, unknown, busiest };
 }

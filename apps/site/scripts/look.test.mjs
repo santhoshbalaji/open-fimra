@@ -38,9 +38,9 @@ test("past seasons group published November to June months, starting in February
     "2025-01": { hotspots: 4, states: [["999", 4], ["998", 0]], no_state: [0] },
     "2025-04": { hotspots: 6, states: [["999", 5], ["998", 0]], no_state: [1] },
   };
-  assert.deepEqual(await seasonCounts(last, async key => files[key]), {
-    hotspots: 23, known: 20, states: new Map([["999", 19], ["998", 0]]), unknown: 3,
-  });
+  const { busiest, ...counts } = await seasonCounts(last, async key => files[key]);
+  assert.deepEqual(counts, { hotspots: 23, known: 20, states: new Map([["999", 19], ["998", 0]]), unknown: 3 });
+  assert.deepEqual([busiest(), busiest("999"), busiest("998")], ["2024-11", "2024-11", "2025-04"]);
   await assert.rejects(seasonCounts(last, async () => { throw new Error("File missing"); }), /File missing/);
 });
 
