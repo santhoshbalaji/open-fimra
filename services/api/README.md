@@ -90,6 +90,10 @@ public runtime on a fresh test database.
 - `/api/v1/workspaces/{slug}/forms` and the alert's `submissions` and `attachments` hold forms and field reports. See [Forms and field reports](#forms-and-field-reports).
 - `/api/v1/devices` registers field phones, and `/api/v1/workspaces/{slug}/devices` lets administrators see and wipe them. See [Field phones and push](#field-phones-and-push).
 - `/ogc/workspaces/{slug}` is the read-only GIS link, and `/api/v1/access-keys` manages the personal access keys it accepts. See [GIS link](#gis-link).
+- `GET /api/v1/workspaces/{slug}/work` returns the map panel for the caller's area: the number of hotspots, open and late cases, the four work lists (`due_now`, `needs_unit`, `waiting_report`, `waiting_review`), the units one level down, and each open case's place and list. It takes the same `from`, `to`, `classes`, `large` and `unitPath` as the detection tiles, so its numbers match the dots drawn. `GET /alerts?bucket=…&sort=due` lists one work list, and `group=open` lists every open case of any age.
+- `GET /api/v1/workspaces/{slug}/alerts/{id}/lead` lists who can lead a case: people on duty where it lies, then on duty in units asked for help, then everyone in its units. `POST` with `{"userId", "note"}` stores the lead, records who chose them and, when the case waits for it, the Assigned step.
+- `GET /api/v1/workspaces/{slug}/alerts/{id}/context` returns the case's satellite passes with their pixels, and the hotspots seen within 5 km in earlier seasons.
+- `GET` and `PUT /api/v1/workspaces/{slug}/settings/cases` read and change, for workspace administrators, which level takes new cases first (`range` or `division`) and whether maps may show outside satellite pictures.
 - `GET /api/v1/me` takes an access token in the `Authorization: Bearer` header. It returns the caller's `subject`, `username` and `roleAssignments`. Each assignment includes the workspace slug and name, hierarchy slug, role, unit code and name, level slug, path, the unit's `bounds` as `[west, south, east, north]` in degrees (null for a unit without a shape) and beat count. The field app fits its map to these bounds. A grant to one beat counts that beat. A signed-in user without grants gets an empty list. A missing or rejected token gets a JSON error and a bearer challenge with HTTP 401.
 
 The service finds the signing keys through OpenID Connect discovery and caches them. It checks the issuer, audience and token times. It allows 30 seconds for differences between clocks.
@@ -211,19 +215,20 @@ nil return, a missing return and a corrected assessment in the state roll-up.
 
 A grant covers matched paths at or below the granted unit in that hierarchy. A grant at a hierarchy root covers every match in the workspace, including matches with no unit.
 
-- `hours` is the number of hours to look back from the current time. It defaults to 168 and accepts integers from 1 through 720.
+- `from` and `to` are times such as `2027-01-02T10:00:00Z` and choose a window of up to 400 days. Without them, `hours` looks back from now: 168 by default, from 1 through 720.
 - `unitPath` limits matches to a whole unit path prefix, such as `ds.c1.d1`.
 - `classes` is a comma-separated list. By default the tile includes `inside`, `near_edge` and `fixed_heat_source`. Add `outside` to the list to show those points too.
+- `large=true` keeps only the hotspots of large fires: incidents with three or more VIIRS hotspots in one satellite pass.
 - The cross-origin allowlist accepts a comma-separated list of origins in `FIMRA_CORS_ORIGINS`. Allowed origins can send the `Authorization` header after a browser preflight.
 
 | Properties | Meaning |
 |---|---|
 | `id`, `observed_at` | Detection ID and observation time in Unix seconds |
-| `age` | 0 for under 6 hours, 1 for 6 to under 24 hours, 2 for 1 to under 3 days, and 3 for 3 days or more |
-| `forest_class`, `triage` | Forest class and triage reason. The reason is empty when no triage is needed. |
-| `beat_code`, `beat_name`, `range_name`, `division_name` | Names and beat code from the first hierarchy by slug at the time of matching. Missing values are empty. |
-| `place_hierarchy`, `places` | The slug of that same hierarchy, and JSON text with the code and name at every level, keyed by level slug, for example `{"beat":{"code":"B05","name":"Beat 05"}}`. Clients label each level with the workspace's own level names. Both are empty when the detection matched no unit. |
-| `source`, `product`, `frp_mw`, `confidence` | Feed, product, fire radiative power in megawatts, and the feed's confidence text. The tile omits missing power or confidence values. |
+| `age` | The public map's groups: 0 for the last 24 hours, 1 for 1 to 3 days, 2 for older |
+| `forest_class`, `large` | Tree cover class, and whether the hotspot belongs to a large fire |
+| `alert_id` | The case opened for the hotspot, or empty |
+| `beat_name`, `range_name`, `division_name` | Names from the first hierarchy by slug at the time of matching. Missing values are empty. |
+| `source`, `satellite` | Feed and satellite |
 
 After `make demo-detections`, a tile that covers the demo workspace can be requested with a demo user's signed-in token.
 
