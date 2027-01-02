@@ -132,7 +132,7 @@ FOR UPDATE OF i`, subject, slug, id).Scan(&locked)
 	var queue string
 	var officer, same, sameUnit bool
 	err = tx.QueryRow(ctx, `
-SELECT a.queue, EXISTS (SELECT FROM alert_roles($1, $2, $3) WHERE officer),
+SELECT a.queue, EXISTS (SELECT FROM alert_roles($1, $2, $3) WHERE officer OR role_slug = 'range_officer'),
     COALESCE((a.dispatch_lead->>'id')::bigint = $4, false),
     COALESCE(a.assignment->>'unitId' = $4::bigint::text AND a.assignment->>'reason' = $5::text
         AND log.actor_id = $1, false), a.assignment - 'auditId'

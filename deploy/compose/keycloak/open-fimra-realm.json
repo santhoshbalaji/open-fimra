@@ -3,8 +3,35 @@
   "displayName": "Open FIMRA (development)",
   "enabled": true,
   "sslRequired": "external",
+  "loginTheme": "fimra",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 300,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(10) and maxLength(64) and notUsername",
+  "ssoSessionIdleTimeout": 604800,
+  "ssoSessionMaxLifespan": 2592000,
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": ["{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ADMIN_VIEW\"}"]
+        }
+      }
+    ]
+  },
   "accessTokenLifespan": 900,
   "clients": [
     {
@@ -115,6 +142,19 @@
       "directAccessGrantsEnabled": false
     },
     {
+      "clientId": "open-fimra-accounts",
+      "name": "Open FIMRA people",
+      "description": "The API adds and manages people with this client. Its service account has only manage-users, view-users and query-users. Change the secret in a real installation.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "accounts-dev",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false
+    },
+    {
       "clientId": "open-fimra-dev-cli",
       "name": "Development and test scripts only",
       "description": "Allows password sign-in for local tests. Never create this client in a real installation.",
@@ -138,6 +178,12 @@
   ],
   "users": [
     {
+      "username": "service-account-open-fimra-accounts",
+      "enabled": true,
+      "serviceAccountClientId": "open-fimra-accounts",
+      "clientRoles": { "realm-management": ["manage-users", "view-users", "query-users"] }
+    },
+    {
       "id": "d0000000-0000-4000-8000-0000000000a1",
       "username": "state.admin",
       "enabled": true,
@@ -145,7 +191,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "State Administrator",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"kaVgK2AzHT26OtLYTqd7FsXcM96WJ51F7LOlD1q6CTph2+97Apy2zTZoyzebaKAV5g6/fRmCzxyRwqHP+aoXcA==\",\"salt\":\"binQAYWEHTcWrzlAXftfIQ==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000a2",
@@ -155,7 +201,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Division Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"dakVfop4hcjicwx+smR7msS9xZODWQJZ5+T4OyxYo6pWBVdraMkYxFf+l6IBGQZZmtfoUf3iTefngUtKeDnepQ==\",\"salt\":\"BVMeHr9mzcJnyF/FY6ltqg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000a3",
@@ -165,7 +211,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Beat Guard",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"rU5JRDjQD/x6UaqfHhhjY+G9J8YOubgzZtEvHBNgdrJK9P7aESfBSizQmUJRnAp0G6RUeqY6V15RhA+Pa3fduw==\",\"salt\":\"utnNFKOAWrvlrlFqBtS1fg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000a4",
@@ -175,7 +221,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "No Role",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"JZB1tDOHhYgqIyz5GCuV6n+37sP8qZziXPpBVY3cO8eDS+w6lVo05GK/zDQEp3+8PvIBzsztyF0PUlx6liHQIQ==\",\"salt\":\"arN83pOHIfQwTVBKEEirLA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a1",
@@ -185,7 +231,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Ministry Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"0pcWgEalkTYeEgB1TxO4vPHtYJNKjF9j7s0uLirC8QYJAkFvOwxc4cdeaTEiAFWsEJ8zpRqzFXM374gmMd1Ebw==\",\"salt\":\"9zovnjlF70gFcsLeBi1GKQ==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a2",
@@ -195,7 +241,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Survey Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"V/LSm1wajHO036+eIbBbMupk4ILzF6xxcpTSP1sKQYfqp8lXkQJHC5WYB35K0qauAngTBxmVQwRlwY0oDxnCIQ==\",\"salt\":\"U/lcUg4RieFYzeFKX8jdTA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a3",
@@ -205,7 +251,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Disaster Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"FHz5hyA57ayqzpzZdFyrSZrsdA5VnQ+NeyQzJa60rgJLr2pIAZgAYVzUuvaj/RdJy1IJjebXQF3vwctBQ5WueQ==\",\"salt\":\"3UOHMOaIcFnkVscJNoTaGg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a4",
@@ -215,7 +261,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Nodal Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"N86cx0Jp6PDNxA40vXX540uMwdipgneZR8oUVqnB7R8bBRAZMgvIK7U7NrDgVHUaz2kx7CORHP3sytsnK2O0wA==\",\"salt\":\"tE5sqoWWzojRfqa3ktb35w==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a5",
@@ -225,7 +271,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Public Viewer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"JWXRXOJkzYeiJ6uus+hei4p4VSDRpAaHsh1Tl2MxjW4Ji+dso+2+BTUBpMHEMujh6pCxdBsPdX6aQh5FzRuF0w==\",\"salt\":\"z/SaxiuVVzk9waFcag3EqA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d1000000-0000-4000-8000-0000000000a6",
@@ -235,7 +281,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "North Nodal Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"s+vDXKSXNzvOofF2C4uVtiTyd0fPQBXpU4QBTdujlIqJZ8O0gm0Tbb2fmZdp7i2jwEdby4yYvQSYTymomVigCw==\",\"salt\":\"oyK13a35aWzLgeQPcDJzSQ==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b1",
@@ -245,7 +291,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Duty Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"2pfwGNVRz65eDYg+m/qWMQcW64eWMcA/6he4C30KoqRyPaUlM+WOoglVFg7mLrwXAm4Ff7FENXhhZDZe9Xk8gQ==\",\"salt\":\"5HFkVi8qQ6QvgpGnnV4TnA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b2",
@@ -255,7 +301,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Circle Reviewer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"ESX9ubOsKyL3gVpY0KwwfXBPpZ2yLz8HuoNPEhHDxd3yi1phQe2+p6RRigdytHqFIrxppnWrRf/o1yimZcqjUQ==\",\"salt\":\"9/LpCvryUdWLvyYtAkqAEg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b3",
@@ -265,7 +311,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Division Delegate",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"/qBKFPwf+PovOVyg77L0ynyCq3v+EYtZ09njzfYIJ+tZsdH4AR7vuwSs9wLj3uA5Tr0oKNtBu+KyrmNkYgb+XA==\",\"salt\":\"SdEXRwLV2gYnm5lKBPQ/OA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b4",
@@ -275,7 +321,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Range Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"jJUCehdjIAsE3xuCNRuroCcCkkLBDudXui7sXiZ+iEefCvC3UOp1xKAB3l4r5gYvm9NQTu73mpGr2u3HMxRZ3w==\",\"salt\":\"kX01hBkkrnU9GIG5AewGJA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b5",
@@ -285,7 +331,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Section Forester",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"fttXfUCCeEnSMFo/0cTZfFUvb6xcfDl1tabZ1Wpr58dRbRp6BIvcN4mA4vi4WNGcpCXiXGYeLTVbhEajg5j1Ww==\",\"salt\":\"5JiqEtGumafjXi79C3x24A==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b6",
@@ -295,7 +341,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Beat Guard Alternate",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"z3vR9u7uMzQZt/ugYQFwTTIrZChcD6YjWp+D1UwViuWkenQQRG6cqpvf9szbvvNXA2iywBwWJws1/pIIyPrnnA==\",\"salt\":\"afOdjYn+iLDANbfcR6h7jA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b7",
@@ -305,7 +351,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Seasonal Squad Leader",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"RmU8HBd1Qu/JXJP3G6JJTCmYDG7KkgqfPDwa7aKr5KUdinekX4N6Qwi3Z5FJY07zSgWFQ7ODjOV42Bknjm9OEg==\",\"salt\":\"CRTNQoieEIdECudw7lxVSA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b8",
@@ -315,7 +361,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Community Caller",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"lfOpgn2CKmJtbmF/WRcYxH6JV8Q7fRloAEshoZ1JLgEUrJc5Kdh0IUEfPWVfkTAa7O35CxVF6Q/Pss4EK5YU2Q==\",\"salt\":\"HNo+C99GAdTfP0bcC9SUpw==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b9",
@@ -325,7 +371,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "District Liaison",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"CIpDeFh7aiwYE8AlcLTYqTEhqQXKcKuyVneCSMOvhjGpWLfIyeRcm6vKTjLii+hkC5H8VErN7IFXoygNoSCF+Q==\",\"salt\":\"4pbgP7XcqbUHDsh7LzKaiQ==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000ba",
@@ -335,7 +381,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "River Division Officer",
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"AzElX7KoGAkr/2iqQoFDSMmghvenmm0upGfpZJGwUQ6eWs1ina7yXTM2/E27vb3nVLfDa/ZXODHmMAV+Y63xXg==\",\"salt\":\"2Lw82NSOKQoSBbvnlwdPcA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     }
   ]
 }

@@ -157,7 +157,8 @@ func (a api) submissions(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			return tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(`+submissionJSON+` || jsonb_build_object('canApprove', o.officer)
     ORDER BY s.received_at, s.id), '[]')`+submissionFrom+`
-CROSS JOIN (SELECT COALESCE(bool_or(officer), false) AS officer FROM alert_roles($2, $3, $1)) o
+CROSS JOIN LATERAL (SELECT COALESCE(bool_or(may_review_report(r.role_slug, r.officer, r.user_id, s.user_id)), false) AS officer
+    FROM alert_roles($2, $3, $1) r) o
 WHERE s.alert_id = $1`, id, subject, slug).Scan(&result)
 		}
 		created, err := a.recordSubmission(ctx, tx, user, id, input, hash)
@@ -392,7 +393,8 @@ func submissionAccess(ctx context.Context, tx pgx.Tx, subject, slug, id string) 
 FROM submissions s JOIN workspaces w ON w.id = s.workspace_id AND w.slug = $2
 LEFT JOIN operations_records o ON o.id = s.operations_record_id
 CROSS JOIN LATERAL (
-    SELECT user_id, officer FROM alert_roles($3, $2, s.alert_id) WHERE s.alert_id IS NOT NULL
+    SELECT user_id, may_review_report(role_slug, officer, user_id, s.user_id) AS officer FROM alert_roles($3, $2, s.alert_id)
+    WHERE s.alert_id IS NOT NULL
     UNION ALL
     SELECT user_id, officer FROM operations_roles($3, $2, o.id) WHERE full_access
 ) r

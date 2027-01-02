@@ -2,24 +2,48 @@
   "realm": "open-fimra-demo",
   "displayName": "Open FIMRA Demo",
   "displayNameHtml": "Open FIMRA Demo",
-  "loginTheme": "atlas",
   "enabled": true,
   "sslRequired": "external",
+  "loginTheme": "fimra",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "verifyEmail": false,
   "editUsernameAllowed": false,
   "loginWithEmailAllowed": false,
-  "bruteForceProtected": false,
   "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 300,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(10) and maxLength(64) and notUsername",
+  "ssoSessionIdleTimeout": 604800,
+  "ssoSessionMaxLifespan": 2592000,
+  "localizationTexts": {
+    "en": {
+      "fimraRealmNotice": "Shared demo. Use made-up details only. Anyone signed in with the same role can see and change what you enter. Data resets nightly."
+    }
+  },
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": ["{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ADMIN_VIEW\"}"]
+        }
+      }
+    ]
+  },
   "accessTokenLifespan": 300,
-  "ssoSessionIdleTimeout": 1800,
-  "ssoSessionMaxLifespan": 14400,
   "requiredActions": [
     {
       "alias": "UPDATE_PASSWORD",
       "providerId": "UPDATE_PASSWORD",
-      "enabled": false,
+      "enabled": true,
       "defaultAction": false
     },
     {
@@ -105,13 +129,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "State Administrator",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "demo",
-          "temporary": false
-        }
-      ]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"medSRVGX9CQS1CUoCvelNkcFuLBIayE9naD2Mb9MrzlEfomy5xJh2agLABWKVet4wdMKWG6j3CgEgoye1BqQfA==\",\"salt\":\"bVByOIoMS7y/n05UX7kpeA==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000a2",
@@ -121,13 +139,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Division Officer",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "demo",
-          "temporary": false
-        }
-      ]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"dakVfop4hcjicwx+smR7msS9xZODWQJZ5+T4OyxYo6pWBVdraMkYxFf+l6IBGQZZmtfoUf3iTefngUtKeDnepQ==\",\"salt\":\"BVMeHr9mzcJnyF/FY6ltqg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000a3",
@@ -137,13 +149,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Beat Guard",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "demo",
-          "temporary": false
-        }
-      ]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"rU5JRDjQD/x6UaqfHhhjY+G9J8YOubgzZtEvHBNgdrJK9P7aESfBSizQmUJRnAp0G6RUeqY6V15RhA+Pa3fduw==\",\"salt\":\"utnNFKOAWrvlrlFqBtS1fg==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b8",
@@ -153,13 +159,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "Community Caller",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "demo",
-          "temporary": false
-        }
-      ]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"lfOpgn2CKmJtbmF/WRcYxH6JV8Q7fRloAEshoZ1JLgEUrJc5Kdh0IUEfPWVfkTAa7O35CxVF6Q/Pss4EK5YU2Q==\",\"salt\":\"HNo+C99GAdTfP0bcC9SUpw==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     },
     {
       "id": "d0000000-0000-4000-8000-0000000000b9",
@@ -169,13 +169,7 @@
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "District Liaison",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "demo",
-          "temporary": false
-        }
-      ]
+      "credentials": [{ "type": "password", "userLabel": "demo", "secretData": "{\"value\":\"CIpDeFh7aiwYE8AlcLTYqTEhqQXKcKuyVneCSMOvhjGpWLfIyeRcm6vKTjLii+hkC5H8VErN7IFXoygNoSCF+Q==\",\"salt\":\"4pbgP7XcqbUHDsh7LzKaiQ==\",\"additionalParameters\":{}}", "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}" }]
     }
   ]
 }

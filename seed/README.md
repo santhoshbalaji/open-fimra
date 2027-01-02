@@ -83,7 +83,7 @@ accounts, use a fresh development realm imported from this checkout.
 | `duty.officer` | Incoming West control-room watch, with temporary cover across Hill and Valley divisions |
 | `circle.reviewer` | West Circle reviewer who returns the estimate and approves the survey |
 | `division.delegate` | Valley Division officer who can see the request for help and file the division return |
-| `range.officer` | Range 2 field officer who records an update on the ridge case |
+| `range.officer` | Range 2 range officer who records an update on the ridge case and reviews its beats' reports |
 | `section.forester` | Reed Section forester who checks the report of smoke |
 | `beat.alternate` | Beat 05 guard who syncs the GPS point and photo and files the assessments |
 | `squad.leader` | Wildlife Division crew leader with temporary cover in Valley Division |

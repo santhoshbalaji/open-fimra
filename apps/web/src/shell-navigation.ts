@@ -18,6 +18,7 @@ export const destinations = [
   { path: '/national', name: 'States', section: 'States', national: true },
   { path: '/national/returns', name: 'Returns', section: 'National returns', national: true },
   { path: '/settings/setup', name: 'Setup', section: 'Settings', grant: 'layers' },
+  { path: '/settings/people', name: 'People', section: 'Settings', grant: 'layers' },
   { path: '/settings/layers', name: 'Layers', section: 'Settings', grant: 'layers' },
   { path: '/settings/forms', name: 'Forms', section: 'Settings', grant: 'forms' },
   { path: '/settings/duty', name: 'Duty list', section: 'Settings', grant: 'layers' },

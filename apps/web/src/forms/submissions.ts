@@ -116,7 +116,8 @@ export class Submissions {
     const roles = this.workspace.roles();
     const labels = [
       roles.some(role => role.role === 'state_admin') ? translate('State administrator') : '',
-      roles.some(role => role.role === 'division_officer') ? translate('Division officer') : ''
+      roles.some(role => role.role === 'division_officer') ? translate('Division officer') : '',
+      roles.some(role => role.role === 'range_officer') ? translate('Range officer') : ''
     ];
     return labels.filter(Boolean).join(', ');
   });

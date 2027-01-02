@@ -1,5 +1,6 @@
--- An officer can assign within their review area. Once assigned, an officer
--- covering the lead can hand it over or request help anywhere in the workspace.
+-- An officer can assign within their review area, a range officer within
+-- their range. Once assigned, an officer covering the lead can hand it over or
+-- request help anywhere in the workspace.
 WITH officer_grants AS MATERIALIZED (
     SELECT g.*
     FROM alert_grants g JOIN alerts a ON a.workspace_id = g.workspace_id
