@@ -228,7 +228,7 @@ export class Dashboard {
   }
 
   /** Cases opens on the work list nearest to the number. */
-  alertRoute(extra: { queue?: string; group?: string; status?: string }) {
+  alertRoute(extra: { queue?: string; group?: string }) {
     const work = extra.group === 'overdue' ? 'due_now' : extra.group === 'pending_reports' ? 'waiting_report'
       : extra.queue && extra.queue !== 'unit' ? 'needs_unit' : null;
     return this.router.createUrlTree(['/cases'], {

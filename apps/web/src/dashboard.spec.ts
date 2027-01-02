@@ -100,15 +100,15 @@ describe('Control-room dashboard', () => {
       ['Active cases', {}],
       ['Overdue cases', { work: 'due_now' }],
       ['Waiting for a report', { work: 'waiting_report' }],
-      ['Near the tree cover boundary', { work: 'needs_unit' }],
-      ['Controlled', {}],
-      ['Acknowledged', {}]
+      ['Near the tree cover boundary', { work: 'needs_unit' }]
     ] as const) {
       const link = [...page.querySelectorAll('a')].find(a => a.textContent?.trim() === label);
       const url = new URL(link!.href);
       expect(url.pathname).toBe('/cases');
       expect(Object.fromEntries(url.searchParams)).toEqual({ workspace: 'demo', unitPath: 'ds.c1', ...matches });
     }
+    // Cases has no list by step, so step counts do not link.
+    expect([...page.querySelectorAll('a')].some(a => ['Controlled', 'Acknowledged'].includes(a.textContent?.trim() ?? ''))).toBe(false);
     expect(page.querySelector('#count-overdue')?.textContent).toBe('7');
     expect(page.querySelector('#count-pending_reports')?.textContent).toBe('1');
     expect(page.querySelector('#count-pending_reports + dd')?.textContent).toBe('Cases observed · Last 3 days');

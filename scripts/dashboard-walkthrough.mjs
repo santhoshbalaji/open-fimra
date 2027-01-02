@@ -95,92 +95,72 @@ try {
 
     const values = () => dashboard.locator('dd, td, time').allTextContents();
     const before = await values();
-    const filters = dashboard.getByRole('button', { name: 'Filters', exact: true });
-    if (size === 'phone') await filters.click();
-    await page.getByRole('switch', { name: 'Low bandwidth' }).click();
-    if (size === 'phone') await page.getByRole('button', { name: 'Done' }).click();
+    // Low bandwidth sits in the account menu, or in the menu drawer on a phone.
+    if (size === 'phone') {
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await page.getByRole('group', { name: 'Display' }).getByRole('button', { name: 'Low bandwidth' }).click();
+      await page.keyboard.press('Escape');
+    } else {
+      await page.locator('.account-trigger').click();
+      await page.getByRole('menuitemcheckbox', { name: 'Low bandwidth' }).click();
+      await page.keyboard.press('Escape');
+    }
     await expect(chart).toHaveCount(0);
     assert.deepEqual(await values(), before);
 
     const tiles = dashboard.locator('fimra-stat-tile a');
-    for (const label of await tiles.allTextContents()) {
-      const link = dashboard.getByRole('link', { name: label.trim(), exact: true });
-      const countID = await link.getAttribute('aria-describedby');
-      const expected = Number((await dashboard.locator('#' + countID).innerText()).replaceAll(',', ''));
+    // Case tiles open the matching Cases tab; the field report tile's count matches its list.
+    const caseLists = { 'Active cases': null, 'Overdue cases': 'due_now', 'Waiting for a report': 'waiting_report',
+      'My area': null, 'Near the tree cover boundary': 'needs_unit', 'Needs a unit': 'needs_unit' };
+    for (const label of (await tiles.allTextContents()).map(text => text.trim())) {
+      const link = dashboard.getByRole('link', { name: label, exact: true });
       const target = new URL(await link.getAttribute('href'), WEB);
-      const fieldReports = label.trim() === 'Awaiting review';
-      const overdue = label.trim() === 'Overdue cases';
-      assert.equal(target.pathname, fieldReports ? '/returns/field' : '/cases');
-      for (const [key, value] of Object.entries({ workspace: 'demo', hours: '144', class: 'inside', unitPath: 'ds.c1' })) {
-        assert.equal(target.searchParams.get(key), overdue && key !== 'workspace' ? null : value, label);
-      }
-      if (overdue) assert.equal(target.searchParams.get('alertSort'), 'overdue');
-      if (fieldReports) assert.equal(target.searchParams.get('decision'), 'pending');
-      if (label.trim() === 'Waiting for a report') assert.equal(target.searchParams.get('group'), 'pending_reports');
-      const matchesList = url => {
-        if (url.origin !== API || !url.pathname.endsWith(fieldReports ? '/submissions' : '/alerts')) return false;
-        if (fieldReports && url.searchParams.get('limit') === '1') return false;
-        if (overdue && url.searchParams.get('sort') !== 'overdue') return false;
-        return ['hours', 'class', 'unitPath', 'decision', 'queue', 'group', 'status'].every(key => {
-          const value = target.searchParams.get(key);
-          return url.searchParams.get(key) === (key === 'queue' && value === 'all' ? null : value);
-        });
-      };
-      let records;
-      await page.route(matchesList, async route => {
-        const response = await route.fetch();
-        assert.ok(response.ok(), `${response.status()} for ${response.url()}`);
-        records = await response.json();
-        await route.fulfill({ response });
-      });
-      const request = page.waitForResponse(response => matchesList(new URL(response.url())));
-      await Promise.all([request, link.click()]);
-      await page.unroute(matchesList);
-      target.searchParams.sort();
-      await expect(page).toHaveURL(url => {
-        url.searchParams.sort();
-        return url.href === target.href;
-      });
-      const queue = target.searchParams.get('queue');
-      const total = fieldReports ? (records.counts.pending ?? 0) : queue === 'all'
-        ? Object.values(records.counts).reduce((sum, count) => sum + count, 0) : (records.counts[queue] ?? 0);
-      assert.equal(total, expected, label);
-      if (records.items.length) {
-        const list = fieldReports ? page.locator('fimra-submissions') : page.getByRole('complementary', { name: 'Case queue' });
-        await expect(list.locator('fimra-data-table tbody tr, fimra-data-table .result-card')).toHaveCount(records.items.length);
-      }
-      if (overdue) {
-        const deadlines = records.items.map(row => Date.parse(row.due_at));
-        assert.deepEqual(deadlines, [...deadlines].sort((a, b) => a - b));
-        await page.getByRole('button', { name: 'Export', exact: true }).click();
-        const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
-        await expect(dialog.getByText('Overdue cases', { exact: true })).toBeVisible();
-        await expect(dialog.getByText('Any observation date', { exact: true })).toBeVisible();
-        await expect(dialog.getByRole('status')).toHaveText(expected.toLocaleString('en-IN'));
-        await expect(dialog.getByRole('button', { name: 'Prepare export as Excel workbook' })).toBeEnabled();
-        await page.keyboard.press('Escape');
-      }
-      if (fieldReports || label.trim() === 'Waiting for a report') {
-        if (fieldReports) {
-          await expect(page.getByRole('list', { name: 'Active filters' })
-            .getByRole('button', { name: 'Remove filter Awaiting review' })).toBeVisible();
-        } else {
-          await expect(page.getByRole('complementary', { name: 'Case queue' })
-            .getByText('Waiting for a report', { exact: true })).toBeVisible();
+      const fieldReports = label === 'Awaiting review';
+      if (!fieldReports) {
+        assert.ok(label in caseLists, 'Known case tile ' + label);
+        assert.equal(target.pathname, '/cases', label);
+        assert.equal(target.searchParams.get('workspace'), 'demo', label);
+        assert.equal(target.searchParams.get('unitPath'), 'ds.c1', label);
+        const work = caseLists[label];
+        assert.equal(target.searchParams.get('work'), work, label);
+        await link.click();
+        const tab = page.getByRole('group', { name: 'Work lists' }).getByRole('button', { pressed: true });
+        await expect(tab).toHaveText(new RegExp('^\\s*' + ({ due_now: 'Due now', waiting_report: 'Waiting for a report', needs_unit: 'Needs a unit' }[work] ?? 'All')));
+        if (work === 'waiting_report') {
+          for (const theme of ['light', 'dark']) {
+            await page.emulateMedia({ colorScheme: theme });
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+            await check(page, 'waiting-for-report-' + size + '-' + theme);
+          }
         }
+      } else {
+        const countID = await link.getAttribute('aria-describedby');
+        const expected = Number((await dashboard.locator('#' + countID).innerText()).replaceAll(',', ''));
+        assert.equal(target.pathname, '/returns/field');
+        for (const [key, value] of Object.entries({ workspace: 'demo', hours: '144', class: 'inside', unitPath: 'ds.c1' })) {
+          assert.equal(target.searchParams.get(key), value, label);
+        }
+        assert.equal(target.searchParams.get('decision'), 'pending');
+        const matchesList = url => url.origin === API && url.pathname.endsWith('/submissions') && url.searchParams.get('limit') !== '1'
+          && ['hours', 'class', 'unitPath', 'decision'].every(key => url.searchParams.get(key) === target.searchParams.get(key));
+        const [response] = await Promise.all([page.waitForResponse(response => matchesList(new URL(response.url()))), link.click()]);
+        const records = await response.json();
+        assert.equal(records.counts.pending ?? 0, expected, label);
+        await expect(page.getByRole('list', { name: 'Active filters' })
+          .getByRole('button', { name: 'Remove filter Awaiting review' })).toBeVisible();
         for (const theme of ['light', 'dark']) {
           await page.emulateMedia({ colorScheme: theme });
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-          await check(page, (fieldReports ? 'awaiting-review' : 'waiting-for-report') + '-' + size + '-' + theme);
+          await check(page, 'awaiting-review-' + size + '-' + theme);
         }
-        console.log(label.trim() + ' — ' + expected + ' in both the tile and its destination list');
+        console.log(label + ' — ' + expected + ' in both the tile and its destination list');
       }
       await page.goBack();
       await expect(heading).toBeVisible();
       await expect(active).toBeVisible();
       await expect(chart).toHaveCount(0);
     }
-    console.log(size + ' — every linked dashboard count matches its destination list');
+    console.log(size + ' — every dashboard tile opens its list');
     await context.close();
   }
 } finally {

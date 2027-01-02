@@ -72,19 +72,11 @@ async function checkMapRoundTrip(page, row, size) {
   assert.equal(selected.status(), 200, 'The selected member alert must load');
   await expect(page).toHaveURL(url => url.pathname === '/map'
     && url.searchParams.get('alert') === memberId && url.searchParams.get('incident') === incidentID);
-  const alertTitle = 'Case #' + memberId;
-  if (size === 'phone') {
-    // The sheet makes the Map heading inaccessible while it is open.
-    const dialog = page.getByRole('dialog', { name: alertTitle, exact: true });
-    await expect(dialog.getByRole('heading', { name: alertTitle, exact: true })).toBeVisible();
-  } else {
-    await expect(page.getByRole('heading', { level: 1, name: 'Map' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: alertTitle, exact: true })).toBeVisible();
-  }
-  // A map with an open phone sheet still updates its legend and tile state.
-  const map = page.locator('.map-pane');
-  await expect(map.getByText('Incident member', { exact: true })).toBeAttached();
-  await expect(map.locator('p').filter({ hasText: /^(Loading satellite detections|Some map data is missing)$/ })).toHaveCount(0);
+  // The map opens the case in its panel, at every size.
+  const workPanel = page.getByRole('complementary', { name: 'Work panel' });
+  await expect(workPanel.getByRole('heading', { level: 1, name: new RegExp('^Case ' + memberId + ' · ') })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Map', exact: true })).toBeVisible();
+  await expect(page.getByText('Some map data is missing. The lists still work.')).toHaveCount(0);
 
   await page.goBack();
   await expect(page).toHaveURL(detailURL);
