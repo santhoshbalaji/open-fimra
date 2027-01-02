@@ -357,6 +357,12 @@ func (a api) commitLayerPublish(ctx context.Context, tx pgx.Tx, workspace, versi
 		if err != nil {
 			return fmt.Errorf("open new units: %w", err)
 		}
+		// A unit from the list that the map keeps, by code or by name, keeps
+		// its districts. The others are closed, with their districts.
+		if _, err := tx.Exec(ctx, `DELETE FROM unit_districts x WHERE x.hierarchy_id = $1 AND NOT EXISTS (
+			SELECT FROM units u WHERE u.hierarchy_id = x.hierarchy_id AND u.current_path = x.unit_path)`, draft.hierarchyID); err != nil {
+			return fmt.Errorf("remove districts of closed units: %w", err)
+		}
 		// The top level of the hierarchy the wizard built is the workspace
 		// boundary, so detections are matched inside the published state.
 		_, err = tx.Exec(ctx, `

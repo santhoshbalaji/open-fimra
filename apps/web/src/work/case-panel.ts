@@ -3,17 +3,17 @@ import { Component, afterNextRender, computed, effect, inject, Injector, input, 
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AuthService } from '../auth';
 import { classes } from '../detection-classes';
-import { placesOf, type PlaceLevel } from '../detections';
+import { placesOf, triageReasons, type PlaceLevel } from '../detections';
 import { AlertReports } from '../forms/alert-reports';
 import { translate } from '../language';
-import type { AlertRow, CaseLead } from '../cases';
+import { casePlace, nextWords, type AlertRow, type CaseLead } from '../cases';
 import { Icon } from '../ui/icon';
 import { LiveStatus } from '../ui/live-status';
 import { StateRegion, type DataState } from '../ui/state-region';
 import { Timeline } from '../ui/timeline';
 import { Workflow } from '../workflow';
 import { LeadChooser } from './lead-chooser';
-import { actionWords, caseMessage, clock } from './work';
+import { caseMessage, clock } from './work';
 
 export interface Pass { at: string; satellite: string; instrument: string; hotspots: number; pixels: { id: string; longitude: number; latitude: number; scan: number; track: number }[] }
 interface CaseContext { passes: Pass[]; seenBefore: { season: number; hotspots: number }[]; pictures: number }
@@ -76,8 +76,18 @@ export class CasePanel {
     return row ? placesOf(row, this.levels()).filter(place => place.name) : [];
   });
   protected readonly title = computed(() => {
-    const [first] = this.places();
-    return translate('Case {0}', [this.id()]) + (first ? ' · ' + first.name : this.row()?.queue === 'triage' ? ' · ' + translate('Needs a unit') : '');
+    const row = this.row();
+    return translate('Case {0}', [this.id()]) + (row ? ' · ' + (this.places()[0]?.name ?? casePlace(row)) : '');
+  });
+  /** Why the map gave the case to no unit. */
+  protected readonly unplaced = computed(() => {
+    const row = this.row();
+    return row?.queue === 'triage' ? translate(triageReasons[row.triage ?? 'no_unit'] ?? triageReasons['no_unit']) : '';
+  });
+  /** A case without a unit needs one before any step. */
+  protected readonly unitFirst = computed(() => {
+    const row = this.row();
+    return row?.can_assign && row.queue !== 'unit' ? { label: 'Choose a unit', run: (trigger: HTMLElement) => this.openUnits('assign', trigger) } : null;
   });
   protected readonly land = computed(() => {
     const row = this.row();
@@ -89,7 +99,7 @@ export class CasePanel {
     const row = this.row();
     if (!row) return [];
     return [
-      ...(row.can_assign ? [{ id: 'assign', label: 'Choose a unit', run: (trigger: HTMLElement) => this.openUnits('assign', trigger) }] : []),
+      ...(row.can_assign && !this.unitFirst() ? [{ id: 'assign', label: 'Choose a unit', run: (trigger: HTMLElement) => this.openUnits('assign', trigger) }] : []),
       ...(row.can_transfer ? [{ id: 'transfer', label: 'Hand over', run: (trigger: HTMLElement) => this.openUnits('transfer', trigger) }] : []),
       ...(row.queue === 'unit' ? [
         { id: 'lead', label: row.lead ? 'Change the lead' : 'Choose a lead', run: (trigger: HTMLElement) => this.openLead(trigger) },
@@ -179,7 +189,10 @@ export class CasePanel {
       next: units => {
         this.units.set(units);
         const suggested = units.filter(unit => unit.suggested);
-        if (suggested.length === 1) this.unit.set(suggested[0].id);
+        if (suggested.length === 1) {
+          this.unit.set(suggested[0].id);
+          if (mode === 'assign') this.reason.set(translate('Suggested by the map'));
+        }
         afterNextRender(() => document.getElementById('unit-title')?.focus(), { injector: this.injector });
       },
       error: () => { this.units.set([]); this.notice.set(translate('Could not load the units. Try again.')); }
@@ -213,9 +226,9 @@ export class CasePanel {
   protected async copyMessage(): Promise<void> {
     const row = this.row();
     if (!row) return;
-    const text = caseMessage({ id: row.id, place: this.places().map(place => place.name).join(', ') || translate('Place not known'),
+    const text = caseMessage({ id: row.id, place: this.places().map(place => place.name).join(', ') || casePlace(row),
       observedAt: row.observed_at, latitude: row.latitude, longitude: row.longitude,
-      next: actionWords(row.next_step, row.next_action) }, location.href);
+      next: nextWords(row) }, location.href);
     try {
       await navigator.clipboard.writeText(text);
       this.notice.set(translate('Message copied. Paste it where your team talks.'));

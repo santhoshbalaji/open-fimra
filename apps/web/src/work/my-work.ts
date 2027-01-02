@@ -3,12 +3,12 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../auth';
 import { translate } from '../language';
-import { casePlace, type AlertPage, type AlertRow } from '../cases';
+import { casePlace, nextWords, type AlertPage, type AlertRow } from '../cases';
 import { ShellNavigation } from '../shell-navigation';
 import { Icon } from '../ui/icon';
 import { StateRegion, type DataState } from '../ui/state-region';
 import { WorkData } from './work-data';
-import { actionWords, clock, dueWords } from './work';
+import { clock, dueWords } from './work';
 
 /** The first page for field staff and range officers on a phone: their cases by due time and help asked. */
 @Component({
@@ -25,7 +25,7 @@ export class MyWork {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   protected readonly dueWords = dueWords;
-  protected readonly actionWords = actionWords;
+  protected readonly nextWords = nextWords;
   protected readonly casePlace = casePlace;
   protected readonly rows = signal<AlertRow[] | null>(null);
   private readonly failed = signal(false);

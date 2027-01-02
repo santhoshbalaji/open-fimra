@@ -10,6 +10,7 @@ export const destinations = [
   { path: '/map', name: 'Map', section: 'Map' },
   { path: '/cases', name: 'Cases', section: 'Cases' },
   { path: '/cases/incidents', name: 'Incidents', section: 'Cases' },
+  { path: '/cases/official', name: 'Official message', section: 'Cases', grant: 'review' },
   { path: '/returns/daily', name: 'Daily', section: 'Returns' },
   { path: '/returns/field', name: 'Field reports', section: 'Returns' },
   { path: '/returns/situation', name: 'Situation', section: 'Returns' },
@@ -19,6 +20,7 @@ export const destinations = [
   { path: '/national', name: 'States', section: 'States', national: true },
   { path: '/national/returns', name: 'Returns', section: 'National returns', national: true },
   { path: '/settings/setup', name: 'Setup', section: 'Settings', grant: 'layers' },
+  { path: '/settings/units', name: 'Units', section: 'Settings', grant: 'layers' },
   { path: '/settings/people', name: 'People', section: 'Settings', grant: 'layers' },
   { path: '/settings/layers', name: 'Layers', section: 'Settings', grant: 'layers' },
   { path: '/settings/forms', name: 'Forms', section: 'Settings', grant: 'forms' },
@@ -77,7 +79,8 @@ export function allowsDestination(workspace: WorkspaceService, destination: Dest
     const roles = workspace.roles().map(item => item.role);
     return nationalViews.some(view => view.page === destination.path && view.roles.some(role => roles.includes(role)));
   }
-  return (!('grant' in destination) || (destination.grant === 'layers' ? workspace.canManageLayers() : workspace.canDesignForms()));
+  if (!('grant' in destination)) return true;
+  return { layers: workspace.canManageLayers, forms: workspace.canDesignForms, review: workspace.canReviewCases }[destination.grant]();
 }
 
 /** Field staff and range officers start on My work on a phone; on a computer everyone starts on the map. */

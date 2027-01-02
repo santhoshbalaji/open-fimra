@@ -1,22 +1,27 @@
 <fimra-state-region [state]="historyState()" (retry)="reload()">
   @if (history(); as data) {
-    @let main = steps()[0];
+    @let before = first();
+    @let main = before ? undefined : steps()[0];
     @let due = dueText();
-    @if (data.moves.length || due || extras().length) {
+    @if (data.moves.length || due || before || extras().length) {
       <div class="next-box" [class.late]="due?.late">
         @if (due) {
           <p class="due"><strong>@if (due.late) {<svg fimraIcon="clock" aria-hidden="true"></svg>}{{ due.words }}</strong><span>{{ due.at }}</span></p>
+        }
+        @if (before) {
+          <p>{{ msg('Next step:') }} <strong>{{ msg(before.label) }}</strong></p>
+          <button #firstButton hlmBtn type="button" class="w-full" (click)="before.run(firstButton)">{{ msg(before.label) }}</button>
         }
         @if (main) {
           <p>{{ msg('Next step:') }} <strong>{{ msg(main.label === 'Acknowledged' ? 'Acknowledge case' : main.label) }}</strong></p>
           <button #mainButton hlmBtn type="button" class="w-full" [attr.aria-expanded]="move()?.step === main.step"
             [disabled]="busy() || loading() || loadError()" (click)="start(main, mainButton)">{{ subject() === 'alert' ? actionWords(main.step, main.label) : msg(main.label === 'Acknowledged' ? 'Acknowledge case' : main.label) }}</button>
         }
-        @if (steps().length > 1 || outcomes().length || extras().length) {
+        @if (steps().length > (main ? 1 : 0) || outcomes().length || extras().length) {
           <button #moreButton hlmBtn type="button" variant="ghost" class="more" [hlmDropdownMenuTrigger]="menu"
             [disabled]="busy() || loading() || loadError()">{{ msg('More') }}</button>
           <ng-template #menu><hlm-dropdown-menu>
-            @for (action of steps().slice(1); track action.step) {
+            @for (action of steps().slice(main ? 1 : 0); track action.step) {
               <button hlmDropdownMenuItem (triggered)="start(action, moreButton)">{{ msg(action.label === 'Acknowledged' ? 'Acknowledge case' : action.label) }}</button>
             }
             @for (extra of extras(); track extra.id) {

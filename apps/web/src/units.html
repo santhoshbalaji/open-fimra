@@ -1,0 +1,250 @@
+<div [class]="inSetup() ? 'grid gap-4' : 'grid gap-4 px-(--page-gutter) pb-12'">
+  @if (readError()) {
+    <p role="alert">{{ msg(readError()) }}</p>
+    <button class="justify-self-start" type="button" hlmBtn variant="outline" (click)="retry()">{{ msg('Try again') }}</button>
+  } @else if (page(); as data) {
+    <p class="max-w-prose text-muted-foreground">
+      {{ msg('List your units and the districts each one covers. Possible fires go to the unit of their district. No map file is needed.') }}
+    </p>
+    @if (!data.districts.length) {
+      <div hlmAlert>
+        <p hlmAlertDescription>{{ msg('The district list of the state is not loaded, so units cannot receive cases by district yet. The whole state gets every case.') }}</p>
+        @if (states(); as list) {
+          @if (list.length) {
+            <form class="mt-2 flex flex-wrap items-end gap-2" (submit)="$event.preventDefault(); loadDistricts(stateChoice.value)">
+              <label class="grid min-w-0 gap-1">{{ msg('State') }}
+                <select hlmInput #stateChoice required>
+                  @for (state of list; track state.code) { <option [value]="state.code">{{ state.name }}</option> }
+                </select>
+              </label>
+              <button type="submit" hlmBtn variant="outline" [busy]="busy()">{{ msg('Load the district list') }}</button>
+            </form>
+          } @else {
+            <p hlmAlertDescription>{{ msg('The list of states could not be read. Check that fire data from fimra.cloud is on and the internet works.') }}</p>
+          }
+        } @else {
+          <button type="button" hlmBtn variant="outline" class="mt-2 justify-self-start" [busy]="busy()" (click)="findStates()">{{ msg('Load the district list') }}</button>
+        }
+      </div>
+    }
+    @if (error()) { <p role="alert" class="text-danger">{{ msg(error()) }}</p> }
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+
+    <div class="flex flex-wrap gap-2">
+      <button type="button" hlmBtn [attr.aria-expanded]="adding() === 'one'" (click)="open('one')">{{ msg('Add unit') }}</button>
+      <button type="button" hlmBtn variant="outline" [attr.aria-expanded]="adding() === 'sheet'" (click)="open('sheet')">{{ msg('Add from Excel') }}</button>
+      <button type="button" hlmBtn variant="ghost" [attr.aria-expanded]="adding() === 'levels'" (click)="open('levels')">{{ msg('Rename levels') }}</button>
+    </div>
+
+    @if (adding() === 'one') {
+      <section hlmCard aria-labelledby="add-unit-heading">
+        <div hlmCardHeader><h2 hlmCardTitle id="add-unit-heading">{{ msg('Add unit') }}</h2></div>
+        <form hlmCardContent class="grid gap-3" (submit)="addOne($event)">
+          <div class="grid min-w-0 gap-3 sm:grid-cols-3">
+            <label class="grid min-w-0 content-start gap-1">{{ msg('Name') }}
+              <input hlmInput name="name" maxlength="120" required autocomplete="off">
+            </label>
+            <label class="grid min-w-0 content-start gap-1">{{ msg('Level') }}
+              <select hlmInput name="level" required>
+                @for (level of data.levels.slice(1); track level.slug) { <option [value]="level.slug">{{ level.labels['en'] }}</option> }
+              </select>
+            </label>
+            <label class="grid min-w-0 content-start gap-1">{{ msg('Above it') }}
+              <select hlmInput name="parent" required>
+                @for (unit of parents(); track unit.path) { <option [value]="unit.path">{{ indent(unit) }} ({{ levelName(unit.depth) }})</option> }
+              </select>
+            </label>
+          </div>
+          @if (data.districts.length) {
+            <fieldset class="grid min-w-0 gap-1">
+              <legend class="mb-1">{{ msg('Districts it covers') }}</legend>
+              <div class="district-choices grid max-h-56 gap-1 overflow-auto rounded-control border border-border p-2 sm:grid-cols-3">
+                @for (district of data.districts; track district) {
+                  <label class="flex items-center gap-2"><input type="checkbox" name="district" [value]="district">{{ district }}</label>
+                }
+              </div>
+            </fieldset>
+          }
+          <button class="justify-self-start" type="submit" hlmBtn [busy]="busy()">{{ msg('Add unit') }}</button>
+        </form>
+      </section>
+    }
+
+    @if (adding() === 'sheet') {
+      <section hlmCard aria-labelledby="unit-sheet-heading">
+        <div hlmCardHeader>
+          <h2 hlmCardTitle id="unit-sheet-heading">{{ msg('Add from Excel') }}</h2>
+          <p hlmCardDescription>{{ msg('Fill in the template, one unit per row, up to {0} rows. The second sheet lists the levels, units and districts.', [data.maxRows]) }}</p>
+        </div>
+        <form hlmCardContent class="grid gap-3" (submit)="check($event)">
+          <button class="justify-self-start" type="button" hlmBtn variant="outline" (click)="downloadTemplate()">{{ msg('Download the template') }}</button>
+          <label class="grid min-w-0 gap-1">{{ msg('Excel or CSV file') }}
+            <input hlmInput name="file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          </label>
+          <label class="grid min-w-0 gap-1">{{ msg('Or paste rows from a sheet') }}
+            <textarea hlmTextarea name="text" rows="4" spellcheck="false"
+              [placeholder]="msg('Name, Level, Parent, Districts separated by ;')"></textarea>
+          </label>
+          <button class="justify-self-start" type="submit" hlmBtn [busy]="busy()">{{ msg('Check the rows') }}</button>
+        </form>
+        @if (checked(); as rows) {
+          <div hlmCardContent class="grid gap-3">
+            <p role="status">{{ msg('{0} of {1} rows are ready to add.', [goodRows().length, rows.length]) }}</p>
+            <div hlmTableContainer class="rounded-control border border-border" tabindex="0" role="region" [attr.aria-label]="msg('Checked rows')">
+              <table hlmTable class="checked-rows">
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col">{{ msg('Row') }}</th><th hlmTh scope="col">{{ msg('Name') }}</th>
+                    <th hlmTh scope="col">{{ msg('Level and parent') }}</th><th hlmTh scope="col">{{ msg('Check') }}</th>
+                  </tr>
+                </thead>
+                <tbody hlmTBody>
+                  @for (row of rows; track row.row) {
+                    <tr hlmTr [class.has-problems]="row.problems.length">
+                      <td hlmTd class="tabular-nums">{{ row.row }}</td>
+                      <td hlmTd class="whitespace-normal">{{ row.name }}</td>
+                      <td hlmTd class="whitespace-normal">{{ row.level }}{{ row.parent ? ' · ' + msg('under {0}', [row.parent]) : '' }}</td>
+                      <td hlmTd class="whitespace-normal">
+                        @if (row.problems.length) {
+                          <ul class="row-problems">@for (problem of row.problems; track problem) { <li>{{ msg(problem) }}</li> }</ul>
+                        } @else { {{ msg('Ready') }} }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (goodRows().length) {
+              <button class="justify-self-start" type="button" hlmBtn [busy]="busy()" (click)="addChecked()">
+                {{ goodRows().length === 1 ? msg('Add 1 unit') : msg('Add {0} units', [goodRows().length]) }}
+              </button>
+            } @else {
+              <p>{{ msg('Fix the rows in the sheet and check it again.') }}</p>
+            }
+          </div>
+        }
+        @if (skipped().length) {
+          <div hlmCardContent>
+            <p role="alert">{{ msg('These rows were not added:') }}</p>
+            <ul class="list-disc ps-5">
+              @for (row of skipped(); track row.row) { <li>{{ msg('Row {0}: {1}', [row.row, msg(row.problems[0] ?? '')]) }}</li> }
+            </ul>
+          </div>
+        }
+      </section>
+    }
+
+    @if (adding() === 'levels') {
+      <section hlmCard aria-labelledby="levels-heading">
+        <div hlmCardHeader>
+          <h2 hlmCardTitle id="levels-heading">{{ msg('Rename levels') }}</h2>
+          <p hlmCardDescription>{{ msg('Use the names your department uses. Units keep their place.') }}</p>
+        </div>
+        <form hlmCardContent class="grid gap-3" (submit)="saveLevels($event)">
+          <div class="grid min-w-0 gap-3 sm:grid-cols-3">
+            @for (level of data.levels; track level.slug) {
+              <label class="grid min-w-0 gap-1">{{ msg('Level {0}', [level.depth + 1]) }}
+                <input hlmInput [name]="'level-' + level.depth" maxlength="60" required [value]="level.labels['en']">
+              </label>
+            }
+          </div>
+          <button class="justify-self-start" type="submit" hlmBtn [busy]="busy()">{{ msg('Save names') }}</button>
+        </form>
+      </section>
+    }
+
+    <section hlmCard aria-labelledby="units-heading">
+      <div hlmCardHeader>
+        <h2 hlmCardTitle id="units-heading">{{ msg('Units of {0}', [data.state]) }}</h2>
+        @if (data.units.length === 1) {
+          <p hlmCardDescription>{{ msg('Only the state so far. It gets every case until you add units.') }}</p>
+        }
+      </div>
+      <div hlmCardContent>
+        <div hlmTableContainer class="rounded-control border border-border" tabindex="0" role="region" [attr.aria-label]="msg('Units table')">
+          <table hlmTable class="units-list">
+            <caption class="sr-only">{{ msg('Units') }}</caption>
+            <thead hlmTHead>
+              <tr hlmTr>
+                <th hlmTh scope="col">{{ msg('Unit') }}</th>
+                <th hlmTh scope="col" class="max-sm:hidden">{{ msg('Districts') }}</th>
+                <th hlmTh scope="col" class="max-sm:hidden">{{ msg('People') }}</th>
+                <th hlmTh scope="col"><span class="sr-only">{{ msg('Actions') }}</span></th>
+              </tr>
+            </thead>
+            <tbody hlmTBody>
+              @for (unit of data.units; track unit.id) {
+                <tr hlmTr>
+                  <td hlmTd class="whitespace-normal">
+                    <span [style.padding-inline-start.rem]="unit.depth * 1.25" class="block">{{ unit.name }}
+                      <span class="block text-xs text-muted-foreground">{{ levelName(unit.depth) }}{{ unit.mapped ? ' · ' + msg('From a map file') : '' }}</span>
+                      @if (unit.districts.length) { <span class="block text-xs sm:hidden">{{ unit.districts.join(', ') }}</span> }
+                    </span>
+                  </td>
+                  <td hlmTd class="whitespace-normal max-sm:hidden">{{ unit.districts.join(', ') }}</td>
+                  <td hlmTd class="tabular-nums max-sm:hidden">{{ unit.people }}</td>
+                  <td hlmTd class="text-right">
+                    <span class="inline-flex flex-wrap justify-end gap-1">
+                      <button type="button" hlmBtn size="sm" variant="outline" [disabled]="busy()"
+                        [attr.aria-label]="msg('Change {0}', [unit.name])" (click)="editing.set(unit)">{{ msg('Change') }}</button>
+                      @if (unit.depth > 0 && !unit.mapped) {
+                        <button #closeButton type="button" hlmBtn size="sm" variant="ghost" [disabled]="busy()"
+                          [attr.aria-label]="msg('Close {0}', [unit.name])" (click)="close(unit, closeButton)">{{ msg('Close') }}</button>
+                      }
+                    </span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  } @else {
+    <fimra-state-region [state]="loadingState" />
+  }
+</div>
+
+<hlm-dialog [state]="editing() ? 'open' : 'closed'" (closed)="editing.set(null)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-lg">
+    @if (editing(); as unit) {
+      <form class="grid gap-4" (submit)="change($event, unit)">
+        <hlm-dialog-header>
+          <h3 hlmDialogTitle class="text-title">{{ msg('Change {0}', [unit.name]) }}</h3>
+          @if (unit.mapped) {
+            <p hlmDialogDescription>{{ msg('This unit comes from a map file. Change its name or place with a new map file on the Layers page.') }}</p>
+          }
+        </hlm-dialog-header>
+        <label class="grid gap-1">{{ msg('Name') }}<input hlmInput name="name" maxlength="120" required [value]="unit.name" [readOnly]="unit.mapped"></label>
+        @if (unit.depth > 0 && !unit.mapped) {
+          <label class="grid gap-1">{{ msg('Above it') }}
+            <select hlmInput name="parent">
+              @for (parent of parents(); track parent.path) {
+                @if (parent.depth < unit.depth && !(parent.path + '.').startsWith(unit.path + '.')) {
+                  <option [value]="parent.path" [selected]="parent.path === unit.parentPath">{{ indent(parent) }}</option>
+                }
+              }
+            </select>
+          </label>
+        }
+        @if (page()?.districts?.length) {
+          <fieldset class="grid min-w-0 gap-1">
+            <legend class="mb-1">{{ msg('Districts it covers') }}</legend>
+            <div class="grid max-h-56 gap-1 overflow-auto rounded-control border border-border p-2 sm:grid-cols-2">
+              @for (district of page()?.districts; track district) {
+                <label class="flex items-center gap-2">
+                  <input type="checkbox" name="district" [value]="district" [checked]="unit.districts.includes(district)">{{ district }}
+                </label>
+              }
+            </div>
+          </fieldset>
+        }
+        @if (error()) { <p role="alert" class="text-danger">{{ msg(error()) }}</p> }
+        <hlm-dialog-footer>
+          <button type="button" hlmBtn variant="outline" (click)="editing.set(null)">{{ msg('Cancel') }}</button>
+          <button type="submit" hlmBtn [busy]="busy()">{{ msg('Save') }}</button>
+        </hlm-dialog-footer>
+      </form>
+    }
+  </hlm-dialog-content>
+</hlm-dialog>

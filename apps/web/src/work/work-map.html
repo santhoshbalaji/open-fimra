@@ -108,6 +108,7 @@
             }
           </div>
         </header>
+        @defer (on idle) { <fimra-fire-data-note /> }
         <fimra-state-region [state]="data.state()" (retry)="data.refresh()">
           @if (panel) {
             <p class="big"><strong>{{ panel.hotspots }}</strong><span>{{ data.land() === 'tree' ? msg('hotspots in tree cover') : msg('hotspots') }}</span></p>

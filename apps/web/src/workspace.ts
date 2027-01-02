@@ -54,6 +54,10 @@ export class WorkspaceService {
   readonly canDesignForms = computed(() => this.canManageLayers() ||
     this.roles().some(role => role.role === 'division_officer' && role.path.includes('.')));
 
+  /** Officers who review cases: root administrators, division officers and range officers. */
+  readonly canReviewCases = computed(() => this.canManageLayers() ||
+    this.roles().some(role => role.role === 'division_officer' || role.role === 'range_officer'));
+
   /** The wizard opens by itself until a root administrator finishes it. */
   readonly setupPending = computed(() => this.canManageLayers() &&
     this.unfinishedSetup().includes(this.current()?.slug ?? ''));

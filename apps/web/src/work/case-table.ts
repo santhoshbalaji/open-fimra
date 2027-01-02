@@ -6,12 +6,12 @@ import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { AuthService } from '../auth';
 import { ExportDialog } from '../export-dialog';
 import { translate } from '../language';
-import { casePlace, type AlertPage, type AlertRow } from '../cases';
+import { casePlace, nextWords, type AlertPage, type AlertRow } from '../cases';
 import { ShellNavigation } from '../shell-navigation';
 import { Icon } from '../ui/icon';
 import { StateRegion, type DataState } from '../ui/state-region';
 import { WorkData } from './work-data';
-import { actionWords, bucketWords, clock, dueWords, workBuckets, type WorkBucket } from './work';
+import { bucketWords, clock, dueWords, workBuckets, type WorkBucket } from './work';
 
 const pageSize = 25;
 
@@ -32,7 +32,7 @@ export class CaseTable {
   protected readonly buckets = workBuckets;
   protected readonly bucketWords = bucketWords;
   protected readonly dueWords = dueWords;
-  protected readonly actionWords = actionWords;
+  protected readonly nextWords = nextWords;
   protected readonly casePlace = casePlace;
   protected readonly newest = computed(() => this.navigation.query().get('sort') === 'newest');
   protected readonly rows = signal<AlertRow[] | null>(null);

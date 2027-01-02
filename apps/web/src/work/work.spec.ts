@@ -1,3 +1,4 @@
+import { casePlace, nextWords } from '../cases';
 import { describe, expect, it } from 'vitest';
 import { actionWords, caseMessage, clock, dueWords, pastPeriods, pixelOutline, readWindow, seasonOf, windowBounds } from './work';
 
@@ -37,6 +38,15 @@ describe('work helpers', () => {
     expect(dueWords('2027-03-18T11:00:00Z', at)?.words).toBe('Due in 2 hr');
     expect(dueWords(null, at)).toBeNull();
     expect(clock('2027-03-18T08:36:00Z')).toBe('14:06 IST');
+  });
+
+  it('names a case by its unit, else its district, and asks for a unit first', () => {
+    const row = { beat_name: '', range_name: '', division_name: '', queue: 'triage' as const, district: 'North Hills', can_assign: true, next_step: 'acknowledged' };
+    expect(casePlace(row)).toBe('North Hills');
+    expect(casePlace({ ...row, district: null })).toBe('Needs a unit');
+    expect(nextWords(row)).toBe('Choose a unit');
+    expect(casePlace({ ...row, queue: 'unit', dispatch_lead: { id: '1', name: 'Hill Range', hierarchyId: '', path: '', boundaryVersionId: null } })).toBe('Hill Range');
+    expect(nextWords({ ...row, queue: 'unit' })).toBe('Accept the case');
   });
 
   it('names the main button by the next step', () => {

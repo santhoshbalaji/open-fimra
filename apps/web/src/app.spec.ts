@@ -29,7 +29,7 @@ describe('App shell', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
     const workspace = {
       current: signal(hasWorkspace ? {slug: 'demo', name: 'Demo'} : null),
-      loaded: signal(true), failed: signal(false), canManageLayers: signal(false), canDesignForms: signal(false),
+      loaded: signal(true), failed: signal(false), canManageLayers: signal(false), canDesignForms: signal(false), canReviewCases: signal(false),
       workspaces: signal([]), jurisdictions: signal([['ds.c1.d1', 'Demo division']]),
       allowsScope: (path: string) => path === 'ds.c1.d1' || path.startsWith('ds.c1.d1.'),
       bootstrapAvailable: signal(false), setupPending: signal(false), roles: signal([])

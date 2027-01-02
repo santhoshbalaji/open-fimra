@@ -1505,7 +1505,7 @@ The first signed-in user who sends the one-time setup code becomes the state adm
 - The claim works exactly once. It runs in one transaction under an advisory lock and adds the only row `install_setup` can hold. Once any workspace exists, every claim gets HTTP 409, even with the right code.
 - The claim is audited as `setup.bootstrap`, with the administrator's subject.
 
-The claim creates the workspace, a `territorial` hierarchy with a `state` level, and a root unit with the chosen state code but no shape yet. The administrator's grant is on that root unit. Publishing the state boundary later replaces the unit at the same path, so the grant stays valid. A state file with a different code is blocked from publishing.
+The claim creates the workspace, a `territorial` hierarchy with a `state` level, and a root unit with the chosen state code but no shape yet. A state chosen from the Fire Map's list also brings its districts (see [Units from a list](#units-from-a-list)), so cases start at once. The administrator's grant is on that root unit. Publishing the state boundary later replaces the unit at the same path, so the grant stays valid. A state file with a different code is blocked from publishing.
 
 ### Wizard endpoints
 
@@ -1515,7 +1515,7 @@ All except the first two need a state administrator grant at the workspace root.
 - `POST /api/v1/setup/bootstrap` takes `setupCode`, `mode`, `workspaceName`, `workspaceSlug` and `stateCode`. Only `state` mode is available in phase 1; `national` gets HTTP 400 with that reason.
 - `GET /api/v1/workspaces/{slug}/setup` returns the wizard state: mode, preset, levels with labels, the layer checklist, each step's status, the FIRMS key status, whether email is on, the finish time and the hierarchy presets. A workspace made before the wizard gets a setup record on first use.
 - `POST .../setup/hierarchy` takes a `preset` and the full list of `levels`, each with a `slug` and `labels` such as `{"en": "Beat", "hi": "बीट"}`. Levels that already have units keep their identifier; only their labels can change.
-- `POST .../setup/steps/{step}` marks `layers`, `firms`, `forms` or `invitations` as `done` or `skipped`. Layers cannot be skipped and need every level and the forest layer published. FIRMS can be done only with a key. Starter forms can be done only once every starter form is in the workspace: turn them on with the [starter pack](#starter-pack) first.
+- `POST .../setup/steps/{step}` marks `units`, `people` or `forms` as `done` or `skipped`. Units can be done once one unit is below the state; skipping keeps the whole state as one unit. Starter forms can be done only once every starter form is in the workspace: turn them on with the [starter pack](#starter-pack) first. Map files, the NASA key, email and the GIS link are optional and set later in Settings.
 - `POST .../setup/finish` closes the wizard once every step is done or skipped. `POST .../setup/reopen` opens it again.
 - `GET .../setup/units` lists current units for the invitation form.
 
@@ -1547,7 +1547,7 @@ An invitation is a pending grant keyed by email address, for people whose accoun
 - An invited address is personal data. The invitation is deleted when it is claimed or expires; an hourly job and each list request remove expired ones. Audit entries name the invitation, role and unit, never the address. The address is not logged and not stored in the job queue.
 - With email on, a River job sends one invitation email. It reads the address from the invitation when it sends, so a revoked or claimed invitation sends nothing.
 
-`make wizard-test-integration` checks all of this on a fresh database with only migrations applied. It claims the install, picks a preset, uploads the demo source files through the import and publish endpoints, saves a FIRMS key, invites the demo officers, polls a fake FIRMS server and checks what each officer's alert queue shows. It also checks that a second claim fails, that expired and unverified invitations grant nothing, and that no key or address reaches the logs, API answers, audit log or job queue.
+`make wizard-test-integration` checks all of this on a fresh database with only migrations applied. It claims the install, picks a preset, adds units from a list and invites an officer to one, uploads the demo source files through the import and publish endpoints and checks that they keep the listed units, saves a FIRMS key, invites the demo officers, polls a fake FIRMS server and checks what each officer's alert queue shows. It also checks that a second claim fails, that expired and unverified invitations grant nothing, and that no key or address reaches the logs, API answers, audit log or job queue.
 
 
 ### People
@@ -1601,8 +1601,10 @@ checks it once a minute and reloads visible reference tiles when it changes.
 
 ### Pull observations and events from the public Fire Map
 
-Set the following on the agency API and restart it after migration 00070.
-An empty base URL leaves the feed off.
+The agency API reads the public Fire Map at fimra.cloud from the first start,
+with no key and no setting. Set `off` for an installation that must send no
+request to it; `make api-run` uses `off` unless the URL is set, and the
+integration tests and walkthroughs always use `off` with a made-up Fire Map.
 
 ```dotenv
 FIMRA_PUBLIC_FEED_BASE_URL=https://fire-map-data.example.invalid/published/
@@ -1610,16 +1612,72 @@ FIMRA_PUBLIC_FEED_POLL_INTERVAL=5m
 FIMRA_PUBLIC_FEED_STALE_AFTER=30m
 ```
 
-The API pulls the recent public point snapshot and follows the event
-change cursor. It clips points
-to the installation coverage. The snapshot covers the last 24 hours of
-published points and follows the public tree-cover policy.
+A root state administrator can also turn it off and on under **Settings**
+(`GET` and `PUT /api/v1/workspaces/{slug}/fire-data`, body `{"on": false}`).
+Off stops every request, also for the list of states and districts. Every member
+can read the time of the newest data, the last try, the last failure and
+whether the data is late: older than `FIMRA_PUBLIC_FEED_STALE_AFTER`, or none
+yet after a failed read.
 
-The configured FIRMS and NOAA NODD live pollers run when the feed is
+Each request sends only `User-Agent: Open-FIMRA-agency`. The snapshot pointer
+is asked for again with its ETag, and the files it names are read once, since
+they never change. The API pulls the recent public point snapshot and follows
+the event change cursor. It clips points to the installation coverage. The
+snapshot covers the last 24 hours of published points and follows the public
+tree-cover policy. Each point carries its state and district codes, kept in
+`detection_places` by connector key.
+
+The configured FIRMS and NOAA NODD live pollers run when the feed is off,
 unreachable, stale, or waiting for its first successful sync. Keep the FIRMS
 key and NOAA NODD settings in place if you want both direct sources available.
-Original connector keys reconcile both arrival orders. Direct FIRMS and
-NOAA NODD health checks pause while the public feed is current.
+Original connector keys reconcile both arrival orders, so one hotspot makes
+one case. Direct FIRMS and NOAA NODD health checks pause while the public feed
+is current. A record from the department's own key that waits for its district
+is matched when the Fire Map places it.
+
+### Units from a list
+
+First setup asks for the state from the Fire Map's list
+(`GET /api/v1/setup/states`). Choosing one saves its districts in
+`workspace_districts` and uses the state's box as the workspace area until a
+state boundary is published. A typed state code works without the list.
+
+Until the root unit has a shape, a hotspot goes by its district:
+
+- a district listed for one unit goes to the lowest unit listing it;
+- a district shared by units waits under **Needs a unit** (`triage`,
+  `shared_district`) where they meet, with them suggested for one press;
+- a district no unit lists waits at the state (`no_unit`);
+- with no units below the state, the state gets every case.
+
+Fire Map points count as in tree cover until the department publishes its own
+tree cover map. Units API, for a state administrator at the root:
+
+| Route | Use |
+| --- | --- |
+| `GET /units` | Levels, units, districts and the ready level sets |
+| `POST /units` | Add one unit `{name, level, parent, districts, code}` |
+| `POST /units/check`, `POST /units/batch` | Check or add pasted rows `{"rows": [...]}` or an Excel or CSV file, up to 500 units |
+| `GET /units/template/{xlsx,csv}` | The sheet to fill in, with a sheet of levels, units and districts |
+| `PUT /units/{id}` | Rename, change districts or move `{name, districts, parentPath}` |
+| `POST /units/{id}/close` | Close a unit once its units, people and open cases have moved |
+| `PUT /units/levels` | Rename levels |
+| `POST /units/districts` | Load the district list again |
+
+A unit with cases, reports or settings keeps its place; the answer says to add
+a new unit, move the people and close the old one. Units from a map file change
+only with a new map file. A map added later keeps a listed unit with the same
+code, or else the one with the same name under the same parent; see the geo
+worker's import notes.
+
+### Official messages
+
+`GET /official-messages` gives the senders and the district list. Officers who
+review cases can add a Forest Survey of India message with
+`POST /official-messages`: `source` (`fsi`), `number`, `receivedAt`,
+`latitude`, `longitude`, `district` and `place`. It opens a case, or joins the
+case of the same fire, and the case shows the source and the number. The same
+number twice answers 409 with the case. Nothing claims a live link to FSI.
 
 On an incident, the agency app suggests public events based on shared
 observations or the workspace's incident distance and time window. A

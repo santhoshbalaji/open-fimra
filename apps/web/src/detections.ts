@@ -17,6 +17,14 @@ export function ageKey(hours: number) {
   return ageGroups.filter(group => group.band === 0 || hours > (group.band === 2 ? 24 : 72))
     .map(group => group.band === 3 && hours > 168 ? { ...group, label: '3 days or more', short: '3d+' } : group);
 }
+export const triageReasons: Record<string, string> = {
+  no_unit: 'No mapped unit covers this point.',
+  overlapping_units: 'More than one mapped unit covers this point.',
+  dispatch_rule_conflict: 'More than one dispatch rule has the same priority.',
+  dispatch_unit_unavailable: 'The rule’s lead unit does not cover this location.',
+  shared_boundary: 'This point lies on a shared unit boundary.',
+  shared_district: 'More than one unit covers this district. Choose the unit.'
+};
 export interface Detection {
   id: string | number;
   forest_class: ForestClass;

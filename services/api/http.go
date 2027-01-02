@@ -33,6 +33,8 @@ type api struct {
 	feedbackSenders map[string]feedbackSender
 	// accounts is nil when accounts are managed in the sign-in server itself.
 	accounts *accounts
+	// fireMap is the public Fire Map, or nil when this server is set up without it.
+	fireMap *publicFeed
 	// now is the clock for feed health. It is nil outside tests.
 	now func() time.Time
 }
@@ -62,6 +64,20 @@ func (a api) handler(auth authenticator, origins string) http.Handler {
 	authed.Post("/api/v1/workspaces/{slug}/setup/finish", a.setupFinish)
 	authed.Post("/api/v1/workspaces/{slug}/setup/reopen", a.setupFinish)
 	authed.Get("/api/v1/workspaces/{slug}/setup/units", a.setupUnits)
+	authed.Get("/api/v1/setup/states", a.setupStates)
+	authed.Get("/api/v1/workspaces/{slug}/units", a.listUnits)
+	authed.Post("/api/v1/workspaces/{slug}/units", a.addUnits)
+	authed.Post("/api/v1/workspaces/{slug}/units/check", a.checkUnitRows)
+	authed.Post("/api/v1/workspaces/{slug}/units/batch", a.addUnits)
+	authed.Post("/api/v1/workspaces/{slug}/units/districts", a.loadDistricts)
+	authed.Put("/api/v1/workspaces/{slug}/units/levels", a.renameLevels)
+	authed.Get("/api/v1/workspaces/{slug}/units/template/{format:xlsx|csv}", a.unitsTemplate)
+	authed.Put("/api/v1/workspaces/{slug}/units/{id:[0-9]+}", a.changeUnit)
+	authed.Post("/api/v1/workspaces/{slug}/units/{id:[0-9]+}/close", a.changeUnit)
+	authed.Get("/api/v1/workspaces/{slug}/fire-data", a.fireData)
+	authed.Get("/api/v1/workspaces/{slug}/official-messages", a.officialMessageForm)
+	authed.Post("/api/v1/workspaces/{slug}/official-messages", a.addOfficialMessage)
+	authed.Put("/api/v1/workspaces/{slug}/fire-data", a.fireData)
 	authed.Get("/api/v1/workspaces/{slug}/settings/firms", a.firmsSettings)
 	authed.Put("/api/v1/workspaces/{slug}/settings/firms", a.firmsSettings)
 	authed.Delete("/api/v1/workspaces/{slug}/settings/firms", a.firmsSettings)

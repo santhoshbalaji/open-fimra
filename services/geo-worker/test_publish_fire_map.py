@@ -32,7 +32,8 @@ from publication_recurrence import DISTRICT, INDEX, TILES, archive_days, season_
 from publication_rights import CC_BY, NOTICE, RIGHTS_URL, download_readme, rights
 from publication_rows import freshness, product_satellites, satellite_name, utc_text
 from publication_steps import StepTimes
-from publish_fire_map import configured_sources, publish, read_json, sha256, write_json
+from publication_rows import settings
+from publish_fire_map import configured_sources, publish, read_json, sha256, write_agency_observations, write_json
 from shapely import box, from_wkb, prepare
 
 NOW = datetime(2026, 1, 16, 12, tzinfo=UTC)
@@ -539,6 +540,11 @@ class PublicationIntegration(unittest.TestCase):
             with database_role(db, publisher):
                 v1 = run(cutoff, "synthetic-admin-1")
             self.assertEqual(map_properties(v1)[str(inside)]["district"], "Demo District")
+            with database_role(db, publisher), db.transaction():
+                write_agency_observations(db, root / "agency.ndjson.gz", cutoff, *settings(db), MASK, "synthetic-admin-1")
+            records = [json.loads(line) for line in gzip.decompress((root / "agency.ndjson.gz").read_bytes()).splitlines()]
+            self.assertEqual({(row["state_lgd_code"], row["district_lgd_code"]) for row in records},
+                             {(map_properties(v1)[str(inside)]["state_lgd_code"], map_properties(v1)[str(inside)]["district_lgd_code"])})
             self.assertEqual(read_json(root / "areas/latest.json"), read_json(root / "latest.json"))
             self.assertLessEqual(len(gzip.compress((root / "areas/latest.json").read_bytes())), 5_000)
             self.assertEqual(read_json(root / read_json(root / "areas/latest.json")["areas"])["timezone"],

@@ -71,6 +71,8 @@ export class Workflow {
   readonly timelineShown = input(true);
   /** Less common actions of the page, kept in the More menu. */
   readonly extras = input<{ id: string; label: string; run: (trigger: HTMLElement) => void }[]>([]);
+  /** What must happen before any step, such as choosing a unit. It takes the main button. */
+  readonly first = input<{ label: string; run: (trigger: HTMLElement) => void } | null>(null);
   /** A case's lead is chosen from the duty list, not typed. */
   readonly leadRequested = output<HTMLElement>();
   readonly changed = output<void>();

@@ -16,7 +16,7 @@
           <li [class.late]="due?.late">
             <a class="row-button" [routerLink]="navigation.href('/map', { alert: row.id })">
               <span class="main"><strong>{{ msg('Case {0}', [row.id]) }} · {{ casePlace(row) }}</strong>
-                <small>{{ msg(row.step_label) }} · {{ msg('Next step:') }} {{ actionWords(row.next_step, row.next_action) }}</small></span>
+                <small>{{ msg(row.step_label) }} · {{ msg('Next step:') }} {{ nextWords(row) }}</small></span>
               @if (due) {
                 <span class="due">@if (due.late) {<svg fimraIcon="clock" aria-hidden="true"></svg>}<strong>{{ due.words }}</strong><small>{{ due.at }}</small></span>
               }

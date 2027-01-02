@@ -161,7 +161,7 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, 4096, &req) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	open, err := installOpen(ctx, a.pool)
 	if err != nil {
@@ -174,7 +174,7 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case req.Mode == "national":
-		writeError(w, http.StatusBadRequest, "National mode is not available yet. Phase 1 supports one state per installation.")
+		writeError(w, http.StatusBadRequest, "National mode is not available yet. One installation serves one state.")
 		return
 	case req.Mode != "state":
 		writeError(w, http.StatusBadRequest, "Choose state mode.")
@@ -186,7 +186,7 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Use a workspace address of up to 40 lowercase letters, numbers and hyphens.")
 		return
 	case !stateCodePattern.MatchString(req.StateCode):
-		writeError(w, http.StatusBadRequest, "Enter the state code used in your state boundary file, such as DS.")
+		writeError(w, http.StatusBadRequest, "Choose the state, or enter its short code, such as DS.")
 		return
 	}
 	ok, paused := a.setup.check(req.SetupCode)
@@ -200,8 +200,25 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A state from the Fire Map's list brings its districts, so hotspots reach
+	// the department without any map file. A typed code works without them.
+	var state publicState
+	var districts []publicDistrict
+	if feed, err := a.placesOn(ctx); err != nil {
+		a.setupError(w, err)
+		return
+	} else if feed != nil && placeCode.MatchString(req.StateCode) {
+		if state, districts, err = feed.districts(ctx, req.StateCode); err != nil {
+			a.logger.Warn("Could not read the state's districts from the Fire Map", "error", err)
+			state = publicState{}
+		}
+	}
 	caller := ctx.Value(identityKey{}).(identity)
 	name := strings.TrimSpace(req.WorkspaceName)
+	rootName := name
+	if state.Name != "" {
+		rootName = state.Name
+	}
 	var claimed bool
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, setupLockSQL); err != nil {
@@ -241,15 +258,21 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 		root := strings.ToLower(req.StateCode)
 		// The root unit has no shape until the state boundary is published.
 		// Publishing replaces it at the same path, so the grant stays valid.
+		// It counts from the start, so the last day's hotspots find it.
 		if _, err := tx.Exec(ctx, `
 			WITH level AS (
 				INSERT INTO hierarchy_levels (hierarchy_id, depth, slug, labels) VALUES ($1, 0, $2, $3)
 			), root AS (
-				INSERT INTO units (hierarchy_id, depth, code, name, path) VALUES ($1, 0, $4, $5, $6::ltree)
+				INSERT INTO units (hierarchy_id, depth, code, name, path, valid_from) VALUES ($1, 0, $4, $5, $6::ltree, '-infinity')
 			)
 			INSERT INTO workspace_setup (workspace_id, mode, hierarchy_id) VALUES ($7, $8, $1)
-		`, hierarchyID, stateLevel.Slug, labels, req.StateCode, name, root, workspaceID, req.Mode); err != nil {
+		`, hierarchyID, stateLevel.Slug, labels, req.StateCode, rootName, root, workspaceID, req.Mode); err != nil {
 			return fmt.Errorf("create the root unit: %w", err)
+		}
+		if state.Code != "" {
+			if err := placeWorkspace(ctx, tx, workspaceID, state, districts); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO role_assignments (user_id, workspace_id, hierarchy_id, unit_path, role_slug)
@@ -358,7 +381,7 @@ func (a api) setupAdmin(w http.ResponseWriter, r *http.Request) (setupContext, b
 		return setupContext{}, false
 	}
 	s := setupContext{workspaceID: workspaceID}
-	err := a.pool.QueryRow(r.Context(), `
+	err := a.reader.QueryRow(r.Context(), `
 		WITH existing AS (
 			SELECT s.hierarchy_id FROM workspace_setup s WHERE s.workspace_id = $1
 		), created AS (
@@ -406,7 +429,7 @@ func (a api) loadSetupState(ctx context.Context, s setupContext) (setupState, er
 
 	rows, err := a.pool.Query(ctx, `
 		SELECT hl.depth, hl.slug, hl.labels, (SELECT count(*) FROM units u WHERE u.hierarchy_id = hl.hierarchy_id
-			AND u.depth = hl.depth AND u.valid_to IS NULL AND u.layer_version_id IS NOT NULL), hl.optional
+			AND u.depth = hl.depth AND u.valid_to IS NULL), hl.optional
 		FROM hierarchy_levels hl WHERE hl.hierarchy_id = $1 ORDER BY hl.depth
 	`, s.hierarchyID)
 	if err != nil {
@@ -613,10 +636,12 @@ func (a api) setupHierarchy(w http.ResponseWriter, r *http.Request) {
 	a.writeSetupState(w, ctx, s, http.StatusOK)
 }
 
-var setupSteps = []string{"hierarchy", "layers", "firms", "forms", "invitations"}
+// The wizard's steps after the state: levels, units, people and forms. Map
+// files, a NASA key, email and the GIS link are optional, later, in Settings.
+var setupSteps = []string{"hierarchy", "units", "people", "forms"}
 
-// setupStepUpdate marks the layers, FIRMS, forms or invitations step as done
-// or skipped, after checking that the step's work is in place.
+// setupStepUpdate marks the units, people or forms step as done or skipped,
+// after checking that the step's work is in place.
 func (a api) setupStepUpdate(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.setupAdmin(w, r)
 	if !ok {
@@ -630,33 +655,20 @@ func (a api) setupStepUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	step := chi.URLParam(r, "step")
 	if !slices.Contains(setupSteps[1:], step) || (req.Status != "done" && req.Status != "skipped") {
-		writeError(w, http.StatusBadRequest, "Choose the layers, firms, forms or invitations step, and done or skipped.")
+		writeError(w, http.StatusBadRequest, "Choose the units, people or forms step, and done or skipped.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	state, err := a.loadSetupState(ctx, s)
-	if err != nil {
+	var hasUnits bool
+	if err := a.reader.QueryRow(ctx, `SELECT EXISTS (SELECT FROM units WHERE hierarchy_id = $1 AND depth > 0 AND valid_to IS NULL)`,
+		s.hierarchyID).Scan(&hasUnits); err != nil {
 		a.setupError(w, err)
 		return
 	}
 	switch {
-	case step == "layers" && req.Status == "skipped":
-		writeError(w, http.StatusBadRequest, "The map needs the boundaries and tree cover layer. This step cannot be skipped.")
-		return
-	case step == "layers":
-		for _, layer := range state.Layers {
-			if layer.Required && !layer.Published {
-				writeError(w, http.StatusConflict, "Publish "+strings.ToLower(layer.Name)+" first.")
-				return
-			}
-		}
-		if !state.BoundarySet {
-			writeError(w, http.StatusConflict, "Publish the state boundary to set the workspace boundary.")
-			return
-		}
-	case step == "firms" && req.Status == "done" && state.FIRMS.Source == keyMissing:
-		writeError(w, http.StatusConflict, "Save a FIRMS map key first, or skip this step.")
+	case step == "units" && req.Status == "done" && !hasUnits:
+		writeError(w, http.StatusConflict, "Add at least one unit, or choose to do this later.")
 		return
 	case step == "forms" && req.Status == "done":
 		enabled, err := starterPackEnabled(ctx, a.pool, s.workspaceID.String())

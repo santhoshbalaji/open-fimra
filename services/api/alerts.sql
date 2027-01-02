@@ -83,6 +83,8 @@ details AS (
            d.source, d.product, d.confidence, d.frp_mw,
            line.levels #>> '{beat,name}' AS beat_name, line.levels #>> '{beat,code}' AS beat_code,
            line.levels #>> '{range,name}' AS range_name, line.levels #>> '{division,name}' AS division_name,
+           (SELECT wd.name FROM detection_places dp JOIN workspace_districts wd ON (wd.workspace_id, wd.code) = (a.workspace_id, dp.district_code)
+            WHERE dp.source_key = d.source_key) AS district,
            line.hierarchy AS place_hierarchy, line.levels AS places, m.incident_id::text AS incident_id,
            CASE WHEN p.queue <> 'unit' AND EXISTS (SELECT FROM grants g WHERE can_dispatch_alert(a, g)) THEN 'Assign to unit'
                 WHEN s.terminal THEN 'Workflow complete'

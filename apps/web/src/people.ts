@@ -1,7 +1,7 @@
 import { translate } from './language';
 import { roleName } from './roles';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
@@ -52,6 +52,8 @@ export class People {
   private readonly config = inject(WEB_CONFIG);
   private readonly workspace = inject(WorkspaceService);
   private readonly confirmDialog = inject(ConfirmDialog);
+  /** In the setup wizard the page is one step and takes no page margins. */
+  readonly inSetup = input(false);
   private readonly endpoint = computed(() => {
     const workspace = this.workspace.current();
     return workspace ? this.config.apiBaseUrl.replace(/\/$/, '') + '/api/v1/workspaces/' + workspace.slug + '/people' : '';

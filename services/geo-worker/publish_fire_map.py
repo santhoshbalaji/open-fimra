@@ -403,9 +403,9 @@ def event_pointer_alias(root, enabled):
         sync(pointer.parent)
 
 
-def write_agency_observations(db, path, cutoff, threshold, sites, mask, moved=frozenset()):
+def write_agency_observations(db, path, cutoff, threshold, sites, mask, admin_version, moved=frozenset()):
     with path.open("wb") as file, gzip.GzipFile(fileobj=file, filename="", mode="wb", compresslevel=5, mtime=0) as stream:
-        rows = observations(db, cutoff - timedelta(days=1), cutoff, threshold, sites, mask, set(),
+        rows = observations(db, cutoff - timedelta(days=1), cutoff, threshold, sites, mask, set(), admin_version,
                             include_inputs=True, moved=moved)
         for _, _, _, _, _, point in rows:
             if point:
@@ -694,7 +694,7 @@ def publish(db, root, cutoff, mask, mask_version, *, keep=12, day_count=1096, mo
                         output.reuse(AGENCY_POINTS)
                     else:
                         write_agency_observations(db, scratch / AGENCY_POINTS, data_cutoff, threshold, sites, mask,
-                                                  farmland.hotspots)
+                                                  admin_version, farmland.hotspots)
                         output.move(AGENCY_POINTS, scratch / AGENCY_POINTS)
                     steps("agency records")
                 write_recurrence(

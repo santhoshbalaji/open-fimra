@@ -1,8 +1,14 @@
-WITH batch AS MATERIALIZED (
+-- $1 an ingest run, or $2 and $3 the IDs and times of single records.
+WITH picked AS (
+    SELECT d.id, d.observed_at, d.geom, d.workspace_id, d.source FROM detections d WHERE d.ingest_run_id = $1
+    UNION ALL
     SELECT d.id, d.observed_at, d.geom, d.workspace_id, d.source
-    FROM detections d
-    WHERE d.ingest_run_id = $1
-      AND NOT EXISTS (
+    FROM unnest($2::bigint[], $3::timestamptz[]) k(id, observed_at)
+    JOIN detections d ON (d.id, d.observed_at) = (k.id, k.observed_at)
+),
+batch AS MATERIALIZED (
+    SELECT d.* FROM picked d
+    WHERE NOT EXISTS (
           SELECT FROM detection_links l WHERE (l.detection_id, l.observed_at) = (d.id, d.observed_at))
 ),
 matched AS (

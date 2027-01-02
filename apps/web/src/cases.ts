@@ -1,7 +1,7 @@
 import type { OverlayMatch } from './boundary-overlays';
 import type { Detection } from './detections';
 import { translate } from './language';
-import type { WorkBucket } from './work/work';
+import { actionWords, type WorkBucket } from './work/work';
 
 export const queueLabels = { unit: 'My area', edge_review: 'Near the tree cover boundary', triage: 'Needs a unit' };
 export const alertGroupLabels = { active: 'Active cases', overdue: 'Overdue cases', pending_reports: 'Waiting for a report' };
@@ -38,10 +38,18 @@ export interface AlertRow extends Detection {
   large?: boolean;
   lead?: CaseLead | null;
   incident_hotspots?: number;
+  /** The district of a hotspot from the Fire Map. */
+  district?: string | null;
 }
 export interface AlertPage { items: AlertRow[]; counts: Partial<Record<Queue, number>>; canReview: boolean; nextCursor?: string }
 
-/** The smallest named place of a case: its beat, else its range or division. */
-export function casePlace(row: Pick<Detection, 'beat_name' | 'range_name' | 'division_name'>): string {
-  return row.beat_name || row.range_name || row.division_name || translate('Needs a unit');
+/** The smallest named place of a case: its beat, range or division, else the unit it was given to or its district. */
+export function casePlace(row: Pick<AlertRow, 'beat_name' | 'range_name' | 'division_name' | 'queue' | 'assignment' | 'dispatch_lead' | 'district'>): string {
+  const given = row.queue === 'unit' && (row.assignment?.unitName || row.dispatch_lead?.name);
+  return row.beat_name || row.range_name || row.division_name || given || row.district || translate(row.queue === 'unit' ? 'Place not known' : 'Needs a unit');
+}
+
+/** What a case needs next. One without a unit needs a unit before anything else. */
+export function nextWords(row: Pick<AlertRow, 'queue' | 'can_assign' | 'next_step' | 'next_action'>): string {
+  return row.queue !== 'unit' && row.can_assign ? translate('Choose a unit') : actionWords(row.next_step, row.next_action);
 }

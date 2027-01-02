@@ -1,18 +1,18 @@
 // Headless walkthrough of the first-run wizard, run by `make wizard-walkthrough`
 // in the Playwright container. It signs in as the demo administrator on an
-// empty install, completes every step with the synthetic demo files, and saves
-// a screenshot of each screen to SHOTS (outside the repository).
+// empty install, chooses the state from the made-up Fire Map, lists units from
+// pasted rows, and saves a screenshot of each screen to SHOTS (outside the
+// repository), in Chromium and in WebKit.
 //
-// Environment: WEB (web app address), MAIL (mail catcher address), SEED (the
-// seed/demo-state folder), SHOTS (output folder), SETUP_CODE and FIRMS_KEY
-// (the fake FIRMS server's key).
+// Environment: WEB (web app address), API (API address), MAIL (mail catcher
+// address), SHOTS (output folder) and SETUP_CODE.
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { chromium, expect } from 'playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chromium, expect, webkit } from 'playwright/test';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { WEB, MAIL, MAIL_FROM, SEED, SHOTS, SETUP_CODE, FIRMS_KEY } = process.env;
+const { WEB, API, MAIL, MAIL_FROM, SHOTS, SETUP_CODE } = process.env;
 const desktop = { width: 1440, height: 900 };
 const phone = { width: 390, height: 844 };
 mkdirSync(SHOTS, { recursive: true });
@@ -23,27 +23,18 @@ const save = async (page, name) => {
   await page.screenshot({ path: file, fullPage: true });
   console.log('Saved', file);
 };
-
-// Correct the deliberate defects in the demo beats, as an officer would after
-// reading the review list: two missing codes and the B17 bulge into B20.
-function repairedBeats() {
-  const collection = JSON.parse(readFileSync(join(SEED, 'beats.geojson'), 'utf8'));
-  const rings = {};
-  collection.features.forEach((feature, i) => {
-    const p = feature.properties;
-    if (!p.code) p.code = `B${String(i + 1).padStart(2, '0')}`;
-    if (!p.parent_code) p.parent_code = `R${Math.floor(i / 3) + 1}`;
-    rings[p.code] = feature.geometry.coordinates[0];
-  });
-  rings.B17.forEach((a, i) => {
-    for (const b of rings.B20) {
-      if (a[1] === b[1] && a[0] - b[0] > 0.00399 && a[0] - b[0] < 0.00401) rings.B17[i] = b;
-    }
-  });
-  const file = '/tmp/beats-corrected.geojson';
-  writeFileSync(file, JSON.stringify(collection));
-  return file;
-}
+// A screen at 1440 and 390 in light, and at 1440 in dark.
+const pictures = async (page, name, prefix = '') => {
+  shot += 1;
+  for (const [size, viewport, theme] of [['desktop', desktop, 'light'], ['phone', phone, 'light'], ['desktop', desktop, 'dark']]) {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS, `${prefix}${String(shot).padStart(2, '0')}-${name}-${size}-${theme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(desktop);
+};
 
 async function signIn(browser, username, viewport = desktop) {
   const context = await browser.newContext({ viewport, colorScheme: 'light', reducedMotion: 'reduce' });
@@ -56,7 +47,7 @@ async function signIn(browser, username, viewport = desktop) {
   return page;
 }
 
-async function captureStep(page, name, progress, nextAction) {
+async function captureStep(page, name, progress, nextAction, show = null) {
   shot += 1;
   for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
     await page.setViewportSize(viewport);
@@ -64,9 +55,10 @@ async function captureStep(page, name, progress, nextAction) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await page.locator('fimra-setup-wizard, fimra-bootstrap').evaluate(element => { element.scrollTop = 0; });
+      if (show) await show.scrollIntoViewIfNeeded();
       if (size === 'phone') {
         await expect(page.getByText(progress, { exact: true })).toBeInViewport();
-        await expect(nextAction).toBeInViewport();
+        if (nextAction) await expect(nextAction).toBeInViewport();
       }
       const { violations } = await new AxeBuilder({ page }).include('main')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
@@ -80,8 +72,23 @@ async function captureStep(page, name, progress, nextAction) {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
+const rows = [
+  ['North Circle', 'Circle', '', ''],
+  ['Hill Division', 'Division', 'North Circle', 'North Hills; Middle Vale'],
+  ['Lake Division', 'Division', 'North Circle', 'South Lake; Middle Vale'],
+  ['Old Range', 'Range', 'Nowhere', '']
+].map(row => row.join('\t')).join('\n');
+
+const apple = await webkit.launch();
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
+  // WebKit sees the first screen before setup starts.
+  const early = await signIn(apple, 'state.admin');
+  await early.getByRole('heading', { name: 'Set up Open FIMRA' }).waitFor();
+  await early.locator('#state-choice').selectOption('97');
+  await pictures(early, 'state', 'webkit-');
+  await early.context().close();
+
   const page = await signIn(browser, 'state.admin', phone);
   const button = name => page.getByRole('button', { name, exact: true });
   const continueButton = button('Continue');
@@ -93,96 +100,59 @@ try {
   };
   await page.getByRole('heading', { name: 'Set up Open FIMRA' }).waitFor();
   await page.getByLabel('Setup code').fill(SETUP_CODE);
-  await page.getByLabel('Workspace name').fill('Demo State');
-  await page.getByLabel('State code').fill('DS');
-  await captureStep(page, 'bootstrap', 'Step 1 of 7: Workspace', button('Start setup'));
+  await page.locator('#state-choice').selectOption('97');
+  await expect(page.getByLabel('Workspace name')).toHaveValue('Demo State');
+  await captureStep(page, 'state', 'Step 1 of 6: State', button('Start setup'));
   await button('Start setup').click();
 
-  await step('Hierarchy');
+  await step('Levels');
   const progress = page.locator('.setup-progress summary');
   await progress.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.setup-progress').getByRole('button')).toHaveCount(7);
-  await expect(page.locator('.setup-progress').getByRole('button', { name: 'Workspace Done' })).toBeVisible();
+  await expect(page.locator('.setup-progress').getByRole('button')).toHaveCount(6);
+  await expect(page.locator('.setup-progress').getByRole('button', { name: 'State Done' })).toBeVisible();
   await page.keyboard.press('Enter');
   await page.getByLabel('Hindi label for level 5').fill('बीट (वन)');
-  await captureStep(page, 'hierarchy-preset', 'Step 2 of 7: Hierarchy', button('Save hierarchy'));
-  await button('Save hierarchy').click();
+  await captureStep(page, 'levels', 'Step 2 of 6: Levels', button('Save levels'));
+  await button('Save levels').click();
 
-  await step('Layers');
-  await captureStep(page, 'layers-empty', 'Step 3 of 7: Layers', page.getByRole('link', { name: 'Go to State' }));
-  const layers = [
-    ['level:0', 'state'], ['level:1', 'circles'], ['level:2', 'divisions'], ['level:3', 'ranges'],
-    ['level:4', 'beats'], ['forest', 'forest'], ['exclusion', 'exclusions']
-  ];
-  for (const [key, stem] of layers) {
-    const row = page.locator('.layer-checklist > li').filter({ has: page.locator(`[id="file-${key}"]`) });
-    const upload = async file => {
-      await page.locator(`[id="file-${key}"]`).setInputFiles(file);
-      await row.getByRole('button', { name: /^Upload/ }).click();
-    };
-    await upload(join(SEED, `${stem}.geojson`));
-    if (stem === 'beats') {
-      await row.getByText('Correct these problems', { exact: false }).waitFor({ timeout: 60_000 });
-      await page.reload();
-      await step('Layers');
-      const summary = page.getByRole('group', { name: 'Layer problems to fix' });
-      const blocker = summary.getByRole('link').first();
-      await expect(blocker).toBeVisible({ timeout: 30_000 });
-      await captureStep(page, 'beats-blocking-problems', 'Step 3 of 7: Layers', page.getByRole('link', { name: /^Go to Beat/ }));
-      await blocker.focus();
-      await page.keyboard.press('Enter');
-      await expect(row.getByRole('heading')).toBeFocused();
-      await expect(row.getByRole('button', { name: 'Upload replacement' })).toBeInViewport();
-      await page.screenshot({ path: join(SHOTS, 'beats-repair-phone-light.png') });
-      await upload(repairedBeats());
-    }
-    await row.getByRole('button', { name: 'Publish' }).waitFor({ timeout: 60_000 });
-    await row.getByRole('button', { name: 'Publish' }).click();
-    await page.locator('.layer-checklist > li[data-published]').filter({ has: page.locator(`[id="file-${key}"]`) })
-      .waitFor({ timeout: 30_000 });
-  }
-  await captureStep(page, 'layers-published', 'Step 3 of 7: Layers', continueButton);
+  await step('Units');
+  await page.getByText('Units of Demo State').waitFor();
+  await captureStep(page, 'units-empty', 'Step 3 of 6: Units', button('Add unit'));
+  await button('Add from Excel').click();
+  await page.getByLabel('Or paste rows from a sheet').fill(rows);
+  await button('Check the rows').click();
+  await page.getByText('3 of 4 rows are ready to add.').waitFor();
+  await captureStep(page, 'units-excel-check', 'Step 3 of 6: Units', null, page.locator('.checked-rows'));
+  await button('Add 3 units').click();
+  await page.getByText('3 units added.').waitFor();
+  await page.getByText('These rows were not added:').waitFor();
+  await captureStep(page, 'units-list', 'Step 3 of 6: Units', continueButton);
   await continueButton.click();
 
-  await step('NASA FIRMS');
-  await captureStep(page, 'firms-empty', 'Step 4 of 7: NASA FIRMS', button('Save and test'));
-  await page.getByLabel('Map key').fill(FIRMS_KEY);
-  await page.getByRole('button', { name: 'Save and test' }).click();
-  await page.getByText('FIRMS answered').waitFor();
-  await captureStep(page, 'firms-saved', 'Step 4 of 7: NASA FIRMS', continueButton);
+  await step('People');
+  await page.getByText('Or invite officers by email').click();
+  const invite = page.locator('.invite-form');
+  await invite.getByLabel('Email').fill('division.officer@example.invalid');
+  await invite.getByLabel('Role', { exact: true }).click();
+  await page.locator('hlm-select-item', { hasText: 'Division officer' }).click();
+  await invite.getByLabel('Unit', { exact: true }).click();
+  await page.locator('hlm-select-item', { hasText: /^\s*Hill Division/ }).click();
+  await invite.getByRole('button', { name: 'Invite', exact: true }).click();
+  await page.getByText('Invitation saved.').waitFor();
+  await captureStep(page, 'people', 'Step 4 of 6: People', continueButton);
   await continueButton.click();
 
   await step('Starter forms');
   await page.locator('.pack-forms > li').first().waitFor();
-  await captureStep(page, 'starter-forms', 'Step 5 of 7: Starter forms', button('Switch on the starter forms'));
+  await captureStep(page, 'starter-forms', 'Step 5 of 6: Starter forms', button('Switch on the starter forms'));
   await button('Switch on the starter forms').click();
   await page.getByText('The starter forms are on.', { exact: true }).waitFor();
-  await captureStep(page, 'starter-forms-on', 'Step 5 of 7: Starter forms', continueButton);
-  await continueButton.click();
-
-  await step('Invite officers');
-  const choose = async (label, option) => {
-    await page.getByLabel(label, { exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-  };
-  for (const [email, role, unit] of [
-    ['division.officer@example.invalid', 'Division officer', 'Hill Division (Division D1)'],
-    ['beat.guard@example.invalid', 'Field staff', 'Beat 05 (Beat B05)']
-  ]) {
-    await page.getByLabel('Email').fill(email);
-    await choose('Role', role);
-    await choose('Unit', unit);
-    await page.getByRole('button', { name: 'Invite', exact: true }).click();
-    await page.getByText('Invitation saved.').waitFor();
-  }
-  await page.getByRole('button', { name: 'Revoke' }).first().waitFor();
-  await captureStep(page, 'invitations', 'Step 6 of 7: Invite officers', continueButton);
   await continueButton.click();
 
   await step('Finish');
   const finish = button('Finish and open the map');
-  await captureStep(page, 'finish', 'Step 7 of 7: Finish', finish);
+  await captureStep(page, 'finish', 'Step 6 of 6: Finish', finish);
   await finish.click();
   await expect(page).toHaveURL(/\/map/);
   await page.goto(WEB + '/settings/setup?workspace=demo-state');
@@ -193,17 +163,38 @@ try {
   await page.setViewportSize(desktop);
   await page.locator('.compact-alerts .row-open').first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(2000);
-  await save(page, 'alert-map-admin');
+  await save(page, 'map-admin');
+
+  // New fires arrive after the units: the Middle Vale one waits at North
+  // Circle, with both divisions suggested.
+  assert.equal((await page.request.post(`http://${API}/walkthrough/fire-map/new`)).status(), 204);
+  await page.waitForTimeout(8000);
+  const needsUnit = async target => {
+    await target.goto(WEB + '/cases?workspace=demo-state&queue=triage');
+    await target.locator('.alert-panel .row-open').first().click({ timeout: 60_000 });
+    await target.getByRole('button', { name: 'Assign to unit' }).click();
+    await expect(target.locator('#assignment-unit option', { hasText: 'Suggested' })).toHaveCount(2);
+  };
+  await needsUnit(page);
+  await pictures(page, 'needs-a-unit');
+  await page.goto(WEB + '/settings/units?workspace=demo-state');
+  await page.getByText('Units of Demo State').waitFor();
+  await pictures(page, 'settings-units');
+
+  // The Fire Map is now an hour old: every page says so.
+  assert.equal((await page.request.post(`http://${API}/walkthrough/fire-map/late`)).status(), 204);
+  await page.waitForTimeout(8000);
+  await page.goto(WEB + '/map?workspace=demo-state');
+  await page.locator('.fire-data-late').waitFor({ timeout: 30_000 });
+  await pictures(page, 'fire-data-late');
+  await page.goto(WEB + '/settings/setup?workspace=demo-state');
+  await page.getByText('The data is more than 30 minutes old.', { exact: false }).waitFor();
+  await pictures(page, 'settings-fire-data-late');
 
   const officer = await signIn(browser, 'division.officer');
   await officer.locator('.compact-alerts .row-open').first().waitFor({ timeout: 60_000 });
   await officer.waitForTimeout(2000);
-  await save(officer, 'alert-map-division-officer');
-
-  const guard = await signIn(browser, 'beat.guard');
-  await guard.locator('.compact-alerts .row-open').first().waitFor({ timeout: 60_000 });
-  await guard.waitForTimeout(2000);
-  await save(guard, 'alert-map-beat-guard');
+  await save(officer, 'map-division-officer');
 
   const mail = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const query = new URLSearchParams({ q: `from:"${MAIL_FROM}" subject:"You are invited to Open FIMRA"` });
@@ -211,6 +202,26 @@ try {
   await mail.getByText('You are invited to Open FIMRA').first().click();
   await mail.getByText('Sign in at').first().waitFor();
   await save(mail, 'invitation-email');
+
+  // WebKit: each wizard step again, the units, Needs a unit and the late note.
+  const safari = await signIn(apple, 'state.admin');
+  await expect(safari).toHaveURL(/\/map/, { timeout: 30_000 });
+  await safari.goto(WEB + '/settings/setup?workspace=demo-state');
+  await safari.getByRole('button', { name: 'Reopen setup', exact: true }).click();
+  for (const name of ['State', 'Levels', 'Units', 'People', 'Starter forms', 'Finish']) {
+    await safari.locator('.setup-steps button', { hasText: name }).first().click();
+    await expect(safari.locator('#step-heading')).toHaveText(name);
+    await safari.waitForTimeout(500);
+    await pictures(safari, 'step-' + name.toLowerCase().replace(' ', '-'), 'webkit-');
+  }
+  await safari.getByRole('button', { name: 'Finish and open the map', exact: true }).click();
+  await expect(safari).toHaveURL(/\/map/);
+  await needsUnit(safari);
+  await pictures(safari, 'needs-a-unit', 'webkit-');
+  await safari.goto(WEB + '/map?workspace=demo-state');
+  await safari.locator('.fire-data-late').waitFor({ timeout: 30_000 });
+  await pictures(safari, 'fire-data-late', 'webkit-');
 } finally {
   await browser.close();
+  await apple.close();
 }

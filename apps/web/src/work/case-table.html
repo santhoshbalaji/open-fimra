@@ -59,7 +59,7 @@
                 <small>{{ where(row) }} · {{ msg(row.incident_hotspots === 1 || !row.incident_hotspots ? '1 hotspot' : '{0} hotspots', [row.incident_hotspots ?? 1]) }}@if (row.large) { · {{ msg('Large') }}}</small>
               </th>
               <td><span class="label">{{ msg('Step') }}</span>{{ msg(row.step_label) }}</td>
-              <td><span class="label">{{ msg('Next step') }}</span><strong>{{ actionWords(row.next_step, row.next_action) }}</strong></td>
+              <td><span class="label">{{ msg('Next step') }}</span><strong>{{ nextWords(row) }}</strong></td>
               <td><span class="label">{{ msg('Lead') }}</span>{{ row.lead?.name ?? msg('Nobody chosen yet') }}</td>
               <td class="end"><a [routerLink]="navigation.href('/map', { alert: row.id })" [attr.aria-label]="msg('Case {0} on the map', [row.id])">{{ msg('Map') }} ›</a></td>
             </tr>

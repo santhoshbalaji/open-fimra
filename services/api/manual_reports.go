@@ -39,7 +39,10 @@ WITH inserted AS (
     INSERT INTO detections (source, product, source_key, observed_at, geom, raw, workspace_id)
     VALUES ($2, $3, $4, $5, ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($6::text)), 4326), $7, $1)
     RETURNING id, observed_at, geom
-),
+),` + manualRouteSQL
+
+// manualRouteSQL matches and routes the detection in inserted.
+const manualRouteSQL = `
 matched AS (
     INSERT INTO detection_matches (workspace_id, detection_id, observed_at, forest_class,
                                    forest_distance_m, forest_feature_id, unit_paths, hierarchy,

@@ -113,21 +113,28 @@ A case shows its current step and due time. Choose the main button or another st
 
 ## First-run setup
 
-On a fresh install, the first signed-in user sees **Set up Open FIMRA**. Enter the setup code from the core API's log, the workspace name and address, and the state code used in your state boundary file. The person who does this becomes the state administrator. National mode is shown but not available yet.
+On a fresh install, the first signed-in user sees **Set up Open FIMRA**. Enter the setup code from the core API's log and choose the state from the list. The person who does this becomes the state administrator. Possible fires in the state from fimra.cloud reach the workspace from then on, with no map file or NASA key. National mode is shown but not available yet.
 
-The wizard then opens for root administrators until it is finished. Its steps are listed on the left, or across the top on a phone:
+The wizard then opens for root administrators until it is finished. Its steps are listed on the left, or across the top on a phone. Each says in one sentence what happens next, and it opens again at the first step not done:
 
-1. **Mode** and 2. **Workspace** show the choices made when setup started.
-3. **Hierarchy**: choose a preset, such as State → Circle → Division → Range → Beat, and edit the English and Hindi labels.
-4. **Layers**: upload one file per level from the state down, then the tree cover layer and, optionally, known heat sources. Each row shows the import status and any blocking problems. Publish each one when it is ready. The **Layers screen** has the full review and preview.
-5. **NASA FIRMS**: paste the map key. It is saved encrypted and tested. The page shows only when it was set and its last four characters. Skipping asks you to confirm, because the map then gets no new detections.
-6. **Starter forms**: lists the five starter forms and where each is filled in. Switch them on to add and publish them and put them on their workflow steps. Forms the workspace already has with the same names are left as they are. You can also skip this step and switch them on later by reopening the wizard.
-7. **Invite officers**: enter an email, role and unit for each officer. Officers claim the role the first time they sign in with that verified address.
-8. **Finish** shows a summary and opens the map.
+1. **State** shows the choices made when setup started.
+2. **Levels**: choose a preset, such as State → Circle → Division → Range → Beat, and edit the English and Hindi labels.
+3. **Units**: the same screen as **Settings → Units**. Type units one by one, or paste or upload an Excel or CSV sheet, with each unit's name, level, parent and districts. **I will do this later** keeps the whole state as one unit that gets every case.
+4. **People**: the same screen as **Settings → People**. When the server sends email, officers can also be invited by email.
+5. **Starter forms**: lists the starter forms and where each is filled in. Switch them on to add and publish them and put them on their workflow steps. Forms the workspace already has with the same names are left as they are. You can also skip this step.
+6. **Finish** shows a summary and opens the map.
+
+Map files, a NASA key, email and the GIS link are optional and sit under **Optional, later** in **Settings → Setup**, next to the one switch for fire data from fimra.cloud.
+
+**Settings → Units** lists units with their level, districts and people. Add, rename, move and close units there, and rename levels. A district covered by one unit sends its possible fires to the lowest unit that covers it. A district shared by more than one unit sends them to **Needs a unit** at the common parent, with the units of that district suggested. A map file added later keeps the units from the list, their people and their cases: each is found by its code or name under the same parent. See [Units from a list](../../services/api/README.md#units-from-a-list).
+
+**Cases → Official message** lets an officer type in a fire message from the Forest Survey of India with its number, time and position. It opens a case, or joins the case of the same fire, and the case shows the source and number. It is typed in by a person; there is no live link to FSI. See [Official messages](../../services/api/README.md#official-messages).
+
+While fire data from fimra.cloud is late, every page shows a short note with a clock.
 
 **Leave setup for now** returns to the control room. **Settings → Setup** opens the wizard again. After it is complete, choose **Reopen setup** from that screen.
 
-`make wizard-walkthrough` drives these screens in headless Chromium on a fresh database, with a fake FIRMS server, and saves screenshots to `~/open-fimra-screenshots/first-run-wizard`. It uses rootless Docker, port 4200 and your stack's ports from `.env`. Set `WEB_PORT` to use another web port that your sign-in realm allows, such as `make wizard-walkthrough WEB_PORT=4203`.
+`make wizard-walkthrough` drives these screens in headless Chromium on a fresh database, with a made-up fire data server, and saves screenshots to `~/open-fimra-screenshots/first-run-wizard`. It uses rootless Docker, port 4200 and your stack's ports from `.env`. Set `WEB_PORT` to use another web port that your sign-in realm allows, such as `make wizard-walkthrough WEB_PORT=4203`.
 
 ## Notifications
 

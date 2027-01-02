@@ -9,11 +9,12 @@
       @if (places().length > 1) { <p class="muted">{{ places().slice(1).map(place => place.name).join(' · ') }}</p> }
       <p><strong>{{ msg(row.step_label) }}</strong>
         @if (row.large) { · {{ msg('Large possible fire') }} } @else { · {{ msg('Possible fire') }} } · {{ msg('Not confirmed') }}</p>
+      @if (unplaced(); as reason) { <p>{{ reason }}</p> }
     </header>
     <fimra-live-status [message]="notice()" />
 
     <fimra-workflow class="case-next" [url]="url()" [stepTime]="row.step_time" [now]="now()" [dueAt]="row.due_at" [timelineShown]="false"
-      [extras]="extras()" (leadRequested)="openLead($event)" (changed)="reload()" (reportNeeded)="openReport($event)" />
+      [extras]="extras()" [first]="unitFirst()" (leadRequested)="openLead($event)" (changed)="reload()" (reportNeeded)="openReport($event)" />
 
     @if (choosingLead()) {
       <fimra-lead-chooser [url]="url()" (saved)="leadSaved($event)" (closed)="closeChooser()" />

@@ -12,6 +12,7 @@ import { language, translate } from '../language';
 import type { WorkspaceMap } from '../map-style';
 import type { AlertPage, AlertRow } from '../cases';
 import { casePlace } from '../cases';
+import { FireDataNote } from '../fire-data-note';
 import { ShellNavigation, recordId } from '../shell-navigation';
 import { ThemeService } from '../theme';
 import { Icon } from '../ui/icon';
@@ -37,7 +38,7 @@ const ageOf = (observed: number, now: number) => now - observed < 86_400_000 ? 0
   encapsulation: ViewEncapsulation.None,
   providers: [WorkData],
   host: { '(keydown.escape)': 'menu.set(null)' },
-  imports: [HlmButtonImports, HlmDropdownMenuImports, RouterLink, CasePanel, Icon, LiveStatus, StateRegion, Workflow]
+  imports: [HlmButtonImports, HlmDropdownMenuImports, RouterLink, CasePanel, FireDataNote, Icon, LiveStatus, StateRegion, Workflow]
 })
 export class WorkMap implements AfterViewInit, OnDestroy {
   protected readonly msg = translate;
