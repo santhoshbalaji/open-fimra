@@ -193,7 +193,7 @@ try {
       await page.reload();
       await expect(heading).toBeFocused();
       await detail.getByRole('link', { name: 'Show on map', exact: true }).click();
-      await expect(page).toHaveURL(/\/monitor\/map\?.*#map$/);
+      await expect(page).toHaveURL(/\/map\?.*#map$/);
       await expect(detail).toBeHidden();
       await expect(canvas).toBeFocused();
       await expect(page).toHaveURL(url => url.searchParams.get('alert') === alert);
@@ -224,8 +224,7 @@ try {
         await expect(detail.getByRole('heading', { name: /^Case #/ })).toBeVisible();
         await detail.getByRole('button', { name: 'Close map details' }).click();
       } else {
-        await page.getByRole('button', { name: 'Menu', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Destinations' }).getByRole('link', { name: 'Cases', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Cases', exact: true }).click();
         await expect(alertRows.first()).toBeVisible();
         await page.goBack();
         await expect(status).toContainText('Fire detection tiles');

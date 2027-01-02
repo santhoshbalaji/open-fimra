@@ -211,7 +211,7 @@ export class AlertQueue {
         next: result => {
           const row = result.items[0];
           this.pinned.set(row ?? null);
-          if (row && !untracked(this.allQueues) && row.queue !== untracked(this.active)) this.switchTo(row.queue);
+          if (row && !untracked(this.allQueues) && row.queue !== untracked(this.active)) this.switchTo(row.queue, true);
         },
         error: (error: HttpErrorResponse) => this.handleAccess(error)
       });
@@ -236,10 +236,11 @@ export class AlertQueue {
     this.selected.set({ ...row, id: row.detection_id });
   }
 
-  switchTo(queue: Queue | 'all'): void {
+  /** A switch made for a selected point replaces the history entry, so Back leaves the point. */
+  switchTo(queue: Queue | 'all', replaceUrl = false): void {
     if (queue === (this.allQueues() ? 'all' : this.active())) return;
     if (this.navigation) {
-      this.navigation.update({ queue, cursor: null, alertTrail: null });
+      this.navigation.update({ queue, cursor: null, alertTrail: null }, { replaceUrl });
     } else if (queue !== 'all') {
       this.localQueue.set(queue);
       this.localPosition.update(position => ({ ...position, cursor: null, previousCursors: [] }));

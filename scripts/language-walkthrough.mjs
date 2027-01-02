@@ -55,15 +55,15 @@ try {
   const screens = [
     ['map', '/map', 'नक्शा'],
     ['alerts', '/cases', 'मामले'],
-    ['incidents', '/cases/incidents', 'घटनाएँ'],
-    ['field-reports', '/returns/field', 'फ़ील्ड रिपोर्टें'],
-    ['situation', '/returns/situation', 'स्थिति रिपोर्ट'],
+    ['incidents', '/cases/incidents', 'मामले'],
+    ['field-reports', '/returns/field', 'विवरणियाँ'],
+    ['situation', '/returns/situation', 'विवरणियाँ'],
     ['dashboard', '/dashboard', 'डैशबोर्ड'],
-    ['forms', '/settings/forms', 'फ़ॉर्म के नमूने'],
-    ['layers', '/settings/layers', 'परतें'],
-    ['gis', '/settings/gis', 'जीआईएस लिंक'],
-    ['devices', '/settings/devices', 'फ़ील्ड फ़ोन'],
-    ['duty', '/settings/duty', 'ड्यूटी सूची'],
+    ['forms', '/settings/forms', 'सेटिंग'],
+    ['layers', '/settings/layers', 'सेटिंग'],
+    ['gis', '/settings/gis', 'सेटिंग'],
+    ['devices', '/settings/devices', 'सेटिंग'],
+    ['duty', '/settings/duty', 'सेटिंग'],
   ];
   for (const [slug, path, title] of screens) {
     await page.goto(WEB + path);

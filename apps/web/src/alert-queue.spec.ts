@@ -52,6 +52,18 @@ describe('Case queue', () => {
     expect(queue.rows()).toEqual([]);
     http.verify();
   });
+  it('moves to a map point\'s queue without a new history entry', () => {
+    const query = signal(convertToParamMap({ detection: '17' }));
+    const update = vi.fn((changes: Record<string, string | null>) => query.set(convertToParamMap({ detection: '17', ...changes })));
+    TestBed.configureTestingModule({ providers: [{ provide: ShellNavigation, useValue: { query, update } }] });
+    start();
+    request('queue', 'unit').flush(result);
+    queue.select({ ...edge, id: 17 });
+    request('detection', '17').flush({ ...result, items: [edge] });
+    expect(update).toHaveBeenCalledWith({ queue: 'edge_review', cursor: null, alertTrail: null }, { replaceUrl: true });
+    queue.switchTo('unit');
+    expect(update).toHaveBeenLastCalledWith({ queue: 'unit', cursor: null, alertTrail: null }, { replaceUrl: false });
+  });
   it('keeps row selection and the current page across the minute refresh', () => {
     start();
     vi.useFakeTimers();

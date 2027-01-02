@@ -184,12 +184,12 @@ try {
   const finish = button('Finish and open the map');
   await captureStep(page, 'finish', 'Step 7 of 7: Finish', finish);
   await finish.click();
-  await expect(page).toHaveURL(/\/monitor\/map/);
+  await expect(page).toHaveURL(/\/map/);
   await page.goto(WEB + '/settings/setup?workspace=demo-state');
   await button('Reopen setup').click();
   await step('Finish');
   await finish.click();
-  await expect(page).toHaveURL(/\/monitor\/map/);
+  await expect(page).toHaveURL(/\/map/);
   await page.setViewportSize(desktop);
   await page.locator('.compact-alerts .row-open').first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(2000);

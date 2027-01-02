@@ -32,7 +32,7 @@
       }
       <div class="header-actions">
         <button #search type="button" class="tool-button search-trigger" (click)="openPalette(search)"
-                [attr.aria-label]="phone ? msg('Search') : null" aria-keyshortcuts="Control+K Meta+K">
+                [attr.aria-label]="msg('Search')" aria-keyshortcuts="Control+K Meta+K">
           <svg fimraIcon="search" aria-hidden="true"></svg>
           @if (!phone) { <span>{{ msg('Search') }}</span> }
         </button>

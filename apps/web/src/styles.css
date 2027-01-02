@@ -271,6 +271,15 @@ button.tool-button:hover, .tool-button[aria-expanded=true] { background: var(--c
 .bottom-tabs svg { inline-size: 22px; block-size: 22px; }
 fimra-root:has(.bottom-tabs) .independence-strip { padding-inline: var(--space-16) var(--space-8); background: var(--color-surface-subtle); }
 
+/* A landscape phone is too short for fixed bars: the whole page scrolls and only the tabs stay. */
+@media (height < 30rem) {
+  fimra-root { height: auto; min-height: 100dvh; }
+  #task, .page-body > .page-content { overflow: visible; }
+  .bottom-tabs { position: sticky; inset-block-end: 0; z-index: 10; background: var(--color-surface); }
+  .page-full .page-body { block-size: calc(100dvh - 3.5rem); flex: none; }
+  .page-full .page-body > .page-content { overflow: auto; }
+}
+
 /* Pages: a white ground, the title, tabs under it, then the content. */
 .page-frame {
   --page-width: var(--page-max);
