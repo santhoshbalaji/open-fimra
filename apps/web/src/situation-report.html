@@ -1,6 +1,6 @@
 <div class="report-page grid max-w-[1100px] grid-cols-[minmax(0,1fr)] gap-4 px-(--page-gutter) py-6">
 @if (!loading() && !report()) {
-<div class="report-controls grid gap-4 rounded-card border border-border bg-card p-4 shadow-panel">
+<div class="report-controls grid gap-4 rounded-card border border-border bg-card p-4">
   @if (!navigation) { <h1 id="report-title" class="text-display">{{ msg('Situation report') }}</h1> }
   <p id="report-scope" class="text-muted-foreground">
     @if (workspaceName(); as name) { {{ msg('{0} · The selected unit sets the report area.', [name]) }} }
@@ -94,7 +94,7 @@
 
     <dl class="report-figures grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       @for (figure of figures(); track figure.label) {
-        <div class="rounded-card border border-divider bg-card p-3"><dt class="text-label text-muted-foreground">{{ msg(figure.label) }}</dt>
+        <div class="border-s border-divider px-3 py-1"><dt class="text-label text-muted-foreground">{{ msg(figure.label) }}</dt>
           <dd class="text-title font-semibold tabular-nums">{{ number(figure.value) }}</dd></div>
       }
     </dl>

@@ -28,7 +28,7 @@
   max-width: 100%;
 }
 .filter-bar-controls .scope-filter-field {
-  width: min(10.5rem, 100%);
+  width: min(12rem, 100%);
   min-width: 0;
   gap: calc(var(--spacing) * 1);
 }
@@ -100,3 +100,4 @@
     min-height: var(--target-web);
   }
 }
+.filter-bar-controls .unit-filter-field { width: min(14rem, 100%); }
