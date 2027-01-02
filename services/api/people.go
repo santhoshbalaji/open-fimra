@@ -26,7 +26,10 @@ import (
 // sign-in. Passwords are returned once and never stored, logged or audited.
 
 // accountRoles are the roles an administrator can give, in plain words.
-var accountRoles = []struct{ Slug, Label string }{
+var accountRoles = []struct {
+	Slug  string `json:"slug"`
+	Label string `json:"label"`
+}{
 	{"state_admin", "State administrator"},
 	{"division_officer", "Division officer"},
 	{"range_officer", "Range officer"},
