@@ -15,6 +15,8 @@ import { LiveStatus } from './ui/live-status';
 import { restoreOverlayFocus } from './ui/overlay-focus';
 import { workspaceFormat } from './workspace-format';
 import { firstValueFrom } from 'rxjs';
+import { Icon } from './ui/icon';
+import { actionWords, dueWords } from './work/work';
 
 const milestones = new Set(['acknowledged', 'assigned', 'reached_site', 'flash_update', 'controlled', 'extinguished', 'watch', 'reopened', 'closed', 'intake', 'merge', 'split']);
 
@@ -49,7 +51,7 @@ interface IncidentReceipt extends IncidentImpact { alertsMoved: number }
 
 @Component({
   selector: 'fimra-workflow',
-  imports: [HlmButtonImports, HlmCheckboxImports, HlmDropdownMenuImports, HlmFieldImports, HlmInputImports, HlmTextareaImports, RouterLink, StateRegion, Timeline, LiveStatus],
+  imports: [HlmButtonImports, HlmCheckboxImports, HlmDropdownMenuImports, HlmFieldImports, HlmInputImports, HlmTextareaImports, RouterLink, StateRegion, Timeline, LiveStatus, Icon],
   templateUrl: './workflow.html'
 })
 export class Workflow {
@@ -64,6 +66,13 @@ export class Workflow {
   readonly refresh = input(0);
   readonly incidentLink = input<(id: string) => UrlTree>();
   readonly alertLink = input<(id: string) => UrlTree>();
+  /** When the case is due. Shown always, not only when late. */
+  readonly dueAt = input<string | null | undefined>(null);
+  readonly timelineShown = input(true);
+  /** Less common actions of the page, kept in the More menu. */
+  readonly extras = input<{ id: string; label: string; run: (trigger: HTMLElement) => void }[]>([]);
+  /** A case's lead is chosen from the duty list, not typed. */
+  readonly leadRequested = output<HTMLElement>();
   readonly changed = output<void>();
   readonly reportNeeded = output<string>();
   readonly history = signal<History | null>(null);
@@ -105,6 +114,8 @@ export class Workflow {
   private readonly confirm = inject(ConfirmDialog);
   private trigger?: HTMLElement;
   protected readonly nowDate = computed(() => new Date(this.now() ?? Date.now()));
+  protected readonly actionWords = actionWords;
+  protected readonly dueText = computed(() => this.history()?.moves.length ? dueWords(this.dueAt(), this.nowDate().getTime()) : null);
   readonly timeline = computed<TimelineEvent[]>(() => {
     const incident = this.subject() === 'incident';
     const displayTime = (time: string) => workspaceFormat.dateTime(new Date(time));
@@ -189,6 +200,11 @@ export class Workflow {
   protected retryPreview(): void {
     this.previewAttempt.update(n => n + 1);
     afterNextRender(() => this.formTitle()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected start(move: Move, trigger: HTMLElement): void {
+    if (this.subject() === 'alert' && move.step === 'assigned') this.leadRequested.emit(trigger);
+    else this.choose(move, trigger);
   }
 
   protected choose(move: Move, trigger: HTMLElement): void {

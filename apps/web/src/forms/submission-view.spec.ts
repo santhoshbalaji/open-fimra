@@ -66,7 +66,7 @@ describe('Report and approval', () => {
     expect(header.querySelector('.submission-meta dd')!.textContent).toBe('Version 1');
     expect(Array.from(header.querySelectorAll('dt'), term => term.textContent)).toEqual(['Submitted by', 'Related case', 'Received', 'Form version']);
     expect(header.querySelector('dd')!.textContent).toBe('Demo Beat Guard');
-    expect(header.querySelector('a')!.getAttribute('href')).toBe('/cases?alert=7');
+    expect(header.querySelector('a')!.getAttribute('href')).toBe('/map?alert=7');
     expect(header.querySelector('fimra-status-badge')!.textContent?.trim()).toBe('Awaiting review');
     const answers = el.querySelector('fimra-form-presentation')!;
     expect(answers.textContent).toContain('Under control');

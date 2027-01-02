@@ -4,7 +4,6 @@ import { signal } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AlertQueue } from './alert-queue';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
 import { Dashboard } from './dashboard';
@@ -12,6 +11,7 @@ import { DashboardFilters } from './dashboard-filters';
 import { detectionSeries, detectionSeriesColors } from './dashboard.series';
 import { stubLayoutApis } from './overlay-testing';
 import { WorkspaceService } from './workspace';
+import { ShellNavigation } from './shell-navigation';
 
 describe('Control-room dashboard', () => {
   const data = {
@@ -29,10 +29,11 @@ describe('Control-room dashboard', () => {
     vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), AlertQueue,
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), ShellNavigation,
         { provide: WEB_CONFIG, useValue: { apiBaseUrl: 'https://api.test' } },
         { provide: WorkspaceService, useValue: { current: signal({ slug: 'demo', name: 'Demo State' }),
-          canManageLayers: signal(true), jurisdictions: signal([['ds.c1', 'Demo Circle']]), allowsScope: () => true, deny: vi.fn() } },
+          canManageLayers: signal(true), jurisdictions: signal([['ds.c1', 'Demo Circle']]), allowsScope: () => true, deny: vi.fn(),
+          roles: signal([{ role: 'state_admin', hierarchy: 'territorial', path: 'ds' }]) } },
         { provide: AuthService, useValue: { sessionEnded: vi.fn() } }]
     });
   });
@@ -96,19 +97,17 @@ describe('Control-room dashboard', () => {
     filters.unitPath.set('ds.c1');
     const { page } = open();
     for (const [label, matches] of [
-      ['Active cases', { queue: 'all', group: 'active' }],
-      ['Overdue cases', { queue: 'all', group: 'overdue', alertSort: 'overdue' }],
-      ['Waiting for a report', { queue: 'all', group: 'pending_reports' }],
-      ['Near the tree cover boundary', { queue: 'edge_review' }],
-      ['Controlled', { queue: 'all', status: 'controlled' }],
-      ['Acknowledged', { queue: 'all', status: 'acknowledged' }]
+      ['Active cases', {}],
+      ['Overdue cases', { work: 'due_now' }],
+      ['Waiting for a report', { work: 'waiting_report' }],
+      ['Near the tree cover boundary', { work: 'needs_unit' }],
+      ['Controlled', {}],
+      ['Acknowledged', {}]
     ] as const) {
       const link = [...page.querySelectorAll('a')].find(a => a.textContent?.trim() === label);
       const url = new URL(link!.href);
       expect(url.pathname).toBe('/cases');
-      expect(Object.fromEntries(url.searchParams)).toEqual({
-        workspace: 'demo', ...(label === 'Overdue cases' ? {} : { hours: '72', class: 'inside', unitPath: 'ds.c1' }), ...matches
-      });
+      expect(Object.fromEntries(url.searchParams)).toEqual({ workspace: 'demo', unitPath: 'ds.c1', ...matches });
     }
     expect(page.querySelector('#count-overdue')?.textContent).toBe('7');
     expect(page.querySelector('#count-pending_reports')?.textContent).toBe('1');
@@ -258,18 +257,19 @@ describe('Control-room dashboard', () => {
     expect(page.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-26T12:01:00.000Z');
   });
 
-  it('uses one filter selection for the dashboard, queue and tile request', () => {
-    const filters = TestBed.inject(DashboardFilters);
-    TestBed.inject(AlertQueue);
-    filters.hours.set(72);
-    filters.forestClass.set('inside');
-    filters.unitPath.set('ds.c1');
-    open();
-    const request = TestBed.inject(HttpTestingController).expectOne(r => r.url.endsWith('/alerts'));
-    expect(Object.fromEntries(request.request.params.keys().map(key => [key, request.request.params.get(key)])))
-      .toEqual({ hours: '72', class: 'inside', unitPath: 'ds.c1', queue: 'unit', limit: '25', includePossibleFires: 'true' });
-    expect(filters.tileClasses()).toBe('inside');
-    request.flush({ items: [], counts: {}, canReview: false });
+  it('shows My work instead of the control-room numbers to field staff and range officers', () => {
+    Object.assign(TestBed.inject(WorkspaceService), { roles: signal([{ role: 'range_officer', hierarchy: 'territorial', path: 'ds.c1.d1.r1' }]) });
+    const fixture = TestBed.createComponent(Dashboard);
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+    TestBed.tick();
+    const page = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    expect(page.textContent).toContain('My cases by due time');
+    expect(http.match(request => request.url.endsWith('/summary'))).toEqual([]);
+    expect(http.expectOne(request => request.url.endsWith('/alerts')).request.params.get('sort')).toBe('due');
+    http.expectOne(request => request.url.includes('/work?'));
   });
 
   it('remembers low bandwidth and works when storage is blocked', () => {

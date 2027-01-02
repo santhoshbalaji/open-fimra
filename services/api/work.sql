@@ -10,7 +10,8 @@
              (SELECT max(l.depth) FROM hierarchy_levels l WHERE l.hierarchy_id = h.id) DESC NULLS LAST, h.slug
     LIMIT 1
 ), here AS (
-    SELECT u.hierarchy_id, u.path, u.name, u.depth, l.labels->>'en' AS level
+    SELECT u.hierarchy_id, u.path, u.name, u.depth, l.labels->>'en' AS level,
+           CASE WHEN u.geom IS NOT NULL THEN jsonb_build_array(ST_XMin(u.geom), ST_YMin(u.geom), ST_XMax(u.geom), ST_YMax(u.geom)) END AS bounds
     FROM units u JOIN hierarchies h ON h.id = u.hierarchy_id JOIN workspace w ON w.id = h.workspace_id
     JOIN hierarchy_levels l ON (l.hierarchy_id, l.depth) = (u.hierarchy_id, u.depth)
     WHERE u.current_path = $5::ltree
@@ -44,7 +45,7 @@
     SELECT * FROM hotspots WHERE forest_class <> 'fixed_heat_source'
 )
 SELECT EXISTS (SELECT FROM grants), jsonb_build_object(
-    'unit', (SELECT jsonb_build_object('path', path::text, 'name', name, 'level', level) FROM here),
+    'unit', (SELECT jsonb_build_object('path', path::text, 'name', name, 'level', level, 'bounds', bounds) FROM here),
     'trail', COALESCE((SELECT jsonb_agg(jsonb_build_object('path', u.path::text, 'name', u.name) ORDER BY u.depth)
         FROM units u JOIN here ON u.hierarchy_id = here.hierarchy_id AND u.valid_to IS NULL
         WHERE u.path @> here.path AND u.path <> here.path AND u.depth > 0), '[]'),

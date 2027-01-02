@@ -170,7 +170,7 @@
                       @if (member()?.id === alert.id) {
                         <div class="flex flex-wrap gap-2">
                           <a hlmBtn variant="outline" [routerLink]="navigation.href('/map', { incident: row.id, alert: alert.id })">{{ msg('Show case #{0} on map', [alert.id]) }}</a>
-                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/cases', { alert: alert.id })">{{ msg('Open case #{0}', [alert.id]) }}</a>
+                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/map', { alert: alert.id })">{{ msg('Open case #{0}', [alert.id]) }}</a>
                         </div>
                       }
                     </li>

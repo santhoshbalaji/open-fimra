@@ -18,7 +18,7 @@ import { LiveStatus } from '../ui/live-status';
 import { StatusBadge } from '../ui/status-badge';
 import { BrnField } from '@spartan-ng/brain/field';
 import { firstValueFrom } from 'rxjs';
-import type { AlertRow } from '../alert-queue';
+import type { AlertRow } from '../cases';
 import { AuthService } from '../auth';
 import { alertFacts, fileSize, serverProblems, type FormVersion, type Submission } from './form-api';
 import { entryName, explain, formLanguages, itemName, languageName, pathId, startLanguage, textIn, type Problem } from './form-text';

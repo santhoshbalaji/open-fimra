@@ -470,7 +470,7 @@ button .chevron { width: 14px; }
 fimra-dashboard { display: block; height: 100%; overflow: auto; }
 
 
-.view-switch, .queue-tabs, .workflow-moves, .export-actions, .step-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.view-switch, .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .shell-list { display: block; height: 100%; overflow: auto; }
 .shell-list-body { padding: 16px var(--page-gutter, 16px); }
 
@@ -490,36 +490,9 @@ fimra-dashboard { display: block; height: 100%; overflow: auto; }
 .view-switch > * + * { border-inline-start: var(--rule) solid var(--color-control-boundary); }
 .view-switch [aria-pressed=true] { color: var(--atlas-action-text); background: var(--atlas-action); }
 
-.alert-panel { width: clamp(316px, 30vw, 460px); background: var(--color-card); border-left: 1px solid var(--color-border); padding: 8px var(--page-gutter); overflow: auto; overscroll-behavior: contain; }
-.queue-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-.queue-heading h2 { font-weight: 600; font-size: var(--text-title); }
-.queue-freshness { color: var(--color-text-secondary); font-size: var(--text-label); }
-.workspace-panes:not(.show-queue) .queue-freshness { order: 1; flex-basis: 100%; }
-.step-meta time, .step-meta small, .alert-table small, .step-timeline small, .step-timeline time { color: var(--color-text-secondary); font-size: var(--text-label); }
-.step-timeline li { overflow-wrap: anywhere; }
-.queue-tabs { margin: 4px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--color-border); gap: 4px; }
-.queue-tabs [aria-pressed=true] { background: transparent; color: var(--color-text); font-weight: 600; box-shadow: inset 0 -2px var(--color-text); }
-.queue-tabs span { font: inherit; font-variant-numeric: var(--type-numeric); }
-.alert-table { table-layout: fixed; }
-.alert-table td, .alert-table th { white-space: normal; vertical-align: top; }
-.alert-table th { text-align: start; width: 55%; }
-.alert-table th + th { width: 45%; }
-.alert-table td { padding: 12px 8px; }
-.alert-table .row-open { color: var(--color-text); text-align: left; font-weight: 600; }
-.alert-table small, .step-timeline small, .step-timeline time { display: block; }
-.alert-table tr { position: relative; }
-.alert-table .row-open::after { content: ''; position: absolute; inset: 0; }
-.alert-table tr[data-state=selected], .alert-table tr:focus-within { background: var(--color-brand-soft); }
-.step-meta { gap: 4px 8px; }
-.step-meta fimra-status-badge { margin: 0; }
-.alert-table .step-meta { align-items: flex-start; flex-direction: column; }
 fimra-workflow { display: block; margin: 16px 0; }
 fimra-workflow h3 { font-weight: 600; margin: 12px 0 8px; }
 fimra-workflow form hlm-field { gap: 4px; margin-bottom: 8px; }
-.step-timeline { margin-left: 4px; border-inline-start: var(--rule) solid var(--color-control-boundary); }
-.step-timeline li { position: relative; padding: 0 0 12px 16px; }
-.step-timeline li:last-child { padding-bottom: 0; }
-.step-timeline li::before { content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-4)); inset-block-start: var(--space-8); inline-size: var(--space-8); block-size: var(--space-8); border-radius: var(--radius-tag); background: var(--color-control-boundary); }
 .export-dialog { max-height: calc(100dvh - 32px); overflow: auto; gap: 12px; }
 .export-dialog form { display: grid; gap: 12px; min-width: 0; }
 .export-dialog fimra-export-dialog { min-width: 0; }

@@ -7,6 +7,8 @@ import { filter, map, take } from 'rxjs';
 import { AuthService } from './auth';
 import { allowedParams, allowsDestination, destinationAt, destinations, homePath, movedPaths, recordId, submissionId, type DestinationPath } from './shell-navigation';
 import { WorkspaceService } from './workspace';
+import { phoneViewport } from './shell-layout';
+import { DOCUMENT } from '@angular/common';
 
 @Component({ template: '' })
 class Landing {}
@@ -53,6 +55,7 @@ export const shellGuard: CanActivateFn = (route, state) => {
   const auth = inject(AuthService);
   const workspace = inject(WorkspaceService);
   const router = inject(Router);
+  const browser = inject(DOCUMENT).defaultView;
   const input = route.queryParams;
   const path = state.url.split('?')[0];
   const redirect = (target: string, queryParams = {}) =>
@@ -72,14 +75,15 @@ export const shellGuard: CanActivateFn = (route, state) => {
       let target: DestinationPath;
       const section = route.data['section'];
       if (route.data['landing']) {
-        target = recordId(route.queryParamMap.get('alert')) ? '/cases' :
-          input['view'] === 'feed-health' ? '/dashboard' : homePath(workspace);
+        target = recordId(route.queryParamMap.get('alert')) ? '/map' :
+          input['view'] === 'feed-health' ? '/dashboard' : homePath(workspace, phoneViewport(browser));
       } else if (section) {
         const first = destinations.find(item => item.section === section && allowsDestination(workspace, item));
         if (!first) return redirect('/restricted');
         target = first.path;
       } else {
-        target = path as DestinationPath;
+        // A case opens on the map, also from an old Cases link.
+        target = path === '/cases' && recordId(route.queryParamMap.get('alert')) ? '/map' : path as DestinationPath;
       }
       const destination = destinationAt(target);
       if (!destination || !allowsDestination(workspace, destination) ||
@@ -99,11 +103,8 @@ function destinationRoute(path: DestinationPath, loadComponent: Route['loadCompo
 export const shellRoutes: Routes = [
   { path: '', component: Landing, pathMatch: 'full', data: { landing: true }, canActivate: [shellGuard], runGuardsAndResolvers: 'always' },
   { path: 'restricted', title: 'Restricted access', component: Landing },
-  // One map screen serves both pages, so moving between them keeps the map.
-  { matcher: segments => segments.length === 1 && ['map', 'cases'].includes(segments[0].path) ? { consumed: segments } : null,
-    title: route => destinationAt('/' + route.url.join('/'))!.name,
-    canActivate: [shellGuard], runGuardsAndResolvers: 'always',
-    loadComponent: () => import('./demo-map').then(module => module.DemoMap) },
+  destinationRoute('/map', () => import('./work/work-map').then(module => module.WorkMap)),
+  destinationRoute('/cases', () => import('./work/case-table').then(module => module.CaseTable)),
   destinationRoute('/cases/incidents', () => import('./shell-incidents').then(module => module.IncidentScreen)),
   destinationRoute('/returns/field', () => import('./shell-field-reports').then(module => module.FieldReportScreen)),
   destinationRoute('/returns/daily', () => import('./daily-return').then(module => module.DailyReturnView)),

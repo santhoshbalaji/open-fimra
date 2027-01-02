@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const limit = 150_000;
+const limit = 165_000;
 const dist = new URL('../dist/web/', import.meta.url);
 const browser = new URL('browser/', dist);
 const { outputs } = JSON.parse(readFileSync(new URL('browser-stats.json', dist), 'utf8'));

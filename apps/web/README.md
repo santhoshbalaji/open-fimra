@@ -100,7 +100,7 @@ Run `make dev db-migrate seed-test demo-detections shell-walkthrough` for a head
 
 The build writes the static app to `apps/web/dist/web/browser/`. Press Ctrl+C to stop the dev server.
 
-The first download should stay under 150 kB compressed, for slow mobile connections in the field. The production build reports the size of the first download. The map library, its styles, charts and every screen except the shell load afterwards. For icons, use the `fimraIcon` directive in [`src/ui/icon.ts`](src/ui/icon.ts), for example `<svg fimraIcon="bell" aria-hidden="true">`. It draws Lucide icons from `@ng-icons/lucide`; add a new icon to its list. The build warns above 620 kB and fails above 700 kB before compression.
+The first download should stay under 165 kB compressed, for slow mobile connections in the field. The production build reports the size of the first download. The map library, its styles, charts and every screen except the shell load afterwards. For icons, use the `fimraIcon` directive in [`src/ui/icon.ts`](src/ui/icon.ts), for example `<svg fimraIcon="bell" aria-hidden="true">`. It draws Lucide icons from `@ng-icons/lucide`; add a new icon to its list. The build warns above 620 kB and fails above 700 kB before compression.
 
 **Settings → Field phones** lists the phones where you are signed in to the field app, with their status and whether they get notifications. Remove one you no longer use. State administrators and division officers also see the phones of people in their units and can wipe a lost one: it deletes its field data and sign-in the next time it connects. See [field phones and push](../../services/api/README.md#field-phones-and-push).
 
@@ -199,7 +199,7 @@ language codes, such as `{"demo":"hi"}`.
 Angular uses a small runtime catalog so one build supports language switching.
 English messages travel with their screens and the app downloads a translated
 catalog only when it needs it. This keeps the extra language files outside the
-initial 150 kB gzip budget. To add a language, copy `public/locales/en.json` to a
+initial 165 kB gzip budget. To add a language, copy `public/locales/en.json` to a
 file named for its language code, translate the values and add the code to
 `languages` in `config.json`. Keep placeholders such as `{0}` in the translation.
 Run `make check` to check that English and Hindi have the same messages.

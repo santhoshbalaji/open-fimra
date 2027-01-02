@@ -57,7 +57,7 @@ export class App implements OnInit {
   readonly routeAnnouncement = signal('');
   readonly headerSlots = signal<PageHeaderSlots | null>(null);
   readonly layout = inject(ShellLayout);
-  readonly home = computed(() => homePath(this.workspace));
+  readonly home = computed(() => homePath(this.workspace, this.layout.phone()));
   readonly topMenu = computed(() => this.navigation.menu().filter(item => item.top));
   readonly phoneTabs = computed(() => this.navigation.menu().filter(item => item.tab));
   /** Phones reach the pages without a tab, and Settings, from the menu. */
@@ -68,9 +68,11 @@ export class App implements OnInit {
     const section = this.navigation.section();
     return section && this.navigation.siblings().length > 1 ? section.label : destination?.name ?? '';
   });
-  readonly fullPage = computed(() => ['/map', '/cases', '/cases/incidents'].includes(this.navigation.path()));
+  readonly fullPage = computed(() => ['/map', '/cases/incidents'].includes(this.navigation.path()));
   readonly showBootstrap = computed(() => this.workspace.bootstrapAvailable() && !this.workspace.current());
-  readonly showFilters = this.fullPage;
+  readonly showFilters = computed(() => this.navigation.path() === '/cases/incidents');
+  /** The map's own panel carries its title. */
+  readonly pageHeader = computed(() => this.navigation.path() !== '/map');
   readonly scope = computed(() => {
     if (this.workspace.current()?.kind === 'national') return translate('National workspace');
     const unit = this.navigation.query().get('unitPath');
@@ -108,7 +110,7 @@ export class App implements OnInit {
     effect(() => {
       if (this.navigation.path() === '/' && this.router.lastSuccessfulNavigation() &&
           this.workspace.current() && this.workspace.loaded()) {
-        untracked(() => this.navigation.go(homePath(this.workspace), {}, true));
+        untracked(() => this.navigation.go(homePath(this.workspace, this.layout.phone()), {}, true));
       }
     });
     effect(() => {
@@ -188,7 +190,7 @@ export class App implements OnInit {
       this.navigation.go('/returns/daily', { workspace: link.workspace, day: link.dailyDay, unit: link.dailyUnit });
       return;
     }
-    this.navigation.go(link.alert ? '/cases' : '/dashboard', {
+    this.navigation.go(link.alert ? '/map' : '/dashboard', {
       workspace: link.workspace,
       unitPath: null,
       cursor: null,

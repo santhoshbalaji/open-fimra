@@ -1,19 +1,29 @@
 <fimra-state-region [state]="historyState()" (retry)="reload()">
   @if (history(); as data) {
-    @if (data.moves.length) {
-      <h3>{{ msg('Next step') }}</h3>
-      <div class="workflow-moves">
-        @for (action of steps(); track action.step; let first = $first) {
-          <button #stepButton hlmBtn type="button" [variant]="first ? 'primary' : 'outline'"
-            [attr.aria-expanded]="move()?.step === action.step" [disabled]="busy() || loading() || loadError()"
-            (click)="choose(action, stepButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge case') : msg(action.label) }}</button>
+    @let main = steps()[0];
+    @let due = dueText();
+    @if (data.moves.length || due || extras().length) {
+      <div class="next-box" [class.late]="due?.late">
+        @if (due) {
+          <p class="due"><strong>@if (due.late) {<svg fimraIcon="clock" aria-hidden="true"></svg>}{{ due.words }}</strong><span>{{ due.at }}</span></p>
         }
-        @if (outcomes().length) {
-          <button #closeButton hlmBtn type="button" variant="outline" [hlmDropdownMenuTrigger]="menu"
-            [disabled]="busy() || loading() || loadError()">{{ msg('Close {0}…', [subjectLabel()]) }}</button>
+        @if (main) {
+          <p>{{ msg('Next step:') }} <strong>{{ msg(main.label === 'Acknowledged' ? 'Acknowledge case' : main.label) }}</strong></p>
+          <button #mainButton hlmBtn type="button" class="w-full" [attr.aria-expanded]="move()?.step === main.step"
+            [disabled]="busy() || loading() || loadError()" (click)="start(main, mainButton)">{{ subject() === 'alert' ? actionWords(main.step, main.label) : msg(main.label === 'Acknowledged' ? 'Acknowledge case' : main.label) }}</button>
+        }
+        @if (steps().length > 1 || outcomes().length || extras().length) {
+          <button #moreButton hlmBtn type="button" variant="ghost" class="more" [hlmDropdownMenuTrigger]="menu"
+            [disabled]="busy() || loading() || loadError()">{{ msg('More') }}</button>
           <ng-template #menu><hlm-dropdown-menu>
+            @for (action of steps().slice(1); track action.step) {
+              <button hlmDropdownMenuItem (triggered)="start(action, moreButton)">{{ msg(action.label === 'Acknowledged' ? 'Acknowledge case' : action.label) }}</button>
+            }
+            @for (extra of extras(); track extra.id) {
+              <button hlmDropdownMenuItem (triggered)="extra.run(moreButton)">{{ msg(extra.label) }}</button>
+            }
             @for (action of outcomes(); track action.step) {
-              <button hlmDropdownMenuItem (triggered)="choose(action, closeButton)">{{ action.label === 'Acknowledged' ? msg('Acknowledge case') : msg(action.label) }}</button>
+              <button hlmDropdownMenuItem (triggered)="start(action, moreButton)">{{ msg(action.label) }}</button>
             }
           </hlm-dropdown-menu></ng-template>
         }
@@ -123,7 +133,7 @@
     }
   </div>
 </fimra-state-region>
-@if (subject() === 'alert' && history()) {
+@if (subject() === 'alert' && history() && timelineShown()) {
   <section aria-labelledby="alert-timeline" class="mt-3 grid gap-2 border-t border-divider pt-3">
     <h3 id="alert-timeline">{{ msg('Timeline') }}</h3>
     <fimra-timeline [events]="timeline()" [now]="nowDate()" allActivityLabel="Show full history" emptyLabel="No activity yet." />

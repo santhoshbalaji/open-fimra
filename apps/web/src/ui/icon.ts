@@ -6,7 +6,8 @@ import {
   lucideBell, lucideBellOff, lucideCheck, lucideChevronDown, lucideChevronRight,
   lucideCircleAlert, lucideCircleCheck, lucideCircleX, lucideDownload, lucideEye,
   lucideEyeOff, lucideInfo, lucideLoaderCircle, lucideLock, lucideLogOut,
-  lucideMailCheck, lucideMailX, lucideMaximize, lucideMinus, lucidePlus
+  lucideMailCheck, lucideMailX, lucideMaximize, lucideMinus, lucidePlus,
+  lucideArrowLeft, lucideChevronLeft, lucideCopy, lucideHouse, lucideListFilter, lucideLocateFixed, lucideMonitor, lucideShare2
 } from '@ng-icons/lucide';
 
 const icons = {
@@ -35,6 +36,14 @@ const icons = {
   'maximize': lucideMaximize,
   'minus': lucideMinus,
   'plus': lucidePlus,
+  'arrow-left': lucideArrowLeft,
+  'chevron-left': lucideChevronLeft,
+  'copy': lucideCopy,
+  'house': lucideHouse,
+  'list-filter': lucideListFilter,
+  'locate-fixed': lucideLocateFixed,
+  'monitor': lucideMonitor,
+  'share': lucideShare2,
 } as const;
 export type IconName = keyof typeof shellIcons | keyof typeof icons;
 

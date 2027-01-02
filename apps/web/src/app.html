@@ -93,7 +93,7 @@
       <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
     }
     @if (workspace.current()) {
-      @if (destination) {
+      @if (destination && pageHeader()) {
         <div class="shell-page-header" [class.monitor-header]="showFilters()">
           <fimra-page-header [title]="msg(pageTitle())" [scope]="showFilters() ? '' : scope() || msg('Assigned units')">
             @if (headerSlots()?.pageFreshness?.(); as freshness) {

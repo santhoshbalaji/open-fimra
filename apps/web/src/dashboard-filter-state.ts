@@ -16,7 +16,6 @@ export class DashboardFilters {
     if (this.unitPath()) params['unitPath'] = this.unitPath();
     return params;
   });
-  readonly tileClasses = computed(() => this.forestClass() || Object.keys(classes).join(','));
 
   constructor() {
     try { this.lowBandwidth.set(localStorage.getItem(storageKey) === 'true'); } catch { /* Storage is optional. */ }

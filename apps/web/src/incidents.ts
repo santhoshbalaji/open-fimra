@@ -8,7 +8,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { EMPTY, expand, finalize, reduce } from 'rxjs';
-import type { AlertRow } from './alert-queue';
+import type { AlertRow } from './cases';
 import { AuthService } from './auth';
 import { filterPeriodLabel } from './dashboard-filters';
 import { classes, type ForestClass } from './detections';
@@ -78,7 +78,7 @@ export class Incidents {
   readonly now = input.required<number>();
 
   protected readonly navigation = inject(ShellNavigation);
-  protected readonly alertLink = (id: string) => this.navigation.href('/cases', { alert: id });
+  protected readonly alertLink = (id: string) => this.navigation.href('/map', { alert: id });
   protected readonly incidentLink = (id: string) => this.navigation.href('/cases/incidents', { incident: id });
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);

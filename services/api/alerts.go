@@ -94,8 +94,8 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	// Overdue cases and work lists hold open cases of any age.
-	if (f.group == "overdue" || f.bucket != "") && !r.URL.Query().Has("hours") {
+	// Open, overdue and work-list cases may be of any age.
+	if (f.group == "overdue" || f.group == "active" || f.bucket != "") && !r.URL.Query().Has("hours") {
 		f.hours = 0
 	}
 	sort := r.URL.Query().Get("sort")

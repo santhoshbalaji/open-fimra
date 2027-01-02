@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlertRow } from '../alert-queue';
+import type { AlertRow } from '../cases';
 import { AuthService } from '../auth';
 import { stubLayoutApis } from '../overlay-testing';
 import { FormFill } from './form-fill';

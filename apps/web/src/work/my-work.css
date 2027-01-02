@@ -1,0 +1,22 @@
+:host { display: block; }
+.my-work { display: grid; gap: var(--space-16); max-inline-size: 48rem; padding: var(--space-16) var(--page-gutter, var(--space-16)) var(--space-32); }
+.title { font-size: var(--type-heading-size); }
+h2 { margin: 0; font-size: var(--type-subhead-size); font-weight: 600; }
+p { margin: 0; }
+.muted, small, .part-head > span { color: var(--color-text-secondary); font-size: var(--type-meta-size); }
+.strip { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); margin-block-start: var(--space-8); padding-inline: var(--space-12); background: var(--color-surface-subtle); font-size: var(--type-meta-size); }
+.link-button { min-block-size: var(--target-web); border: 0; background: none; color: var(--color-action); font: inherit; font-weight: 500; cursor: pointer; }
+.part-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-8); padding-block: var(--space-12) var(--space-8); border-block-end: var(--rule) solid var(--color-divider); }
+.rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.rows > li { border-block-end: var(--rule) solid var(--color-divider); }
+.rows > li.muted { padding-block: var(--space-12); }
+.row-button { display: flex; align-items: center; gap: var(--space-12); min-block-size: 3rem; padding-block: var(--space-8); color: var(--color-text); text-decoration: none; }
+.row-button:hover { background: var(--color-surface-hover); }
+.row-button .main { display: grid; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.row-button .due { display: grid; justify-items: end; text-align: end; }
+.row-button strong { display: inline-flex; align-items: center; gap: var(--space-4); font-weight: 600; }
+svg { inline-size: 1rem; block-size: 1rem; flex: none; }
+/* Late work: weight, a clock, words and a dark left line; never a fire colour. */
+.rows > li.late { box-shadow: inset 3px 0 var(--color-text); }
+.rows > li.late .row-button { padding-inline-start: var(--space-12); }
+.rows > li.late strong { font-weight: 700; }
