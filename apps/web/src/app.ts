@@ -8,6 +8,7 @@ import { HlmToaster } from '@spartan-ng/helm/sonner';
 import { LanguagePreference } from './language-preference';
 import { AuthService } from './auth';
 import { Bootstrap } from './bootstrap';
+import { FireDataNote } from './fire-data-note';
 import { DashboardFilters, defaultDashboardHours } from './dashboard-filter-state';
 import { ExportTray } from './export-dialog-tray';
 import { MonitorFilters } from './filter-fields';
@@ -28,7 +29,7 @@ import { WallDisplay } from './wall-display';
 
 @Component({
   selector: 'fimra-root',
-  imports: [NgTemplateOutlet, RouterLink, RouterOutlet, HlmToaster, Bootstrap, MonitorFilters, Notifications, ShellAccount, ShellDrawer, ShellPalette, ShellIcon, LiveStatus, PageHeader, ExportTray],
+  imports: [NgTemplateOutlet, RouterLink, RouterOutlet, HlmToaster, Bootstrap, FireDataNote, MonitorFilters, Notifications, ShellAccount, ShellDrawer, ShellPalette, ShellIcon, LiveStatus, PageHeader, ExportTray],
   providers: [ShellNavigation, ShellLayout],
   templateUrl: './app.html',
   host: {

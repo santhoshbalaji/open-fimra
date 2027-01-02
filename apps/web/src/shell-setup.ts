@@ -4,6 +4,7 @@ import { Component, type TemplateRef, computed, effect, inject, signal, viewChil
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { WEB_CONFIG } from './config';
+import { FireDataCard, OptionalLater } from './fire-data';
 import { SetupState, SetupWizard, steps } from './setup-wizard';
 import { DataState, StateRegion } from './ui/state-region';
 import { ShellNavigation } from './shell-navigation';
@@ -12,7 +13,7 @@ import { workspaceFormat } from './workspace-format';
 
 @Component({
   selector: 'fimra-shell-setup',
-  imports: [HlmButton, HlmCardImports, SetupWizard, StateRegion],
+  imports: [FireDataCard, HlmButton, HlmCardImports, OptionalLater, SetupWizard, StateRegion],
   host: { class: 'block h-full overflow-auto' },
   template: `
     <ng-template #primary>
@@ -26,7 +27,7 @@ import { workspaceFormat } from './workspace-format';
       }
     </ng-template>
     @if (workspace.setupPending()) {
-      <fimra-setup-wizard (finished)="finished()" (openLayers)="navigation.go('/settings/layers')" />
+      <fimra-setup-wizard (finished)="finished()" />
     } @else {
       <div class="grid max-w-3xl gap-4 px-(--page-gutter) pb-12">
         @if (message()) { <p role="alert">{{ message() }}</p> }
@@ -51,16 +52,8 @@ import { workspaceFormat } from './workspace-format';
                       <span class="whitespace-nowrap">{{ levelName(level.labels) }} ({{ format.number(level.units) }})</span>@if (!last) { <span aria-hidden="true"> › </span> }
                     } @empty { {{ msg('None') }} }
                   </dd>
-                  <dt class="text-muted-foreground">{{ msg('Layers') }}</dt>
-                  <dd>{{ msg('{0} of {1} published', [format.number(published(state)), format.number(state.layers.length)]) }}</dd>
-                  <dt class="text-muted-foreground">{{ msg('Map key') }}</dt>
-                  <dd>
-                    @switch (state.firms.source) {
-                      @case ('settings') { {{ msg('A key is saved') }}@if (state.firms.hint) {{{ msg(', ending in {0}', [state.firms.hint]) }}} }
-                      @case ('environment') { {{ msg('Server setting') }} }
-                      @default { {{ msg('No key is saved yet.') }} }
-                    }
-                  </dd>
+                  <dt class="text-muted-foreground">{{ msg('Units') }}</dt>
+                  <dd>{{ unitCount(state) ? format.number(unitCount(state)) : msg('The whole state is one unit') }}</dd>
                   @if (skipped(state); as names) {
                     <dt class="text-muted-foreground">{{ msg('Skipped steps') }}</dt>
                     <dd>{{ names }}</dd>
@@ -69,6 +62,9 @@ import { workspaceFormat } from './workspace-format';
                 <p class="text-muted-foreground">{{ msg('Reopen setup to change these settings.') }}</p>
               </div>
             </section>
+            <fimra-fire-data-card />
+            <fimra-optional-later [firms]="state.firms" [emailEnabled]="state.emailEnabled"
+              (open)="navigation.go($any($event))" (saved)="loadSummary()" />
           }
         </fimra-state-region>
       </div>
@@ -90,7 +86,7 @@ export class SetupScreen {
   protected readonly format = workspaceFormat;
   protected readonly setupSteps = steps.filter(item => item.key !== 'finish');
   protected readonly dateTime = (value: string) => workspaceFormat.dateTime(new Date(value));
-  protected readonly published = (state: SetupState) => state.layers.filter(layer => layer.published).length;
+  protected readonly unitCount = (state: SetupState) => state.levels.slice(1).reduce((total, level) => total + level.units, 0);
   protected readonly skipped = (state: SetupState) => this.setupSteps
     .filter(item => state.steps[item.key]?.status === 'skipped').map(item => translate(item.label)).join(', ');
   private readonly slug = computed(() => this.workspace.setupPending() ? '' : this.workspace.current()?.slug ?? '');

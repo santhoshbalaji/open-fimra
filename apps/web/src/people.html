@@ -1,4 +1,4 @@
-<div class="people grid gap-4 px-(--page-gutter) pb-12">
+<div [class]="inSetup() ? 'people grid gap-4' : 'people grid gap-4 px-(--page-gutter) pb-12'">
   @if (slips().length) {
     <section class="slips grid gap-3" aria-labelledby="slips-heading">
       <div class="slips-controls grid gap-3">
