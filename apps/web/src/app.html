@@ -137,7 +137,7 @@
     }
   </main>
   <ng-container *ngTemplateOutlet="notice" />
-  @if (phone && workspace.current() && phoneTabs().length) {
+  @if (phone && workspace.current() && phoneTabs().length > 1) {
     <nav class="bottom-tabs" [attr.aria-label]="msg('Pages')">
       @for (item of phoneTabs(); track item.name) {
         <a [routerLink]="navigation.href(item.path)" [attr.aria-current]="navigation.section()?.name === item.name ? 'page' : null">

@@ -9,6 +9,8 @@
 .map-incident-label, .map-unit-label { fill: var(--color-text); paint-order: stroke; stroke: var(--map-land); stroke-width: 3px; }
 .map-incident-label { font-size: 10px; }
 .map-unit-label { font-size: 11px; }
+/* On a narrow screen the labels would shrink below reading size; the table under the map names every marker. */
+@media screen and (width < 68rem) { .map-incident-label, .map-unit-label { display: none; } }
 .report-legend li { display: flex; align-items: center; gap: 6px; }
 .report-legend svg { flex: none; width: 18px; height: 18px; }
 
