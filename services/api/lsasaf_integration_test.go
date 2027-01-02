@@ -218,7 +218,7 @@ func TestLSASAFIntegration(t *testing.T) {
 		var counts map[string]int
 		var rows []json.RawMessage
 		err := tx.QueryRow(ctx, alertsSQL, prefix+"a1", slug, alertID, 168, "", "", "", nil, nil,
-			int64(0), 2, nil, nil, "", "", include).Scan(&allowed, &review, &known, &counts, &rows)
+			int64(0), 2, nil, nil, "", "", include, "", false).Scan(&allowed, &review, &known, &counts, &rows)
 		if err != nil || !allowed || !review || !known || (len(rows) == 1) != include {
 			t.Fatalf("point-only alert access with include=%t: %+v, %v", include, rows, err)
 		}
