@@ -163,6 +163,7 @@ func (a api) handler(auth authenticator, origins string) http.Handler {
 	authed.Get("/api/v1/workspaces/{slug}", a.workspaceMap)
 	authed.Get("/api/v1/workspaces/{slug}/tiles/reference/{z}/{x}/{y}", a.referenceTile)
 	authed.Get("/api/v1/workspaces/{slug}/tiles/detections/{z}/{x}/{y}", a.detectionTile)
+	authed.Get("/api/v1/workspaces/{slug}/tiles/land/{kind}/{z}/{x}/{y}", a.landPicture)
 	authed.Get("/api/v1/workspaces/{slug}/layer-imports", a.layerCatalog)
 	authed.Post("/api/v1/workspaces/{slug}/layer-imports", a.uploadLayer)
 	authed.Get("/api/v1/workspaces/{slug}/layer-imports/{version}", a.layerDraft)

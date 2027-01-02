@@ -1,6 +1,7 @@
-import { GeoJSONSource, Map as LibreMap, setWorkerUrl, type ExpressionSpecification, type LayerSpecification, type MapGeoJSONFeature, type RequestParameters } from 'maplibre-gl';
+import { addProtocol, GeoJSONSource, Map as LibreMap, RasterTileSource, setWorkerUrl, type ExpressionSpecification, type LayerSpecification, type MapGeoJSONFeature, type RequestParameters } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point, Polygon } from 'geojson';
 import type { WorkspaceMap } from '../map-style';
+import { openIndiaMap, readColour, type IndiaFiles, type ReadTile } from '../../../../packages/india-map/tiles';
 import { pixelOutline, type PixelSize } from './work';
 
 /** The public map's colours, read from the page so light and dark follow the theme. */
@@ -57,16 +58,37 @@ function referenceLayers(info: WorkspaceMap): { layers: LayerSpecification[]; ch
   return { layers, choices };
 }
 
+const indiaChoices: LayerChoice[] = [{ id: 'trees', label: 'Tree cover', layers: [] }, { id: 'districts', label: 'District borders', layers: [] }];
+const waits = [1_500, 6_000];
+
+/** Read the public map's picture tiles through the department's own server. */
+function pictureFiles(address: string, request: (url: string) => RequestParameters): IndiaFiles {
+  const read = (kind: string): ReadTile => async (z, x, y) => {
+    for (let turn = 0; ; turn++) {
+      const { url, headers } = request(new URL(`${address}${kind}/${z}/${x}/${y}.webp`, document.baseURI).href);
+      const response = await fetch(url, { headers: headers as Record<string, string> }).catch(() => null);
+      if (response?.ok) return response.status === 204 ? undefined : response.arrayBuffer();
+      if (turn === waits.length || response && response.status < 500 && response.status !== 429) throw new Error('Map picture unavailable');
+      await new Promise(resolve => setTimeout(resolve, waits[turn]));
+    }
+  };
+  return { base: read('base'), canopy: read('canopy'), places: read('places') };
+}
+
 /** The department's map: the same look and marks as the public map, with the department's own work. */
 export class WorkCanvas {
   readonly map: LibreMap;
   private referenceIds: string[] = [];
   private tiles = '';
+  private state = '';
+  private drawing = 0;
+  private pictureShown = false;
+  private hidden: ReadonlySet<string> = new Set();
   choices: LayerChoice[] = [];
   /** The layer pictures from outside lie below, so borders and marks stay on top. */
   firstLine = 'dots';
 
-  constructor(container: HTMLElement, request: (url: string) => RequestParameters, private readonly events: {
+  constructor(container: HTMLElement, private readonly request: (url: string) => RequestParameters, private readonly events: {
     ready: () => void; pick: (dot: Dot | null) => void; idle: (dots: Dot[]) => void; failed: (source: string, status?: number) => void;
   }) {
     setWorkerUrl(new URL('map/maplibre-gl-worker.mjs', document.baseURI).href);
@@ -118,6 +140,57 @@ export class WorkCanvas {
     });
   }
 
+  /** A department without a state map of its own sees its state on the public map's pictures. */
+  setIndia(address: string, state: string): void {
+    const map = this.map;
+    if (state === this.state) return;
+    this.state = state;
+    for (const id of ['india-base', 'india-focus', 'india-lines']) {
+      if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(id)) map.removeSource(id);
+    }
+    if (!state) return;
+    const india = openIndiaMap(pictureFiles(address, this.request), () => this.events.failed('reference'));
+    const tone = (name: string) => readColour(look(name));
+    addProtocol('fimra-india', async ({ url }) => {
+      const [kind, , z, x, y] = url.slice('fimra-india://'.length).split('/');
+      const [zoom, column, row] = [z, x, y].map(Number);
+      const view = { trees: !this.hidden.has('trees'), districts: !this.hidden.has('districts'), colours: {
+        sea: tone('map-sea'), land: tone('map-land'), india: tone('map-india'), tree: tone('map-tree'), line: tone('map-line'), edge: tone('map-edge') } };
+      const picture = kind === 'base' ? await india.drawBase(zoom, column, row, view) : kind === 'lines' ? await india.drawLines(zoom, column, row, view)
+        : await india.drawFocus(zoom, column, row, 'state-' + this.state, view.colours.india);
+      return { data: picture ?? await createImageBitmap(new ImageData(1, 1)) };
+    });
+    const add = (kind: string, maxzoom: number, tileSize: number, opacity: number | ExpressionSpecification = 1) => {
+      const id = 'india-' + kind;
+      map.addSource(id, { type: 'raster', tiles: [this.indiaTiles(kind)], tileSize, minzoom: 2, maxzoom });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0, 'raster-opacity': opacity } }, 'pixels');
+    };
+    add('base', 12, 512);
+    add('focus', 7, 256, ['interpolate', ['linear'], ['zoom'], 9, 1, 10.5, 0]);
+    add('lines', 12, 512);
+    this.showPicture(this.pictureShown);
+  }
+
+  private indiaTiles(kind: string): string {
+    return `fimra-india://${kind}/${this.drawing}/{z}/{x}/{y}`;
+  }
+
+  /** Draw the public map's pictures again, after a change of colours or layers. */
+  private redrawIndia(): void {
+    if (!this.state) return;
+    this.drawing++;
+    for (const kind of ['base', 'focus', 'lines']) this.map.getSource<RasterTileSource>('india-' + kind)?.setTiles([this.indiaTiles(kind)]);
+  }
+
+  /** The state and district lines lie over a satellite picture. */
+  showPicture(shown: boolean): void {
+    this.pictureShown = shown;
+    if (!this.state) return;
+    this.map.setLayoutProperty('india-lines', 'visibility', shown ? 'visible' : 'none');
+    this.map.setLayoutProperty('india-focus', 'visibility', shown ? 'none' : 'visible');
+  }
+
   /** Put in the department's land, tree cover and borders. Called again when the layers change. */
   setReference(url: string, info: WorkspaceMap, hidden: ReadonlySet<string>): void {
     const map = this.map;
@@ -125,14 +198,17 @@ export class WorkCanvas {
     if (map.getSource('reference')) map.removeSource('reference');
     map.addSource('reference', { type: 'vector', tiles: [url] });
     const { layers, choices } = referenceLayers(info);
-    this.choices = choices;
+    this.choices = this.state ? indiaChoices : choices;
     for (const layer of layers) map.addLayer(layer, 'pixels');
     this.referenceIds = layers.map(layer => layer.id);
-    this.firstLine = layers.find(layer => layer.type === 'line')?.id ?? 'pixels';
+    this.firstLine = this.state ? 'india-lines' : layers.find(layer => layer.type === 'line')?.id ?? 'pixels';
     this.hide(hidden);
   }
 
   hide(hidden: ReadonlySet<string>): void {
+    const redraw = indiaChoices.some(choice => hidden.has(choice.id) !== this.hidden.has(choice.id));
+    this.hidden = hidden;
+    if (redraw) this.redrawIndia();
     for (const choice of this.choices) {
       for (const id of choice.layers) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', hidden.has(choice.id) ? 'none' : 'visible');
     }
@@ -196,6 +272,7 @@ export class WorkCanvas {
     map.setPaintProperty('chosen', 'circle-stroke-color', look('map-line'));
     map.setPaintProperty('here', 'circle-color', look('here'));
     map.setPaintProperty('here', 'circle-stroke-color', look('map-edge'));
+    this.redrawIndia();
     const tiles = this.tiles;
     this.tiles = '';
     this.setDots(tiles);

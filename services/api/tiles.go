@@ -89,7 +89,7 @@ func readHotspotFilter(query url.Values) (hotspotFilter, error) {
 
 func (a api) detectionTile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	z, x, y, ok := tileCoordinates(r)
+	z, x, y, ok := tileCoordinates(r, ".mvt")
 	if !ok {
 		writeError(w, http.StatusBadRequest, "Invalid tile coordinates.")
 		return
@@ -177,12 +177,12 @@ func allowOrigins(origins string) func(http.Handler) http.Handler {
 	}
 }
 
-func tileCoordinates(r *http.Request) (int32, int32, int32, bool) {
+func tileCoordinates(r *http.Request, suffix string) (int32, int32, int32, bool) {
 	z, errZ := strconv.ParseUint(chi.URLParam(r, "z"), 10, 5)
 	x, errX := strconv.ParseUint(chi.URLParam(r, "x"), 10, 31)
-	y, errY := strconv.ParseUint(strings.TrimSuffix(chi.URLParam(r, "y"), ".mvt"), 10, 31)
+	y, errY := strconv.ParseUint(strings.TrimSuffix(chi.URLParam(r, "y"), suffix), 10, 31)
 	if errZ != nil || errX != nil || errY != nil || z > 30 || x >= 1<<z || y >= 1<<z ||
-		!strings.HasSuffix(chi.URLParam(r, "y"), ".mvt") {
+		!strings.HasSuffix(chi.URLParam(r, "y"), suffix) {
 		return 0, 0, 0, false
 	}
 

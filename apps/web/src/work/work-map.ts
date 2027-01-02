@@ -161,6 +161,7 @@ export class WorkMap implements AfterViewInit, OnDestroy {
       if (!this.ready() || !info || !this.canvas) return;
       untracked(() => {
         this.canvas!.recolour();
+        this.canvas!.setIndia(this.data.endpoint() + '/tiles/land/', info.pictureState ?? '');
         this.canvas!.setReference(this.data.endpoint() + '/tiles/reference/{z}/{x}/{y}.mvt?v=' + encodeURIComponent(info.version), info, this.hidden());
         this.layerChoices.set(this.canvas!.choices);
         this.fit();
@@ -236,7 +237,11 @@ export class WorkMap implements AfterViewInit, OnDestroy {
       import('../../../../packages/satellite-pictures/satellite-map'), import('maplibre-gl')]);
     this.picture = bindSatellite(this.canvas.map, control, { below: this.canvas.firstLine, protocol: addProtocol });
     for (const input of Array.from(control.querySelectorAll<HTMLInputElement>('input'))) {
-      input.addEventListener('change', () => this.picture?.set(readBackground(input.value, '')));
+      input.addEventListener('change', () => {
+        const background = readBackground(input.value, '');
+        this.picture?.set(background);
+        this.canvas?.showPicture(background !== 'map');
+      });
     }
   }
 

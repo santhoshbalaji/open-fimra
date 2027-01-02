@@ -257,6 +257,6 @@
     </div>
     @if (failed()) { <p class="float map-problem" role="status">{{ failed() }}</p> }
     <fimra-live-status class="sr-only" [message]="notice()" />
-    <p class="credit">{{ msg('Boundaries: your department') }}</p>
+    <p class="credit">{{ geography()?.pictureState ? msg('Boundaries: Survey of India') : msg('Boundaries: your department') }}</p>
   </section>
 </div>
