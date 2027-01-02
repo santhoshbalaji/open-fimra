@@ -2,8 +2,8 @@ import { archiveSeasonYear, seasonMonths, type ArchiveSeason } from "../../lib/f
 import type { GeoJSON } from "geojson";
 import type { Park, ParkCatalogue } from "../../lib/fire-map/parks";
 import { detailedPictureSource, sharpPictureSource } from "../../lib/credits";
-import { detailedEnabled, dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
-import { detailedZoom } from "../../lib/fire-map/detailed";
+import { detailedEnabled, detailedKey, dossierEnabled, satelliteEnabled, sharpEnabled } from "../../lib/fire-map/config";
+import { detailedZoom } from "../../../../../packages/satellite-pictures/detailed";
 import { isMonth, openMonths, type MonthNumbers, type Months } from "../../lib/fire-map/months";
 import { keepPublication } from "../../lib/fire-map/last-publication";
 import { patientFetch, pause } from "../../lib/fire-map/patience";
@@ -1656,8 +1656,8 @@ export function fireMap(root: HTMLElement, endpoint: string) {
     onTheme(() => { made.setTheme(); parkOutline?.theme(); ring?.(ringAt); });
     if (satelliteEnabled) {
       const control = part("satellite");
-      const [{ bindSatellite, readBackground: pictureFor }, { addProtocol }] = await Promise.all([import("../../lib/fire-map/satellite-map"), import("maplibre-gl")]);
-      const picture = bindSatellite(made.map, control, { below: "alert-area", protocol: sharpEnabled ? addProtocol : undefined, changed: shown => {
+      const [{ bindSatellite, readBackground: pictureFor }, { addProtocol }] = await Promise.all([import("../../../../../packages/satellite-pictures/satellite-map"), import("maplibre-gl")]);
+      const picture = bindSatellite(made.map, control, { below: "alert-area", detailed: detailedKey, protocol: sharpEnabled ? addProtocol : undefined, changed: shown => {
         made.setSatellite(Boolean(shown));
         pictureShown = Boolean(shown);
         drawMarks();
@@ -1672,7 +1672,7 @@ export function fireMap(root: HTMLElement, endpoint: string) {
         if (wanted === backgroundShown) return;
         backgroundShown = wanted;
         made.setClosest(archived ? undefined : closest());
-        picture.set(pictureFor(wanted));
+        picture.set(pictureFor(wanted, detailedKey));
       };
       showBackground();
       control.addEventListener("change", event => {

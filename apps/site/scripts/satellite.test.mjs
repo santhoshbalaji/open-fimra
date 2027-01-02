@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, sharpDay, sharpSearch, sharpTileUrl, stillFits, viewTiles }
-  from "../src/lib/fire-map/satellite.ts";
-import { detailedCheck, detailedSource, detailedTiles, readDetailedDate } from "../src/lib/fire-map/detailed.ts";
+  from "../../../packages/satellite-pictures/satellite.ts";
+import { detailedCheck, detailedSource, detailedTiles, readDetailedDate } from "../../../packages/satellite-pictures/detailed.ts";
 
 const entry = (title, time_start) => ({ title, time_start });
 
