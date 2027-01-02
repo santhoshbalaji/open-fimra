@@ -167,7 +167,7 @@
 
       <section hlmCard aria-labelledby="people-heading">
         <div hlmCardHeader>
-          <h2 hlmCardTitle id="people-heading">{{ msg('People') }}</h2>
+          <h2 hlmCardTitle id="people-heading">{{ msg('Everyone in this workspace') }}</h2>
         </div>
         <div hlmCardContent class="grid gap-3">
           <div class="grid min-w-0 gap-3 sm:grid-cols-3">
@@ -193,7 +193,7 @@
                 <caption class="sr-only">{{ msg('People') }}</caption>
                 <thead hlmTHead>
                   <tr hlmTr>
-                    <th hlmTh scope="col">{{ msg('Name') }}</th><th hlmTh scope="col">{{ msg('Role and unit') }}</th>
+                    <th hlmTh scope="col">{{ msg('Name') }}</th><th hlmTh scope="col" class="max-sm:hidden">{{ msg('Role and unit') }}</th>
                     <th hlmTh scope="col" class="max-sm:hidden">{{ msg('Sign-in') }}</th>
                     <th hlmTh scope="col"><span class="sr-only">{{ msg('Actions') }}</span></th>
                   </tr>
@@ -203,8 +203,12 @@
                     <tr hlmTr>
                       <td hlmTd class="whitespace-normal">{{ person.name }}
                         <span class="block text-xs text-muted-foreground">{{ person.userId }}{{ person.phone ? ' · ' + person.phone : '' }}</span>
+                        @for (role of person.roles; track role.role + role.unitPath) {
+                          <span class="block text-xs sm:hidden">{{ roleName(role.role) }} · {{ role.unitName }}</span>
+                        }
+                        @if (person.stopped) { <span hlmBadge variant="outline" class="mt-1 sm:hidden">{{ msg('Stopped') }}</span> }
                       </td>
-                      <td hlmTd class="whitespace-normal">
+                      <td hlmTd class="whitespace-normal max-sm:hidden">
                         @for (role of person.roles; track role.role + role.unitPath) {
                           <span class="block">{{ roleName(role.role) }} · {{ role.unitName }}</span>
                         }

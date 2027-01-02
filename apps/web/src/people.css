@@ -23,7 +23,12 @@
   .people { padding: 0; }
   .slip-sheet { grid-template-columns: 1fr 1fr; gap: 0; }
   .slip {
-    height: 67mm; overflow: hidden; break-inside: avoid; border-radius: 0; padding: 5mm; font-size: 10pt; gap: 1.5mm;
+    height: 67mm; overflow: hidden; break-inside: avoid; border-radius: 0; padding: 4mm 5mm;
+    font-size: 9pt; line-height: 1.3; gap: 1mm;
   }
-  .slip-secret { font-size: 13pt; }
+  .slip-brand { font-size: 8pt; }
+  .slip-name { font-size: 12pt; }
+  .slip dl { margin-block: 1mm; }
+  .slip-secret { font-size: 12pt; }
+  .slip ol { font-size: 8.5pt; }
 }
