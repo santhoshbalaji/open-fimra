@@ -13,6 +13,6 @@ export class WorkspaceList {
   readonly now = toSignal(timer(60_000, 60_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
 
   openAlert(id: string): void {
-    this.navigation.go('/cases', { alert: id });
+    this.navigation.go('/map', { alert: id });
   }
 }

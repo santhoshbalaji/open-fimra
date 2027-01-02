@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -341,38 +340,27 @@ func checkTiles(t *testing.T, ctx context.Context, tx pgx.Tx, slug, prefix, sour
 				t.Fatalf("%s %s got %d features, want %d", tc.user, view.filter, len(features), view.count)
 			}
 			t.Logf("%s %s HTTP %d, %d features", tc.user, view.filter, w.Code, len(features))
-			ages := make([]uint64, 0, 4)
-			var noUnit bool
+			ages := make([]uint64, 0, 3)
 			for _, f := range features {
-				if f["id"] == uint64(0) || f["id"] == nil || f["observed_at"] == nil || f["source"] != source ||
-					f["product"] != demoProduct || f["confidence"] == nil || f["frp_mw"] == nil {
+				if f["id"] == uint64(0) || f["id"] == nil || f["observed_at"] == nil || f["source"] != source || f["satellite"] == nil {
 					t.Fatalf("incomplete tile feature: %v", f)
 				}
 				age, ok := f["age"].(uint64)
-				if !ok || age > 3 {
+				if !ok || age > 2 {
 					t.Fatalf("invalid age: %v", f)
 				}
 				if !slices.Contains(ages, age) {
 					ages = append(ages, age)
 				}
-				noUnit = noUnit || f["triage"] == "no_unit"
 				if tc.subject == "a2" && f["division_name"] != "Hill Division" {
 					t.Fatalf("division officer can see a detection in %v", f["division_name"])
 				}
-				if f["beat_code"] != "" {
-					var places map[string]struct{ Code, Name string }
-					text, _ := f["places"].(string)
-					if f["place_hierarchy"] != "territorial" || json.Unmarshal([]byte(text), &places) != nil ||
-						places["beat"].Code != f["beat_code"] || places["division"].Name != f["division_name"] {
-						t.Fatalf("tile places do not match the levels: %v", f)
-					}
-				}
-				if tc.subject == "a3" && f["beat_code"] != "B01" {
-					t.Fatalf("beat guard can see a detection in %v", f["beat_code"])
+				if tc.subject == "a3" && f["beat_name"] != "Beat 01" {
+					t.Fatalf("beat guard can see a detection in %v", f["beat_name"])
 				}
 			}
-			if tc.subject == "a1" && (len(ages) != 4 || !noUnit) {
-				t.Fatalf("state admin tile ages %v, no_unit visible = %t", ages, noUnit)
+			if tc.subject == "a1" && len(ages) != 3 {
+				t.Fatalf("state admin tile ages %v", ages)
 			}
 		}
 	}

@@ -24,7 +24,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, **kwargs)
 
     def do_GET(self):
-        if self.spa and not Path(self.translate_path(self.path)).exists():
+        target = Path(self.translate_path(self.path))
+        # App pages such as /map share a name with a folder of map files.
+        if self.spa and not (target.is_file() or (target / "index.html").is_file()):
             self.path = "/index.html"
         super().do_GET()
 

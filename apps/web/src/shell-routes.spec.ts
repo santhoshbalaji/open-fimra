@@ -7,7 +7,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { describe, expect, it } from 'vitest';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
-import { ShellNavigation } from './shell-navigation';
+import { ShellNavigation, homePath } from './shell-navigation';
+import { phoneViewport } from './shell-layout';
 import { shellRoutes } from './shell-routes';
 import { WorkspaceService } from './workspace';
 
@@ -85,7 +86,9 @@ describe('Shell routes', () => {
     await harness.navigateByUrl('/reports/daily?workspace=demo&day=2027-01-02&unit=ds.c1');
     expect(router.url).toBe('/returns/daily?workspace=demo&day=2027-01-02&unit=ds.c1');
     await harness.navigateByUrl('/monitor/alerts?workspace=demo&alert=42&queue=triage');
-    expect(router.url).toBe('/cases?workspace=demo&alert=42&queue=triage');
+    expect(router.url).toBe('/map?workspace=demo&alert=42');
+    await harness.navigateByUrl('/cases?workspace=demo&alert=42&work=due_now');
+    expect(router.url).toBe('/map?workspace=demo&work=due_now&alert=42');
   });
 
   it('opens the national workspace with only States and Returns', async () => {
@@ -109,11 +112,31 @@ describe('Shell routes', () => {
   it('restores a legacy alert link and permits only in-scope filters', async () => {
     const { router } = prepare('division_officer', 'ds.c1.d1');
     const harness = await RouterTestingHarness.create('/?workspace=demo&alert=42&hours=036&class=outside&unitPath=ds.c1.d1.r1&token=test');
-    expect(router.url).toBe('/cases?workspace=demo&unitPath=ds.c1.d1.r1&hours=36&class=outside&alert=42');
+    expect(router.url).toBe('/map?workspace=demo&unitPath=ds.c1.d1.r1&hours=36&class=outside&alert=42');
     await harness.navigateByUrl('/returns/field?workspace=demo&unitPath=ds.c2&decision=approved');
     expect(router.url).toBe('/returns/field?workspace=demo&decision=approved');
     await harness.navigateByUrl('/cases?workspace=other&alert=42');
     expect(router.url).toBe('/restricted');
+  });
+
+  it('keeps the map address: time, work list, large fires and filters', async () => {
+    const { router } = prepare('state_admin', 'ds');
+    const harness = await RouterTestingHarness.create('/');
+    await harness.navigateByUrl('/map?workspace=demo&window=month:2026-03&work=needs_unit&large=1&land=all&steady=0&alert=7');
+    expect(router.url).toBe('/map?workspace=demo&window=month:2026-03&work=needs_unit&large=1&land=all&steady=0&alert=7');
+    await harness.navigateByUrl('/map?workspace=demo&window=month:2026-13&work=other&large=yes');
+    expect(router.url).toBe('/map?workspace=demo');
+  });
+
+  it('opens My work first for field roles on a phone, and the map on a computer', () => {
+    const workspace = (roles: string[]) => ({ current: () => ({ slug: 'demo' }), setupPending: () => false,
+      roles: () => roles.map(role => ({ role, hierarchy: 'territorial', path: 'ds' })) }) as unknown as WorkspaceService;
+    expect(homePath(workspace(['field_staff']), true)).toBe('/dashboard');
+    expect(homePath(workspace(['range_officer', 'field_staff']), true)).toBe('/dashboard');
+    expect(homePath(workspace(['field_staff']), false)).toBe('/map');
+    expect(homePath(workspace(['division_officer', 'field_staff']), true)).toBe('/map');
+    expect(phoneViewport({ innerWidth: 390, innerHeight: 844 } as Window)).toBe(true);
+    expect(phoneViewport({ innerWidth: 1440, innerHeight: 900 } as Window)).toBe(false);
   });
 
   it('preserves authorized legacy feed-health links', async () => {

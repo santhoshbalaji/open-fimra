@@ -5,7 +5,7 @@ import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, ViewEncapsulation, computed, effect, inject, input, output, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
-import type { AlertRow } from '../alert-queue';
+import type { AlertRow } from '../cases';
 import { AuthService } from '../auth';
 import { StatusBadge } from '../ui/status-badge';
 import { SidePanel } from '../ui/side-panel';

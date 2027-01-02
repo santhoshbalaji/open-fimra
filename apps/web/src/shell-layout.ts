@@ -15,8 +15,12 @@ export class ShellLayout {
   }
 
   private viewportIsPhone(): boolean {
-    const width = this.browser?.innerWidth ?? 0;
-    const height = this.browser?.innerHeight ?? 0;
-    return width < 768 || (width <= 1024 && height >= width) || (width < 1024 && height < 480);
+    return phoneViewport(this.browser);
   }
+}
+
+export function phoneViewport(browser: Window | null | undefined): boolean {
+  const width = browser?.innerWidth ?? 0;
+  const height = browser?.innerHeight ?? 0;
+  return width < 768 || (width <= 1024 && height >= width) || (width < 1024 && height < 480);
 }

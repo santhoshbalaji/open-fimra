@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { classes } from './detection-classes';
 import { WorkspaceService } from './workspace';
+import { isBucket, readWindow } from './work/work';
 
 export const destinations = [
   { path: '/map', name: 'Map', section: 'Map' },
@@ -82,11 +83,14 @@ export function allowsDestination(workspace: WorkspaceService, destination: Dest
   return { layers: workspace.canManageLayers, forms: workspace.canDesignForms, review: workspace.canReviewCases }[destination.grant]();
 }
 
-export function homePath(workspace: WorkspaceService): DestinationPath {
+/** Field staff and range officers start on My work on a phone; on a computer everyone starts on the map. */
+export function homePath(workspace: WorkspaceService, phone = false): DestinationPath {
   if (workspace.current()?.kind === 'national') {
     return allowsDestination(workspace, destinationAt('/national')!) ? '/national' : '/national/returns';
   }
   if (workspace.setupPending()) return '/settings/setup';
+  const roles = workspace.roles();
+  if (phone && roles.length && roles.every(role => role.role === 'field_staff' || role.role === 'range_officer')) return '/dashboard';
   return '/map';
 }
 
@@ -107,7 +111,7 @@ export function allowedParams(path: string, input: Params, workspace: WorkspaceS
     if (['ministry', 'survey', 'incidents', 'submissions', 'public'].includes(input['view'])) params['view'] = input['view'];
     return params;
   }
-  const { unitPath, hours, alert, detection, incident, report, class: forest, queue, cursor, decision, form, view } = input;
+  const { unitPath, hours, alert, detection, incident, report, class: forest, cursor, decision, form, view } = input;
   if (typeof unitPath === 'string' && workspace.allowsScope(unitPath)) params['unitPath'] = unitPath;
   if (typeof hours === 'string' && /^\d{1,3}$/.test(hours) && +hours >= 1 && +hours <= 720) params['hours'] = String(+hours);
   if (typeof forest === 'string' && Object.hasOwn(classes, forest)) params['class'] = forest;
@@ -115,25 +119,21 @@ export function allowedParams(path: string, input: Params, workspace: WorkspaceS
     if (typeof cursor === 'string' && validCursor.test(cursor)) params['cursor'] = cursor;
   }
   if (path === '/map' || path === '/cases') {
-    if (input['alertSort'] === 'oldest' || input['alertSort'] === 'overdue') params['alertSort'] = input['alertSort'];
+    if (isBucket(input['work'] ?? null)) params['work'] = input['work'];
+    if (input['large'] === '1') params['large'] = '1';
     const trail = input['alertTrail'];
     if (params['cursor'] && typeof trail === 'string') {
       const [first, ...earlier] = trail.split('|');
       if (first === '-' && earlier.every(value => validCursor.test(value) && value !== '-')) params['alertTrail'] = trail;
     }
+  }
+  if (path === '/cases' && input['sort'] === 'newest') params['sort'] = 'newest';
+  if (path === '/map') {
+    if (typeof input['window'] === 'string' && readWindow(input['window']) === input['window'] && input['window'] !== '24h') params['window'] = input['window'];
+    if (input['land'] === 'all') params['land'] = 'all';
+    if (input['steady'] === '0') params['steady'] = '0';
     if (typeof alert === 'string' && recordId(alert)) params['alert'] = alert;
     if (!params['alert'] && typeof detection === 'string' && recordId(detection)) params['detection'] = detection;
-    if (queue === 'unit' || queue === 'triage' || queue === 'edge_review') {
-      params['queue'] = queue;
-    }
-    if (queue === 'all') params['queue'] = queue;
-    if (['active', 'overdue', 'pending_reports'].includes(input['group'])) params['group'] = input['group'];
-    if (typeof input['status'] === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(input['status'])) {
-      params['status'] = input['status'];
-    }
-  }
-  if (path === '/map' && typeof input['possibleFire'] === 'string' && recordId(input['possibleFire'])) {
-    params['possibleFire'] = input['possibleFire'];
   }
   if ((path === '/cases/incidents' || path === '/map') && typeof incident === 'string' && recordId(incident)) params['incident'] = incident;
   if (path === '/cases/incidents') {
@@ -215,7 +215,7 @@ export class ShellNavigation {
 
   href(path: DestinationPath, extra: Params = {}) {
     const query = this.tree().queryParams;
-    const shared = { workspace: query['workspace'], unitPath: query['unitPath'], hours: query['hours'], class: query['class'] };
+    const shared = { workspace: query['workspace'], unitPath: query['unitPath'], hours: query['hours'], class: query['class'], window: query['window'], large: query['large'] };
     const destination = path === this.path() ? query : shared;
     return this.router.createUrlTree([path], { queryParams: { ...destination, ...extra } });
   }

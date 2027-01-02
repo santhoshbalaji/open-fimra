@@ -1,4 +1,5 @@
 <section class="grid max-w-4xl gap-3 p-4">
+  <fimra-case-settings />
   <fimra-state-region [state]="state()" (retry)="reload()">
     @if (settings(); as response) {
       <form hlmCard class="grid gap-4 p-4" (submit)="$event.preventDefault(); save()">

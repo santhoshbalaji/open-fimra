@@ -1,3 +1,4 @@
+import { CaseSettings } from './work/case-settings';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,7 +24,7 @@ interface Settings { extended: boolean; targets: Target[] }
 
 @Component({
   selector: 'fimra-incident-response-settings',
-  imports: [HlmCardImports, FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion, OutcomeSharingSettings],
+  imports: [CaseSettings, HlmCardImports, FormsModule, HlmButtonImports, HlmInputImports, LiveStatus, StateRegion, OutcomeSharingSettings],
   templateUrl: './incident-response-settings.html'
 })
 export class IncidentResponseSettings {

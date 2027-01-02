@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Params, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlertRow } from './alert-queue';
+import type { AlertRow } from './cases';
 import { AuthService } from './auth';
 import { IncidentRow, Incidents } from './incidents';
 import { stubLayoutApis } from './overlay-testing';
@@ -155,7 +155,7 @@ describe('Incidents', () => {
     click(button('Case #201', memberActions));
     expect(query().get('member')).toBe('201');
     expect(memberActions.querySelector('a')?.getAttribute('href')).toBe('/map?incident=7&alert=201');
-    expect(memberActions.querySelector('a:nth-of-type(2)')?.getAttribute('href')).toBe('/cases?alert=201');
+    expect(memberActions.querySelector('a:nth-of-type(2)')?.getAttribute('href')).toBe('/map?alert=201');
     http.verify();
   });
 

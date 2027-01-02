@@ -5,7 +5,7 @@ import type { Place } from "../../lib/portal/areas";
 import { asset } from "../../lib/paths";
 import type { FireGroup, HotspotFeature, IndiaMap } from "../../lib/fire-map/publication";
 import { cameraBounds, maxZoom } from "../../lib/fire-map/map-camera";
-import { satelliteZoom } from "../../lib/fire-map/satellite";
+import { satelliteZoom } from "../../../../../packages/satellite-pictures/satellite";
 import type { Cell } from "./cells";
 import { css, mapColours, nameFont, writeName } from "./colours";
 import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";

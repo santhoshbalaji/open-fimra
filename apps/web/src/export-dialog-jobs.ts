@@ -2,7 +2,7 @@ import { translate } from './language';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, Subject, catchError, exhaustMap, firstValueFrom, merge, of, tap, timer } from 'rxjs';
-import { alertGroupLabels, queueLabels, stepLabel } from './alert-queue';
+import { alertGroupLabels, queueLabels, stepLabel } from './cases';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
 import { classes, ForestClass } from './detections';

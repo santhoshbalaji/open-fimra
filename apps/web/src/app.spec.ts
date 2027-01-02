@@ -41,7 +41,7 @@ describe('App shell', () => {
     };
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(['map', 'cases', 'returns/daily', 'returns/field'].map(path => ({ path, component: Screen })), withDisabledInitialNavigation()),
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(['map', 'cases', 'cases/incidents', 'returns/daily', 'returns/field'].map(path => ({ path, component: Screen })), withDisabledInitialNavigation()),
         {provide: WEB_CONFIG, useValue: {apiBaseUrl: 'https://api.test', demo}},
         {provide: AuthService, useValue: auth},
         {provide: ThemeService, useValue: {theme: signal('light')}},
@@ -64,8 +64,12 @@ describe('App shell', () => {
     const {fixture, page} = open();
     await TestBed.inject(Router).navigateByUrl('/map?workspace=demo');
     fixture.detectChanges();
+    // The map's own panel carries its title.
+    expect(page.querySelector('main .shell-page-header')).toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/cases?workspace=demo');
+    fixture.detectChanges();
     const header = page.querySelector('main .shell-page-header fimra-page-header');
-    expect(header?.querySelector('h1')?.textContent).toBe('Map');
+    expect(header?.querySelector('h1')?.textContent).toBe('Cases');
     expect(header?.textContent).toContain('Updated just now');
     expect(header?.textContent).toContain('Page action');
   });
@@ -130,7 +134,7 @@ describe('App shell', () => {
   it('resolves a legacy scope and offers only units that can be selected', async () => {
     const {fixture, page} = open();
     const router = TestBed.inject(Router);
-    await router.navigateByUrl('/map?workspace=demo&hours=53&unitPath=ds.c1.d1.r1');
+    await router.navigateByUrl('/cases/incidents?workspace=demo&hours=53&unitPath=ds.c1.d1.r1');
     fixture.detectChanges();
     for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);
     TestBed.inject(HttpTestingController).expectOne(request => request.url.endsWith('/situation-report/units')).flush({

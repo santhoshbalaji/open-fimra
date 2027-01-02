@@ -1,3 +1,6 @@
+@if (myWork()) {
+  <fimra-my-work />
+} @else {
 <section class="grid min-w-0 content-start gap-4 px-(--page-gutter) py-6" [attr.aria-label]=" msg('Control-room dashboard') ">
   <fimra-page-header [title]=" msg('Control-room dashboard') " [scope]="'Jurisdiction: ' + scope()">
     <p pageFreshness class="mt-1 text-body text-text-secondary">
@@ -167,8 +170,7 @@
             <div hlmCardContent class="grid gap-3 sm:grid-cols-2">
               @for (step of outcomeSteps; track step) {
                 @let count = data.steps[step] ?? 0;
-                <fimra-stat-tile [label]="stepLabel(step)" [value]="count" [scope]="period()"
-                  [route]="alertRoute({ status: step })" [valueId]="'count-step-' + step" />
+                <fimra-stat-tile [label]="stepLabel(step)" [value]="count" [scope]="period()" [valueId]="'count-step-' + step" />
               }
             </div>
           </section>
@@ -190,8 +192,7 @@
                 <h3 class="font-semibold">{{ msg('Other current steps') }}</h3>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   @for (step of otherSteps(); track step) {
-                    <fimra-stat-tile [label]="stepLabel(step)" [value]="data.steps[step]" [scope]="period()"
-                      [route]="alertRoute({ status: step })" [valueId]="'count-step-' + step" />
+                    <fimra-stat-tile [label]="stepLabel(step)" [value]="data.steps[step]" [scope]="period()" [valueId]="'count-step-' + step" />
                   }
                 </div>
               }
@@ -221,3 +222,4 @@
   </fimra-state-region>
   @defer (on idle) { <fimra-daily-coverage-link /> }
 </section>
+}

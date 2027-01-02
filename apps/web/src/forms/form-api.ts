@@ -1,6 +1,6 @@
 import type { HttpErrorResponse } from '@angular/common/http';
 import type { AlertFacts } from '@open-fimra/form-schema/answers';
-import type { AlertRow } from '../alert-queue';
+import type { AlertRow } from '../cases';
 
 /** A published form version, as GET …/forms/{form}/versions/{version} returns it. */
 export interface FormVersion {

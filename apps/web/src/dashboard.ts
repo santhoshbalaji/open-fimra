@@ -6,7 +6,8 @@ import { Router } from '@angular/router';
 import { EMPTY, Subject, catchError, forkJoin, map, merge, of, switchMap, timer } from 'rxjs';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { alertGroupLabels, queueLabels, stepLabel } from './alert-queue';
+import { MyWork } from './work/my-work';
+import { alertGroupLabels, queueLabels, stepLabel } from './cases';
 import { AuthService } from './auth';
 import { ClassChart } from './class-chart';
 import { WEB_CONFIG } from './config';
@@ -81,7 +82,7 @@ const milestones = [
 
 @Component({
   selector: 'fimra-dashboard',
-  imports: [MeteosatAttribution, ClassChart, DailyCoverageLink, FilterBar, FilterControls, FilterFields, HlmCardImports, HlmTableImports, PageHeader, StateRegion, StatTile, StatusBadge],
+  imports: [MyWork, MeteosatAttribution, ClassChart, DailyCoverageLink, FilterBar, FilterControls, FilterFields, HlmCardImports, HlmTableImports, PageHeader, StateRegion, StatTile, StatusBadge],
   templateUrl: './dashboard.html'
 })
 export class Dashboard {
@@ -98,6 +99,11 @@ export class Dashboard {
   private readonly snapshot = signal<{ data: Summary; awaitingReview: number | null; updated: Date } | null>(null);
 
   readonly filters = inject(DashboardFilters);
+  /** Field staff and range officers see their own work here. */
+  readonly myWork = computed(() => {
+    const roles = this.workspace.roles();
+    return roles.length > 0 && roles.every(role => role.role === 'field_staff' || role.role === 'range_officer');
+  });
   readonly canManageFeeds = this.workspace.canManageLayers;
   readonly workspaceName = computed(() => this.workspace.current()?.name);
   readonly summary = computed(() => this.snapshot()?.data);
@@ -178,7 +184,7 @@ export class Dashboard {
       const params = this.filters.params();
       this.snapshot.set(null);
       this.state.set({ kind: 'loading', heading: 'Loading dashboard' });
-      if (!workspace) return;
+      if (!workspace || this.myWork()) return;
 
       const url = this.base + '/api/v1/workspaces/' + encodeURIComponent(workspace.slug);
       const request = merge(timer(0, 60_000), this.reload).pipe(switchMap(() =>
@@ -221,10 +227,12 @@ export class Dashboard {
     setScopeFilters(this.filters, this.navigation, key ? { [key]: null } : { hours: null, class: null, unitPath: null });
   }
 
-  alertRoute(extra: { queue?: string; group?: string; status?: string }) {
+  /** Cases opens on the work list nearest to the number. */
+  alertRoute(extra: { queue?: string; group?: string }) {
+    const work = extra.group === 'overdue' ? 'due_now' : extra.group === 'pending_reports' ? 'waiting_report'
+      : extra.queue && extra.queue !== 'unit' ? 'needs_unit' : null;
     return this.router.createUrlTree(['/cases'], {
-      queryParams: { workspace: this.workspace.current()?.slug, queue: 'all',
-        ...(extra.group === 'overdue' ? { alertSort: 'overdue' } : this.filters.params()), ...extra }
+      queryParams: { workspace: this.workspace.current()?.slug, unitPath: this.filters.unitPath() || null, work }
     });
   }
 

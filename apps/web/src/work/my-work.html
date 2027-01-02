@@ -1,0 +1,56 @@
+@let panel = data.panel();
+<section class="my-work" [attr.aria-label]="msg('My work')">
+  <header>
+    <h2 class="title">{{ msg('My work') }}</h2>
+    <p class="strip"><span>{{ msg('Last updated {0}', [updated()]) }}</span>
+      <button type="button" class="link-button" (click)="data.refresh()">{{ msg('Update now') }}</button></p>
+  </header>
+
+  <section aria-labelledby="mine-title">
+    <div class="part-head"><h2 id="mine-title">{{ msg('My cases by due time') }}</h2>
+      @if (panel) { <span><strong>{{ msg('{0} open', [panel.open]) }}</strong> · {{ msg('{0} late', [panel.late]) }}</span> }</div>
+    <fimra-state-region [state]="state()" (retry)="data.refresh()">
+      <ul class="rows">
+        @for (row of rows() ?? []; track row.id) {
+          @let due = dueWords(row.due_at, now());
+          <li [class.late]="due?.late">
+            <a class="row-button" [routerLink]="navigation.href('/map', { alert: row.id })">
+              <span class="main"><strong>{{ msg('Case {0}', [row.id]) }} · {{ casePlace(row) }}</strong>
+                <small>{{ msg(row.step_label) }} · {{ msg('Next step:') }} {{ nextWords(row) }}</small></span>
+              @if (due) {
+                <span class="due">@if (due.late) {<svg fimraIcon="clock" aria-hidden="true"></svg>}<strong>{{ due.words }}</strong><small>{{ due.at }}</small></span>
+              }
+              <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+            </a>
+          </li>
+        } @empty {
+          <li class="muted">{{ msg('No open cases in your area.') }} {{ msg('A low number never means there is no fire.') }}</li>
+        }
+      </ul>
+    </fimra-state-region>
+  </section>
+
+  @if (helping().length) {
+    <section aria-labelledby="help-title">
+      <div class="part-head"><h2 id="help-title">{{ msg('Help asked') }}</h2></div>
+      <ul class="rows">
+        @for (row of helping(); track row.id) {
+          <li><a class="row-button" [routerLink]="navigation.href('/map', { alert: row.id })">
+            <span class="main"><strong>{{ msg('Case {0}', [row.id]) }} · {{ casePlace(row) }}</strong>
+              <small>{{ msg('Help asked from {0}', [row.support_requests!.map(request => request.unit.name).join(', ')]) }}</small></span>
+            <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+          </a></li>
+        }
+      </ul>
+    </section>
+  }
+
+  <section aria-labelledby="map-title">
+    <div class="part-head"><h2 id="map-title">{{ msg('My map') }}</h2></div>
+    <a class="row-button" [routerLink]="navigation.href('/map')">
+      <span class="main"><strong>{{ msg('Open the map of my area') }}</strong>
+        @if (panel) { <small>{{ msg('{0} hotspots in tree cover in 24 hours', [panel.hotspots]) }} · {{ msg('Possible fires, not confirmed.') }}</small> }</span>
+      <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+    </a>
+  </section>
+</section>

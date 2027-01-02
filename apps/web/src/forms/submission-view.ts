@@ -8,7 +8,7 @@ import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed,
 
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../auth';
-import type { AlertRow } from '../alert-queue';
+import type { AlertRow } from '../cases';
 import { placesOf } from '../detections';
 import { ShellNavigation } from '../shell-navigation';
 import { LiveStatus } from '../ui/live-status';
@@ -47,7 +47,7 @@ import { FormPresentation } from './form-presentation';
             <div><dt>{{ msg('Submitted by') }}</dt><dd>{{ s.submittedBy }}</dd></div>
             @if (s.alertId) { <div><dt>{{ msg('Related case') }}</dt><dd>
               @if (navigation) {
-                <a class="report-alert-link text-action-link" [routerLink]="navigation.href('/cases', { alert: s.alertId })">{{ msg('Case #{0}', [s.alertId]) }}</a>
+                <a class="report-alert-link text-action-link" [routerLink]="navigation.href('/map', { alert: s.alertId })">{{ msg('Case #{0}', [s.alertId]) }}</a>
               } @else { {{ msg('Case #{0}', [s.alertId]) }} }
             </dd></div> }
             @if (stage() && stage() !== title()) {

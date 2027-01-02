@@ -36,6 +36,7 @@ Plain SQL migrations for PostgreSQL with PostGIS, run with [goose](https://githu
 | `00051_fire_map_tracking_config` | Append-only parameter versions for the Fire Map calibration harness |
 | `00070_agency_public_feed` | Agency pull-feed checkpoints, external public events and incident link decisions |
 | `00092_units_from_list` | The state's district list, the districts each unit covers, the district of each Fire Map hotspot, the switch that turns the Fire Map off, and matching by district until the state boundary is published |
+| `00093_case_leads_and_work` | The person who leads each case, who accepts new cases first, whether maps show outside pictures, and the work lists and large fires the map panel counts |
 
 ## Commands
 

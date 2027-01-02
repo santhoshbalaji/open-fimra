@@ -1,6 +1,4 @@
-import { detailedKey } from "./config";
 import { detailedCheck, detailedSource, detailedFrom, detailedTiles, detailedTileZoom, readDetailedDate } from "./detailed";
-import type { addProtocol, Map as MapLibreMap, RasterTileSource } from "maplibre-gl";
 import { isClear, isFull, pictureQuality, pictureSearch, pictureTiles, readPictures, readSharpPictures, satelliteTileZoom, satelliteZoom,
   sharpDay, sharpSearch, sharpTileUrl, sharpTileZoom, sharpZoom, stillFits, viewTiles, type Picture, type Quality, type View } from "./satellite";
 
@@ -8,6 +6,25 @@ export const pictureDays = new Intl.DateTimeFormat("en-IN", { day: "numeric", mo
 /** Esri knows only the year of some pictures, and nothing of others. */
 export const pictureDate = (date: string) => date.length === 10 ? pictureDays.format(new Date(date)) : date || "Date not known";
 type Found = { picture: Picture; result: Quality };
+type Raster = { type: "raster"; tiles: string[]; tileSize: number; maxzoom: number };
+/** The parts of a MapLibre map the pictures need. Each app passes its own map. */
+export interface PictureMap {
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
+  getCenter(): { lng: number; lat: number };
+  getZoom(): number;
+  getLayer(id: string): unknown;
+  getSource(id: string): unknown;
+  addSource(id: string, source: Raster): unknown;
+  addLayer(layer: { id: string; type: "raster"; source: string; minzoom: number; paint: { "raster-fade-duration": number } }, before?: string): unknown;
+  removeLayer(id: string): unknown;
+  removeSource(id: string): unknown;
+  isSourceLoaded(id: string): boolean;
+  on(type: "moveend" | "idle" | "error", listener: (event: unknown) => void): unknown;
+}
+/** MapLibre's addProtocol. */
+export type PictureProtocol = (name: string, load: (request: { url: string }, abort: AbortController) => Promise<{ data: ImageBitmap }>) => void;
+/** Esri's key works only on the site it was made for. */
+let detailedKey = "";
 const request = { credentials: "omit", referrerPolicy: "no-referrer" } as const;
 
 function remember<T>(load: (url: string) => Promise<T>) {
@@ -149,7 +166,7 @@ export async function findPicture(pictures: readonly Picture[], from: number, st
 const same = (a: Picture | undefined, b: Picture | undefined) => a?.product === b?.product && a?.date === b?.date;
 
 /** One picture on the map. It follows the view and keeps its date while that still fits. */
-function follow(map: MapLibreMap, id: string, options: {
+function follow(map: PictureMap, id: string, options: {
   from: number;
   search: (lng: number, lat: number) => string;
   list: (url: string) => Promise<Picture[]>;
@@ -177,7 +194,7 @@ function follow(map: MapLibreMap, id: string, options: {
     shownQuality = result;
     if (same(picture, shown)) return;
     const next = options.tiles(picture);
-    const source = map.getSource<RasterTileSource>(id);
+    const source = map.getSource(id) as { setTiles(tiles: string[]): unknown } | undefined;
     if (source) source.setTiles(next.tiles);
     else {
       map.addSource(id, { type: "raster", ...next });
@@ -228,17 +245,20 @@ function follow(map: MapLibreMap, id: string, options: {
 
 /** Which picture the reader wants: the newest clear one, or the detailed one from Esri. */
 export type Background = "map" | "latest" | "detailed";
-export function readBackground(value: string | null): Background {
-  return value === "satellite" ? "latest" : value === "detailed" && detailedKey ? "detailed" : "map";
+export function readBackground(value: string | null, key: string): Background {
+  return value === "satellite" ? "latest" : value === "detailed" && key ? "detailed" : "map";
 }
 
-export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = "density", changed, protocol }: {
+export function bindSatellite(map: PictureMap, control: HTMLElement, { below = "density", changed, protocol, detailed: key = "" }: {
   below?: string;
+  /** Esri's key, for the detailed picture. */
+  detailed?: string;
   /** Called with the picture on top, or nothing when the drawn map is back. */
   changed?: (shown?: Picture) => void;
   /** With this, a 10 m picture lies over the one from NASA close in. */
-  protocol?: typeof addProtocol;
+  protocol?: PictureProtocol;
 } = {}) {
+  detailedKey = key;
   const choices = Array.from(control.querySelectorAll<HTMLInputElement>("input"));
   const details = control.querySelector<HTMLElement>("[data-satellite-details]")!;
   const [older, newer] = ["older", "newer"].map(name =>
@@ -384,7 +404,7 @@ export function bindSatellite(map: MapLibreMap, control: HTMLElement, { below = 
     const near = wide.near();
     control.hidden = !near;
     details.hidden = background === "map";
-    for (const choice of choices) choice.checked = readBackground(choice.value) === background;
+    for (const choice of choices) choice.checked = readBackground(choice.value, detailedKey) === background;
     if (background !== "detailed") clearDetailed();
     if (background === "map") {
       token++;

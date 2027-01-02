@@ -26,7 +26,7 @@
                 <h3 class="font-medium">{{ msg('Linked cases') }}</h3>
                 <ul class="mb-3">
                   @for (id of record.alerts; track id) {
-                    <li><a class="text-action-link" [routerLink]="navigation.href('/cases', { alert: id })">{{ msg('Case #{0}', [id]) }}</a></li>
+                    <li><a class="text-action-link" [routerLink]="navigation.href('/map', { alert: id })">{{ msg('Case #{0}', [id]) }}</a></li>
                   }
                 </ul>
               }

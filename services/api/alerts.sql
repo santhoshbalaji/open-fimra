@@ -1,11 +1,21 @@
 WITH grants AS MATERIALIZED (
     SELECT * FROM alert_grants WHERE oidc_subject=$1 AND slug=$2
 ),
+takes AS MATERIALIZED (
+    SELECT takes_new_cases($1, $2) AS new
+),
 visible AS (
     SELECT a.id, a.queue, a.workspace_id, a.observed_at, a.detection_id, deadline.due_at,
            CASE WHEN deadline.due_at < now() THEN deadline.due_at
-                ELSE '9999-12-31 00:00:00+00'::timestamptz END AS overdue_sort_time
+                ELSE '9999-12-31 00:00:00+00'::timestamptz END AS overdue_sort_time,
+           COALESCE(deadline.due_at, '9999-12-31 00:00:00+00'::timestamptz) AS due_sort_time,
+           alert_work_bucket(a.queue, i.current_step, s.terminal, s.report_pending, deadline.due_at, takes.new) AS bucket,
+           COALESCE(fire.is_large, false) AS large
     FROM alerts a JOIN workflow_instances i ON i.alert_id = a.id
+    JOIN workflow_steps s ON (s.template_id, s.slug) = (i.template_id, i.current_step)
+    LEFT JOIN incident_members m ON m.alert_id = a.id
+    LEFT JOIN incidents fire ON fire.id = m.incident_id
+    CROSS JOIN takes
     CROSS JOIN LATERAL (SELECT alert_due_at(i.template_id, i.current_step, i.entered_at) AS due_at) deadline
     WHERE EXISTS (
         SELECT 1 FROM grants g WHERE g.workspace_id = a.workspace_id
@@ -26,28 +36,34 @@ visible AS (
       AND ($12::bigint IS NULL OR a.detection_id = $12)
       -- Match the dashboard counts across queues before paging.
       AND CASE $14
-          WHEN 'active' THEN EXISTS (SELECT FROM workflow_steps s
-              WHERE (s.template_id, s.slug) = (i.template_id, i.current_step) AND NOT s.terminal)
+          WHEN 'active' THEN NOT s.terminal
+          WHEN 'open' THEN NOT s.terminal
+          WHEN 'closed' THEN s.terminal
           WHEN 'overdue' THEN deadline.due_at < now()
-          WHEN 'pending_reports' THEN EXISTS (SELECT FROM workflow_steps s
-              WHERE (s.template_id, s.slug) = (i.template_id, i.current_step) AND s.report_pending)
+          WHEN 'pending_reports' THEN s.report_pending
           ELSE true
       END
+      -- The map panel's work lists, counted by work.sql with the same function.
+      AND ($17 = '' OR alert_work_bucket(a.queue, i.current_step, s.terminal, s.report_pending, deadline.due_at, takes.new) = $17)
+      AND (NOT $18 OR fire.is_large)
 ),
 page AS (
     SELECT * FROM visible a
     WHERE ($5 = '' OR a.queue = $5)
       AND ($9::timestamptz IS NULL OR CASE $15::text
           WHEN 'overdue' THEN (a.overdue_sort_time, a.id) > ($9, $10::bigint)
+          WHEN 'due' THEN (a.due_sort_time, a.id) > ($9, $10::bigint)
           WHEN 'oldest' THEN (a.observed_at, a.id) > ($9, $10::bigint)
           ELSE (a.observed_at, a.id) < ($9, $10::bigint) END)
-    ORDER BY CASE $15 WHEN 'overdue' THEN a.overdue_sort_time WHEN 'oldest' THEN a.observed_at END,
-             CASE WHEN $15 IN ('oldest', 'overdue') THEN a.id END,
+    ORDER BY CASE $15 WHEN 'overdue' THEN a.overdue_sort_time WHEN 'oldest' THEN a.observed_at WHEN 'due' THEN a.due_sort_time END,
+             CASE WHEN $15 IN ('oldest', 'overdue', 'due') THEN a.id END,
              a.observed_at DESC, a.id DESC LIMIT $11
 ),
 details AS (
     SELECT p.id::text AS id, p.detection_id::text AS detection_id, p.queue, i.current_step AS status, s.label AS step_label, i.entered_at AS step_time,
-           COALESCE(p.due_at < now(), false) AS overdue, p.due_at, p.overdue_sort_time, a.created_at,
+           COALESCE(p.due_at < now(), false) AS overdue, p.due_at, p.overdue_sort_time, p.due_sort_time, a.created_at,
+           p.bucket, p.large, next_move.step AS next_step, lead.person AS lead,
+           (SELECT count(*) FROM incident_members x WHERE x.incident_id = m.incident_id) AS incident_hotspots,
            a.assignment - 'auditId' AS assignment,
            p.queue <> 'unit' AND EXISTS (SELECT FROM grants g WHERE can_dispatch_alert(a, g)) AS can_assign,
            a.original_dispatch - 'candidatePaths' AS original_dispatch, a.dispatch_lead, a.dispatch_support,
@@ -68,6 +84,8 @@ details AS (
            d.source, d.product, d.confidence, d.frp_mw,
            line.levels #>> '{beat,name}' AS beat_name, line.levels #>> '{beat,code}' AS beat_code,
            line.levels #>> '{range,name}' AS range_name, line.levels #>> '{division,name}' AS division_name,
+           (SELECT wd.name FROM detection_places dp JOIN workspace_districts wd ON (wd.workspace_id, wd.code) = (a.workspace_id, dp.district_code)
+            WHERE dp.source_key = d.source_key) AS district,
            line.hierarchy AS place_hierarchy, line.levels AS places, m.incident_id::text AS incident_id,
            CASE WHEN p.queue <> 'unit' AND EXISTS (SELECT FROM grants g WHERE can_dispatch_alert(a, g)) THEN 'Assign to unit'
                 WHEN s.terminal THEN 'Workflow complete'
@@ -84,6 +102,12 @@ details AS (
         SELECT step, label FROM alert_moves($1, $2, p.id) ORDER BY terminal, label, step LIMIT 1
     ) next_move ON true
     LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('id', l.user_id::text, 'name', who.display_name, 'note', l.note,
+                                  'at', l.set_at, 'by', setter.display_name) AS person
+        FROM alert_leads l JOIN users who ON who.id = l.user_id JOIN users setter ON setter.id = l.set_by
+        WHERE l.alert_id = a.id ORDER BY l.id DESC LIMIT 1
+    ) lead ON true
+    LEFT JOIN LATERAL (
         SELECT key AS hierarchy, value AS levels FROM jsonb_each(a.hierarchy)
         ORDER BY (key = h.slug) DESC NULLS LAST, (value ? 'beat') DESC, (value <> '{}'::jsonb) DESC, key LIMIT 1
     ) line ON true
@@ -96,7 +120,7 @@ SELECT EXISTS (SELECT 1 FROM grants), EXISTS (SELECT 1 FROM grants WHERE can_rev
        (SELECT COALESCE(jsonb_object_agg(queue, n), '{}') FROM
            (SELECT queue, count(*) AS n FROM visible GROUP BY queue) counts),
        COALESCE((SELECT jsonb_agg(to_jsonb(details)
-                 ORDER BY CASE $15 WHEN 'overdue' THEN overdue_sort_time WHEN 'oldest' THEN observed_time END,
-                          CASE WHEN $15 IN ('oldest', 'overdue') THEN id::bigint END,
+                 ORDER BY CASE $15 WHEN 'overdue' THEN overdue_sort_time WHEN 'oldest' THEN observed_time WHEN 'due' THEN due_sort_time END,
+                          CASE WHEN $15 IN ('oldest', 'overdue', 'due') THEN id::bigint END,
                           observed_time DESC, id::bigint DESC)
                  FROM details), '[]')

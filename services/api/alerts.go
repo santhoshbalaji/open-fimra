@@ -27,28 +27,33 @@ type alertPage struct {
 }
 
 type alertFilters struct {
-	queue, status, class, group string
-	path                        *string
-	hours, limit                int
-	before                      *time.Time
-	beforeID                    int64
+	queue, status, class, group, bucket string
+	large                               bool
+	path                                *string
+	hours, limit                        int
+	before                              *time.Time
+	beforeID                            int64
 }
 
 var stepSlug = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-var alertGroups = []string{"", "active", "overdue", "pending_reports"}
+var alertGroups = []string{"", "active", "closed", "open", "overdue", "pending_reports"}
+
+// workBuckets are the map panel's work lists. See alert_work_bucket.
+var workBuckets = []string{"", "due_now", "needs_unit", "waiting_report", "waiting_review"}
 
 var unitPrefix = regexp.MustCompile(`^[[:alnum:]_-]{1,1000}(\.[[:alnum:]_-]{1,1000})*$`)
 
 func readAlertFilters(q url.Values) (alertFilters, error) {
-	f := alertFilters{queue: q.Get("queue"), status: q.Get("status"), class: q.Get("class"), group: q.Get("group"), hours: 168, limit: 100}
+	f := alertFilters{queue: q.Get("queue"), status: q.Get("status"), class: q.Get("class"), group: q.Get("group"),
+		bucket: q.Get("bucket"), large: q.Get("large") == "true", hours: 168, limit: 100}
 	if !slices.Contains([]string{"", "unit", "edge_review", "triage"}, f.queue) ||
 		(f.status != "" && !stepSlug.MatchString(f.status)) ||
 		!slices.Contains([]string{"", "inside", "near_edge", "outside", "fixed_heat_source"}, f.class) {
 		return f, errors.New("Unknown queue, status or forest class.")
 	}
-	if !slices.Contains(alertGroups, f.group) {
-		return f, errors.New("Unknown alert group.")
+	if !slices.Contains(alertGroups, f.group) || !slices.Contains(workBuckets, f.bucket) {
+		return f, errors.New("Unknown alert group or work list.")
 	}
 	if q.Has("unitPath") {
 		path := q.Get("unitPath")
@@ -89,11 +94,12 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	if f.group == "overdue" && !r.URL.Query().Has("hours") {
+	// Open cases on the map and in Cases may be of any age; "active" stays within the dashboard's window.
+	if (f.group == "overdue" || f.group == "open" || f.bucket != "") && !r.URL.Query().Has("hours") {
 		f.hours = 0
 	}
 	sort := r.URL.Query().Get("sort")
-	if sort != "" && sort != "newest" && sort != "oldest" && sort != "overdue" {
+	if !slices.Contains([]string{"", "newest", "oldest", "overdue", "due"}, sort) {
 		writeError(w, 400, "Unknown case sort order.")
 		return
 	}
@@ -129,7 +135,8 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 	var allowed, knownStatus bool
 	var page alertPage
 	err = a.reader.QueryRow(ctx, alertsSQL, caller.Subject, chi.URLParam(r, "slug"), id, f.hours,
-		f.queue, f.status, f.class, f.path, f.before, f.beforeID, f.limit+1, detectionID, incidentID, f.group, sort, r.URL.Query().Get("includePossibleFires") == "true").Scan(&allowed, &page.CanReview, &knownStatus, &page.Counts, &page.Items)
+		f.queue, f.status, f.class, f.path, f.before, f.beforeID, f.limit+1, detectionID, incidentID, f.group, sort, r.URL.Query().Get("includePossibleFires") == "true",
+		f.bucket, f.large).Scan(&allowed, &page.CanReview, &knownStatus, &page.Counts, &page.Items)
 	if err != nil {
 		a.logger.Error("Could not read alerts", "error", err)
 		writeError(w, 500, "Could not load cases.")
@@ -157,14 +164,18 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 			Time            string `json:"observed_time"`
 			ID              string `json:"id"`
 			OverdueSortTime string `json:"overdue_sort_time"`
+			DueSortTime     string `json:"due_sort_time"`
 		}
 		if err := json.Unmarshal(page.Items[f.limit-1], &last); err != nil {
 			a.logger.Error("Could not read alert cursor", "error", err)
 			writeError(w, 500, "Could not load cases.")
 			return
 		}
-		if sort == "overdue" {
+		switch sort {
+		case "overdue":
 			last.Time = last.OverdueSortTime
+		case "due":
+			last.Time = last.DueSortTime
 		}
 		page.NextCursor = last.Time + "," + last.ID
 	}

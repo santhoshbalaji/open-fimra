@@ -1,4 +1,5 @@
 import { translate } from './language';
+import { roleName } from './roles';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -34,11 +35,6 @@ export interface CheckedRow {
 interface Added { person: Person; password: string }
 /** A first password to hand over, on a printed slip or in a message. */
 export interface Slip { name: string; userId: string; password: string; unit: string }
-
-const roleNames: Record<string, string> = {
-  state_admin: 'State administrator', division_officer: 'Division officer', range_officer: 'Range officer',
-  field_staff: 'Field staff', district_liaison: 'District liaison', community_caller: 'Community caller'
-};
 
 /** People: the state administrator adds accounts without email, and resets, stops and starts them. */
 @Component({
@@ -110,9 +106,7 @@ export class People {
     });
   }
 
-  roleName(slug: string): string {
-    return translate(roleNames[slug] ?? slug.replaceAll('_', ' '));
-  }
+  readonly roleName = roleName;
 
   unitLabel(unit: PeopleUnit): string {
     return '\u00a0\u00a0'.repeat(unit.depth) + unit.name + ' (' + translate(unit.level) + ')';

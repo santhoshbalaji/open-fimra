@@ -1,0 +1,262 @@
+@let panel = data.panel();
+<div class="work-page" [class.tv]="wall.enabled()" [class.one-case]="view() === 'case' && passes().length > 0">
+  <aside class="work-panel" [attr.aria-label]="msg('Work panel')">
+    @switch (view()) {
+      @case ('case') {
+        <fimra-case-panel [endpoint]="data.endpoint()" [id]="alertId()" [levels]="levels()" [now]="now()" [backLabel]="backLabel()"
+          [(pass)]="pass" (passes)="passes.set($event)" (located)="located($event)" (back)="goBack()" (changed)="caseChanged()" />
+      }
+      @case ('incident') {
+        <div class="panel-top">
+          <button type="button" class="back" (click)="goBack()"><svg fimraIcon="arrow-left" aria-hidden="true"></svg>{{ backLabel() }}</button>
+        </div>
+        @if (incident(); as item) {
+          <header class="case-head">
+            <h1 tabindex="-1">{{ msg('Incident {0}', [item.id]) }}</h1>
+            <p class="muted">{{ join([item.beat_names.join(', '), item.division_names.join(', ')]) }}</p>
+            <p><strong>{{ msg(item.step_label) }}</strong> · {{ msg('{0} cases', [item.alert_count]) }} · {{ msg('Not confirmed') }}</p>
+          </header>
+          <fimra-workflow subject="incident" [url]="data.endpoint() + '/incidents/' + item.id" [stepTime]="item.step_time" [now]="now()"
+            (changed)="caseChanged()" />
+          <a class="link-button" [routerLink]="navigation.href('/cases/incidents', { incident: item.id, alert: null })">{{ msg('Open in Incidents') }}</a>
+        } @else {
+          <h1 data-working>{{ msg('Loading incident…') }}</h1>
+        }
+      }
+      @case ('hotspot') {
+        <div class="panel-top">
+          <button type="button" class="back" (click)="goBack()"><svg fimraIcon="arrow-left" aria-hidden="true"></svg>{{ backLabel() }}</button>
+        </div>
+        @let dot = picked()?.id === detectionId() ? picked() : null;
+        <header class="case-head">
+          <h1 tabindex="-1">{{ msg('Hotspot {0}', [detectionId()]) }}</h1>
+          <p>{{ msg('Possible fire, not confirmed. No case was opened for it.') }}</p>
+        </header>
+        @if (dot) {
+          <dl class="facts">
+            <div><dt>{{ msg('Seen') }}</dt><dd>{{ dateTime(dot.observedAt) }}</dd></div>
+            <div><dt>{{ msg('Satellite') }}</dt><dd>{{ dot.satellite }}</dd></div>
+            <div><dt>{{ msg('Land') }}</dt><dd>{{ classWord(dot.forestClass) }}</dd></div>
+            @if (dot.beat || dot.range) { <div><dt>{{ msg('Place') }}</dt><dd>{{ join([dot.beat, dot.range]) }}</dd></div> }
+          </dl>
+        } @else {
+          <p class="muted">{{ msg('Move the map to this hotspot to see its details.') }}</p>
+        }
+      }
+      @case ('list') {
+        @let bucket = data.bucket()!;
+        <div class="panel-top">
+          <button type="button" class="back" (click)="goBack()"><svg fimraIcon="arrow-left" aria-hidden="true"></svg>{{ backLabel() }}</button>
+        </div>
+        <header class="case-head">
+          <h1 tabindex="-1">{{ msg(bucketWords[bucket].title) }}</h1>
+          <p class="muted">{{ unitName() }} · {{ msg(bucketWords[bucket].hint) }}</p>
+        </header>
+        @if (listRows(); as rows) {
+          @if (!rows.length) {
+            <p>{{ msg('Nothing here now.') }}</p>
+          }
+          <ul class="rows cases">
+            @for (row of rows; track row.id) {
+              @let due = dueWords(row.due_at, now());
+              <li [class.late]="due?.late">
+                <button type="button" class="row-button" (click)="openCase(row.id)">
+                  <span class="main"><strong>{{ msg('Case {0}', [row.id]) }} · {{ casePlace(row) }}</strong>
+                    <small>{{ msg(row.step_label) }}@if (row.lead) { · {{ row.lead.name }}}@if (row.large) { · {{ msg('Large') }}}</small></span>
+                  @if (due) {
+                    <span class="due">@if (due.late) {<svg fimraIcon="clock" aria-hidden="true"></svg>}<strong>{{ due.words }}</strong><small>{{ due.at }}</small></span>
+                  }
+                  <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p data-working>{{ msg('Loading cases…') }}</p>
+        }
+      }
+      @default {
+        @if (panel?.unit) {
+          <div class="panel-top">
+            <button type="button" class="back" (click)="goBack()"><svg fimraIcon="arrow-left" aria-hidden="true"></svg>{{ backLabel() }}</button>
+          </div>
+        }
+        <header class="panel-head">
+          <div class="title-row">
+            <h1 tabindex="-1">{{ unitName() }}</h1>
+            <span class="muted">{{ askedAt() }}</span>
+          </div>
+          <div class="segments" role="group" [attr.aria-label]="msg('What to count')">
+            <button type="button" [attr.aria-pressed]="!data.large()" (click)="setLarge(false)">{{ msg('All hotspots') }}</button>
+            <button type="button" [attr.aria-pressed]="data.large()" (click)="setLarge(true)">{{ msg('Large fires') }}@if (panel) { ({{ panel.largeFires }})}</button>
+          </div>
+          <div class="time-tabs" role="group" [attr.aria-label]="msg('Time')">
+            @for (item of windows; track item.key) {
+              <button type="button" [attr.aria-pressed]="data.window() === item.key" (click)="setWindow(item.key)">{{ msg(item.label) }}</button>
+            }
+            @if (periods().months.length || periods().seasons.length) {
+              <button type="button" [attr.aria-pressed]="data.window().includes(':')" [hlmDropdownMenuTrigger]="past">
+                {{ pastLabel() }} <svg fimraIcon="chevron-down" aria-hidden="true"></svg></button>
+              <ng-template #past><hlm-dropdown-menu>
+                @for (month of periods().months; track month) {
+                  <button hlmDropdownMenuItem (triggered)="setWindow($any('month:' + month))">{{ monthName(month) }}</button>
+                }
+                @for (season of periods().seasons; track season) {
+                  <button hlmDropdownMenuItem (triggered)="setWindow($any('season:' + season))">{{ msg('Season {0}', [seasonName(season)]) }}</button>
+                }
+              </hlm-dropdown-menu></ng-template>
+            }
+          </div>
+        </header>
+        @defer (on idle) { <fimra-fire-data-note /> }
+        <fimra-state-region [state]="data.state()" (retry)="data.refresh()">
+          @if (panel) {
+            <p class="big"><strong>{{ panel.hotspots }}</strong><span>{{ data.land() === 'tree' ? msg('hotspots in tree cover') : msg('hotspots') }}</span></p>
+            <p class="muted">{{ msg('Possible fires, not confirmed.') }}@if (!panel.hotspots) { {{ msg('A low number never means there is no fire.') }}}</p>
+            <p class="seen">
+              @if (panel.lastSeen) { <span><svg fimraIcon="clock" aria-hidden="true"></svg>{{ msg('Last seen {0}', [clock(panel.lastSeen)]) }}</span> }
+              @if (panel.largeFires && !data.large()) {
+                <button type="button" class="link-button" (click)="setLarge(true)">{{ msg(panel.largeFires === 1 ? '1 large possible fire' : '{0} large possible fires', [panel.largeFires]) }} ›</button>
+              }
+            </p>
+            @if (panel.steady) { <p class="muted">{{ panel.steady === 1 ? msg('1 place with steady heat is not counted.') : msg('{0} places with steady heat are not counted.', [panel.steady]) }}</p> }
+
+            <section aria-labelledby="work-now">
+              <div class="part-head">
+                <h2 id="work-now">{{ msg('Work now') }}</h2>
+                <span><strong>{{ msg('{0} open', [panel.open]) }}</strong> · {{ msg('{0} late', [panel.late]) }}</span>
+              </div>
+              <ul class="rows">
+                @for (bucket of buckets; track bucket) {
+                  @let urgent = bucket === 'due_now' && dueLate() > 0;
+                  <li [class.late]="urgent">
+                    <button type="button" class="row-button" (click)="openBucket(bucket)">
+                      <span class="main"><strong>@if (urgent) {<svg fimraIcon="clock" aria-hidden="true"></svg>}{{ msg(bucketWords[bucket].title) }}</strong>
+                        <small>@if (urgent) { {{ msg('{0} late', [dueLate()]) }} · }{{ msg(bucketWords[bucket].hint) }}</small></span>
+                      <strong class="count">{{ panel.buckets[bucket] }}</strong>
+                      <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+
+            @if (panel.units.length) {
+              <section aria-labelledby="units-title">
+                <div class="part-head"><h2 id="units-title">{{ unitsTitle() }}</h2><span>{{ msg('Hotspots') }}</span></div>
+                <ul class="rows">
+                  @for (unit of panel.units; track unit.path) {
+                    <li [class.late]="unit.late > 0">
+                      <button type="button" class="row-button" (click)="openUnit(unit.path)">
+                        <span class="main"><strong>{{ unit.name }}</strong>
+                          <small>{{ msg('{0} open', [unit.open]) }}@if (unit.late) { · {{ msg('{0} late', [unit.late]) }}}@if (unit.large) { · {{ msg('{0} large', [unit.large]) }}}</small></span>
+                        <strong class="count">{{ unit.hotspots }}</strong>
+                        <svg fimraIcon="chevron-right" aria-hidden="true"></svg>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              </section>
+            }
+
+            <details class="fold">
+              <summary><span>{{ msg('Hotspots in view') }}</span><small>{{ dots().length }}</small></summary>
+              <ul class="rows dots">
+                @for (dot of dots(); track dot.id) {
+                  <li><button type="button" class="row-button" (click)="pick(dot)">
+                    <span class="main"><strong>{{ dot.alertId ? msg('Case {0}', [dot.alertId]) : msg('Hotspot {0}', [dot.id]) }}</strong>
+                      <small>{{ dateTime(dot.observedAt) }} · {{ join([dot.beat, dot.range]) || classWord(dot.forestClass) }}</small></span>
+                  </button></li>
+                } @empty {
+                  <li class="muted">{{ msg('No hotspots in view. Move the map or change the time.') }}</li>
+                }
+              </ul>
+            </details>
+          }
+        </fimra-state-region>
+      }
+    }
+  </aside>
+
+  <section class="work-map" [attr.aria-label]="msg('Map')">
+    <div #canvas class="canvas"></div>
+    <div #satellite class="float satellite" hidden>
+      <fieldset><legend class="sr-only">{{ msg('Background') }}</legend>
+        <label><input type="radio" name="background" value="map" checked /><span>{{ msg('Map') }}</span></label>
+        <label><input type="radio" name="background" value="satellite" /><span>{{ msg('Latest') }}</span></label>
+      </fieldset>
+      <div data-satellite-details hidden>
+        <div class="dates" role="group" [attr.aria-label]="msg('Picture date')" data-satellite-steps hidden>
+          <button type="button" [attr.aria-label]="msg('Older picture')" data-satellite-step="older"><svg fimraIcon="chevron-left" aria-hidden="true"></svg></button>
+          <time aria-live="polite"></time>
+          <button type="button" [attr.aria-label]="msg('Newer picture')" data-satellite-step="newer"><svg fimraIcon="chevron-right" aria-hidden="true"></svg></button>
+        </div>
+        <p role="status" data-satellite-status hidden></p>
+        <p data-satellite-limit hidden>{{ msg('Not live. It cannot prove what burned.') }}</p>
+      </div>
+    </div>
+    <div class="map-tools">
+      <button type="button" class="float" [attr.aria-pressed]="wall.enabled()" (click)="tv()"><svg fimraIcon="monitor" aria-hidden="true"></svg><span class="words">{{ msg('TV view') }}</span></button>
+      <button type="button" class="float" [attr.aria-expanded]="menu() === 'filters'" (click)="menu.set(menu() === 'filters' ? null : 'filters')">
+        <svg fimraIcon="list-filter" aria-hidden="true"></svg><span class="words">{{ msg('Filters') }}</span></button>
+      <button type="button" class="float" [attr.aria-expanded]="menu() === 'layers'" (click)="menu.set(menu() === 'layers' ? null : 'layers')">
+        <svg fimraIcon="layers" aria-hidden="true"></svg><span class="words">{{ msg('Layers') }}</span></button>
+      @if (menu() === 'filters') {
+        <fieldset class="float menu">
+          <legend>{{ msg('Land') }}</legend>
+          <label><input type="radio" name="land" [checked]="data.land() === 'tree'" (change)="setFilter('land', null)" />{{ msg('Tree cover and its edge') }}</label>
+          <label><input type="radio" name="land" [checked]="data.land() === 'all'" (change)="setFilter('land', 'all')" />{{ msg('All land') }}</label>
+          <label><input type="checkbox" [checked]="data.steady()" (change)="setFilter('steady', data.steady() ? '0' : null)" />{{ msg('Show steady heat') }}</label>
+        </fieldset>
+      }
+      @if (menu() === 'layers') {
+        <fieldset class="float menu">
+          <legend>{{ msg('Layers') }}</legend>
+          @for (choice of layerChoices(); track choice.id) {
+            <label><input type="checkbox" [checked]="!hidden().has(choice.id)" (change)="toggleLayer(choice.id)" />{{ msg(choice.label) }}</label>
+          }
+        </fieldset>
+      }
+    </div>
+    <div class="map-corner">
+      <button type="button" class="float" (click)="nearMe()"><svg fimraIcon="locate-fixed" aria-hidden="true"></svg><span class="words">{{ msg('Near me') }}</span></button>
+      <div class="float zoom" role="group" [attr.aria-label]="msg('Zoom')">
+        <button type="button" [attr.aria-label]="msg('Zoom in')" (click)="zoom(true)"><svg fimraIcon="plus" aria-hidden="true"></svg></button>
+        <button type="button" [attr.aria-label]="msg('Zoom out')" (click)="zoom(false)"><svg fimraIcon="minus" aria-hidden="true"></svg></button>
+        <button type="button" class="whole" [attr.aria-label]="msg('Show the whole area')" (click)="home()"><svg fimraIcon="house" aria-hidden="true"></svg></button>
+      </div>
+    </div>
+    <div class="map-foot">
+      @if (view() === 'case' && passes().length) {
+        @let chosen = passes()[pass()];
+        <div class="float stepper" role="group" [attr.aria-label]="msg('Satellite passes')">
+          <button type="button" [attr.aria-label]="msg('Earlier pass')" [disabled]="pass() === 0" (click)="step(-1)"><svg fimraIcon="chevron-left" aria-hidden="true"></svg></button>
+          <p aria-live="polite">@if (chosen) {<strong>{{ clock(chosen.at) }}</strong><small>{{ chosen.satellite }} · {{ chosen.hotspots === 1 ? msg('1 hotspot') : msg('{0} hotspots', [chosen.hotspots]) }} · {{ msg('Pass {0} of {1}', [pass() + 1, passes().length]) }}</small>} @else {<strong>{{ msg('All passes') }}</strong>}</p>
+          <button type="button" [attr.aria-label]="msg('Later pass')" [disabled]="pass() === passes().length - 1" (click)="step(1)"><svg fimraIcon="chevron-right" aria-hidden="true"></svg></button>
+          <button type="button" class="link-button" [attr.aria-pressed]="pass() < 0" (click)="pass.set(-1)">{{ msg('All passes') }}</button>
+        </div>
+      }
+      <div class="float key" role="region" [attr.aria-label]="msg('Map key')">
+        <ul>
+          @if (view() === 'case' && passes().length) {
+            <li><span class="swatch pixel chosen"></span>{{ msg('Chosen pass') }}</li>
+            <li><span class="swatch pixel"></span>{{ msg('Earlier passes') }}</li>
+          } @else {
+            <li><span class="swatch dot day"></span>{{ msg('Last 24 hours') }}</li>
+            @if (data.window() !== '24h') {
+              <li><span class="swatch dot days"></span>{{ msg('1 to 3 days') }}</li>
+              <li><span class="swatch dot week"></span>{{ msg('Older') }}</li>
+            }
+            @if (data.steady()) { <li><span class="swatch dot steady"></span>{{ msg('Steady heat') }}</li> }
+            <li><span class="swatch ring"></span>{{ msg('Large possible fire') }}</li>
+          }
+          <li><span class="swatch tree"></span>{{ msg('Tree cover') }}</li>
+        </ul>
+        <p>{{ view() === 'case' && passes().length ? msg('Outlines show satellite pixels, not fire size.') : msg('A dot is a satellite hotspot, not a confirmed fire.') }}</p>
+      </div>
+    </div>
+    @if (failed()) { <p class="float map-problem" role="status">{{ failed() }}</p> }
+    <fimra-live-status class="sr-only" [message]="notice()" />
+    <p class="credit">{{ msg('Boundaries: your department') }}</p>
+  </section>
+</div>

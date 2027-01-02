@@ -1,0 +1,127 @@
+<div class="panel-top">
+  <button type="button" class="back" (click)="back.emit()"><svg fimraIcon="arrow-left" aria-hidden="true"></svg>{{ backLabel() }}</button>
+  <button type="button" class="link-button" (click)="share()"><svg fimraIcon="share" aria-hidden="true"></svg>{{ msg('Share') }}</button>
+</div>
+<fimra-state-region [state]="state()" (retry)="reload()">
+  @if (row(); as row) {
+    <header class="case-head">
+      <h1 #heading tabindex="-1">{{ title() }}</h1>
+      @if (places().length > 1) { <p class="muted">{{ places().slice(1).map(place => place.name).join(' · ') }}</p> }
+      <p><strong>{{ msg(row.step_label) }}</strong>
+        @if (row.large) { · {{ msg('Large possible fire') }} } @else { · {{ msg('Possible fire') }} } · {{ msg('Not confirmed') }}</p>
+      @if (unplaced(); as reason) { <p>{{ reason }}</p> }
+    </header>
+    <fimra-live-status [message]="notice()" />
+
+    <fimra-workflow class="case-next" [url]="url()" [stepTime]="row.step_time" [now]="now()" [dueAt]="row.due_at" [timelineShown]="false"
+      [extras]="extras()" [first]="unitFirst()" (leadRequested)="openLead($event)" (changed)="reload()" (reportNeeded)="openReport($event)" />
+
+    @if (choosingLead()) {
+      <fimra-lead-chooser [url]="url()" (saved)="leadSaved($event)" (closed)="closeChooser()" />
+    }
+    @if (unitMode(); as mode) {
+      <form class="lead-chooser" (submit)="$event.preventDefault(); saveUnit()" (keydown.escape)="closeChooser()">
+        <h3 tabindex="-1" id="unit-title">{{ msg(unitWords[mode].title) }}</h3>
+        @if (units() === null) {
+          <p data-working>{{ msg('Loading units…') }}</p>
+        } @else if (!units()!.length) {
+          <p>{{ msg('No unit can take this case.') }}</p>
+        } @else {
+          <fieldset>
+            <legend class="sr-only">{{ msg('Units') }}</legend>
+            @for (choice of units(); track choice.id) {
+              <label class="person">
+                <input type="radio" name="unit" [value]="choice.id" [checked]="unit() === choice.id" (change)="unit.set(choice.id)" />
+                <span><strong>{{ choice.name }}</strong>@if (choice.suggested) { <small>{{ msg('Suggested by the map') }}</small> }</span>
+              </label>
+            }
+          </fieldset>
+        }
+        <label class="note">{{ msg('Reason') }}
+          <textarea rows="2" required maxlength="500" [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea>
+        </label>
+        <div class="actions">
+          <button hlmBtn type="submit" [busy]="busy()" [disabled]="!unit() || !reason().trim() || busy()">{{ msg('Save') }}</button>
+          <button hlmBtn type="button" variant="ghost" (click)="closeChooser()">{{ msg('Cancel') }}</button>
+        </div>
+      </form>
+    }
+
+    @if (context(); as context) {
+      @if (context.passes.length) {
+        <section class="case-part" aria-labelledby="passes-title">
+          <div class="part-head">
+            <h3 id="passes-title">{{ msg('Satellite passes') }}</h3>
+            <span>{{ msg('{0} hotspots · {1} passes · IST', [row.incident_hotspots || 1, context.passes.length]) }}</span>
+          </div>
+          <ul class="rows">
+            @for (item of context.passes; track item.at; let index = $index) {
+              <li><button type="button" class="pass" [attr.aria-pressed]="pass() === index" (click)="pass.set(index)">
+                <span>{{ clock(item.at).replace(' IST', '') }}</span><span>{{ item.satellite }}</span><strong>{{ item.hotspots }}</strong>
+              </button></li>
+            }
+          </ul>
+        </section>
+      }
+    }
+
+    <section class="case-part" aria-labelledby="people-title">
+      <h3 id="people-title">{{ msg('People and help asked') }}</h3>
+      <dl class="facts">
+        <div>
+          <dt>{{ msg('Lead') }}</dt>
+          <dd>
+            @if (row.lead; as lead) {
+              {{ lead.name }}
+              @if (lead.note) { <small>{{ lead.note }}</small> }
+              <small>{{ msg('Chosen by {0} at {1}', [lead.by, clock(lead.at)]) }}</small>
+            } @else { {{ msg('Nobody chosen yet') }} }
+            @if (row.queue === 'unit') {
+              <button #leadButton type="button" class="link-button" (click)="openLead(leadButton)">{{ row.lead ? msg('Change') : msg('Choose') }}</button>
+            }
+          </dd>
+        </div>
+        @for (request of row.support_requests ?? []; track request.id) {
+          <div>
+            <dt>{{ msg('Help asked') }}</dt>
+            <dd>{{ request.unit.name }} <small>{{ msg('Asked {0}', [clock(request.at)]) }}</small></dd>
+          </div>
+        }
+      </dl>
+    </section>
+
+    @if (workflow()?.history()) {
+      <section class="case-part" aria-labelledby="case-timeline">
+        <h3 id="case-timeline">{{ msg('Timeline') }}</h3>
+        <fimra-timeline [events]="workflow()!.timeline()" [now]="nowDate()" allActivityLabel="Show full history" emptyLabel="No activity yet." />
+      </section>
+    }
+
+    @if (context()?.seenBefore?.length) {
+      <details class="fold">
+        <summary><span>{{ msg('Seen here before') }}</span><small>{{ msg('{0} past seasons', [context()!.seenBefore.length]) }}</small></summary>
+        <ul class="rows">
+          @for (season of context()!.seenBefore; track season.season) {
+            <li><span>{{ season.season }}–{{ (season.season + 1).toString().slice(2) }}</span><strong>{{ msg('{0} hotspots within 5 km', [season.hotspots]) }}</strong></li>
+          }
+        </ul>
+      </details>
+    }
+    @if (land()) {
+      <details class="fold">
+        <summary><span>{{ msg('Land') }}</span><small>{{ land() }}</small></summary>
+        <p>{{ land() }}</p>
+      </details>
+    }
+    <details class="fold" [open]="row.bucket === 'waiting_review'">
+      <summary><span>{{ msg('Reports') }}</span></summary>
+      <fimra-alert-reports [workspaceUrl]="endpoint()" [alert]="row" [stepTime]="row.step_time" (changed)="reload()" />
+    </details>
+    @if (context()?.pictures) {
+      <details class="fold">
+        <summary><span>{{ msg('Pictures') }}</span><small>{{ msg('{0} from the field', [context()!.pictures]) }}</small></summary>
+        <p>{{ msg('Pictures are with the reports above.') }}</p>
+      </details>
+    }
+  }
+</fimra-state-region>

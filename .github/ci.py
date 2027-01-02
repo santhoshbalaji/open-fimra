@@ -29,7 +29,7 @@ STACK = ["db/migrations", "seed", "deploy/compose"]
 GEO_WORKER = ["services/geo-worker", "packages/form-schema", "docs/design-system/tokens.json", "apps/web/public/locales"]
 API = ["services/api", "packages"]
 MOBILE = ["apps/mobile", "docs/design-system", "packages/form-schema/examples", "packages/starter-pack/forms"]
-SITE = ["apps/site", "tools/reference-data/tree-cover-area.csv", "packages/map-symbols", "docs/design-system", "apps/web/scripts", "apps/web/src/token*"]
+SITE = ["apps/site", "tools/reference-data/tree-cover-area.csv", "packages/map-symbols", "packages/satellite-pictures", "docs/design-system", "apps/web/scripts", "apps/web/src/token*"]
 # The parts of apps/site/scripts/check-browser.mjs, which run side by side.
 SITE_PARTS = ["pages", "map", "numbers", "fires", "slow"]
 # The public site's files that the sign-in pages use (see the Keycloak mounts in compose.dev.yml).

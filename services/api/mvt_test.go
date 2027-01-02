@@ -58,6 +58,8 @@ func decodeTileLayer(t *testing.T, layer []byte) (string, []map[string]any) {
 					values = append(values, math.Float64frombits(v))
 				case 4, 5:
 					values = append(values, v)
+				case 7:
+					values = append(values, v != 0)
 				default:
 					t.Fatalf("unexpected tile value type %d", n)
 				}

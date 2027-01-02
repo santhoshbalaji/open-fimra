@@ -42,7 +42,7 @@ describe('Workflow panel', () => {
   });
   it('only offers the returned moves and hides the field location exception', () => {
     const {el, fixture} = render([fieldMove]);
-    expect(Array.from(el.querySelectorAll('button'), b => b.textContent.trim())).toEqual(['Reached site']);
+    expect(Array.from(el.querySelectorAll('button'), b => b.textContent.trim())).toEqual(['Record arrival']);
     el.querySelector('button')!.click();
     fixture.detectChanges();
     expect(el.querySelector('[role=checkbox]')).toBeNull();
@@ -59,7 +59,7 @@ describe('Workflow panel', () => {
     el.querySelector('form h3')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     expect(document.activeElement).toBe(field);
-    const closeButton = Array.from(el.querySelectorAll('button')).find(b => b.textContent.includes('Close case'))!;
+    const closeButton = Array.from(el.querySelectorAll('button')).find(b => b.textContent.trim() === 'More')!;
     closeButton.click();
     fixture.detectChanges();
     document.querySelector<HTMLButtonElement>('[role=menuitem]')!.click();
@@ -78,6 +78,32 @@ describe('Workflow panel', () => {
     el.querySelector('form h3')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     expect(document.activeElement).toBe(closeButton);
+  });
+  it('always shows the due time, and asks for a lead from the duty list instead of a typed name', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+    const fixture = TestBed.createComponent(Workflow);
+    fixture.componentRef.setInput('url', url);
+    fixture.componentRef.setInput('stepTime', '2026-01-01T12:00:00Z');
+    fixture.componentRef.setInput('dueAt', '2026-01-01T11:36:00Z');
+    const lead = vi.fn();
+    fixture.componentInstance.leadRequested.subscribe(lead);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne(url + '/history').flush({ entries: [], moves: [
+      { step: 'assigned', label: 'Assigned', location_required: false, terminal: false, can_override: false }] });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.next-box.late .due')?.textContent).toContain('Late by 24 min');
+    expect(el.querySelector('.next-box .due')?.textContent).toContain('Due 17:06 IST');
+    el.querySelector<HTMLButtonElement>('.next-box button')!.click();
+    fixture.detectChanges();
+    expect(lead).toHaveBeenCalled();
+    expect(el.querySelector('form')).toBeNull();
+    fixture.componentRef.setInput('dueAt', '2026-01-01T13:12:00Z');
+    fixture.detectChanges();
+    expect(el.querySelector('.next-box.late')).toBeNull();
+    expect(el.querySelector('.next-box .due')?.textContent).toContain('Due in 1 hr 12 min');
+    vi.useRealTimers();
   });
   it('announces saving and success and focuses the saved result across a history reload', async () => {
     const {el, fixture, http} = render([{...fieldMove, location_required:false}]);
