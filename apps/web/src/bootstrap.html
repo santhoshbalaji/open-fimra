@@ -1,7 +1,7 @@
 <div class="mx-auto max-w-[560px] px-4 py-4 sm:py-10">
   <section hlmCard class="overflow-visible!" aria-labelledby="bootstrap-heading">
     <p class="px-6 text-sm font-semibold text-muted-foreground max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:border-b max-sm:border-border max-sm:bg-card max-sm:py-2">
-      {{ msg('Step 1 of 7: Workspace') }}
+      {{ msg('Step 1 of 6: State') }}
     </p>
     <hlm-card-header>
       <h1 hlmCardTitle id="bootstrap-heading" class="text-display!">{{ msg('Set up Open FIMRA') }}</h1>
@@ -50,6 +50,16 @@
           </hlm-radio-group>
         </fieldset>
 
+        @if (states().length) {
+          <hlm-field>
+            <label hlmFieldLabel for="state-choice">{{ msg('State') }}</label>
+            <select hlmInput id="state-choice" required [value]="stateCode()" (change)="chooseState($any($event.target).value, name)">
+              <option value="">{{ msg('Choose the state') }}</option>
+              @for (state of states(); track state.code) { <option [value]="state.code">{{ state.name }}</option> }
+            </select>
+            <p hlmFieldDescription>{{ msg('Possible fires in this state appear as soon as setup starts. No map file or NASA key is needed.') }}</p>
+          </hlm-field>
+        }
         <hlm-field>
           <label hlmFieldLabel for="workspace-name">{{ msg('Workspace name') }}</label>
           <input hlmInput #name id="workspace-name" name="workspaceName" required maxlength="120" (input)="nameChanged(name.value)"
@@ -61,15 +71,18 @@
             (input)="slugEdited.set(true); slug.set($any($event.target).value)">
           <p hlmFieldDescription>{{ msg('Lowercase letters, numbers and hyphens. It appears in links and cannot be changed later.') }}</p>
         </hlm-field>
-        <hlm-field>
-          <label hlmFieldLabel for="state-code">{{ msg('State code') }}</label>
-          <input hlmInput id="state-code" name="stateCode" required maxlength="40" pattern="[A-Za-z0-9]([A-Za-z0-9_\-]*[A-Za-z0-9])?"
-            placeholder="DS" class="sm:max-w-48">
-          <p hlmFieldDescription>{{ msg('The code of the state in your boundary file, in its code column. The state boundary you upload later must use the same code.') }}</p>
-        </hlm-field>
+        @if (!states().length) {
+          <hlm-field>
+            <label hlmFieldLabel for="state-code">{{ msg('State code') }}</label>
+            <input hlmInput id="state-code" name="stateCode" required maxlength="40" pattern="[A-Za-z0-9]([A-Za-z0-9_\-]*[A-Za-z0-9])?"
+              placeholder="DS" class="sm:max-w-48">
+            <p hlmFieldDescription>{{ msg('The list of states could not be read, so type the short code of the state, such as DS. A state boundary you upload later must use the same code.') }}</p>
+          </hlm-field>
+        }
       </fieldset>
       <div class="flex flex-wrap items-center gap-3 max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-6 max-sm:py-2">
         <button hlmBtn type="submit" [disabled]="busy() || saved()">{{ msg('Start setup') }}</button>
+        <p class="basis-full text-sm text-muted-foreground">{{ msg('Next: choose the levels of your department, such as Division and Range.') }}</p>
         <fimra-live-status [message]="busy() ? msg('Saving…') : saved() ? msg('Workspace saved.') : ''" />
       </div>
     </form>
