@@ -69,7 +69,7 @@ describe('Daily situation return', () => {
   it('displays the cutoff in the reporting time zone and links the inbox to its unit and day', () => {
     expect(returnDateTime(cutoff, 'Asia/Kolkata')).not.toEqual(returnDateTime(cutoff, 'America/New_York'));
     const url = notificationURL({ workspace: 'demo', alert: null, dailyDay: day, dailyUnit: path });
-    expect(url.pathname).toMatch(/\/reports\/daily$/);
+    expect(url.pathname).toMatch(/\/returns\/daily$/);
     expect(url.searchParams.get('day')).toBe(day);
     expect(url.searchParams.get('unit')).toBe(path);
   });

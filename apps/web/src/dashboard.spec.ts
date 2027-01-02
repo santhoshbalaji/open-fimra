@@ -105,7 +105,7 @@ describe('Control-room dashboard', () => {
     ] as const) {
       const link = [...page.querySelectorAll('a')].find(a => a.textContent?.trim() === label);
       const url = new URL(link!.href);
-      expect(url.pathname).toBe('/monitor/alerts');
+      expect(url.pathname).toBe('/cases');
       expect(Object.fromEntries(url.searchParams)).toEqual({
         workspace: 'demo', ...(label === 'Overdue cases' ? {} : { hours: '72', class: 'inside', unitPath: 'ds.c1' }), ...matches
       });
@@ -115,7 +115,7 @@ describe('Control-room dashboard', () => {
     expect(page.querySelector('#count-pending_reports + dd')?.textContent).toBe('Cases observed · Last 3 days');
     const link = [...page.querySelectorAll('a')].find(a => a.textContent?.trim() === 'Awaiting review')!;
     const url = new URL(link.href);
-    expect(url.pathname).toBe('/reports/field');
+    expect(url.pathname).toBe('/returns/field');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       workspace: 'demo', hours: '72', class: 'inside', unitPath: 'ds.c1', decision: 'pending'
     });

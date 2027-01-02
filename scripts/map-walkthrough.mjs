@@ -78,7 +78,7 @@ try {
       return route.continue();
     });
 
-    await page.goto(WEB + '/monitor/map');
+    await page.goto(WEB + '/map');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.locator('#username').fill('state.admin');
     await page.locator('#password').fill('demo');
@@ -101,7 +101,7 @@ try {
       step = `${scenario} — load the map`;
       tiles = 'live';
       await page.emulateMedia({ colorScheme: theme });
-      await page.goto(WEB + '/monitor/map');
+      await page.goto(WEB + '/map');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect(picker).toBeEnabled();
       await expect(key.getByRole('list', { name: 'Detection age' })).toBeVisible();
@@ -173,7 +173,7 @@ try {
       await check(page, `selected-${scenario}`);
 
       step = `${scenario} — open an alert from the list and check its timeline`;
-      await page.goto(WEB + '/monitor/alerts');
+      await page.goto(WEB + '/cases');
       const row = alertRows.first();
       await expect(row).toBeVisible();
       const alert = await row.getAttribute('data-alert-id');
@@ -193,7 +193,7 @@ try {
       await page.reload();
       await expect(heading).toBeFocused();
       await detail.getByRole('link', { name: 'Show on map', exact: true }).click();
-      await expect(page).toHaveURL(/\/monitor\/map\?.*#map$/);
+      await expect(page).toHaveURL(/\/map\?.*#map$/);
       await expect(detail).toBeHidden();
       await expect(canvas).toBeFocused();
       await expect(page).toHaveURL(url => url.searchParams.get('alert') === alert);
@@ -204,7 +204,7 @@ try {
 
       step = `${scenario} — render the empty detection state`;
       tiles = 'empty';
-      await page.goto(WEB + '/monitor/map');
+      await page.goto(WEB + '/map');
       await expect(page.getByText('No detections in view', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
       await page.waitForLoadState('networkidle');
@@ -224,8 +224,7 @@ try {
         await expect(detail.getByRole('heading', { name: /^Case #/ })).toBeVisible();
         await detail.getByRole('button', { name: 'Close map details' }).click();
       } else {
-        await page.getByRole('button', { name: 'Menu', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Destinations' }).getByRole('link', { name: 'Cases', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Cases', exact: true }).click();
         await expect(alertRows.first()).toBeVisible();
         await page.goBack();
         await expect(status).toContainText('Fire detection tiles');

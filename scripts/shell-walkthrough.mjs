@@ -8,10 +8,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const desktop = { width: 1536, height: 864 };
 const laptop = { width: 1366, height: 768 };
 const phone = { width: 390, height: 844 };
-const common = [
-  'Map', 'Cases', 'Incidents', 'Field reports', 'Referrals and preparedness', 'Daily situation return',
-  'Situation report', 'Dashboard', 'GIS link', 'Field phones'
-];
+const menu = ['Map', 'Cases', 'Returns', 'Preparation', 'Dashboard'];
 const expect = playwrightExpect.configure({ timeout: 25_000 });
 
 async function signIn(page, username, path = '/') {
@@ -37,7 +34,7 @@ async function checkMonitorType(page, wall) {
   for (const selector of selectors) {
     const label = page.locator(selector + ':visible').first();
     await expect(label).toBeVisible();
-    const expectedSize = wall ? '24px' : selector.endsWith('.row-open') ? '14px' : '12px';
+    const expectedSize = wall ? '24px' : selector.endsWith('.row-open') ? '15px' : '13px';
     await expect(label).toHaveCSS('font-size', expectedSize);
   }
   const overflowing = await page.locator(
@@ -75,86 +72,57 @@ async function checkWallDisplay(page) {
   await checkMonitorType(page, false);
 }
 
-async function openDrawer(page, menu = 'Menu', destinations = 'Destinations') {
-  await page.getByRole('button', { name: menu, exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: destinations });
-  await expect(drawer.getByRole('heading', { name: destinations })).toBeVisible();
+async function openDrawer(page, label = 'Menu') {
+  await page.getByRole('button', { name: label, exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: label });
+  await expect(drawer.getByRole('heading', { name: label })).toBeVisible();
   return drawer;
 }
 
-async function checkToggle(page, nav) {
+async function checkTopBar(page) {
   await page.setViewportSize(laptop);
-  const toggle = nav.locator('.sidebar-toggle');
+  const nav = page.getByRole('navigation', { name: 'Pages' });
   const map = nav.getByRole('link', { name: 'Map', exact: true });
   const canvas = page.locator('.maplibregl-canvas');
-  const canvasWidth = () => canvas.evaluate(element => element.width);
-  const expectCanvasFit = () => expect.poll(() => canvas.evaluate(element =>
+  await expect.poll(() => canvas.evaluate(element =>
     Math.abs(element.width - element.closest('.map-pane').clientWidth * devicePixelRatio))).toBeLessThan(2);
-  await expectCanvasFit();
-  const railWidth = await canvasWidth();
-  await expect(toggle).toHaveAccessibleName('Expand sidebar');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(map).toHaveAttribute('aria-current', 'page');
-  await page.locator('.account-trigger').focus();
-  await page.keyboard.press('Tab');
-  await expect(toggle).toBeFocused();
+  await page.locator('.brand').focus();
   await page.keyboard.press('Tab');
   await expect(map).toBeFocused();
-  const tooltip = page.getByRole('tooltip').filter({ hasText: /^Map$/ });
-  await expect(tooltip).toBeVisible();
-  const hint = await tooltip.boundingBox();
-  const rail = await nav.boundingBox();
-  assert.ok(hint.x >= rail.x + rail.width, 'The tooltip extends outside the scrolling rail');
-  await page.screenshot({ path: join(SHOTS, 'rail-keyboard-tooltip.png') });
-  await page.keyboard.press('Escape');
-  await expect(tooltip).toBeHidden();
-  await expect(map).toBeFocused();
-  await page.keyboard.press('Alt+Shift+S');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(map).toBeFocused();
-  await expect.poll(canvasWidth).toBeLessThan(railWidth);
-  await expectCanvasFit();
-
-  await toggle.press('Enter');
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect.poll(canvasWidth).toBe(railWidth);
-  await expectCanvasFit();
-  await page.keyboard.press('Control+k');
-  const palette = page.getByRole('dialog', { name: 'Search destinations' });
-  const command = palette.getByRole('button', { name: /Toggle sidebar.*Alt\+Shift\+S/ });
-  await palette.getByRole('textbox').fill('sidebar');
-  await expect(command).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle).toBeFocused();
-  await page.reload();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(map).toHaveAttribute('aria-current', 'page');
-  await page.evaluate(() => localStorage.removeItem('fimra.sidebar'));
-  await page.reload();
-  await nav.getByRole('link', { name: 'Cases', exact: true }).press('Enter');
+  await page.keyboard.press('Tab');
+  const cases = nav.getByRole('link', { name: 'Cases', exact: true });
+  await expect(cases).toBeFocused();
+  await page.screenshot({ path: join(SHOTS, 'top-bar-keyboard.png') });
+  await cases.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
+  await expect(cases).toHaveAttribute('aria-current', 'page');
   const firstAlert = page.locator('.alert-panel .row-open').first();
   await expect(firstAlert).toBeVisible();
-  assert.ok((await firstAlert.boundingBox()).y < 400, 'The first alert row starts above y=400 at 1366 × 768');
+  assert.ok((await firstAlert.boundingBox()).y < 460, 'The first case row starts above y=460 at 1366 × 768');
+  const views = page.getByRole('navigation', { name: 'Cases' });
+  await views.getByRole('link', { name: 'Incidents', exact: true }).click();
+  await expect(page).toHaveURL(/\/cases\/incidents/);
+  await expect(cases).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Map', level: 1 })).toBeFocused();
 }
 
-async function checkSidebarMatrix() {
+async function checkLayoutMatrix() {
   const sizes = [
-    [2560, 1440, 1, 'expanded'],
-    [1920, 1080, 1, 'expanded'],
-    [1536, 864, 1.25, 'expanded'],
-    [1366, 768, 1, 'rail'],
-    [1280, 800, 1, 'rail'],
-    [1024, 768, 1, 'rail'],
-    [768, 1024, 1, 'drawer'],
-    [390, 844, 1, 'drawer']
+    [2560, 1440, 1, 'top'],
+    [1920, 1080, 1, 'top'],
+    [1536, 864, 1.25, 'top'],
+    [1366, 768, 1, 'top'],
+    [1280, 800, 1, 'top'],
+    [1024, 768, 1, 'top'],
+    [768, 1024, 1, 'phone'],
+    [390, 844, 1, 'phone']
   ];
-  for (const [locale, lang, map, menu, destinations] of [
-    ['en-IN', 'en', 'Map', 'Menu', 'Destinations'],
-    ['hi-IN', 'hi', 'नक्शा', 'मेनू', 'ऐप के पृष्ठ']
+  for (const [locale, lang, map, menuLabel, pages] of [
+    ['en-IN', 'en', 'Map', 'Menu', 'Pages'],
+    ['hi-IN', 'hi', 'नक्शा', 'मेनू', 'पृष्ठ']
   ]) {
     for (const deviceScaleFactor of [1, 1.25]) {
       const context = await browser.newContext({ viewport: desktop, deviceScaleFactor, locale, reducedMotion: 'reduce' });
@@ -166,40 +134,35 @@ async function checkSidebarMatrix() {
       for (const [width, height, scale, layout] of sizes.filter(size => size[2] === deviceScaleFactor)) {
         await page.setViewportSize({ width, height });
         await expect(page.locator('fimra-root')).not.toHaveAttribute('data-wall-display');
-        const sidebar = page.locator('.shell-sidebar');
-        const menuButton = page.getByRole('button', { name: menu, exact: true });
-        if (layout === 'drawer') {
+        const menuButton = page.getByRole('button', { name: menuLabel, exact: true });
+        const nav = page.getByRole('navigation', { name: pages });
+        await expect(nav.getByRole('link', { name: map, exact: true })).toHaveAttribute('aria-current', 'page');
+        if (layout === 'phone') {
           await expect(menuButton).toBeVisible();
-          await expect(sidebar).toHaveCount(0);
+          await expect(page.locator('.top-nav')).toHaveCount(0);
+          await expect(page.locator('.bottom-tabs')).toBeVisible();
         } else {
           await expect(menuButton).toHaveCount(0);
-          await expect(sidebar.locator('.sidebar-toggle')).toHaveAttribute('aria-expanded', String(layout === 'expanded'));
-          const current = sidebar.getByRole('link', { name: map, exact: true });
-          await expect(current).toHaveAttribute('aria-current', 'page');
-          if (layout === 'expanded') {
-            await expect(current.locator('.destination-name')).toBeVisible();
-            assert.ok(await sidebar.locator('.destination-name').evaluateAll(labels =>
-              labels.every(label => label.scrollWidth <= label.clientWidth + 1)), 'All expanded labels fit');
-          } else {
-            await expect(current.locator('.destination-name')).toBeHidden();
-          }
+          await expect(page.locator('.bottom-tabs')).toHaveCount(0);
+          assert.ok(await page.locator('.top-nav a').evaluateAll(links =>
+            links.every(link => link.scrollWidth <= link.clientWidth + 1)), 'All menu names fit');
         }
         for (const theme of ['light', 'dark']) {
           await page.emulateMedia({ colorScheme: theme });
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           const label = `${width}x${height}-${scale}x-${lang}-${theme}`;
           assert.deepEqual(await page.evaluate(() => [
-            document.documentElement, ...document.querySelectorAll('.topbar, .shell-layout, .shell-sidebar, main, .page-content')
+            document.documentElement, ...document.querySelectorAll('.topbar, .bottom-tabs, main, .page-content')
           ].filter(element => element.scrollWidth > element.clientWidth + 1).map(element => element.className)), [], label);
           if (lang === 'en' && [1536, 1920].includes(width)) await checkMonitorType(page, false);
           await axe(page, 'Shell ' + label, []);
           await page.screenshot({ path: join(SHOTS, 'shell-' + label + '.png') });
-          if (layout === 'drawer') {
-            const drawer = await openDrawer(page, menu, destinations);
+          if (layout === 'phone') {
+            const drawer = await openDrawer(page, menuLabel);
             await expect(drawer.getByRole('button', { name: lang === 'hi' ? 'बंद करें' : 'Close', exact: true })).toBeVisible();
-            await expect(drawer.getByRole('link', { name: map, exact: true })).toHaveAttribute('aria-current', 'page');
-            await axe(page, 'Drawer ' + label, ['.shell-drawer']);
-            await page.screenshot({ path: join(SHOTS, 'drawer-' + label + '.png') });
+            await expect(drawer.getByRole('link')).toHaveCount(2);
+            await axe(page, 'Phone menu ' + label, ['.shell-drawer']);
+            await page.screenshot({ path: join(SHOTS, 'menu-' + label + '.png') });
             await page.keyboard.press('Escape');
             await expect(menuButton).toBeFocused();
           }
@@ -212,23 +175,23 @@ async function checkSidebarMatrix() {
 }
 
 try {
-  for (const [username, extra, start, heading] of [
-    ['state.admin', ['State return', 'Layers', 'Form templates', 'Setup', 'Duty roster', 'Incident response'], '/', 'Map'],
-    ['division.officer', ['Form templates'], '/reports/field?decision=approved', 'Field reports'],
-    ['beat.guard', [], '/monitor/map?unitPath=ds.c2', 'Map'],
-    ['no.role', [], '/settings/layers', 'Restricted access']
+  for (const [username, settings, start, heading, title] of [
+    ['state.admin', ['Setup', 'Layers', 'Forms', 'Duty list', 'Response times', 'GIS link', 'Field phones'], '/', 'Map', 'Map'],
+    ['division.officer', ['Forms', 'GIS link', 'Field phones'], '/returns/field?decision=approved', 'Returns', 'Field reports'],
+    ['beat.guard', ['GIS link', 'Field phones'], '/map?unitPath=ds.c2', 'Map', 'Map'],
+    ['no.role', [], '/settings/layers', 'Restricted access', 'Restricted access']
   ]) {
     console.log('Checking ' + username);
     const context = await browser.newContext({ viewport: desktop, colorScheme: 'light', reducedMotion: 'reduce' });
     const page = await context.newPage();
     await signIn(page, username, start);
     await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading })).toBeFocused();
-    await expect(page).toHaveTitle(heading + ' · Open FIMRA');
+    await expect(page).toHaveTitle(title + ' · Open FIMRA');
     if (username === 'no.role') {
       await expect(page.getByText('Ask your workspace administrator', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Switch account' })).toBeVisible();
       await expect(page.locator('fimra-demo-map')).toHaveCount(0);
-      await expect(page.locator('.shell-sidebar')).toHaveCount(0);
+      await expect(page.locator('.top-nav')).toHaveCount(0);
       for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
         await page.setViewportSize(viewport);
         for (const theme of ['light', 'dark']) {
@@ -241,20 +204,25 @@ try {
       await page.getByRole('button', { name: 'Switch account' }).click();
       await expect(page.locator('#username')).toBeVisible();
     } else {
-      const nav = page.getByRole('navigation', { name: 'Destinations' });
-      await expect(nav.getByRole('link')).toHaveCount(common.length + extra.length);
-      for (const label of [...common, ...extra]) await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
-      await expect(page.locator('.workspace-scope')).not.toBeEmpty();
+      const nav = page.getByRole('navigation', { name: 'Pages' });
+      await expect(nav.getByRole('link')).toHaveCount(menu.length);
+      for (const label of menu) await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
+      await expect(page.locator('.workspace-name')).not.toBeEmpty();
       const account = page.locator('.account-trigger');
       const visibleName = await account.locator('.user-name').textContent();
-      const initials = await account.locator('.account-initials').textContent();
-      await expect(account).toHaveAccessibleName(`Account for ${visibleName.trim()}, ${initials.trim()}`);
+      await expect(account).toHaveAccessibleName(`Account for ${visibleName.trim()}`);
+      await account.click();
+      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: settings.length > 1 ? 'Settings' : settings[0] })).toBeFocused();
+      const sections = page.getByRole('navigation', { name: 'Settings sections' });
+      await expect(sections.getByRole('link')).toHaveCount(settings.length);
+      for (const label of settings) await expect(sections.getByRole('link', { name: label, exact: true })).toBeVisible();
       if (username === 'state.admin') {
-        await nav.getByRole('link', { name: 'Duty roster', exact: true }).click();
-        await expect(page.getByRole('heading', { level: 1, name: 'Duty roster' })).toBeFocused();
+        await sections.getByRole('link', { name: 'Duty list', exact: true }).click();
+        await expect(page).toHaveTitle('Duty list · Open FIMRA');
         await expect(page.getByRole('heading', { name: 'Schedule a shift' })).toBeVisible();
-        await nav.getByRole('link', { name: 'Incident response', exact: true }).click();
-        await expect(page.getByRole('heading', { level: 1, name: 'Incident response' })).toBeFocused();
+        await sections.getByRole('link', { name: 'Response times', exact: true }).click();
+        await expect(page).toHaveTitle('Response times · Open FIMRA');
         await expect(page.getByRole('heading', { name: 'Season response targets' })).toBeVisible();
       }
       if (username !== 'state.admin') {
@@ -266,13 +234,15 @@ try {
         await page.keyboard.press('Control+k');
         const dialog = page.getByRole('dialog', { name: 'Search destinations' });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole('button', { name: /Form templates|Layers|Setup|Duty roster|Incident response|State return|National portal/ })).toHaveCount(0);
-        await dialog.getByRole('textbox').fill('Situation report');
+        await expect(dialog.getByRole('button', { name: /Forms|Layers|Setup|Duty list|Response times|State|National returns/ })).toHaveCount(0);
+        await dialog.getByRole('textbox').fill('Situation');
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
-        await expect(page).toHaveURL(/\/reports\/situation/);
+        await expect(page).toHaveURL(/\/returns\/situation/);
         await expect(dialog).toBeHidden();
-        await expect(page.getByRole('heading', { level: 1, name: 'Situation report' })).toBeFocused();
+        await expect(page.getByRole('heading', { level: 1, name: 'Returns' })).toBeFocused();
+        await page.goto(WEB + '/reports/situation?period=hours&reportHours=168');
+        await expect(page).toHaveURL(/\/returns\/situation\?.*reportHours=168/);
       }
     }
     await context.close();
@@ -290,9 +260,8 @@ try {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
   await expect(page).toHaveURL(originalURL);
-  const nav = page.getByRole('navigation', { name: 'Destinations' });
-  await expect(page.locator('.desktop-destinations')).toHaveCount(0);
-  await checkToggle(page, nav);
+  const nav = page.getByRole('navigation', { name: 'Pages' });
+  await checkTopBar(page);
   const alerts = nav.getByRole('link', { name: 'Cases', exact: true });
   await alerts.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
@@ -305,11 +274,8 @@ try {
     for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.locator('.account-trigger')).toBeVisible();
       if (size === 'phone') {
-        const account = page.locator('.account-trigger');
-        await expect(account.locator('.account-initials')).toBeVisible();
-        await expect(account.locator('.user-name')).toBeHidden();
+        await expect(page.locator('.account-trigger')).toHaveCount(0);
         await openDrawer(page);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeFocused();
@@ -347,8 +313,7 @@ try {
   });
   console.log('Checking alert list history');
   await page.setViewportSize({ width: 390, height: 300 });
-  const drawer = await openDrawer(page);
-  await drawer.getByRole('link', { name: 'Cases', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Cases', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   const filters = page.getByRole('dialog', { name: 'Filters' });
@@ -398,12 +363,13 @@ try {
   await expect(list.getByRole('button', { name: selection, exact: true })).toBeVisible();
   await expect.poll(() => list.evaluate(element => element.scrollTop)).toBe(offset);
   console.log('The alert selection, filter, cursor and list position survived reload and Back.');
+  await page.setViewportSize(desktop);
   await page.locator('.account-trigger').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'You signed out' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await context.close();
-  await checkSidebarMatrix();
+  await checkLayoutMatrix();
 } finally {
   await browser.close();
 }

@@ -40,7 +40,7 @@ const emptyPage: TablePage<SubmissionRow> = { rows: [], nextCursor: null, positi
     <div #queue tabindex="-1" class="report-queue" role="region" [attr.aria-label]=" msg('Field report queue') ">
       <fimra-filter-bar [filters]="activeFilters()" (remove)="removeFilter($event)" (clearAll)="clearFilters()">
         <ng-template fimraFilterControls>
-          <fimra-filter-fields [forReports]="true" />
+          <fimra-filter-fields />
           <hlm-field class="scope-filter-field"><label hlmFieldLabel for="report-decision">{{ msg('Report status') }}</label>
             <hlm-select [value]="decision() || 'all'" (valueChange)="setFilter('decision', $event)">
               <hlm-select-trigger buttonId="report-decision">{{ decision() ? msg(statuses[decision() || 'pending']) : msg('All statuses') }}</hlm-select-trigger>

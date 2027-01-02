@@ -58,7 +58,7 @@ try {
     await expect(target).toBeFocused();
   }
 
-  await page.goto(WEB + '/monitor/alerts');
+  await page.goto(WEB + '/cases');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.locator('#username').fill('state.admin');
   await page.locator('#password').fill('demo');
@@ -169,7 +169,7 @@ try {
   await expect(nextLink).toBeFocused();
   const nextAlert = new URL(await nextLink.getAttribute('href')).searchParams.get('alert');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp('/monitor/alerts\\?.*alert=' + nextAlert + '(?:&|$)'));
+  await expect(page).toHaveURL(new RegExp('/cases\\?.*alert=' + nextAlert + '(?:&|$)'));
   await expect(page.getByRole('heading', { name: 'Case #' + nextAlert, exact: true })).toBeVisible();
   await expect(inbox).toBeHidden();
 

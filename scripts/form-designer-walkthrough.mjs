@@ -251,7 +251,7 @@ try {
   });
   check(added.status === 201, 'the new version did not publish: ' + await added.text());
 
-  await page.goto(WEB + '/reports/field?workspace=demo&report=' + submission);
+  await page.goto(WEB + '/returns/field?workspace=demo&report=' + submission);
   const presentation = page.locator('fimra-submission-view fimra-form-presentation');
   await page.getByRole('heading', { level: 2, name: 'National report', exact: true }).waitFor();
   const originalAnswer = presentation.getByText('4 people', { exact: true });

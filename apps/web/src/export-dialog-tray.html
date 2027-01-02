@@ -1,9 +1,8 @@
 <fimra-live-status class="sr-only" [message]="jobs.announcement()" />
 <hlm-dialog #tray autoFocus="first-heading" (closed)="selected.set(null)">
-  <button hlmBtn variant="ghost" class="max-sm:px-2" hlmDialogTrigger [attr.aria-label]=" msg('Export jobs') " [title]=" msg('Export jobs') "
+  <button hlmBtn variant="ghost" class="tool-button" hlmDialogTrigger [attr.aria-label]=" msg('Export jobs') " [title]=" msg('Export jobs') "
     (click)="jobs.refresh()">
     <svg fimraIcon="download" aria-hidden="true"></svg>
-    <span class="max-sm:hidden">{{ msg('Export jobs') }}</span>
   </button>
   <hlm-dialog-content *hlmDialogPortal class="export-dialog sm:max-w-lg" [showCloseButton]="false">
     <hlm-dialog-header>

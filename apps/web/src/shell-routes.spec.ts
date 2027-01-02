@@ -43,15 +43,15 @@ describe('Shell routes', () => {
   ])('filters routes for %s', async (_, role, path, layers, forms) => {
     const { router, navigation } = prepare(role, path);
     const harness = await RouterTestingHarness.create('/');
-    expect(router.url).toBe(role ? '/monitor/map?workspace=demo' : '/');
-    const groups = navigation.grouped();
-    expect(groups.map(group => group.name)).toEqual(role ? ['Monitor', 'Reports', 'Dashboard', 'Settings'] : []);
-    const links = groups.flatMap(group => group.items.map(item => item.name));
+    expect(router.url).toBe(role ? '/map?workspace=demo' : '/');
+    expect(navigation.menu().map(item => item.name)).toEqual(role ? ['Map', 'Cases', 'Returns', 'Preparation', 'Dashboard', 'Settings'] : []);
+    const links = navigation.authorized().map(item => item.name);
     expect(links.includes('Layers')).toBe(layers);
     expect(links.includes('Setup')).toBe(layers);
-    expect(links.includes('Duty roster')).toBe(layers);
-    expect(links.includes('Incident response')).toBe(layers);
-    expect(links.includes('Form templates')).toBe(forms);
+    expect(links.includes('Duty list')).toBe(layers);
+    expect(links.includes('Response times')).toBe(layers);
+    expect(links.includes('State')).toBe(layers);
+    expect(links.includes('Forms')).toBe(forms);
     expect(links.includes('GIS link')).toBe(!!role);
     expect(links.includes('Field phones')).toBe(!!role);
     expect(links.includes('Field reports')).toBe(!!role);
@@ -63,28 +63,56 @@ describe('Shell routes', () => {
     expect(router.url).toBe(layers ? '/settings/incident-response?workspace=demo' : role ? '/restricted' : '/');
     await harness.navigateByUrl('/settings/forms');
     expect(router.url).toBe(forms ? '/settings/forms?workspace=demo' : role ? '/restricted' : '/');
-    await harness.navigateByUrl('/reports/field');
-    expect(router.url).toBe(role ? '/reports/field?workspace=demo' : '/');
+    await harness.navigateByUrl('/settings');
+    expect(router.url).toBe(layers ? '/settings/setup?workspace=demo' : forms ? '/settings/forms?workspace=demo' : role ? '/settings/gis?workspace=demo' : '/');
+    await harness.navigateByUrl('/returns');
+    expect(router.url).toBe(role ? '/returns/daily?workspace=demo' : '/');
+    await harness.navigateByUrl('/returns/field');
+    expect(router.url).toBe(role ? '/returns/field?workspace=demo' : '/');
   });
 
-  it('opens the national dashboard and hides operational destinations', async () => {
-    const { router, navigation } = prepare('national_public', '', 'national');
+  it('keeps every old link working, with its query', async () => {
+    const { router } = prepare('state_admin', 'ds');
+    const harness = await RouterTestingHarness.create('/');
+    for (const [old, path] of [
+      ['/monitor/map', '/map'], ['/monitor/alerts', '/cases'], ['/monitor/incidents', '/cases/incidents'],
+      ['/reports/field', '/returns/field'], ['/reports/daily', '/returns/daily'], ['/reports/situation', '/returns/situation'],
+      ['/reports/state', '/returns/state'], ['/reports/operations', '/preparation']
+    ]) {
+      await harness.navigateByUrl(old + '?workspace=demo&hours=36');
+      expect(router.url).toBe(path + '?workspace=demo&hours=36');
+    }
+    await harness.navigateByUrl('/reports/daily?workspace=demo&day=2027-01-02&unit=ds.c1');
+    expect(router.url).toBe('/returns/daily?workspace=demo&day=2027-01-02&unit=ds.c1');
+    await harness.navigateByUrl('/monitor/alerts?workspace=demo&alert=42&queue=triage');
+    expect(router.url).toBe('/cases?workspace=demo&alert=42&queue=triage');
+  });
+
+  it('opens the national workspace with only States and Returns', async () => {
+    const { router, navigation } = prepare('national_nodal', '', 'national');
     const harness = await RouterTestingHarness.create('/');
     expect(router.url).toBe('/national?workspace=demo');
-    expect(navigation.authorized().map(item => item.path)).toEqual(['/national']);
-    await harness.navigateByUrl('/national?view=public&unitPath=hub.demo');
-    expect(router.url).toBe('/national?workspace=demo&view=public');
-    await harness.navigateByUrl('/monitor/incidents');
+    expect(navigation.menu().map(item => item.label)).toEqual(['States', 'Returns']);
+    await harness.navigateByUrl('/national/returns?view=submissions&unitPath=hub.demo');
+    expect(router.url).toBe('/national/returns?workspace=demo&view=submissions');
+    await harness.navigateByUrl('/cases/incidents');
     expect(router.url).toBe('/restricted');
+  });
+
+  it('opens Returns first for a national role without States', async () => {
+    const { router, navigation } = prepare('national_public', '', 'national');
+    await RouterTestingHarness.create('/');
+    expect(router.url).toBe('/national/returns?workspace=demo');
+    expect(navigation.menu().map(item => item.label)).toEqual(['Returns']);
   });
 
   it('restores a legacy alert link and permits only in-scope filters', async () => {
     const { router } = prepare('division_officer', 'ds.c1.d1');
     const harness = await RouterTestingHarness.create('/?workspace=demo&alert=42&hours=036&class=outside&unitPath=ds.c1.d1.r1&token=test');
-    expect(router.url).toBe('/monitor/alerts?workspace=demo&unitPath=ds.c1.d1.r1&hours=36&class=outside&alert=42');
-    await harness.navigateByUrl('/reports/field?workspace=demo&unitPath=ds.c2&decision=approved');
-    expect(router.url).toBe('/reports/field?workspace=demo&decision=approved');
-    await harness.navigateByUrl('/monitor/alerts?workspace=other&alert=42');
+    expect(router.url).toBe('/cases?workspace=demo&unitPath=ds.c1.d1.r1&hours=36&class=outside&alert=42');
+    await harness.navigateByUrl('/returns/field?workspace=demo&unitPath=ds.c2&decision=approved');
+    expect(router.url).toBe('/returns/field?workspace=demo&decision=approved');
+    await harness.navigateByUrl('/cases?workspace=other&alert=42');
     expect(router.url).toBe('/restricted');
   });
 

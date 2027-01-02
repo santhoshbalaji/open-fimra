@@ -16,11 +16,10 @@ import { ShellNavigation, homePath } from './shell-navigation';
 import { ShellAccount } from './shell-account';
 import { ShellDrawer } from './shell-drawer';
 import { ShellPalette } from './shell-palette';
-import { ShellSidebar } from './shell-sidebar';
+import { ShellLayout } from './shell-layout';
 import { ThemeService } from './theme';
 import { LiveStatus } from './ui/live-status';
 import { ShellIcon } from './ui/shell-icon';
-import { SidebarTooltip } from './ui/sidebar-tooltip';
 import { restoreOverlayFocus } from './ui/overlay-focus';
 import { PageHeader, type PageHeaderSlots } from './ui/page-header';
 import { WorkspaceService } from './workspace';
@@ -29,8 +28,8 @@ import { WallDisplay } from './wall-display';
 
 @Component({
   selector: 'fimra-root',
-  imports: [NgTemplateOutlet, RouterLink, RouterOutlet, HlmToaster, Bootstrap, MonitorFilters, Notifications, ShellAccount, ShellDrawer, ShellPalette, ShellIcon, LiveStatus, PageHeader, ExportTray, SidebarTooltip],
-  providers: [ShellNavigation, ShellSidebar],
+  imports: [NgTemplateOutlet, RouterLink, RouterOutlet, HlmToaster, Bootstrap, MonitorFilters, Notifications, ShellAccount, ShellDrawer, ShellPalette, ShellIcon, LiveStatus, PageHeader, ExportTray],
+  providers: [ShellNavigation, ShellLayout],
   templateUrl: './app.html',
   host: {
     '(window:keydown)': 'shortcut($event)', '(window:pointerdown)': 'pointerInput()',
@@ -57,18 +56,21 @@ export class App implements OnInit {
   private paletteOrigin: HTMLElement | null = null;
   readonly routeAnnouncement = signal('');
   readonly headerSlots = signal<PageHeaderSlots | null>(null);
-  readonly sidebar = inject(ShellSidebar);
-  readonly breadcrumbs = computed(() => {
+  readonly layout = inject(ShellLayout);
+  readonly home = computed(() => homePath(this.workspace));
+  readonly topMenu = computed(() => this.navigation.menu().filter(item => item.top));
+  readonly phoneTabs = computed(() => this.navigation.menu().filter(item => item.tab));
+  /** Phones reach the pages without a tab, and Settings, from the menu. */
+  readonly drawerLinks = computed(() => this.navigation.menu().filter(item => !item.tab));
+  /** Pages with tabs carry their section's name; the tab names the page. */
+  readonly pageTitle = computed(() => {
     const destination = this.navigation.destination();
-    const current = this.workspace.current();
-    return current && destination && current.kind !== 'national' && destination.path !== '/dashboard'
-      ? [{ label: translate('Dashboard'), href: this.navigation.href('/dashboard') }] : [];
+    const section = this.navigation.section();
+    return section && this.navigation.siblings().length > 1 ? section.label : destination?.name ?? '';
   });
+  readonly fullPage = computed(() => ['/map', '/cases', '/cases/incidents'].includes(this.navigation.path()));
   readonly showBootstrap = computed(() => this.workspace.bootstrapAvailable() && !this.workspace.current());
-  readonly showFilters = computed(() => {
-    const view = this.navigation.destination();
-    return view?.group === 'Monitor';
-  });
+  readonly showFilters = this.fullPage;
   readonly scope = computed(() => {
     if (this.workspace.current()?.kind === 'national') return translate('National workspace');
     const unit = this.navigation.query().get('unitPath');
@@ -85,7 +87,7 @@ export class App implements OnInit {
   constructor() {
     inject(LanguagePreference);
     effect(() => {
-      if (!this.sidebar.drawer()) this.drawerRequest.set(null);
+      if (!this.layout.phone()) this.drawerRequest.set(null);
     });
     this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
       if (!(event instanceof NavigationEnd)) return;
@@ -152,10 +154,7 @@ export class App implements OnInit {
   shortcut(event: KeyboardEvent): void {
     if (!['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) this.keyboardInput = true;
     if (event.defaultPrevented || event.repeat || !this.workspace.current()) return;
-    if (event.code === 'KeyS' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && !this.sidebar.drawer()) {
-      event.preventDefault();
-      this.sidebar.toggle();
-    } else if (event.key.toLowerCase() === 'k' && !event.altKey && (event.ctrlKey || event.metaKey)) {
+    if (event.key.toLowerCase() === 'k' && !event.altKey && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       this.openPalette();
     }
@@ -186,10 +185,10 @@ export class App implements OnInit {
 
   openNotice(link: NotificationLink): void {
     if (link.dailyDay && link.dailyUnit) {
-      this.navigation.go('/reports/daily', { workspace: link.workspace, day: link.dailyDay, unit: link.dailyUnit });
+      this.navigation.go('/returns/daily', { workspace: link.workspace, day: link.dailyDay, unit: link.dailyUnit });
       return;
     }
-    this.navigation.go(link.alert ? '/monitor/alerts' : '/dashboard', {
+    this.navigation.go(link.alert ? '/cases' : '/dashboard', {
       workspace: link.workspace,
       unitPath: null,
       cursor: null,

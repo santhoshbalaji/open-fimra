@@ -9,6 +9,8 @@ import { HlmCard } from '@spartan-ng/helm/card';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, HlmCard],
   host: { class: 'block min-w-0' },
+  // A figure stands on the page beside a thin line, as on the public site, never in a box of its own.
+  styles: `dl[data-slot=card] { border: 0; border-inline-start: var(--rule) solid var(--color-divider); border-radius: 0; background: transparent; box-shadow: none; }`,
   template: `
     <dl hlmCard size="sm" class="relative h-full gap-1 px-4 wrap-anywhere">
       <dt class="text-body font-medium text-text-secondary">

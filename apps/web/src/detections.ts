@@ -13,6 +13,18 @@ export const shortClasses: Record<ForestClass, string> = {
   inside: 'Inside', near_edge: 'Edge', outside: 'Outside', fixed_heat_source: 'Fixed heat'
 };
 export { ageLabels } from './token-values';
+/** The public site's age groups. The server's first two bands both fall in the last 24 hours. */
+export const ageGroups = [
+  { band: 0, label: 'Last 24 hours', short: '24h' },
+  { band: 2, label: '1 to 3 days', short: '1–3d' },
+  { band: 3, label: '3 to 7 days', short: '3–7d' }
+] as const;
+
+/** The age groups a period can hold; after a week the last group has no end. */
+export function ageKey(hours: number) {
+  return ageGroups.filter(group => group.band === 0 || hours > (group.band === 2 ? 24 : 72))
+    .map(group => group.band === 3 && hours > 168 ? { ...group, label: '3 days or more', short: '3d+' } : group);
+}
 export const triageReasons: Record<string, string> = {
   no_unit: 'No mapped unit covers this point.',
   overlapping_units: 'More than one mapped unit covers this point.',

@@ -3,8 +3,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSelect, HlmSelectContent, HlmSelectItem, HlmSelectPortal, HlmSelectTrigger } from '@spartan-ng/helm/select';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmField, HlmFieldLabel } from '@spartan-ng/helm/field';
-import { HlmSwitch } from '@spartan-ng/helm/switch';
-import { Component, Injector, afterNextRender, computed, inject, input, signal, viewChild, type ElementRef } from '@angular/core';
+import { Component, Injector, afterNextRender, computed, inject, signal, viewChild, type ElementRef } from '@angular/core';
 import { DashboardFilters, ScopeFilters, filterPeriods, setScopeFilters } from './dashboard-filters';
 import { ShellNavigation } from './shell-navigation';
 import { classes, ForestClass } from './detections';
@@ -16,7 +15,7 @@ const unitPageSize = 20;
 
 @Component({
   selector: 'fimra-filter-fields',
-  imports: [HlmButton, HlmField, HlmFieldLabel, HlmInput, HlmSelect, HlmSelectContent, HlmSelectItem, HlmSelectPortal, HlmSelectTrigger, HlmSwitch, Icon],
+  imports: [HlmButton, HlmField, HlmFieldLabel, HlmInput, HlmSelect, HlmSelectContent, HlmSelectItem, HlmSelectPortal, HlmSelectTrigger, Icon],
   host: { class: 'contents' },
   template: `
     <hlm-field class="scope-filter-field">
@@ -83,16 +82,10 @@ const unitPageSize = 20;
         </div>
       }
     </hlm-field>
-    @if (!forReports()) {
-      <label hlmFieldLabel class="scope-filter-toggle inline-flex min-h-(--target-web) items-center" for="low-bandwidth">
-        <hlm-switch inputId="low-bandwidth" [checked]="filters.lowBandwidth()" (checkedChange)="filters.setLowBandwidth($event)" /> {{ msg('Low bandwidth') }}
-      </label>
-    }
   `
 })
 export class FilterFields {
   protected readonly msg = translate;
-  readonly forReports = input(false);
   protected readonly filters = inject(DashboardFilters);
   protected readonly scope = inject(ScopeFilters);
   protected readonly classes = classes;

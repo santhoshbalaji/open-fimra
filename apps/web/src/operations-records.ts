@@ -204,7 +204,7 @@ export class OperationsRecords extends WorkspaceList {
   protected previousPage(): void { this.cursorTrail.update(history => history.slice(0, -1)); }
   protected reload(): void { this.revision.update(n => n + 1); }
   protected listURL(id: string | null = null) {
-    return this.navigation.href('/reports/operations', { operation: id });
+    return this.navigation.href('/preparation', { operation: id });
   }
   protected closeDetail(): void {
     this.entry.set('');
@@ -241,7 +241,7 @@ export class OperationsRecords extends WorkspaceList {
     }
     void this.save(() => firstValueFrom(this.http.post<{ id: string }>(url, { id: this.createID, ...values })), result => {
       this.starting.set(false);
-      this.navigation.go('/reports/operations', { operation: result.id });
+      this.navigation.go('/preparation', { operation: result.id });
     });
   }
 

@@ -40,7 +40,7 @@ JOBS = {
     "repository": ["*"],
     "database": [*STACK, "db"],
     "fire-map-publication": [*STACK, *GEO_WORKER, "tools"],
-    "web": ["apps/web", "apps/site/src/tokens.css", "apps/site/src/fonts", "apps/site/public/fonts", "apps/mobile/lib",
+    "web": ["apps/web", "apps/site/src/tokens.css", "apps/site/src/look/tokens.css", "apps/site/src/fonts", "apps/site/public/fonts", "apps/mobile/lib",
             "docs/design-system", "packages", "services/api/testdata", "services/geo-worker/situation-report-symbols.json"],
     "form-schema": ["packages", "apps/web/package.json", "apps/web/pnpm-*"],
     "api": [*API, "db/migrations", "seed", "deploy/compose/keycloak"],

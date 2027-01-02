@@ -17,6 +17,7 @@ const state = { ...period, state: 'XS-DEMO', geography: 'Demo State' };
 
 describe('National portal', () => {
   const query = signal(convertToParamMap({}));
+  const path = signal('/national/returns');
 
   beforeEach(() => {
     query.set(convertToParamMap({}));
@@ -25,7 +26,7 @@ describe('National portal', () => {
         provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
         { provide: WEB_CONFIG, useValue: { apiBaseUrl: 'https://api.test' } },
         { provide: WorkspaceService, useValue: { current: signal({ slug: 'exchange', kind: 'national' }) } },
-        { provide: ShellNavigation, useValue: { query, href: () => TestBed.inject(Router).parseUrl('/national') } }
+        { provide: ShellNavigation, useValue: { query, path, href: () => TestBed.inject(Router).parseUrl(path()) } }
       ]
     });
   });
@@ -33,6 +34,7 @@ describe('National portal', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   async function open(role: string, view: string, payload: object, submittingStates: string[] = []) {
+    path.set(view === 'incidents' ? '/national' : '/national/returns');
     const fixture = TestBed.createComponent(NationalPortal);
     fixture.detectChanges();
     TestBed.tick();

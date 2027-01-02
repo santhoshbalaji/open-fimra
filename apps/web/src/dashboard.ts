@@ -222,14 +222,14 @@ export class Dashboard {
   }
 
   alertRoute(extra: { queue?: string; group?: string; status?: string }) {
-    return this.router.createUrlTree(['/monitor/alerts'], {
+    return this.router.createUrlTree(['/cases'], {
       queryParams: { workspace: this.workspace.current()?.slug, queue: 'all',
         ...(extra.group === 'overdue' ? { alertSort: 'overdue' } : this.filters.params()), ...extra }
     });
   }
 
   fieldReportRoute() {
-    return this.router.createUrlTree(['/reports/field'], {
+    return this.router.createUrlTree(['/returns/field'], {
       queryParams: { workspace: this.workspace.current()?.slug, ...this.filters.params(), decision: awaitingReview }
     });
   }

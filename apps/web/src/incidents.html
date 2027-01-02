@@ -73,9 +73,9 @@
                 [enabled]="workflow.history()?.canManageMembers === true" [members]="members()" [incidentLink]="incidentLink"
                 (saved)="changed()" />
               <a hlmBtn variant="outline" class="justify-self-start"
-                [routerLink]="navigation.href('/monitor/map', { incident: row.id })">{{ msg('Show incident on map') }}</a>
+                [routerLink]="navigation.href('/map', { incident: row.id })">{{ msg('Show incident on map') }}</a>
               <a hlmBtn variant="outline" class="justify-self-start"
-                [routerLink]="navigation.href('/reports/operations', { operationCase: row.id })">{{ msg('Case referrals') }}</a>
+                [routerLink]="navigation.href('/preparation', { operationCase: row.id })">{{ msg('Case referrals') }}</a>
             </section>
 
             <section aria-labelledby="public-fire-events" class="grid min-w-0 gap-2 border-t border-divider pt-4">
@@ -169,8 +169,8 @@
                       </div>
                       @if (member()?.id === alert.id) {
                         <div class="flex flex-wrap gap-2">
-                          <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/map', { incident: row.id, alert: alert.id })">{{ msg('Show case #{0} on map', [alert.id]) }}</a>
-                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/monitor/alerts', { alert: alert.id })">{{ msg('Open case #{0}', [alert.id]) }}</a>
+                          <a hlmBtn variant="outline" [routerLink]="navigation.href('/map', { incident: row.id, alert: alert.id })">{{ msg('Show case #{0} on map', [alert.id]) }}</a>
+                          <a hlmBtn variant="ghost" [routerLink]="navigation.href('/cases', { alert: alert.id })">{{ msg('Open case #{0}', [alert.id]) }}</a>
                         </div>
                       }
                     </li>

@@ -29,12 +29,12 @@ try {
     report = await response.json();
     await route.fulfill({ response });
   });
-  await page.goto(WEB + '/reports/situation?period=hours&reportHours=168');
+  await page.goto(WEB + '/returns/situation?period=hours&reportHours=168');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.locator('#username').fill('state.admin');
   await page.locator('#password').fill('demo');
   await page.locator('#kc-login').click();
-  const heading = page.getByRole('heading', { level: 1, name: 'Situation report' });
+  const heading = page.getByRole('heading', { level: 1, name: 'Returns' });
   const show = page.getByRole('button', { name: 'Show report', exact: true });
   const edit = page.getByRole('button', { name: 'Change unit or date' });
   const print = page.getByRole('button', { name: 'Print', exact: true });
@@ -99,7 +99,7 @@ try {
       await expect(edit).toBeHidden();
       await expect(pdf).toBeHidden();
       await expect(print).toBeHidden();
-      await expect(page.locator('.topbar, .shell-sidebar').filter({ visible: true })).toHaveCount(0);
+      await expect(page.locator('.topbar, .bottom-tabs, .independence-strip').filter({ visible: true })).toHaveCount(0);
       await expect(page.getByText('Closed case or incident (slash)', { exact: true })).toBeVisible();
       await expect(table).toBeVisible();
       await capture(page, `${size}-${theme}-print`);
@@ -112,8 +112,8 @@ try {
   await expect(page.locator('#report-unit')).toBeFocused();
   await expect(page.getByRole('spinbutton', { name: 'Hours before now' })).toHaveValue('168');
 
-  await page.goto(WEB + '/reports/daily?workspace=demo');
-  await expect(page.getByRole('heading', { name: 'Daily situation return', level: 1 })).toBeVisible();
+  await page.goto(WEB + '/returns/daily?workspace=demo');
+  await expect(page.getByRole('heading', { name: 'Returns', level: 1 })).toBeVisible();
   await expect(page.getByRole('row', { name: /Hill Division.*Nil return/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Valley Division.*Reporting gap/ })).toBeVisible();
   await page.getByRole('button', { name: 'Hill Division', exact: true }).click();

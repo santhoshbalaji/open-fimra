@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { problem } from './lint-colors.mjs';
-import { resolve, themes, tokens } from './theme.mjs';
+import { resolve, themes, tokens, webAge } from './theme.mjs';
 
 const rgb = hex => hex.match(/[\da-f]{2}/gi).map(channel => parseInt(channel, 16));
 const composite = (foreground, background, opacity) =>
@@ -133,6 +133,16 @@ test('map ramps retain distinct steps with simulated colour-vision deficiencies'
   }
 });
 
+test('the web draws hotspot age in the public site\'s three groups and colours', () => {
+  for (const theme of themes) {
+    const look = tokens.look.color[theme];
+    assert.deepEqual(webAge(theme), [look.fire, look.fire, look.fireDays, look.fireWeek]);
+    assert.equal(webAge(theme).length, tokens.map.age.steps.length);
+    assert.equal(resolve('semantic.color.canvas', theme), tokens.look.palette[theme].canvas);
+    assert.equal(resolve('components.site.accentSolid', theme), look.button);
+  }
+});
+
 test('layout roles resolve independently of colour theme', () => {
   for (const theme of themes) {
     for (const [mode, control, row] of [['comfortable', 40, 48], ['compact', 32, 36]]) {
@@ -140,9 +150,9 @@ test('layout roles resolve independently of colour theme', () => {
       assert.equal(resolve('components.filterChip.height', theme, mode), control);
       assert.equal(resolve('components.mapControl.height', theme, mode), control);
     }
-    assert.equal(resolve('web.radiusPx.control', theme), 4);
+    assert.equal(resolve('web.radiusPx.control', theme), 8);
     assert.equal(resolve('components.overlay.radius', theme), 6);
-    assert.equal(resolve('web.radiusPx.card', theme), 6);
+    assert.equal(resolve('web.radiusPx.card', theme), 8);
     assert.equal(resolve('web.radiusPx.panel', theme), 10);
     assert.equal(resolve('components.filterChip.radius', theme), 4);
     assert.equal(resolve('semantic.focusPx.width', theme), 3);

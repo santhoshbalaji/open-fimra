@@ -12,14 +12,13 @@ import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed,
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
-import { incidentOffset } from './detections';
+import { ageKey, incidentOffset } from './detections';
 import { classes, type ForestClass } from './detection-classes';
 import { ShellNavigation } from './shell-navigation';
 import { WorkspaceService } from './workspace';
 import { StatusBadge } from './ui/status-badge';
 import { LiveStatus } from './ui/live-status';
 import { DataState, StateRegion } from './ui/state-region';
-import { ageLabels } from './token-values';
 import { reportingTimeZone, workspaceFormat } from './workspace-format';
 import { alertSymbol, reportAge, reportClass, reportClasses, SituationReportSymbol } from './situation-report-symbol';
 import { Icon } from './ui/icon';
@@ -242,8 +241,7 @@ export class SituationReportView {
   readonly incidentSymbol = alertSymbol('incident');
   readonly zoneLabel = zoneLabel;
   protected readonly number = workspaceFormat.number;
-  readonly mapAges = computed(() => this.map()?.alerts.some(alert => alert.age !== null)
-    ? [...ageLabels.slice(0, -1), translate('3 days or more')] : []);
+  readonly mapAges = computed(() => this.map()?.alerts.some(alert => alert.age !== null) ? ageKey(169) : []);
   readonly mapCounts = computed(() => {
     const alerts = this.map()?.alerts ?? [];
     const incidents = this.map()?.incidents ?? [];

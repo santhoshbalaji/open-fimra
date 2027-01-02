@@ -187,7 +187,7 @@
               @let footprintLabel = msg('Show search footprint from {0}', [dateTime(watch.properties.observedAt)]);
               @if (alertsView()) {
                 <a hlmBtn variant="outline" [attr.aria-label]="footprintLabel"
-                  [routerLink]="navigation.href('/monitor/map', { possibleFire: watch.properties.id, alert: null, detection: null })">
+                  [routerLink]="navigation.href('/map', { possibleFire: watch.properties.id, alert: null, detection: null })">
                   {{ msg('Show search footprint') }}
                 </a>
               } @else {
@@ -196,7 +196,7 @@
                 </button>
               }
               @if (watch.properties.alertId; as id) {
-                <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/alerts', { alert: id, queue: 'triage' })">
+                <a hlmBtn variant="outline" [routerLink]="navigation.href('/cases', { alert: id, queue: 'triage' })">
                   {{ msg('Open duty case #{0}', [id]) }}
                 </a>
               }
@@ -413,7 +413,7 @@
     <section class="map-detail-block" aria-labelledby="incident-detail-heading">
       <h3 id="incident-detail-heading">{{ msg('Linked incident') }}</h3>
       @if (alert?.incident_id; as incident) {
-        <a hlmBtn variant="outline" [routerLink]="navigation.href('/monitor/incidents', { incident })">{{ msg('Open incident #{0}', [incident]) }}</a>
+        <a hlmBtn variant="outline" [routerLink]="navigation.href('/cases/incidents', { incident })">{{ msg('Open incident #{0}', [incident]) }}</a>
       } @else { <p>{{ msg('No incident available for this detection.') }}</p> }
     </section>
   }

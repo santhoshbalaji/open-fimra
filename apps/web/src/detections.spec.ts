@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { exclusionOpacity } from './map-style';
 import { ageColours, forestOpacity, interfaceColours, mapColours } from './token-values';
-import { confidenceLabel, detectionLayer, mapRequest, placesOf, readDetection, sourceLabel, symbolStyle, tileErrorStatus, tileUrl } from './detections';
+import { ageKey, confidenceLabel, detectionLayer, mapRequest, placesOf, readDetection, sourceLabel, symbolStyle, tileErrorStatus, tileUrl } from './detections';
 
 function rgb(color: string): number[] {
   return color.slice(1).match(/../g)!.map(channel => parseInt(channel, 16) / 255);
@@ -43,6 +43,16 @@ describe('Detection symbols', () => {
       expect(contrast(rgb(ageOutline), surface)).toBeGreaterThanOrEqual(3);
     }
     expect(contrast(rgb(selection), rgb(land))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('Hotspot age key', () => {
+  it('uses the public site\'s groups for the chosen period', () => {
+    expect(ageKey(6).map(group => group.label)).toEqual(['Last 24 hours']);
+    expect(ageKey(72).map(group => group.label)).toEqual(['Last 24 hours', '1 to 3 days']);
+    expect(ageKey(168).map(group => group.label)).toEqual(['Last 24 hours', '1 to 3 days', '3 to 7 days']);
+    expect(ageKey(720).map(group => [group.band, group.label])).toEqual([[0, 'Last 24 hours'], [2, '1 to 3 days'], [3, '3 days or more']]);
+    for (const theme of ['light', 'dark'] as const) expect(ageColours[theme][0]).toBe(ageColours[theme][1]);
   });
 });
 
