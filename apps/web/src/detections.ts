@@ -30,7 +30,8 @@ export const triageReasons: Record<string, string> = {
   overlapping_units: 'More than one mapped unit covers this point.',
   dispatch_rule_conflict: 'More than one dispatch rule has the same priority.',
   dispatch_unit_unavailable: 'The rule’s lead unit does not cover this location.',
-  shared_boundary: 'This point lies on a shared unit boundary.'
+  shared_boundary: 'This point lies on a shared unit boundary.',
+  shared_district: 'More than one unit covers this district. Choose the unit.'
 };
 export interface Detection {
   id: string | number;

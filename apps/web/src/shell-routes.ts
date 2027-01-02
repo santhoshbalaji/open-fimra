@@ -105,6 +105,7 @@ export const shellRoutes: Routes = [
     canActivate: [shellGuard], runGuardsAndResolvers: 'always',
     loadComponent: () => import('./demo-map').then(module => module.DemoMap) },
   destinationRoute('/cases/incidents', () => import('./shell-incidents').then(module => module.IncidentScreen)),
+  destinationRoute('/cases/official', () => import('./official-message').then(module => module.OfficialMessage)),
   destinationRoute('/returns/field', () => import('./shell-field-reports').then(module => module.FieldReportScreen)),
   destinationRoute('/returns/daily', () => import('./daily-return').then(module => module.DailyReturnView)),
   destinationRoute('/returns/state', () => import('./state-return').then(module => module.StateReturnView)),
@@ -119,6 +120,7 @@ export const shellRoutes: Routes = [
     canDeactivate: [(screen: { confirmLeaving(): boolean | Promise<boolean> }) => screen.confirmLeaving()]
   },
   destinationRoute('/settings/setup', () => import('./shell-setup').then(module => module.SetupScreen)),
+  destinationRoute('/settings/units', () => import('./units').then(module => module.Units)),
   destinationRoute('/settings/people', () => import('./people').then(module => module.People)),
   destinationRoute('/settings/gis', () => import('./access-keys').then(module => module.AccessKeys)),
   destinationRoute('/settings/duty', () => import('./duty-roster').then(module => module.DutyRoster)),

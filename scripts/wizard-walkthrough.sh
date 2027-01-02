@@ -4,9 +4,10 @@
 #
 # It creates the database WALK_DB beside the development database, starts a
 # geo worker on it, serves the built web app on 127.0.0.1:$WEB_PORT (4200 by default) with a
-# runtime config for this stack, runs the API test harness with a fake FIRMS
-# server, and drives a headless Chromium in the Playwright container. The
-# screenshots go to SHOTS, which should be outside the repository.
+# runtime config for this stack, runs the API test harness with a made-up
+# Fire Map, and drives headless Chromium and WebKit in the Playwright
+# container. The screenshots go to SHOTS, which should be outside the
+# repository.
 
 set -euo pipefail
 : "${WALK_DB:?}" "${WALK_DATABASE_URL:?}" "${SHOTS:?}" "${ISSUER:?}" "${API_ADDR:?}"
@@ -15,7 +16,7 @@ read -ra compose <<< "${COMPOSE_CMD:?}"
 read -ra goose <<< "$GOOSE_CMD"
 web_port=${WEB_PORT:-4200}
 cd "$(git rev-parse --show-toplevel)"
-SHOTS=$(realpath -m "$SHOTS")
+SHOTS=$(node -p 'require("node:path").resolve(process.argv[1])' "$SHOTS")
 case "$SHOTS/" in
   "$PWD/"*) echo "Choose a screenshot folder outside the repository." >&2; exit 1 ;;
 esac
@@ -25,7 +26,6 @@ if [[ ! $WALK_DB =~ ^[a-z][a-z0-9_]*$ ]]; then
 fi
 
 setup_code=WALK-THRU-CODE-2345
-fake_key=0123456789abcdef0123456789abcdef
 mail_from="wizard-walk-$(node -p 'crypto.randomUUID()')@example.invalid"
 work=$(mktemp -d)
 pids=()
@@ -88,9 +88,9 @@ axe_version=$(node -p 'require("./apps/web/package.json").devDependencies["@axe-
 mkdir -p "$SHOTS"
 if ! docker run --rm --network host --init \
   -v "$work:/work" -v "$PWD/scripts/wizard-walkthrough.mjs:/work/walkthrough.mjs:ro" \
-  -v "$PWD/seed/demo-state:/seed:ro" -v "$SHOTS:/shots" \
-  -e WEB="http://127.0.0.1:$web_port" -e MAIL="http://$MAIL_HTTP" -e MAIL_FROM="$mail_from" -e SEED=/seed -e SHOTS=/shots \
-  -e SETUP_CODE="$setup_code" -e FIRMS_KEY="$fake_key" -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 -e AXE_VERSION="$axe_version" \
+  -v "$SHOTS:/shots" \
+  -e WEB="http://127.0.0.1:$web_port" -e API="$API_ADDR" -e MAIL="http://$MAIL_HTTP" -e MAIL_FROM="$mail_from" -e SHOTS=/shots \
+  -e SETUP_CODE="$setup_code" -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 -e AXE_VERSION="$axe_version" \
   "$PLAYWRIGHT_IMAGE" bash -c 'cd /work && npm install --no-save playwright@1.63.0 "@axe-core/playwright@$AXE_VERSION" && node walkthrough.mjs'
 then
   tail -n 40 "$work/api.log"

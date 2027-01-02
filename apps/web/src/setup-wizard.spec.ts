@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth';
 import { stubLayoutApis } from './overlay-testing';
 import { WEB_CONFIG } from './config';
-import { PackForm, SetupLayer, SetupState, SetupWizard, StarterPack } from './setup-wizard';
+import { PackForm, SetupState, SetupWizard, StarterPack } from './setup-wizard';
+import type { UnitsPage } from './units';
 import { WorkspaceService } from './workspace';
 
 const base = 'https://api.test/api/v1/workspaces/demo-state';
@@ -19,15 +20,17 @@ const presets = [
   { slug: 'circle-division-subdivision-range-section-beat', name: 'State → Circle → Division → Sub-division → Range → Section → Beat',
     levels: [{ slug: 'state', labels: labels('State', 'राज्य') }, { slug: 'sub_division', labels: labels('Sub-division', 'उप-प्रभाग') }] }
 ];
-const layer = (key: string, name: string, role: SetupLayer['role'], published: boolean, depth?: number): SetupLayer =>
-  ({ key, slug: key === 'forest' ? 'forest' : 'territorial-' + name.toLowerCase(), name, role, depth, required: role !== 'exclusion', published, latest: null });
+const unitsPage: UnitsPage = { state: 'Demo State', maxRows: 500, districts: ['North Hills', 'Middle Vale'],
+  levels: [{ depth: 0, slug: 'state', labels: labels('State', 'राज्य') }, { depth: 1, slug: 'division', labels: labels('Division', 'प्रभाग') }],
+  units: [{ id: '1', depth: 0, code: 'DS', name: 'Demo State', path: 'ds', parentPath: '', districts: [], people: 1, openCases: 0, mapped: false }] };
+const peoplePage = { people: [], accounts: true, activeAdmins: 1, maxRows: 500, roles: [], units: [] };
 
 function setupState(overrides: Partial<SetupState> = {}): SetupState {
   return {
     workspace: { slug: 'demo-state', name: 'Demo State' }, mode: 'state', preset: null, hierarchy: 'territorial',
     root: { code: 'DS', path: 'ds', published: false }, boundarySet: false,
     levels: [{ depth: 0, slug: 'state', labels: labels('State', 'राज्य'), units: 0 }],
-    layers: [layer('level:0', 'State', 'hierarchy', false, 0), layer('forest', 'Tree cover', 'forest', false)],
+    layers: [],
     steps: { mode: { status: 'done', updatedAt: '' }, workspace: { status: 'done', updatedAt: '' } },
     firms: { set: false, source: 'none', encryption: true }, emailEnabled: true, finishedAt: null, presets,
     ...overrides
@@ -75,39 +78,38 @@ describe('SetupWizard', () => {
     vi.useRealTimers();
   });
 
+  const done = { status: 'done' as const, updatedAt: '' };
+  const skipped = { status: 'skipped' as const, updatedAt: '' };
+
   it('opens at the first unfinished step and lists every step with its status', () => {
     open(setupState());
-    expect(heading()).toBe('Hierarchy');
+    expect(heading()).toBe('Levels');
+    expect(text()).toContain('Next: list your units and the districts each one covers.');
     const items = [...fixture.nativeElement.querySelectorAll('.setup-steps button')].map(item =>
       [...(item as HTMLElement).querySelectorAll(':scope > :not([aria-hidden])')].map(label => label.textContent.trim()).join(', '));
-    expect(items).toEqual(['Workspace, Done', 'Hierarchy, To do · Current', 'Layers, To do',
-      'NASA FIRMS, To do', 'Starter forms, To do', 'Invite officers, To do', 'Finish, To do']);
+    expect(items).toEqual(['State, Done', 'Levels, To do · Current', 'Units, To do',
+      'People, To do', 'Starter forms, To do', 'Finish, To do']);
     const current = fixture.nativeElement.querySelector('[aria-current=step]') as HTMLElement;
-    expect(current.textContent).toContain('Hierarchy');
     expect(current.textContent).toContain('To do · Current');
-    const done = fixture.nativeElement.querySelector('.setup-steps button') as HTMLElement;
-    expect(done.querySelector('svg')).not.toBeNull();
-    expect(done.textContent).toContain('Done');
+    const first = fixture.nativeElement.querySelector('.setup-steps button') as HTMLElement;
+    expect(first.querySelector('svg')).not.toBeNull();
     const disclosure = fixture.nativeElement.querySelector('.setup-progress') as HTMLDetailsElement;
     expect(disclosure.open).toBe(false);
-    expect(disclosure.querySelector('summary')?.textContent?.trim()).toBe('Step 2 of 7: Hierarchy');
-    expect(disclosure.querySelectorAll('li')).toHaveLength(7);
+    expect(disclosure.querySelector('summary')?.textContent?.trim()).toBe('Step 2 of 6: Levels');
+    expect(disclosure.querySelectorAll('li')).toHaveLength(6);
     disclosure.open = true;
     disclosure.querySelector('button')?.click();
     fixture.detectChanges();
     expect(disclosure.open).toBe(false);
-    expect(heading()).toBe('Workspace');
-    expect(text()).toContain('The state boundary file must use the state code');
+    expect(heading()).toBe('State');
+    expect(text()).toContain('Possible fires in the state already reach this workspace.');
   });
 
-  it('saves a preset with edited Hindi labels', () => {
+  it('saves a preset with edited Hindi labels, then lists units', () => {
     open(setupState());
     const radios = fixture.nativeElement.querySelectorAll('input[name=preset]') as NodeListOf<HTMLInputElement>;
     expect(radios).toHaveLength(2);
     expect(radios[0].checked).toBe(true);
-    const hindi = fixture.nativeElement.querySelector('[aria-label="Hindi label for level 5"]') as HTMLInputElement;
-    hindi.value = ' बीट (वन) ';
-    hindi.dispatchEvent(new Event('input'));
     radios[1].click();
     fixture.detectChanges();
     expect(fixture.componentInstance.presetSlug()).toBe('circle-division-subdivision-range-section-beat');
@@ -116,124 +118,49 @@ describe('SetupWizard', () => {
     const edited = fixture.nativeElement.querySelector('[aria-label="Hindi label for level 5"]') as HTMLInputElement;
     edited.value = ' बीट (वन) ';
     edited.dispatchEvent(new Event('input'));
-    button('Save hierarchy')?.click();
+    button('Save levels')?.click();
     const request = http.expectOne(base + '/setup/hierarchy');
     expect(request.request.body.preset).toBe('circle-division-range-beat');
     expect(request.request.body.levels).toHaveLength(5);
     expect(request.request.body.levels[4]).toEqual({ slug: 'beat', labels: { en: 'Beat', hi: 'बीट (वन)' } });
-    request.flush(setupState({ steps: { ...setupState().steps, hierarchy: { status: 'done', updatedAt: '' } } }));
+    request.flush(setupState({ steps: { ...setupState().steps, hierarchy: done } }));
     fixture.detectChanges();
-    expect(heading()).toBe('Layers');
+    expect(heading()).toBe('Units');
     expect(document.activeElement?.id).toBe('step-heading');
-    expect(text()).toContain('Hierarchy saved.');
+    expect(text()).toContain('Levels saved.');
+    http.expectOne(base + '/units').flush(unitsPage);
+    fixture.detectChanges();
+    expect(text()).toContain('Units of Demo State');
+    expect(text()).toContain('Until you add units, the whole state is one unit and gets every case.');
   });
 
-  it('uploads a level with the shared field names, then publishes it after a preview', () => {
-    open(setupState({ steps: { ...setupState().steps, hierarchy: { status: 'done', updatedAt: '' } } }));
-    expect(heading()).toBe('Layers');
-    expect(text()).toContain('Publish the levels above first.');
-    expect(button('Continue')).toBeUndefined();
-    expect(text()).toContain('Go to State');
-    const input = fixture.nativeElement.querySelector('#file-level\\:0') as HTMLInputElement;
-    const file = new File(['{}'], 'state.geojson', { type: 'application/geo+json' });
-    Object.defineProperty(input, 'files', { value: [file] });
-    button('Upload')?.click();
-    const upload = http.expectOne(base + '/layer-imports');
-    const body = upload.request.body as FormData;
-    expect(body.get('layerSlug')).toBe('territorial-state');
-    expect(body.get('role')).toBe('hierarchy');
-    expect(body.get('hierarchy')).toBe('territorial');
-    expect(JSON.parse(String(body.get('settings')))).toEqual({ nameField: 'name', codeField: 'code', depth: 0 });
-    upload.flush({ versionId: 'v1', status: 'pending', unitCount: 0, featureCount: 0, problems: [] });
-    vi.advanceTimersByTime(1000);
-    http.expectOne(base + '/layer-imports/v1').flush({ versionId: 'v1', status: 'ready', unitCount: 1, featureCount: 0, problems: [] });
+  it('can leave the units for later and goes on to people', () => {
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done } }));
+    http.expectOne(base + '/units').flush(unitsPage);
     fixture.detectChanges();
-    expect(text()).toContain('Ready to publish');
-    button('Publish')?.click();
-    http.expectOne(base + '/layer-imports/v1/preview').flush({ days: 30, blocked: '', grantConfirmation: '', brokenGrants: [] });
-    const publish = http.expectOne(base + '/layer-imports/v1/publish');
-    expect(publish.request.body).toEqual({ days: 30, grantConfirmation: '' });
-    publish.flush({ status: 'published' });
-    const published = setupState({ boundarySet: true,
-      layers: [layer('level:0', 'State', 'hierarchy', true, 0), layer('forest', 'Tree cover', 'forest', true)] });
-    http.expectOne(base + '/setup').flush(published);
+    button('I will do this later')?.click();
+    const skip = http.expectOne(base + '/setup/steps/units');
+    expect(skip.request.body).toEqual({ status: 'skipped' });
+    skip.flush(setupState({ emailEnabled: false, steps: { ...setupState().steps, hierarchy: done, units: skipped } }));
     fixture.detectChanges();
-    expect(text()).toContain('Published');
-    expect(button('Continue')?.disabled).toBe(false);
-  });
-
-  it('lists blocking problems and does not offer Publish', () => {
-    open(setupState({ steps: { ...setupState().steps, hierarchy: { status: 'done', updatedAt: '' } },
-      layers: [{ ...layer('level:0', 'State', 'hierarchy', false, 0), latest: { versionId: 'v2', version: 2, status: 'ready' } }] }));
-    vi.advanceTimersByTime(0);
-    http.expectOne(base + '/layer-imports/v2').flush({ versionId: 'v2', status: 'ready', unitCount: 1, featureCount: 0,
-      problems: [{ kind: 'missing_code', featureRef: 'feature:1', message: 'This unit has no code.', blocksPublish: true }] });
+    expect(heading()).toBe('People');
+    expect(text()).toContain('Units skipped.');
+    http.expectOne(base + '/people').flush(peoplePage);
     fixture.detectChanges();
-    const link = fixture.nativeElement.querySelector('fimra-field-error-summary a') as HTMLAnchorElement;
-    expect(link.textContent).toContain('State · feature:1: This unit has no code.');
-    link.click();
-    expect(document.activeElement?.id).toBe('review-level:0');
-    expect(button('Upload replacement')).toBeDefined();
-    expect(button('Publish')).toBeUndefined();
-  });
-
-  it('offers Retry when import checks could not be loaded', () => {
-    open(setupState({ steps: { hierarchy: { status: 'done', updatedAt: '' } },
-      layers: [{ ...layer('level:0', 'State', 'hierarchy', false, 0), latest: { versionId: 'v2', version: 2, status: 'pending' } }] }));
-    vi.advanceTimersByTime(0);
-    http.expectOne(base + '/layer-imports/v2').flush({ error: 'The worker is unavailable.' }, { status: 503, statusText: 'Unavailable' });
-    fixture.detectChanges();
-    expect(text()).toContain('The worker is unavailable.');
-    button('Retry')?.click();
-    vi.advanceTimersByTime(0);
-    http.expectOne(base + '/layer-imports/v2').flush({ versionId: 'v2', status: 'ready', unitCount: 1, featureCount: 0, problems: [] });
-    fixture.detectChanges();
-    expect(button('Publish')).toBeDefined();
-    expect(text()).not.toContain('The worker is unavailable.');
+    // Without email the invitation form stays away.
+    expect(fixture.nativeElement.querySelector('.invite-by-email')).toBeNull();
+    button('Continue')?.click();
+    expect(http.expectOne(base + '/setup/steps/people').request.body).toEqual({ status: 'done' });
   });
 
   it('resumes at the first unfinished step and keeps safe skips visible', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { hierarchy: done, layers: done, firms: { status: 'skipped', updatedAt: '' }, invitations: done } }));
+    open(setupState({ steps: { hierarchy: done, units: skipped, people: done } }));
     http.expectOne(base + '/starter-pack').flush({ enabled: false, forms: [] });
     fixture.detectChanges();
     expect(heading()).toBe('Starter forms');
     const items = fixture.nativeElement.querySelectorAll('.setup-progress button') as NodeListOf<HTMLButtonElement>;
-    expect(items[3].querySelector('small')?.textContent).toBe('Skipped');
-    expect(items[5].querySelector('small')?.textContent).toBe('Done');
-  });
-
-  it('saves the FIRMS key, clears the field and tests the connection', () => {
-    open(setupState({ steps: { ...setupState().steps, hierarchy: { status: 'done', updatedAt: '' }, layers: { status: 'done', updatedAt: '' } } }));
-    expect(heading()).toBe('NASA FIRMS');
-    expect(button('Continue')?.disabled).toBe(true);
-    const key = fixture.nativeElement.querySelector('input[type=password]') as HTMLInputElement;
-    key.value = '0123456789abcdef0123456789abcdef';
-    (key.form as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
-    const save = http.expectOne(base + '/settings/firms');
-    expect(save.request.method).toBe('PUT');
-    expect(save.request.body).toEqual({ mapKey: '0123456789abcdef0123456789abcdef' });
-    save.flush({ set: true, setAt: '2026-11-25T05:00:00Z', hint: 'cdef', source: 'settings', encryption: true });
-    expect(key.value).toBe('');
-    http.expectOne(base + '/settings/firms/test').flush({ ok: true, message: 'FIRMS answered.' });
-    fixture.detectChanges();
-    expect(text()).toContain('ending in cdef');
-    expect(text()).not.toContain('0123456789abcdef0123456789abcdef');
-    expect(text()).toContain('FIRMS answered.');
-    expect(button('Continue')?.disabled).toBe(false);
-  });
-
-  it('warns before skipping FIRMS', () => {
-    open(setupState({ steps: { ...setupState().steps, hierarchy: { status: 'done', updatedAt: '' }, layers: { status: 'done', updatedAt: '' } } }));
-    button('Skip for now')?.click();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('no new fire detections arrive');
-    button('Skip anyway')?.click();
-    const skip = http.expectOne(base + '/setup/steps/firms');
-    expect(skip.request.body).toEqual({ status: 'skipped' });
-    skip.flush(setupState());
-    // The next step lists the starter forms.
-    http.expectOne(base + '/starter-pack');
+    expect(items[2].querySelector('small')?.textContent).toBe('Skipped');
+    expect(items[3].querySelector('small')?.textContent).toBe('Done');
   });
 
   const pack = (status: PackForm['status'], enabled = status !== 'missing'): StarterPack => ({ enabled, forms: [
@@ -247,8 +174,7 @@ describe('SetupWizard', () => {
   ] });
 
   it('switches on the starter forms and continues', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { ...setupState().steps, hierarchy: done, layers: done, firms: done } }));
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done, units: done, people: done } }));
     expect(heading()).toBe('Starter forms');
     http.expectOne(base + '/starter-pack').flush(pack('missing'));
     fixture.detectChanges();
@@ -275,8 +201,7 @@ describe('SetupWizard', () => {
   });
 
   it('can skip the starter forms for now', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { ...setupState().steps, hierarchy: done, layers: done, firms: done } }));
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done, units: done, people: done } }));
     http.expectOne(base + '/starter-pack').flush(pack('missing'));
     fixture.detectChanges();
     button('Skip for now')?.click();
@@ -284,8 +209,7 @@ describe('SetupWizard', () => {
   });
 
   it('shows starter forms that are on already', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { ...setupState().steps, hierarchy: done, layers: done, firms: done } }));
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done, units: done, people: done } }));
     http.expectOne(base + '/starter-pack').flush(pack('present'));
     fixture.detectChanges();
     expect(text()).toContain('In this workspace');
@@ -294,10 +218,10 @@ describe('SetupWizard', () => {
     expect(button('Continue')?.disabled).toBe(false);
   });
 
-  it('invites an officer to a unit and lists masked addresses', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { ...setupState().steps, hierarchy: done, layers: done, firms: done, forms: { status: 'skipped', updatedAt: '' } } }));
-    expect(heading()).toBe('Invite officers');
+  it('invites an officer by email from the people step and lists masked addresses', () => {
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done, units: done } }));
+    expect(heading()).toBe('People');
+    http.expectOne(base + '/people').flush(peoplePage);
     http.expectOne(base + '/invitations').flush({ invitations: [] });
     http.expectOne(base + '/setup/units').flush({ units: [
       { depth: 0, code: 'DS', name: 'Demo State', path: 'ds' }, { depth: 1, code: 'C1', name: 'North Circle', path: 'ds.c1' }] });
@@ -328,12 +252,11 @@ describe('SetupWizard', () => {
     expect(text()).not.toContain('division.officer@example.invalid');
   });
 
-  it('finishes and hands over to the alert map', () => {
-    const done = { status: 'done' as const, updatedAt: '' };
-    open(setupState({ steps: { ...setupState().steps, hierarchy: done, layers: done, firms: { status: 'skipped', updatedAt: '' },
-      forms: { status: 'skipped', updatedAt: '' }, invitations: done } }));
+  it('finishes and hands over to the map', () => {
+    open(setupState({ steps: { ...setupState().steps, hierarchy: done, units: skipped, people: done, forms: skipped } }));
     expect(heading()).toBe('Finish');
-    expect(text()).toContain('No FIRMS key yet');
+    expect(text()).toContain('Map files, a NASA key, email and the GIS link are optional.');
+    expect(text()).toContain('The map shows possible fires in your state from fimra.cloud.');
     const finished = vi.fn();
     fixture.componentInstance.finished.subscribe(finished);
     button('Finish and open the map')?.click();

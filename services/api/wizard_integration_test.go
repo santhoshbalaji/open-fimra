@@ -287,6 +287,40 @@ func TestWizardIntegration(t *testing.T) {
 		}
 	})
 
+	invites := []invitationRequest{
+		{Email: "Division.Officer@example.invalid", Role: "division_officer", UnitPath: "ds.c1.d1"},
+		{Email: "beat.guard@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r2.b05"},
+		{Email: "no.role@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r1.b01"},
+		{Email: "late.officer@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r1.b01"},
+	}
+	section("units from a list", func(t *testing.T) {
+		call("state.admin", http.MethodPost, base+"/setup/steps/units", map[string]string{"status": "done"}, http.StatusConflict, nil)
+		var tree struct {
+			Units   []listedUnit
+			Skipped []checkedUnit
+		}
+		call("state.admin", http.MethodPost, base+"/units/batch", map[string]any{"rows": []unitRow{
+			{Name: "West Circle", Level: "Circle", Code: "C1"},
+			{Name: "Hill Division", Level: "Division", Parent: "West Circle", Code: "D1"},
+			{Name: "Valley Division", Level: "Division", Parent: "C1"},
+			{Name: "Old Division", Level: "Division", Parent: "West Circle"},
+		}}, http.StatusOK, &tree)
+		var paths []string
+		for _, unit := range tree.Units {
+			paths = append(paths, unit.Path)
+		}
+		if len(tree.Skipped) != 0 || strings.Join(paths, " ") != "ds ds.c1 ds.c1.d1 ds.c1.old_division ds.c1.valley_division" {
+			t.Fatalf("units from the list: %v, skipped %+v", paths, tree.Skipped)
+		}
+		// The division officer is invited before any map file exists.
+		call("state.admin", http.MethodPost, base+"/invitations", invites[0], http.StatusCreated, nil)
+		call("state.admin", http.MethodPost, base+"/setup/steps/units", map[string]string{"status": "done"}, http.StatusOK, &state)
+		// Units from a list have no map file and still count.
+		if state.Levels[0].Units != 1 || state.Levels[1].Units != 1 || state.Levels[2].Units != 3 {
+			t.Fatalf("units on each level: %+v", state.Levels)
+		}
+	})
+
 	upload := func(layer setupLayer, name string, data []byte) draftResponse {
 		t.Helper()
 		body := &multipartBody{}
@@ -340,7 +374,7 @@ func TestWizardIntegration(t *testing.T) {
 		call("state.admin", http.MethodGet, base+"/layer-imports/"+draft.VersionID.String()+"/preview", nil, http.StatusOK, &result)
 		return result.Blocked, result.GrantConfirmation
 	}
-	publish := func(layer setupLayer, name string, data []byte) {
+	publish := func(layer setupLayer, name string, data []byte) draftResponse {
 		t.Helper()
 		draft := upload(layer, name, data)
 		blocked, confirmation := preview(draft)
@@ -350,10 +384,10 @@ func TestWizardIntegration(t *testing.T) {
 		call("state.admin", http.MethodPost, base+"/layer-imports/"+draft.VersionID.String()+"/publish",
 			map[string]any{"days": 30, "grantConfirmation": ""}, http.StatusAccepted, nil)
 		t.Logf("published %s: %d units, %d features, %d review items", name, draft.UnitCount, draft.FeatureCount, len(draft.Problems))
+		return draft
 	}
 
 	section("layers", func(t *testing.T) {
-		call("state.admin", http.MethodPost, base+"/setup/steps/layers", map[string]string{"status": "done"}, http.StatusConflict, nil)
 		stateFile := readLayerFixture(t, "state")
 		// A state code that differs from the one chosen at setup must not
 		// replace the root unit that holds the administrator's grant.
@@ -366,17 +400,26 @@ func TestWizardIntegration(t *testing.T) {
 		if !state.BoundarySet || !state.Root.Published || state.Root.Path != "ds" {
 			t.Fatalf("publishing the state level must set the workspace boundary: %+v", state)
 		}
-		for i, name := range []string{"circles", "divisions", "ranges"} {
-			publish(state.Layers[i+1], name, readLayerFixture(t, name))
+		publish(state.Layers[1], "circles", readLayerFixture(t, "circles"))
+		// Listed units are found by code, or else by name; the one the map
+		// leaves out is named before publishing closes it.
+		divisions := publish(state.Layers[2], "divisions", readLayerFixture(t, "divisions"))
+		var review []string
+		for _, problem := range divisions.Problems {
+			review = append(review, problem.Kind+" "+problem.Message)
 		}
+		if strings.Join(review, "; ") != "listed_by_name This is the listed unit Valley Division. It keeps its people and its cases.; "+
+			"listed_unit_closes The listed unit Old Division is not in this map file. Publishing closes it." {
+			t.Fatalf("division review: %v", review)
+		}
+		publish(state.Layers[3], "ranges", readLayerFixture(t, "ranges"))
 
 		// The demo beats have deliberate defects that block publishing.
 		raw := upload(state.Layers[4], "beats", readLayerFixture(t, "beats"))
 		var resumed setupState
 		call("state.admin", http.MethodGet, base+"/setup", nil, http.StatusOK, &resumed)
 		beats := resumed.Layers[4]
-		if resumed.Steps["hierarchy"].Status != "done" || resumed.Steps["layers"].Status != "" ||
-			beats.Published || beats.Latest == nil || beats.Latest.VersionID != raw.VersionID {
+		if resumed.Steps["hierarchy"].Status != "done" || beats.Published || beats.Latest == nil || beats.Latest.VersionID != raw.VersionID {
 			t.Fatalf("setup must resume with the unfinished layer and its draft: %+v", beats)
 		}
 		for _, ref := range []string{"feature:16", "feature:22", "feature:17"} {
@@ -389,8 +432,18 @@ func TestWizardIntegration(t *testing.T) {
 		publish(state.Layers[4], "beats", repairedBeats(t))
 		publish(state.Layers[5], "forest", readLayerFixture(t, "forest"))
 		publish(state.Layers[6], "exclusions", readLayerFixture(t, "exclusions"))
-		call("state.admin", http.MethodPost, base+"/setup/steps/layers", map[string]string{"status": "skipped"}, http.StatusBadRequest, nil)
-		call("state.admin", http.MethodPost, base+"/setup/steps/layers", map[string]string{"status": "done"}, http.StatusOK, &state)
+		call("state.admin", http.MethodPost, base+"/setup/steps/layers", map[string]string{"status": "done"}, http.StatusBadRequest, nil)
+		call("state.admin", http.MethodGet, base+"/setup", nil, http.StatusOK, &state)
+		var tree struct{ Units []listedUnit }
+		call("state.admin", http.MethodGet, base+"/units", nil, http.StatusOK, &tree)
+		units := map[string]listedUnit{}
+		for _, unit := range tree.Units {
+			units[unit.Name] = unit
+		}
+		if valley := units["Valley Division"]; valley.Path != "ds.c1.valley_division" || !valley.Mapped ||
+			units["Range 3"].Path != "ds.c1.valley_division.r3" || units["Old Division"].ID != "" || !units["Hill Division"].Mapped {
+			t.Fatalf("the maps must keep the listed units: %+v", tree.Units)
+		}
 		for _, layer := range state.Layers {
 			if !layer.Published {
 				t.Fatalf("%s is not published: %+v", layer.Slug, state.Layers)
@@ -399,7 +452,6 @@ func TestWizardIntegration(t *testing.T) {
 	})
 
 	section("FIRMS key", func(t *testing.T) {
-		call("state.admin", http.MethodPost, base+"/setup/steps/firms", map[string]string{"status": "done"}, http.StatusConflict, nil)
 		const wrongKey = "fedcba9876543210fedcba9876543210"
 		var status firmsStatus
 		var test firmsTestResult
@@ -427,7 +479,6 @@ func TestWizardIntegration(t *testing.T) {
 		if _, source, err := newFIRMSKeys(pool, secrets, "environmentkey000000", nil).key(ctx); err != nil || source != keyFromSettings {
 			t.Fatalf("expected the saved installation key: %s %v", source, err)
 		}
-		call("state.admin", http.MethodPost, base+"/setup/steps/firms", map[string]string{"status": "done"}, http.StatusOK, nil)
 	})
 
 	section("starter forms", func(t *testing.T) {
@@ -444,16 +495,10 @@ func TestWizardIntegration(t *testing.T) {
 	})
 
 	section("invite officers", func(t *testing.T) {
-		invites := []invitationRequest{
-			{Email: "Division.Officer@example.invalid", Role: "division_officer", UnitPath: "ds.c1.d1"},
-			{Email: "beat.guard@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r2.b05"},
-			{Email: "no.role@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r1.b01"},
-			{Email: "late.officer@example.invalid", Role: "field_staff", UnitPath: "ds.c1.d1.r1.b01"},
-		}
 		call("state.admin", http.MethodPost, base+"/invitations", invitationRequest{Email: "a@b@example.invalid", Role: "field_staff", UnitPath: "ds"}, http.StatusBadRequest, nil)
 		call("state.admin", http.MethodPost, base+"/invitations", invitationRequest{Email: "x@example.invalid", Role: "field_staff", UnitPath: "ds.c9"}, http.StatusBadRequest, nil)
 		call("division.officer", http.MethodPost, base+"/invitations", invites[0], http.StatusForbidden, nil)
-		for _, invite := range invites {
+		for _, invite := range invites[1:] {
 			call("state.admin", http.MethodPost, base+"/invitations", invite, http.StatusCreated, nil)
 		}
 		var list struct {
@@ -485,7 +530,7 @@ func TestWizardIntegration(t *testing.T) {
 				t.Fatalf("the mail catcher has %d invitations for a test address, want 1", got)
 			}
 		}
-		call("state.admin", http.MethodPost, base+"/setup/steps/invitations", map[string]string{"status": "done"}, http.StatusOK, nil)
+		call("state.admin", http.MethodPost, base+"/setup/steps/people", map[string]string{"status": "done"}, http.StatusOK, nil)
 	})
 
 	section("finish", func(t *testing.T) {
@@ -502,10 +547,10 @@ func TestWizardIntegration(t *testing.T) {
 				t.Fatalf("reopening must keep completed steps: %s = %+v", step, state.Steps[step])
 			}
 		}
-		call("state.admin", http.MethodPost, base+"/setup/steps/invitations", map[string]string{"status": "skipped"}, http.StatusOK, nil)
+		call("state.admin", http.MethodPost, base+"/setup/steps/people", map[string]string{"status": "skipped"}, http.StatusOK, nil)
 		call("state.admin", http.MethodGet, base+"/setup", nil, http.StatusOK, &state)
-		if state.Steps["invitations"].Status != "skipped" {
-			t.Fatalf("resume must retain a skipped step: %+v", state.Steps["invitations"])
+		if state.Steps["people"].Status != "skipped" {
+			t.Fatalf("resume must retain a skipped step: %+v", state.Steps["people"])
 		}
 		call("state.admin", http.MethodPost, base+"/setup/finish", nil, http.StatusOK, &state)
 	})

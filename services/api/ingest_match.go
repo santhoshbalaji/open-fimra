@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
@@ -26,10 +27,29 @@ func matchIngestRun(ctx context.Context, db ingestDB, runID int64) (int, error) 
 		if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, ingestMatchSQL, runID).Scan(&matched)
+		return tx.QueryRow(ctx, ingestMatchSQL, runID, nil, nil).Scan(&matched)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("match detections from ingest run %d: %w", runID, err)
+	}
+	return matched, nil
+}
+
+// matchDetections matches records stored earlier, such as those that waited
+// for the Fire Map to place them in a district.
+func matchDetections(ctx context.Context, db ingestDB, ids []int64, times []time.Time) (int, error) {
+	var matched int
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, detectionWriteLock); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, ingestMatchSQL, nil, ids, times).Scan(&matched)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("match %d stored detections: %w", len(ids), err)
 	}
 	return matched, nil
 }

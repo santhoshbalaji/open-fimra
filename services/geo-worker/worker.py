@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from shapely import from_wkb, to_wkb
 from shapely.errors import ShapelyError
 
-from checks import Parent, Review, hierarchy_paths, review_layer, unit_topology
+from checks import ListedUnit, Parent, Review, hierarchy_paths, match_listed, review_layer, unit_topology
 from export import process_next_export
 from form_jobs import process_next_form_conversion
 from situation_report import process_next_situation_report
@@ -44,6 +44,14 @@ def read_parents(conn, job, depth):
         ORDER BY path
     """, (ref, job["hierarchy_id"], depth))
     return [Parent(row["code"], row["path"], from_wkb(row["geom"])) for row in rows]
+
+
+def read_current(conn, job, depth):
+    rows = conn.execute("""
+        SELECT code, name, path::text, geom IS NOT NULL AS mapped FROM units
+        WHERE hierarchy_id = %s AND depth = %s AND valid_to IS NULL ORDER BY path
+    """, (job["hierarchy_id"], depth))
+    return [ListedUnit(row["code"], row["name"], row["path"], row["mapped"]) for row in rows]
 
 
 def read_coverage(conn, job):
@@ -78,6 +86,7 @@ def save_import(conn, upload_dir, job, problems):
             area_of = square_metres()
             parents = read_parents(conn, job, depth) if depth else []
             hierarchy_paths(features, depth, parents, problems, area_of)
+            match_listed(features, read_current(conn, job, depth), problems)
             if depth:
                 footprints = [(f"parent:{parent.path}", parent.geom) for parent in parents if parent.geom is not None]
             else:

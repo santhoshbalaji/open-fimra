@@ -111,6 +111,7 @@
               <ng-container pagePrimary [ngTemplateOutlet]="primary" />
             }
           </fimra-page-header>
+          @defer (on idle) { <fimra-fire-data-note /> }
           @if (subnav.length > 1 && destination.section !== 'Settings') {
             <nav class="page-tabs" [class.page-switch]="destination.section === 'Cases'" [attr.aria-label]="msg(pageTitle())">
               @for (item of subnav; track item.path) {

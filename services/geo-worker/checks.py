@@ -118,6 +118,47 @@ def hierarchy_paths(features, depth, parents, problems, area_of):
             feature.path = None
 
 
+@dataclass
+class ListedUnit:
+    code: str
+    name: str
+    path: str
+    mapped: bool = False
+
+
+def match_listed(features, current, problems):
+    """Keep the current units of a level when a new map of it arrives.
+
+    A map unit with the same path or code under the same parent is the same
+    unit. Otherwise one unit typed as a list with the same name under the same
+    parent is, so its people and cases stay with it. Listed units the map
+    leaves out close when it is published.
+    """
+    def fold(text):
+        return " ".join((text or "").casefold().split())
+
+    paths = {unit.path for unit in current}
+    taken = {feature.path for feature in features if feature.path in paths}
+    for feature in features:
+        if not feature.path or feature.path in paths:
+            continue
+        parent = feature.path.rpartition(".")[0]
+        free = [unit for unit in current if unit.path not in taken and unit.path.rpartition(".")[0] == parent]
+        same = [unit for unit in free if unit.code.casefold() == feature.code.casefold()]
+        if not same:
+            same = [unit for unit in free if not unit.mapped and fold(unit.name) == fold(feature.name)]
+            if len(same) == 1:
+                problems.append(Problem("listed_by_name", feature.ref,
+                                        f"This is the listed unit {same[0].name}. It keeps its people and its cases.", False))
+        if len(same) == 1:
+            feature.path = same[0].path
+            taken.add(feature.path)
+    for unit in current:
+        if not unit.mapped and unit.path not in taken:
+            problems.append(Problem("listed_unit_closes", f"unit:{unit.path}",
+                                    f"The listed unit {unit.name} is not in this map file. Publishing closes it.", False))
+
+
 def unit_topology(features, footprints, problems, area_of, *, require_coverage=True):
     if not features:
         return

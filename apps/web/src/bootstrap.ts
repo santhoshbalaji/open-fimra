@@ -1,6 +1,6 @@
 import { translate } from './language';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -32,12 +32,16 @@ export function slugFrom(name: string): string {
   templateUrl: './bootstrap.html',
   host: { class: 'block h-full overflow-auto max-sm:scroll-pt-16 max-sm:scroll-pb-16' }
 })
-export class Bootstrap {
+export class Bootstrap implements OnInit {
   protected readonly msg = translate;
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly workspace = inject(WorkspaceService);
-  private readonly url = inject(WEB_CONFIG).apiBaseUrl.replace(/\/$/, '') + '/api/v1/setup/bootstrap';
+  private readonly api = inject(WEB_CONFIG).apiBaseUrl.replace(/\/$/, '') + '/api/v1/setup';
+  private readonly url = this.api + '/bootstrap';
+  /** States from the Fire Map's list; empty when it is off or cannot be reached. */
+  readonly states = signal<{ code: string; name: string }[]>([]);
+  readonly stateCode = signal('');
   readonly slug = signal('');
   readonly slugEdited = signal(false);
   readonly showCode = signal(false);
@@ -45,6 +49,22 @@ export class Bootstrap {
   readonly error = signal('');
   readonly codeError = signal('');
   readonly saved = signal(false);
+
+  ngOnInit(): void {
+    this.http.get<{ states: { code: string; name: string }[] }>(this.api + '/states').subscribe({
+      next: list => this.states.set(list.states),
+      error: () => this.states.set([])
+    });
+  }
+
+  chooseState(code: string, name: HTMLInputElement): void {
+    this.stateCode.set(code);
+    const state = this.states().find(item => item.code === code);
+    if (state && !name.value.trim()) {
+      name.value = state.name;
+      this.nameChanged(state.name);
+    }
+  }
 
   nameChanged(name: string): void {
     if (!this.slugEdited()) this.slug.set(slugFrom(name));
@@ -58,7 +78,7 @@ export class Bootstrap {
       mode: 'state',
       workspaceName: String(data.get('workspaceName') ?? '').trim(),
       workspaceSlug: this.slug(),
-      stateCode: String(data.get('stateCode') ?? '').trim()
+      stateCode: (this.stateCode() || String(data.get('stateCode') ?? '')).trim()
     };
     this.busy.set(true);
     this.error.set('');

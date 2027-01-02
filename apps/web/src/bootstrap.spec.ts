@@ -31,7 +31,29 @@ describe('Bootstrap', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => http.verify());
+  const states = (list: { code: string; name: string }[]) => {
+    http.expectOne('https://api.test/api/v1/setup/states').flush({ states: list });
+    fixture.detectChanges();
+  };
+
+  it('chooses the state from the Fire Map list and names the workspace after it', () => {
+    states([{ code: '97', name: 'Demo State' }, { code: '98', name: 'Other State' }]);
+    expect(field('stateCode')).toBeNull();
+    const choice = fixture.nativeElement.querySelector('#state-choice') as HTMLSelectElement;
+    choice.value = '97';
+    choice.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    type('setupCode', 'ABCD-EFGH-JKMN-PQRS');
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    const request = http.expectOne('https://api.test/api/v1/setup/bootstrap');
+    expect(request.request.body).toMatchObject({ workspaceName: 'Demo State', workspaceSlug: 'demo-state', stateCode: '97' });
+    request.flush({}, { status: 201, statusText: 'Created' });
+  });
+
+  afterEach(() => {
+    for (const request of http.match('https://api.test/api/v1/setup/states')) request.flush({ states: [] });
+    http.verify();
+  });
 
   it('makes a web address from the workspace name until it is edited', () => {
     expect(slugFrom('  Demo State — Forest Dept. ')).toBe('demo-state-forest-dept');
@@ -48,7 +70,7 @@ describe('Bootstrap', () => {
     expect((fixture.nativeElement.querySelector('input[value=state]') as HTMLInputElement).checked).toBe(true);
     expect(national.closest('label')?.textContent).toContain('Not available yet');
     expect(document.getElementById(national.getAttribute('aria-describedby') ?? '')?.textContent)
-      .toContain('Phase 1 supports one state per installation');
+      .toContain('One installation serves one state');
   });
 
   it('hides the setup code until it is shown', () => {
@@ -64,6 +86,7 @@ describe('Bootstrap', () => {
   });
 
   it('claims the install with the setup code and reloads the profile', () => {
+    states([]);
     type('setupCode', ' abcd-efgh-jkmn-pqrs ');
     type('workspaceName', 'Demo State');
     type('stateCode', 'DS');
@@ -77,6 +100,7 @@ describe('Bootstrap', () => {
   });
 
   it('shows the reason when the code is wrong', () => {
+    states([]);
     type('setupCode', 'WRONG-CODE-0000-0000');
     type('workspaceName', 'Demo State');
     type('stateCode', 'DS');

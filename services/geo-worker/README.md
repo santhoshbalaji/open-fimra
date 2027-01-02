@@ -280,6 +280,11 @@ after `make worktree-db` in a shared-stack worktree.
   suggestion based on its name, such as `B16` for `Beat 16`. Unresolved paths
   are saved empty for review. Role grants follow the current paths in `units`.
   At ingest, matching uses unit versions covering the observation time.
+- A map unit with the same path, or the same code under the same parent, is
+  the same current unit. Units typed as a list have no shape; otherwise one of
+  them with the same name under the same parent is the same unit and keeps its
+  path, people and cases. Listed units the map leaves out are named in review,
+  because publishing closes them.
 - Overlaps larger than one square metre go to review. Required levels also
   check gaps against the parent footprints or the workspace boundary
   at the root level. When there is no reference footprint, it looks for
@@ -2418,8 +2423,10 @@ The Fire Map snapshot pointer at `/published/latest.json` includes
 `agency_observations` when event publication is enabled. Its immutable gzip
 NDJSON contains the previous 24 hours of published point observations. Each
 row carries schema version 1, the original source and product, the connector's
-`source_key`, and the point's own coordinates and observation time. Each
-contributing point must meet the current tree-cover and country-mask rules.
+`source_key`, and the point's own coordinates and observation time. With
+place names loaded, a row also has the hotspot's `state_lgd_code` and
+`district_lgd_code`. Agencies that list their units by district route by them.
+Each contributing point must meet the current tree-cover and country-mask rules.
 Groups touching confirmed fixed-heat sites stay excluded.
 
 The daily event checkpoint includes `agency_events`, a gzip NDJSON file
