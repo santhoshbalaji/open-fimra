@@ -27,14 +27,15 @@
            CASE WHEN d.source <> 'lsasaf' THEN ST_X(d.geom) END AS longitude,
            CASE WHEN d.source <> 'lsasaf' THEN ST_Y(d.geom) END AS latitude,
            alert_due_at(i.template_id, i.current_step, i.entered_at) AS due_at,
-           incident_is_large(m.incident_id) AS large
+           COALESCE(fire.is_large, false) AS large
     FROM alerts a JOIN workflow_instances i ON i.alert_id = a.id
     JOIN workflow_steps s ON (s.template_id, s.slug) = (i.template_id, i.current_step)
     JOIN detections d ON (d.id, d.observed_at) = (a.detection_id, a.observed_at)
     LEFT JOIN incident_members m ON m.alert_id = a.id
+    LEFT JOIN incidents fire ON fire.id = m.incident_id
     WHERE NOT s.terminal AND a.observed_at <= now()
       AND ($5::ltree IS NULL OR a.unit_paths <@ $5)
-      AND (NOT $7 OR incident_is_large(m.incident_id))
+      AND (NOT $7 OR fire.is_large)
       AND EXISTS (SELECT FROM grants g WHERE g.workspace_id = a.workspace_id
           AND alert_path_visible(a.queue, a.hierarchy_unit_paths, g.can_review, g.hierarchy_id, g.unit_path, g.depth))
 ), open_cases AS MATERIALIZED (

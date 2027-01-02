@@ -10,10 +10,11 @@ visible AS (
                 ELSE '9999-12-31 00:00:00+00'::timestamptz END AS overdue_sort_time,
            COALESCE(deadline.due_at, '9999-12-31 00:00:00+00'::timestamptz) AS due_sort_time,
            alert_work_bucket(a.queue, i.current_step, s.terminal, s.report_pending, deadline.due_at, takes.new) AS bucket,
-           incident_is_large(m.incident_id) AS large
+           COALESCE(fire.is_large, false) AS large
     FROM alerts a JOIN workflow_instances i ON i.alert_id = a.id
     JOIN workflow_steps s ON (s.template_id, s.slug) = (i.template_id, i.current_step)
     LEFT JOIN incident_members m ON m.alert_id = a.id
+    LEFT JOIN incidents fire ON fire.id = m.incident_id
     CROSS JOIN takes
     CROSS JOIN LATERAL (SELECT alert_due_at(i.template_id, i.current_step, i.entered_at) AS due_at) deadline
     WHERE EXISTS (
@@ -44,7 +45,7 @@ visible AS (
       END
       -- The map panel's work lists, counted by work.sql with the same function.
       AND ($17 = '' OR alert_work_bucket(a.queue, i.current_step, s.terminal, s.report_pending, deadline.due_at, takes.new) = $17)
-      AND (NOT $18 OR incident_is_large(m.incident_id))
+      AND (NOT $18 OR fire.is_large)
 ),
 page AS (
     SELECT * FROM visible a

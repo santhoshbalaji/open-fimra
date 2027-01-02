@@ -63,7 +63,31 @@ CREATE FUNCTION incident_is_large(incident bigint) RETURNS boolean LANGUAGE sql 
 $$;
 -- +goose StatementEnd
 
+-- Kept on the incident, because a season's map asks it of every hotspot.
+ALTER TABLE incidents ADD COLUMN is_large boolean NOT NULL DEFAULT false;
+UPDATE incidents SET is_large = true WHERE incident_is_large(id);
+
+-- +goose StatementBegin
+CREATE FUNCTION keep_incident_large() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE incidents i SET is_large = NOT i.is_large
+    WHERE i.id IN (CASE WHEN TG_OP <> 'INSERT' THEN OLD.incident_id END, CASE WHEN TG_OP <> 'DELETE' THEN NEW.incident_id END)
+      AND NOT (TG_OP = 'INSERT' AND i.is_large) AND i.is_large <> incident_is_large(i.id);
+    RETURN NULL;
+END;
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER incident_members_large AFTER INSERT OR DELETE OR UPDATE OF incident_id ON incident_members
+    FOR EACH ROW EXECUTE FUNCTION keep_incident_large();
+
+-- The open cases are few beside a season's closed ones.
+CREATE INDEX workflow_instances_step_idx ON workflow_instances (template_id, current_step) WHERE alert_id IS NOT NULL;
+
 -- +goose Down
+DROP INDEX workflow_instances_step_idx;
+DROP TRIGGER incident_members_large ON incident_members;
+DROP FUNCTION keep_incident_large();
+ALTER TABLE incidents DROP COLUMN is_large;
 DROP FUNCTION incident_is_large(bigint);
 DROP FUNCTION satellite_pass(text, text, timestamptz);
 DROP FUNCTION alert_work_bucket(text, text, boolean, boolean, timestamptz, boolean);

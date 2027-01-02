@@ -66,10 +66,14 @@ func TestWorkIntegration(t *testing.T) {
 		{Satellite: "N", Instrument: "VIIRS", Longitude: 86.558840, Latitude: 16.418379, ObservedAt: now.Add(-20 * time.Minute)},
 		{Satellite: "N", Instrument: "VIIRS", Longitude: 86.591907, Latitude: 16.338721, ObservedAt: now.Add(-50 * time.Hour)},
 	}
-	if _, err := runIngest(ctx, tx, ingestRun{Source: source, Product: demoProduct},
-		func(context.Context) ([]firms.Observation, error) { return observations, nil }); err != nil {
-		t.Fatal(err)
+	ingest := func(list ...firms.Observation) {
+		t.Helper()
+		if _, err := runIngest(ctx, tx, ingestRun{Source: source, Product: demoProduct},
+			func(context.Context) ([]firms.Observation, error) { return list, nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
+	ingest(observations...)
 
 	type panel struct {
 		Hotspots int            `json:"hotspots"`
@@ -213,5 +217,21 @@ func TestWorkIntegration(t *testing.T) {
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE workspace_id = $1 AND action IN ('alert.lead', 'workspace.case_settings')`,
 		prefix+"01").Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("expected two audit rows, got %d: %v", audits, err)
+	}
+
+	// Three VIIRS hotspots of one incident in one pass make a large fire. Two do not.
+	large := func() int {
+		return len(listed("a1", url.Values{"group": {"open"}, "large": {"true"}}))
+	}
+	for i := 1; i <= 2; i++ {
+		if got := large(); got != 0 {
+			t.Fatalf("%d hotspots in a pass: %d cases are large, want none", i, got)
+		}
+		near := observations[1]
+		near.Longitude += float64(i) * 0.003
+		ingest(near)
+	}
+	if got := large(); got != 3 {
+		t.Fatalf("three hotspots in a pass: %d cases are large, want 3", got)
 	}
 }
