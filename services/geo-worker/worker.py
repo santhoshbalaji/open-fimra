@@ -46,12 +46,12 @@ def read_parents(conn, job, depth):
     return [Parent(row["code"], row["path"], from_wkb(row["geom"])) for row in rows]
 
 
-def read_listed(conn, job, depth):
+def read_current(conn, job, depth):
     rows = conn.execute("""
-        SELECT code, name, path::text FROM units
-        WHERE hierarchy_id = %s AND depth = %s AND valid_to IS NULL AND geom IS NULL ORDER BY path
+        SELECT code, name, path::text, geom IS NOT NULL AS mapped FROM units
+        WHERE hierarchy_id = %s AND depth = %s AND valid_to IS NULL ORDER BY path
     """, (job["hierarchy_id"], depth))
-    return [ListedUnit(row["code"], row["name"], row["path"]) for row in rows]
+    return [ListedUnit(row["code"], row["name"], row["path"], row["mapped"]) for row in rows]
 
 
 def read_coverage(conn, job):
@@ -86,7 +86,7 @@ def save_import(conn, upload_dir, job, problems):
             area_of = square_metres()
             parents = read_parents(conn, job, depth) if depth else []
             hierarchy_paths(features, depth, parents, problems, area_of)
-            match_listed(features, read_listed(conn, job, depth), problems)
+            match_listed(features, read_current(conn, job, depth), problems)
             if depth:
                 footprints = [(f"parent:{parent.path}", parent.geom) for parent in parents if parent.geom is not None]
             else:

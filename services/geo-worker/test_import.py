@@ -121,18 +121,18 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([p.kind for p in problems], ["missing_code", "missing_parent_code"])
         self.assertTrue(all(p.blocks_publish and p.feature_ref == "feature:1" for p in problems))
 
-    def test_listed_units_keep_their_place_by_code_or_name(self):
-        listed = [ListedUnit("D1", "Hill Division", "root.d1"), ListedUnit("lake", "Lake Division", "root.lake"),
-                  ListedUnit("plain", "Plain Division", "root.plain")]
-        units = [Feature(1, box(86, 16, 86.01, 16.01), 0, "D1", "Hill", None),
-                 Feature(2, box(86.01, 16, 86.02, 16.01), 0, "L9", "Lake  division", None)]
-        parents = [Parent("ROOT", "root", box(86, 16, 86.02, 16.01))]
+    def test_current_units_keep_their_place_by_code_or_name(self):
+        current = [ListedUnit("D1", "Hill Division", "root.d1"), ListedUnit("lake", "Lake Division", "root.lake"),
+                   ListedUnit("plain", "Plain Division", "root.plain"), ListedUnit("D4", "River", "root.river", True)]
+        units = [Feature(1, box(86, 16, 86.01, 16.01), 0, "D1", "Hill", "ROOT"),
+                 Feature(2, box(86.01, 16, 86.02, 16.01), 0, "L9", "Lake  division", "ROOT"),
+                 Feature(3, box(86.02, 16, 86.03, 16.01), 0, "d4", "River", "ROOT")]
+        parents = [Parent("ROOT", "root", box(86, 16, 86.03, 16.01))]
         problems = []
-        for unit in units:
-            unit.parent_code = "ROOT"
         hierarchy_paths(units, 1, parents, problems, self.area_of)
-        match_listed(units, listed, problems)
-        self.assertEqual([(unit.code, unit.path) for unit in units], [("D1", "root.d1"), ("lake", "root.lake")])
+        match_listed(units, current, problems)
+        self.assertEqual([(unit.code, unit.path) for unit in units],
+                         [("D1", "root.d1"), ("L9", "root.lake"), ("d4", "root.river")])
         self.assertEqual([(p.kind, p.feature_ref, p.blocks_publish) for p in problems],
                          [("listed_by_name", "feature:2", False), ("listed_unit_closes", "unit:root.plain", False)])
 

@@ -280,10 +280,11 @@ after `make worktree-db` in a shared-stack worktree.
   suggestion based on its name, such as `B16` for `Beat 16`. Unresolved paths
   are saved empty for review. Role grants follow the current paths in `units`.
   At ingest, matching uses unit versions covering the observation time.
-- Units typed as a list have no shape. A map unit with the same path is the
-  same unit. Otherwise one listed unit with the same name under the same parent
-  is, and keeps its code, people and cases. Listed units the map leaves out
-  are named in review, because publishing closes them.
+- A map unit with the same path, or the same code under the same parent, is
+  the same current unit. Units typed as a list have no shape; otherwise one of
+  them with the same name under the same parent is the same unit and keeps its
+  path, people and cases. Listed units the map leaves out are named in review,
+  because publishing closes them.
 - Overlaps larger than one square metre go to review. Required levels also
   check gaps against the parent footprints or the workspace boundary
   at the root level. When there is no reference footprint, it looks for

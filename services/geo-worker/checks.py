@@ -123,36 +123,38 @@ class ListedUnit:
     code: str
     name: str
     path: str
+    mapped: bool = False
 
 
-def match_listed(features, listed, problems):
-    """Keep the units typed as a list when a map of their level arrives.
+def match_listed(features, current, problems):
+    """Keep the current units of a level when a new map of it arrives.
 
-    A map unit with the same path is the same unit. Otherwise one listed unit
-    with the same name under the same parent is, and keeps its code, so its
-    people and cases stay with it. Listed units the map leaves out close.
+    A map unit with the same path or code under the same parent is the same
+    unit. Otherwise one unit typed as a list with the same name under the same
+    parent is, so its people and cases stay with it. Listed units the map
+    leaves out close when it is published.
     """
-    def fold(name):
-        return " ".join((name or "").casefold().split())
+    def fold(text):
+        return " ".join((text or "").casefold().split())
 
-    paths = {unit.path for unit in listed}
-    taken = {feature.path for feature in features if feature.path}
-    by_name = defaultdict(list)
-    for unit in listed:
-        if unit.path not in taken:
-            by_name[(unit.path.rpartition(".")[0], fold(unit.name))].append(unit)
+    paths = {unit.path for unit in current}
+    taken = {feature.path for feature in features if feature.path in paths}
     for feature in features:
         if not feature.path or feature.path in paths:
             continue
-        matches = by_name.get((feature.path.rpartition(".")[0], fold(feature.name)), [])
-        if len(matches) == 1 and matches[0].path not in taken:
-            unit = matches[0]
-            problems.append(Problem("listed_by_name", feature.ref,
-                                    f"This is the listed unit {unit.name}. It keeps the code {unit.code}, its people and its cases.", False))
-            feature.code, feature.path = unit.code, unit.path
-            taken.add(unit.path)
-    for unit in listed:
-        if unit.path not in taken:
+        parent = feature.path.rpartition(".")[0]
+        free = [unit for unit in current if unit.path not in taken and unit.path.rpartition(".")[0] == parent]
+        same = [unit for unit in free if unit.code.casefold() == feature.code.casefold()]
+        if not same:
+            same = [unit for unit in free if not unit.mapped and fold(unit.name) == fold(feature.name)]
+            if len(same) == 1:
+                problems.append(Problem("listed_by_name", feature.ref,
+                                        f"This is the listed unit {same[0].name}. It keeps its people and its cases.", False))
+        if len(same) == 1:
+            feature.path = same[0].path
+            taken.add(feature.path)
+    for unit in current:
+        if not unit.mapped and unit.path not in taken:
             problems.append(Problem("listed_unit_closes", f"unit:{unit.path}",
                                     f"The listed unit {unit.name} is not in this map file. Publishing closes it.", False))
 
