@@ -41,6 +41,32 @@ type officialMessage struct {
 	Place      string    `json:"place"`
 }
 
+// officialMessageForm gives the choices for the form: who can send a
+// message, and the state's districts when cases go by district.
+func (a api) officialMessageForm(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	subject, slug := ctx.Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug")
+	var officer bool
+	var districts []string
+	err := a.reader.QueryRow(ctx, `SELECT EXISTS (SELECT FROM alert_grants g WHERE g.workspace_id = w.id AND g.oidc_subject = $1 AND g.can_review),
+			COALESCE((SELECT array_agg(d.name ORDER BY d.name) FROM workspace_districts d WHERE d.workspace_id = w.id), '{}')
+		FROM workspaces w WHERE w.slug = $2`, subject, slug).Scan(&officer, &districts)
+	if err == nil && !officer {
+		err = problem(http.StatusForbidden, "Only officers who review cases can add official messages.")
+	}
+	if err != nil {
+		a.writeProblem(w, err, "Workspace not found.", "Could not read the official message form")
+		return
+	}
+	sources := []map[string]string{}
+	for id, label := range officialSources {
+		sources = append(sources, map[string]string{"id": id, "label": label})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "districts": districts})
+}
+
 func (a api) addOfficialMessage(w http.ResponseWriter, r *http.Request) {
 	var in officialMessage
 	if !decodeJSON(w, r, 4<<10, &in) {

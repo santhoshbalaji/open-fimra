@@ -351,6 +351,14 @@ func TestUnitsFromListIntegration(t *testing.T) {
 			AlertID, IncidentID, Source, Number string
 			Joined                              bool
 		}
+		var form struct {
+			Sources   []map[string]string
+			Districts []string
+		}
+		call(http.MethodGet, "/official-messages", "", http.StatusOK, &form)
+		if len(form.Sources) != 1 || form.Sources[0]["label"] != "Forest Survey of India" || strings.Join(form.Districts, ",") != "Middle Vale,North Hills,South Lake" {
+			t.Fatalf("form choices: %+v", form)
+		}
 		call(http.MethodPost, "/official-messages", message, http.StatusCreated, &saved)
 		if !saved.Joined || saved.IncidentID != north.incident || saved.Source != "Forest Survey of India" || saved.Number != "FSI/97/0042" {
 			t.Fatalf("official message: %+v, want incident %s", saved, north.incident)

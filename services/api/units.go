@@ -251,7 +251,7 @@ func (t unitTree) checkUnits(rows []unitRow) []checkedUnit {
 		var parents []known
 		for _, k := range all {
 			if t.parentAllowed(c.depth, k.depth) && (c.Parent == "" && k.depth == 0 ||
-				c.Parent != "" && (fold(k.name) == fold(c.Parent) || strings.EqualFold(k.code, c.Parent))) {
+				c.Parent != "" && (fold(k.name) == fold(c.Parent) || strings.EqualFold(k.code, c.Parent) || k.path == c.Parent)) {
 				parents = append(parents, k)
 			}
 		}
@@ -266,10 +266,7 @@ func (t unitTree) checkUnits(rows []unitRow) []checkedUnit {
 		if len(c.Problems) > 0 {
 			continue
 		}
-		c.parent = parents[0].path
-		if c.Parent == "" {
-			c.Parent = t.stateName
-		}
+		c.parent, c.Parent = parents[0].path, parents[0].name
 		for _, k := range all {
 			if fold(k.name) == fold(c.Name) && len(k.path) > len(c.parent) && strings.HasPrefix(k.path, c.parent+".") &&
 				!strings.Contains(k.path[len(c.parent)+1:], ".") {

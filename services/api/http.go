@@ -75,6 +75,7 @@ func (a api) handler(auth authenticator, origins string) http.Handler {
 	authed.Put("/api/v1/workspaces/{slug}/units/{id:[0-9]+}", a.changeUnit)
 	authed.Post("/api/v1/workspaces/{slug}/units/{id:[0-9]+}/close", a.changeUnit)
 	authed.Get("/api/v1/workspaces/{slug}/fire-data", a.fireData)
+	authed.Get("/api/v1/workspaces/{slug}/official-messages", a.officialMessageForm)
 	authed.Post("/api/v1/workspaces/{slug}/official-messages", a.addOfficialMessage)
 	authed.Put("/api/v1/workspaces/{slug}/fire-data", a.fireData)
 	authed.Get("/api/v1/workspaces/{slug}/settings/firms", a.firmsSettings)

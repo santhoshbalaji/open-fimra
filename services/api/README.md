@@ -1665,7 +1665,8 @@ worker's import notes.
 
 ### Official messages
 
-Officers who review cases can add a Forest Survey of India message with
+`GET /official-messages` gives the senders and the district list. Officers who
+review cases can add a Forest Survey of India message with
 `POST /official-messages`: `source` (`fsi`), `number`, `receivedAt`,
 `latitude`, `longitude`, `district` and `place`. It opens a case, or joins the
 case of the same fire, and the case shows the source and the number. The same
