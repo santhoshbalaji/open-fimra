@@ -14,9 +14,12 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/santhoshbalaji/open-fimra/services/api/internal/firms"
@@ -25,22 +28,39 @@ import (
 //go:embed public_feed_observations.sql
 var publicObservationLinksSQL string
 
+//go:embed public_feed_places.sql
+var publicFeedPlacesSQL string
+
+// The agency edition reads the public Fire Map from the first day. "off"
+// makes an installation send no request to it at all.
+const defaultPublicFeedBaseURL = "https://data.fimra.cloud/published/"
+
+// Requests name only the software, never the department.
+const publicFeedUserAgent = "Open-FIMRA-agency"
+
 type publicFeed struct {
 	base     *url.URL
 	interval time.Duration
 	stale    time.Duration
 	client   *http.Client
+
+	// The snapshot pointer changes every few minutes; the files it names never
+	// change. Both are kept for the next read.
+	mu         sync.Mutex
+	etag       string
+	checkpoint publicMapCheckpoint
+	files      map[string][]byte
 }
 
 func publicFeedBaseURL() (*url.URL, error) {
-	raw := strings.TrimSpace(envOr("FIMRA_PUBLIC_FEED_BASE_URL", ""))
-	if raw == "" {
+	raw := strings.TrimSpace(envOr("FIMRA_PUBLIC_FEED_BASE_URL", defaultPublicFeedBaseURL))
+	if raw == "off" {
 		return nil, nil
 	}
 	base, err := url.Parse(raw)
 	if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") ||
 		base.User != nil || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
-		return nil, errors.New("FIMRA_PUBLIC_FEED_BASE_URL must be an HTTP(S) publication directory URL without credentials, query or fragment")
+		return nil, errors.New("FIMRA_PUBLIC_FEED_BASE_URL must be off or an HTTP(S) publication directory URL without credentials, query or fragment")
 	}
 	base.Path = strings.TrimRight(base.Path, "/") + "/"
 	base.RawPath = ""
@@ -112,14 +132,35 @@ type publicMapCheckpoint struct {
 	MapAsOf      time.Time `json:"map_as_of"`
 	Observations string    `json:"agency_observations"`
 	Digest       string    `json:"agency_observations_sha256"`
+	Areas        string    `json:"areas"`
+}
+
+// publicFeedOn reads the installation's switch. It is on until an
+// administrator turns it off.
+func publicFeedOn(ctx context.Context, db rowQuerier) (bool, error) {
+	on := true
+	err := db.QueryRow(ctx, `SELECT enabled FROM install_public_feed`).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	return on, err
 }
 
 func (f *publicFeed) poll(ctx context.Context, db ingestDB, now time.Time) error {
-	err := f.sync(ctx, db, now)
+	on, err := publicFeedOn(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !on {
+		// The department's own sources take over at once.
+		_, err := db.Exec(ctx, `UPDATE agency_public_feed SET fresh_until=NULL WHERE base_url=$1`, f.base.String())
+		return err
+	}
+	err = f.sync(ctx, db, now)
 	if err != nil {
 		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, invalidateErr := db.Exec(finish, `UPDATE agency_public_feed SET fresh_until=NULL WHERE base_url=$1`, f.base.String())
+		_, invalidateErr := db.Exec(finish, `UPDATE agency_public_feed SET fresh_until=NULL, failed_at=clock_timestamp() WHERE base_url=$1`, f.base.String())
 		return errors.Join(err, invalidateErr)
 	}
 	return nil
@@ -138,8 +179,8 @@ func (f *publicFeed) sync(ctx context.Context, db ingestDB, now time.Time) error
 		Scan(&state.epoch, &state.sequence, &state.observations, &state.coverage); err != nil {
 		return err
 	}
-	var checkpoint publicMapCheckpoint
-	if err := f.readJSON(ctx, "latest.json", &checkpoint); err != nil {
+	checkpoint, err := f.latest(ctx)
+	if err != nil {
 		return err
 	}
 	if checkpoint.MapAsOf.Before(now.Add(-f.stale)) || checkpoint.MapAsOf.After(now.Add(time.Minute)) {
@@ -169,9 +210,39 @@ func (f *publicFeed) sync(ctx context.Context, db ingestDB, now time.Time) error
 	if err := f.syncEvents(ctx, db, state); err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `UPDATE agency_public_feed SET fresh_until=$2 WHERE base_url=$1`, base,
-		checkpoint.MapAsOf.Add(f.stale))
+	_, err = db.Exec(ctx, `UPDATE agency_public_feed SET fresh_until=$2, map_as_of=$3, checked_at=clock_timestamp(), failed_at=NULL
+		WHERE base_url=$1`, base, checkpoint.MapAsOf.Add(f.stale), checkpoint.MapAsOf)
 	return err
+}
+
+// latest reads the snapshot pointer, asking the server only for a newer one.
+func (f *publicFeed) latest(ctx context.Context) (publicMapCheckpoint, error) {
+	f.mu.Lock()
+	etag, cached := f.etag, f.checkpoint
+	f.mu.Unlock()
+	req, err := f.request(ctx, "latest.json")
+	if err != nil {
+		return cached, err
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	res, err := f.client.Do(req)
+	if err != nil {
+		return cached, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotModified && etag != "" {
+		return cached, nil
+	}
+	var checkpoint publicMapCheckpoint
+	if err := decodePublication(res, "latest.json", &checkpoint); err != nil {
+		return checkpoint, err
+	}
+	f.mu.Lock()
+	f.etag, f.checkpoint = res.Header.Get("ETag"), checkpoint
+	f.mu.Unlock()
+	return checkpoint, nil
 }
 
 func immutablePublicationPath(file string) bool {
@@ -179,8 +250,16 @@ func immutablePublicationPath(file string) bool {
 		strings.HasPrefix(file, "v/") && strings.Count(file, "/") >= 2 && !strings.ContainsAny(file, "\\%?#")
 }
 
-func (f *publicFeed) get(ctx context.Context, file string) (io.ReadCloser, error) {
+func (f *publicFeed) request(ctx context.Context, file string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.base.JoinPath(file).String(), nil)
+	if err == nil {
+		req.Header.Set("User-Agent", publicFeedUserAgent)
+	}
+	return req, err
+}
+
+func (f *publicFeed) get(ctx context.Context, file string) (io.ReadCloser, error) {
+	req, err := f.request(ctx, file)
 	if err != nil {
 		return nil, err
 	}
@@ -196,17 +275,29 @@ func (f *publicFeed) get(ctx context.Context, file string) (io.ReadCloser, error
 }
 
 func (f *publicFeed) readJSON(ctx context.Context, file string, value any) error {
-	body, err := f.get(ctx, file)
+	req, err := f.request(ctx, file)
 	if err != nil {
 		return err
 	}
-	defer body.Close()
-	const maxPointer = 128 << 10
-	data, err := io.ReadAll(io.LimitReader(body, maxPointer+1))
+	res, err := f.client.Do(req)
 	if err != nil {
 		return err
 	}
-	if len(data) > maxPointer {
+	defer res.Body.Close()
+	return decodePublication(res, file, value)
+}
+
+const maxPublicationJSON = 128 << 10
+
+func decodePublication(res *http.Response, file string, value any) error {
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("Fire Map publication %s returned HTTP %d", file, res.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxPublicationJSON+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxPublicationJSON {
 		return fmt.Errorf("Fire Map publication %s exceeds the JSON size limit", file)
 	}
 	if err := json.Unmarshal(data, value); err != nil {
@@ -253,11 +344,22 @@ type publishedObservation struct {
 	Source    string `json:"source"`
 	Product   string `json:"product"`
 	SourceKey string `json:"source_key"`
+	State     string `json:"state_lgd_code"`
+	District  string `json:"district_lgd_code"`
+}
+
+type publishedPlace struct {
+	SourceKey  string    `json:"source_key"`
+	Source     string    `json:"source"`
+	State      string    `json:"state_code"`
+	District   *string   `json:"district_code"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 func (f *publicFeed) syncObservations(ctx context.Context, db ingestDB, checkpoint publicMapCheckpoint, coverage ingestCoverage) error {
 	type product struct{ source, name string }
 	batches := make(map[product][]firms.Observation)
+	var places []publishedPlace
 	start := checkpoint.MapAsOf.Add(-24 * time.Hour)
 	err := f.readLines(ctx, checkpoint.Observations, 32<<20, func(line []byte) error {
 		var row publishedObservation
@@ -276,12 +378,32 @@ func (f *publicFeed) syncObservations(ctx context.Context, db ingestDB, checkpoi
 			return nil
 		}
 		row.PublishedSourceKey = row.SourceKey
+		if placeCode.MatchString(row.State) {
+			place := publishedPlace{SourceKey: row.SourceKey, Source: row.Source, State: row.State, ObservedAt: row.ObservedAt}
+			if placeCode.MatchString(row.District) {
+				place.District = &row.District
+			}
+			places = append(places, place)
+		}
 		key := product{row.Source, row.Product}
 		batches[key] = append(batches[key], row.Observation)
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	// Places first, so new hotspots find their unit when they are matched.
+	encoded, err := json.Marshal(places)
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO detection_places AS p (source_key, state_code, district_code, observed_at)
+		SELECT DISTINCT ON (source_key) source_key, state_code, district_code, observed_at
+		FROM jsonb_to_recordset($1::jsonb) r(source_key text, state_code text, district_code text, observed_at timestamptz)
+		ORDER BY source_key
+		ON CONFLICT (source_key) DO UPDATE SET state_code=excluded.state_code, district_code=excluded.district_code
+		WHERE (p.state_code, p.district_code) IS DISTINCT FROM (excluded.state_code, excluded.district_code)`, encoded); err != nil {
+		return fmt.Errorf("save Fire Map places: %w", err)
 	}
 	for key, rows := range batches {
 		_, err := runIngest(ctx, db, ingestRun{Kind: runImport, Source: key.source, Product: key.name,
@@ -291,8 +413,23 @@ func (f *publicFeed) syncObservations(ctx context.Context, db ingestDB, checkpoi
 			return err
 		}
 	}
+	// The department's own records of the same hotspots may have waited for
+	// a place. Match them now.
+	var ids []int64
+	var times []time.Time
+	if err := db.QueryRow(ctx, publicFeedPlacesSQL, encoded, detectionCopyWindow).Scan(&ids, &times); err != nil {
+		return fmt.Errorf("find records that waited for a Fire Map place: %w", err)
+	}
+	if len(ids) > 0 {
+		if _, err := matchDetections(ctx, db, ids, times); err != nil {
+			return err
+		}
+	}
 	return nil
 }
+
+// LGD codes of states and districts.
+var placeCode = regexp.MustCompile(`^[0-9]{1,6}$`)
 
 func validPublishedSourceKey(key string) bool {
 	source, rest, ok := strings.Cut(key, ":")

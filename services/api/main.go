@@ -310,7 +310,15 @@ func agencyRuntime(ctx context.Context, pool *pgxpool.Pool, cfg config, logger *
 		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
 	}
 
+	fireMap, err := readPublicFeed()
+	if err != nil {
+		return nil, nil, err
+	}
+	if fireMap == nil {
+		logger.Info("Fire data from fimra.cloud is off because FIMRA_PUBLIC_FEED_BASE_URL is off.")
+	}
+
 	return newHandler(pool, auth, logger, cfg.corsOrigins, cfg.uploadDir, jobs,
 		withExports(cfg.exportDir, cfg.exportTTL), withSetup(setup, secrets, keys), withAttachments(attachments, maxAttachment), withPush(push), withAccounts(people),
-		func(a *api) { a.feedbackChoices = choices }), jobs, nil
+		func(a *api) { a.feedbackChoices, a.fireMap = choices, fireMap }), jobs, nil
 }

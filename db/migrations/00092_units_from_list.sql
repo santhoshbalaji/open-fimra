@@ -33,7 +33,10 @@ CREATE TABLE detection_places (
 );
 CREATE INDEX detection_places_observed_idx ON detection_places (observed_at);
 
-ALTER TABLE agency_public_feed ADD COLUMN etag text;
+-- What the app shows: how old the newest Fire Map data is, and when it was last read.
+ALTER TABLE agency_public_feed ADD COLUMN map_as_of timestamptz,
+    ADD COLUMN checked_at timestamptz,
+    ADD COLUMN failed_at timestamptz;
 
 -- One switch for an office without internet. Off stops every request to the Fire Map.
 CREATE TABLE install_public_feed (
@@ -524,5 +527,5 @@ ALTER TABLE detection_matches DROP CONSTRAINT detection_matches_triage_reason_ch
     ADD CONSTRAINT detection_matches_triage_reason_check
         CHECK (triage_reason IN ('shared_boundary', 'overlapping_units', 'no_unit'));
 DROP TABLE install_public_feed;
-ALTER TABLE agency_public_feed DROP COLUMN etag;
+ALTER TABLE agency_public_feed DROP COLUMN map_as_of, DROP COLUMN checked_at, DROP COLUMN failed_at;
 DROP TABLE detection_places, unit_districts, workspace_districts;
