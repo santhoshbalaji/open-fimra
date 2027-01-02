@@ -117,7 +117,7 @@ main { flex: 1; min-width: 0; min-height: 0; }
   justify-content: space-between;
   align-items: center;
   gap: var(--space-4) var(--space-16);
-  padding-inline: var(--space-32);
+  padding-inline: clamp(var(--space-16), 3vw, var(--space-32));
   border-block-start: var(--rule) solid var(--color-divider);
   background: var(--color-canvas);
   color: var(--color-text-secondary);
