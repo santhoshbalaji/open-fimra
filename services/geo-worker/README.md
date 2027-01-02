@@ -2418,8 +2418,10 @@ The Fire Map snapshot pointer at `/published/latest.json` includes
 `agency_observations` when event publication is enabled. Its immutable gzip
 NDJSON contains the previous 24 hours of published point observations. Each
 row carries schema version 1, the original source and product, the connector's
-`source_key`, and the point's own coordinates and observation time. Each
-contributing point must meet the current tree-cover and country-mask rules.
+`source_key`, and the point's own coordinates and observation time. With
+place names loaded, a row also has the hotspot's `state_lgd_code` and
+`district_lgd_code`. Agencies that list their units by district route by them.
+Each contributing point must meet the current tree-cover and country-mask rules.
 Groups touching confirmed fixed-heat sites stay excluded.
 
 The daily event checkpoint includes `agency_events`, a gzip NDJSON file

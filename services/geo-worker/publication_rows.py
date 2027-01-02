@@ -180,10 +180,12 @@ def observations(db, start, end, threshold, sites, mask, sentinel_years, admin_v
             )
             if include_inputs:
                 fields = tuple(field for field in POINT_FIELDS if field != "tree_cover_share")
+                # Agencies that list their units by district route each record by the hotspot's district.
+                place = {field: best[field] for field in ("state_lgd_code", "district_lgd_code") if best[field]}
                 point["inputs"] = [
                     {"schema_version": 1, "source_key": row["source_key"], "observed_at": utc_text(row["observed_at"]),
                      **{field: (None if isinstance(row[field], float) and not math.isfinite(row[field])
-                                else row[field]) for field in fields}}
+                                else row[field]) for field in fields}, **place}
                     for row in covered if counted(row)
                 ]
         yield best["anchor_time"], best["latitude"], best["longitude"], classification, best["source"], point
