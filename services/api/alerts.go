@@ -37,7 +37,7 @@ type alertFilters struct {
 
 var stepSlug = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-var alertGroups = []string{"", "active", "closed", "overdue", "pending_reports"}
+var alertGroups = []string{"", "active", "closed", "open", "overdue", "pending_reports"}
 
 // workBuckets are the map panel's work lists. See alert_work_bucket.
 var workBuckets = []string{"", "due_now", "needs_unit", "waiting_report", "waiting_review"}
@@ -94,8 +94,8 @@ func (a api) alerts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	// Open, overdue and work-list cases may be of any age.
-	if (f.group == "overdue" || f.group == "active" || f.bucket != "") && !r.URL.Query().Has("hours") {
+	// Open cases on the map and in Cases may be of any age; "active" stays within the dashboard's window.
+	if (f.group == "overdue" || f.group == "open" || f.bucket != "") && !r.URL.Query().Has("hours") {
 		f.hours = 0
 	}
 	sort := r.URL.Query().Get("sort")

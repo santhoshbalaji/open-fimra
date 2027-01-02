@@ -70,7 +70,7 @@ export class CaseTable {
       this.data.asked();
       this.failed.set(false);
       if (!endpoint) return;
-      const params: Record<string, string | number> = { sort: this.newest() ? 'newest' : 'due', limit: pageSize, group: 'active' };
+      const params: Record<string, string | number> = { sort: this.newest() ? 'newest' : 'due', limit: pageSize, group: 'open' };
       if (bucket) params['bucket'] = bucket;
       if (unitPath) params['unitPath'] = unitPath;
       if (this.data.large()) params['large'] = 'true';

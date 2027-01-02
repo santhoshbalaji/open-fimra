@@ -36,6 +36,7 @@ visible AS (
       -- Match the dashboard counts across queues before paging.
       AND CASE $14
           WHEN 'active' THEN NOT s.terminal
+          WHEN 'open' THEN NOT s.terminal
           WHEN 'closed' THEN s.terminal
           WHEN 'overdue' THEN deadline.due_at < now()
           WHEN 'pending_reports' THEN s.report_pending

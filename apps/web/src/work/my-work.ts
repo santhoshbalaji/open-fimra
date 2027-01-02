@@ -44,7 +44,7 @@ export class MyWork {
       const endpoint = this.data.endpoint();
       this.data.asked();
       if (!endpoint) return;
-      const request = this.http.get<AlertPage>(endpoint + '/alerts', { params: { group: 'active', sort: 'due', limit: 50 } }).subscribe({
+      const request = this.http.get<AlertPage>(endpoint + '/alerts', { params: { group: 'open', sort: 'due', limit: 50 } }).subscribe({
         next: page => {
           this.rows.set(page.items);
           this.failed.set(false);

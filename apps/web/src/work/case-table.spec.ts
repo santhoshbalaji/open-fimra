@@ -41,7 +41,7 @@ describe('Cases table', () => {
     const { fixture, http, el } = await render();
     const request = http.expectOne(request => request.url.endsWith('/alerts'));
     expect(request.request.params.get('sort')).toBe('due');
-    expect(request.request.params.get('group')).toBe('active');
+    expect(request.request.params.get('group')).toBe('open');
     expect(request.request.params.has('bucket')).toBe(false);
     request.flush({ items: [row('258', '2027-01-01T08:00:00Z', { lead: null }), row('256', '2027-01-01T09:24:00Z', { lead: { name: 'C. Example' } })], counts: {}, canReview: false });
     fixture.detectChanges();
