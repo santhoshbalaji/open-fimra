@@ -32,6 +32,9 @@ MOBILE = ["apps/mobile", "docs/design-system", "packages/form-schema/examples", 
 SITE = ["apps/site", "tools/reference-data/tree-cover-area.csv", "packages/map-symbols", "docs/design-system", "apps/web/scripts", "apps/web/src/token*"]
 # The parts of apps/site/scripts/check-browser.mjs, which run side by side.
 SITE_PARTS = ["pages", "map", "numbers", "fires", "slow"]
+# The public site's files that the sign-in pages use (see the Keycloak mounts in compose.dev.yml).
+SIGN_IN = ["apps/site/src/tokens.css", "apps/site/src/look/tokens.css", "apps/site/src/fonts/ibm-plex-sans-latin.woff2",
+           "apps/site/public/media/lockup-*.svg"]
 
 JOBS = {
     "repository": ["*"],
@@ -41,7 +44,7 @@ JOBS = {
             "docs/design-system", "packages", "services/api/testdata", "services/geo-worker/situation-report-symbols.json"],
     "form-schema": ["packages", "apps/web/package.json", "apps/web/pnpm-*"],
     "api": [*API, "db/migrations", "seed"],
-    "api-integration": [*API, *STACK, "services/geo-worker/Dockerfile",
+    "api-integration": [*API, *STACK, *SIGN_IN, "services/geo-worker/Dockerfile",
                         "services/geo-worker/publication_rows.py"],
     "layer-import": [*API, *STACK, *GEO_WORKER],
     "xlsform": [*STACK, *GEO_WORKER],
@@ -49,7 +52,7 @@ JOBS = {
     "wizard": [*API, *STACK, *GEO_WORKER],
     "mobile-checks": MOBILE,
     "mobile-build": MOBILE,
-    "mobile-integration": [*MOBILE, *API, *STACK, "scripts/mobile-*"],
+    "mobile-integration": [*MOBILE, *API, *STACK, *SIGN_IN, "scripts/mobile-*"],
     "site": SITE,
     **{f"site-{part}": SITE for part in SITE_PARTS},
 }

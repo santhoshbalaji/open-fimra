@@ -43,6 +43,15 @@ services:
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./keycloak:/opt/keycloak/data/import:ro
+      # The sign-in pages: the fimra theme, over a base theme made of the
+      # public site's own tokens, font and logo. The demo image copies the same files.
+      - ./keycloak/theme/fimra:/opt/keycloak/themes/fimra:ro
+      - ./keycloak/theme/fimra-site/login/theme.properties:/opt/keycloak/themes/fimra-site/login/theme.properties:ro
+      - ../../apps/site/src/tokens.css:/opt/keycloak/themes/fimra-site/login/resources/css/site-tokens.css:ro
+      - ../../apps/site/src/look/tokens.css:/opt/keycloak/themes/fimra-site/login/resources/css/look-tokens.css:ro
+      - ../../apps/site/src/fonts:/opt/keycloak/themes/fimra-site/login/resources/fonts:ro
+      - ../../apps/site/public/media/lockup-light.svg:/opt/keycloak/themes/fimra-site/login/resources/img/lockup-light.svg:ro
+      - ../../apps/site/public/media/lockup-dark.svg:/opt/keycloak/themes/fimra-site/login/resources/img/lockup-dark.svg:ro
     healthcheck:
       # The Keycloak image has no curl, so the check talks HTTP over bash's /dev/tcp.
       test:
