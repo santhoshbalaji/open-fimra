@@ -38,11 +38,23 @@ var errSheet = problem(http.StatusUnprocessableEntity,
 // readPeopleUpload takes a multipart form with one file (.xlsx or .csv), or
 // JSON with pasted text or with rows.
 func readPeopleUpload(w http.ResponseWriter, r *http.Request) ([]personRequest, error) {
+	var rows []personRequest
+	table, err := readUpload(w, r, &rows, "Send a file, pasted rows or a list of people.")
+	if err != nil {
+		return nil, err
+	}
+	if table != nil {
+		rows = peopleFromTable(table)
+	}
+	return limitRows(rows)
+}
+
+// readUpload reads one .xlsx or CSV file, or JSON with pasted text or with
+// rows. It returns the table, or nil after decoding the rows into rows.
+func readUpload(w http.ResponseWriter, r *http.Request, rows any, refusal string) ([][]string, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPeopleUpload+(64<<10))
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	var table [][]string
-	switch media {
-	case "multipart/form-data":
+	if media == "multipart/form-data" {
 		if err := r.ParseMultipartForm(maxPeopleUpload + (64 << 10)); err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
@@ -61,32 +73,62 @@ func readPeopleUpload(w http.ResponseWriter, r *http.Request) ([]personRequest, 
 			return nil, problem(http.StatusRequestEntityTooLarge, "Upload a file of at most 2 MB.")
 		}
 		if strings.EqualFold(path.Ext(header.Filename), ".xlsx") || bytes.HasPrefix(data, []byte("PK\x03\x04")) {
-			table, err = readXLSX(data)
-		} else {
-			table, err = readDelimited(string(data))
+			return readXLSX(data)
 		}
-		if err != nil {
-			return nil, err
+		return readDelimited(string(data))
+	}
+	var in struct {
+		Text string          `json:"text"`
+		Rows json.RawMessage `json:"rows"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || (in.Text == "") == (in.Rows == nil) {
+		return nil, problem(http.StatusBadRequest, refusal)
+	}
+	if in.Rows != nil {
+		rowDecoder := json.NewDecoder(bytes.NewReader(in.Rows))
+		rowDecoder.DisallowUnknownFields()
+		if rowDecoder.Decode(rows) != nil {
+			return nil, problem(http.StatusBadRequest, refusal)
 		}
-	default:
-		var in struct {
-			Text string          `json:"text"`
-			Rows []personRequest `json:"rows"`
-		}
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || (in.Text == "") == (in.Rows == nil) {
-			return nil, problem(http.StatusBadRequest, "Send a file, pasted rows or a list of people.")
-		}
-		if in.Rows != nil {
-			return limitRows(in.Rows)
-		}
-		var err error
-		if table, err = readDelimited(in.Text); err != nil {
-			return nil, err
+		return nil, nil
+	}
+	table, err := readDelimited(in.Text)
+	if table == nil && err == nil {
+		table = [][]string{}
+	}
+	return table, err
+}
+
+// sheetColumns finds the columns by the header row. Rows without the header
+// take the given order.
+func sheetColumns(table [][]string, columns []string) (map[string]int, [][]string) {
+	index := map[string]int{}
+	if len(table) > 0 {
+		for i, cell := range table[0] {
+			for _, column := range columns {
+				if strings.EqualFold(strings.TrimSpace(cell), column) {
+					index[column] = i
+				}
+			}
 		}
 	}
-	return limitRows(peopleFromTable(table))
+	if len(index) > 0 {
+		return index, table[1:]
+	}
+	for i, column := range columns {
+		index[column] = i
+	}
+	return index, table
+}
+
+func sheetCell(index map[string]int, row []string, column string) string {
+	i, ok := index[column]
+	if !ok || i >= len(row) {
+		return ""
+	}
+	return strings.TrimSpace(row[i])
 }
 
 func limitRows(rows []personRequest) ([]personRequest, error) {
@@ -120,36 +162,14 @@ func readDelimited(text string) ([][]string, error) {
 	return table, nil
 }
 
-// peopleFromTable finds the columns by the header row and drops empty rows.
+// peopleFromTable reads the people and drops empty rows.
 func peopleFromTable(table [][]string) []personRequest {
-	index := map[string]int{}
-	if len(table) > 0 {
-		for i, cell := range table[0] {
-			for _, column := range peopleColumns {
-				if strings.EqualFold(strings.TrimSpace(cell), column) {
-					index[column] = i
-				}
-			}
-		}
-	}
-	if len(index) > 0 {
-		table = table[1:]
-	} else {
-		for i, column := range peopleColumns {
-			index[column] = i
-		}
-	}
-	cell := func(row []string, column string) string {
-		i, ok := index[column]
-		if !ok || i >= len(row) {
-			return ""
-		}
-		return strings.TrimSpace(row[i])
-	}
+	index, body := sheetColumns(table, peopleColumns)
 	rows := []personRequest{}
-	for _, row := range table {
-		p := personRequest{Name: cell(row, "Name"), UserID: cell(row, "User ID"), Role: cell(row, "Role"),
-			UnitPath: cell(row, "Unit"), Phone: cell(row, "Phone")}
+	for _, row := range body {
+		cell := func(column string) string { return sheetCell(index, row, column) }
+		p := personRequest{Name: cell("Name"), UserID: cell("User ID"), Role: cell("Role"),
+			UnitPath: cell("Unit"), Phone: cell("Phone")}
 		if p != (personRequest{}) {
 			rows = append(rows, p)
 		}

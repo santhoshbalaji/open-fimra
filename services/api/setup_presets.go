@@ -1,8 +1,8 @@
 package main
 
 // Hierarchy presets for the first-run wizard (PLAN.md section 5.2). The top
-// level is always the state, whose boundary becomes the workspace boundary.
-// Labels can be edited in the wizard.
+// level is always the state. Labels can be edited in the wizard and later in
+// Settings → Units.
 
 type levelLabels map[string]string
 
@@ -31,6 +31,12 @@ var (
 var hierarchyPresets = []hierarchyPreset{
 	{"circle-division-range-beat", "State → Circle → Division → Range → Beat",
 		[]presetLevel{stateLevel, circleLevel, divisionLevel, rangeLevel, beatLevel}},
+	{"division-range", "State → Division → Range",
+		[]presetLevel{stateLevel, divisionLevel, rangeLevel}},
+	{"division-range-beat", "State → Division → Range → Beat",
+		[]presetLevel{stateLevel, divisionLevel, rangeLevel, beatLevel}},
+	{"circle-division-range", "State → Circle → Division → Range",
+		[]presetLevel{stateLevel, circleLevel, divisionLevel, rangeLevel}},
 	{"circle-division-subdivision-range-section-beat", "State → Circle → Division → Sub-division → Range → Section → Beat",
 		[]presetLevel{stateLevel, circleLevel, divisionLevel, subDivisionLevel, rangeLevel, sectionLevel, beatLevel}},
 	{"circle-division-subdivision-range-beat", "State → Circle → Division → Sub-division → Range → Beat",
