@@ -10,19 +10,31 @@ const entries = (group, values, format = value => value) => Object.entries(value
 const numbered = (group, values) => values.map((value, i) => [`${group}-${i + 1}`, value]);
 const variable = name => `var(--${name})`;
 
+// The web app takes the public site's look over the shared primitives; the site and the phone app keep theirs.
+const webPalette = theme => ({ ...tokens.primitives.palette[theme], ...tokens.look.palette[theme], ...tokens.web.palette[theme] });
+const webMap = theme => ({ ...tokens.map[theme],
+  ...Object.fromEntries(Object.entries(tokens.web.map).map(([key, path]) => [key, resolve(path, theme)])) });
+export const webAge = theme => tokens.web.age.colours.map(path => resolve(path, theme));
+
 export function resolve(path, theme, density = 'comfortable') {
   const parts = path.split('.');
-  if (parts[0] === 'map') parts.splice(1, 0, theme);
-  if (parts[1] === 'palette') parts.splice(2, 0, theme);
-  if (parts[0] === 'density' && parts[1] === 'controlMode') parts[1] = density;
-  const value = parts.reduce((obj, key) => obj?.[key], tokens);
+  let value;
+  if (parts[0] === 'look') value = parts[1] === 'type' ? tokens.look.type[parts[2]] : tokens.look[parts[1]][theme][parts[2]];
+  else if (parts[0] === 'map' && parts.length === 2) value = webMap(theme)[parts[1]];
+  else if (parts[0] === 'primitives' && parts[1] === 'palette') value = webPalette(theme)[parts[2]];
+  else {
+    if (parts[0] === 'map') parts.splice(1, 0, theme);
+    if (parts[0] === 'density' && parts[1] === 'controlMode') parts[1] = density;
+    value = parts.reduce((obj, key) => obj?.[key], tokens);
+  }
   if (value === undefined) throw new Error(`Unknown token: ${path} (${theme})`);
-  return typeof value === 'string' && /^(primitives|semantic|density|web)\./.test(value) ? resolve(value, theme, density) : value;
+  return typeof value === 'string' && /^(primitives|semantic|density|web|look)\./.test(value) ? resolve(value, theme, density) : value;
 }
 
 function reference(path) {
   const [group, type, key] = path.split('.');
   if (group === 'map') return variable(`map-${kebab(type)}`);
+  if (group === 'look') return variable(`${type === 'palette' ? 'primitive-palette' : 'look'}-${kebab(key)}`);
   if (group === 'density') return variable(`density-${kebab(key)}`);
   const prefix = { color: 'role', palette: 'primitive-palette', status: 'role-status',
     radiusPx: 'role-radius', elevation: 'role-shadow', focusPx: 'focus', motionMs: 'motion' }[type];
@@ -37,9 +49,10 @@ function rule(selector, declarations) {
 }
 
 const palette = theme => [
-  ...entries('primitive-palette', tokens.primitives.palette[theme]),
-  ...entries('map', tokens.map[theme]),
-  ...numbered('map-age', tokens.map.age[theme]),
+  ...entries('primitive-palette', webPalette(theme)),
+  ...entries('look', tokens.look.color[theme]),
+  ...entries('map', webMap(theme)),
+  ...numbered('map-age', webAge(theme)),
   ...numbered('chart-series', tokens.chart.series[theme]),
 ];
 const px = value => `${value}px`;
@@ -49,21 +62,22 @@ const componentEntries = Object.entries(tokens.components).filter(([name]) => na
   entries(kebab(name), values, reference));
 const densityScoped = componentEntries.filter(([, value]) => value.startsWith('var(--density-'));
 const byTheme = fn => Object.fromEntries(themes.map(theme => [theme, fn(theme)]));
-const fontEntries = [
+const siteFontEntries = [
   ['type-family', tokens.primitives.font.sans],
-  ['type-mono', tokens.primitives.font.mono],
+  ['type-mono', tokens.primitives.font.siteMono],
   ['type-numeric', tokens.primitives.font.numeric],
 ];
-const siteFontEntries = fontEntries.map(entry =>
-  entry[0] === 'type-mono' ? ['type-mono', tokens.primitives.font.siteMono] : entry);
-const editorialTypeEntries = [
-  ...Object.entries(tokens.primitives.font.siteSteps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {
+const webFontEntries = siteFontEntries.map(entry => entry[0] === 'type-family' ? ['type-family', tokens.look.type.family] : entry);
+const editorialTypeEntries = (steps, editorial) => [
+  ...Object.entries(steps).flatMap(([name, step]) => entries(`type-${kebab(name)}`, {
     ...step, trackingEm: `${step.trackingEm}em`,
   })),
-  ['type-editorial', tokens.primitives.font.editorial],
+  ['type-editorial', editorial],
   ['type-devanagari', tokens.primitives.font.devanagari],
   ['type-devanagari-line-height', tokens.primitives.font.devanagariLineHeight],
 ];
+const webTypeStep = key => tokens.web.type[key] ?? resolve(tokens.semantic.type[key], 'light');
+const lengthOrReference = value => typeof value === 'number' ? px(value) : reference(value);
 const spaceEntries = entries('space', Object.fromEntries(tokens.primitives.spacePx.steps.map(step => [step, step])), px);
 const motionEntries = [
   ...entries('primitive-motion', tokens.primitives.motionMs, ms),
@@ -85,21 +99,21 @@ function css() {
       ...entries('primitive-shadow', tokens.primitives.elevation),
       ...entries('role', tokens.semantic.color, reference),
       ...entries('role-status', tokens.semantic.status, reference),
-      ...entries('role-radius', { ...tokens.semantic.radiusPx, ...tokens.web.radiusPx }, reference),
+      ...entries('role-radius', { ...tokens.semantic.radiusPx, ...tokens.web.radiusPx }, lengthOrReference),
       ['radius-tag', reference('primitives.radiusPx.micro')],
       ['rule', px(tokens.primitives.hairlinePx)],
-      ...entries('role-shadow', tokens.semantic.elevation, reference),
+      ...entries('role-shadow', { ...tokens.semantic.elevation, ...tokens.web.elevation }, reference),
       ...entries('target', tokens.density.touchTargetMinPx, px),
-      ...siteFontEntries,
-      ...editorialTypeEntries,
+      ...webFontEntries,
+      ...editorialTypeEntries({ ...tokens.primitives.font.siteSteps, ...tokens.web.siteSteps }, tokens.look.type.editorial),
       ...entries('atlas', {
         action: tokens.components.site.accentSolid,
         actionText: tokens.components.site.onAccentSolid,
         successBackground: tokens.components.site.okBackground,
         warningBackground: tokens.components.site.warnBackground,
         errorBackground: tokens.components.site.errorBackground,
-        shadowFloat: tokens.components.site.shadowFloat,
-        shadowPanel: tokens.components.site.shadowPanel,
+        shadowFloat: tokens.web.elevation.menu,
+        shadowPanel: tokens.web.elevation.dialog,
       }, reference),
       ['page-max', rem(tokens.web.pageMaxPx)],
       ...entries('focus', tokens.semantic.focusPx, reference),
@@ -117,7 +131,7 @@ function css() {
       ...entries('color', tokens.components.status, (_, key) => variable(`status-${kebab(key)}`))
         .filter(([name]) => name !== 'color-success-text'),
       ...entries('color-logo', tokens.logo),
-      ...numbered('color-fire-age', tokens.map.age.light.map((_, i) => variable(`map-age-${i + 1}`))),
+      ...numbered('color-fire-age', tokens.web.age.colours.map((_, i) => variable(`map-age-${i + 1}`))),
       ...numbered('color-chart', tokens.chart.series.light.map((_, i) => variable(`chart-series-${i + 1}`))),
       ...entries('shadow', tokens.semantic.elevation, (_, key) => variable(`role-shadow-${kebab(key)}`)).filter(([name]) => !name.endsWith('-dp')),
       ...entries('shadow', tokens.compatibility.shadow, reference),
@@ -125,9 +139,9 @@ function css() {
       ['font-sans', variable('type-family')],
       ['font-mono', variable('type-mono')],
       ['default-transition-timing-function', variable('ease-control')],
-      ...Object.entries(tokens.semantic.type).flatMap(([key, path]) => {
+      ...Object.keys(tokens.semantic.type).flatMap(key => {
         const name = `text-${kebab(key)}`;
-        const step = resolve(path, 'light');
+        const step = webTypeStep(key);
         return [
           [name, rem(step.sizePx)],
           [`${name}--line-height`, rem(step.lineHeightPx)],
@@ -177,7 +191,7 @@ function siteCss() {
       ...siteFontEntries,
       ...spaceEntries,
       ...motionEntries,
-      ...editorialTypeEntries,
+      ...editorialTypeEntries(tokens.primitives.font.siteSteps, tokens.primitives.font.editorial),
       ['site-touch', px(density.touchTargetMinPx.web)],
       ['grid-max', px(primitives.grid.maxPx)],
       ...grid(primitives.grid.phone),
@@ -206,10 +220,26 @@ function siteCss() {
   ].join('\n');
 }
 
+function lookCss() {
+  const { palette, color, type } = tokens.look;
+  const themed = theme => [...entries('primitive-palette', palette[theme]), ...entries('look', color[theme])];
+  const typeEntries = Object.entries(type).filter(([key]) => !['family', 'editorial', 'mono'].includes(key))
+    .map(([key, value]) => [`type-${kebab(key)}`, value]);
+  return [
+    '/* Colours and type for the public site. Generated from tokens.json by apps/web/scripts/theme.mjs. */',
+    ...rule(':root[data-look]', [...themed('light'), ['type-family', type.family], ['type-editorial', type.editorial],
+      ['type-mono', type.mono], ...typeEntries]),
+    ...rule(':root[data-look][data-theme=dark]', themed('dark')),
+    '@media (prefers-color-scheme: dark) {',
+    ...rule(':root[data-look]:not([data-theme])', themed('dark')).map(line => '  ' + line),
+    '}', '',
+  ].join('\n');
+}
+
 function mapValues() {
   return JSON.stringify({
-    mapColours: byTheme(theme => tokens.map[theme]),
-    ageColours: byTheme(theme => tokens.map.age[theme]),
+    mapColours: byTheme(webMap),
+    ageColours: byTheme(webAge),
     ageLabels: tokens.map.age.steps,
     ageCutoffs: tokens.map.age.hours,
     forestOpacity: tokens.map.forestOpacity,
@@ -247,6 +277,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ['../src/tokens.css', css()],
     ['../src/token-values.ts', values()],
     ['../../site/src/tokens.css', siteCss()],
+    ['../../site/src/look/tokens.css', lookCss()],
     ['../../../docs/design-system/map-tokens.json', mapValues()],
   ]) {
     const file = new URL(path, import.meta.url);

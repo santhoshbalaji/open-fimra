@@ -1,4 +1,4 @@
-/* Colours and type for the public site. */
+/* Colours and type for the public site. Generated from tokens.json by apps/web/scripts/theme.mjs. */
 :root[data-look] {
   --primitive-palette-canvas: #ffffff;
   --primitive-palette-surface: #ffffff;

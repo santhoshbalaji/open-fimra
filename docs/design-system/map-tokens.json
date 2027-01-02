@@ -1,19 +1,19 @@
 {
   "mapColours": {
     "light": {
-      "canvas": "#cde0e8",
-      "land": "#efece3",
+      "canvas": "#c8d9e4",
+      "land": "#fafbfc",
       "coastline": "#6e8c98",
       "neutralMark": "#5f6f76",
-      "forest": "#246548",
+      "forest": "#5d8f78",
       "ageOutline": "#211b18",
-      "selection": "#1f5a70",
+      "selection": "#1668c7",
       "water": "#b8d4e0",
       "river": "#6495ad",
       "contourMajor": "rgba(92, 78, 60, 0.32)",
       "contourMinor": "rgba(108, 94, 76, 0.16)",
       "physicalLabel": "#495a61",
-      "labelHalo": "#f6f5f0",
+      "labelHalo": "#ffffff",
       "selectionHalo": "#ffffff",
       "hover": "#17485a",
       "densityOutline": "#543524",
@@ -21,19 +21,19 @@
       "line": "#6e8c98"
     },
     "dark": {
-      "canvas": "#081218",
-      "land": "#18252c",
+      "canvas": "#0b1a24",
+      "land": "#232e37",
       "coastline": "#3c5d6c",
       "neutralMark": "#7a8f9a",
-      "forest": "#52b788",
+      "forest": "#3f7a5f",
       "ageOutline": "#edf2f4",
-      "selection": "#7ac4dc",
+      "selection": "#58a6ff",
       "water": "#0e2430",
       "river": "#2e5d72",
       "contourMajor": "rgba(176, 206, 218, 0.34)",
       "contourMinor": "rgba(148, 182, 196, 0.16)",
       "physicalLabel": "#96b0bd",
-      "labelHalo": "#081218",
+      "labelHalo": "#0d1318",
       "selectionHalo": "#0c1317",
       "hover": "#96d3e7",
       "densityOutline": "#c9ab91",
@@ -43,16 +43,16 @@
   },
   "ageColours": {
     "light": [
-      "#a21d15",
-      "#bd3211",
-      "#b17816",
-      "#99947d"
+      "#a81616",
+      "#a81616",
+      "#dc630b",
+      "#ebb224"
     ],
     "dark": [
-      "#ffb29e",
-      "#eea64c",
-      "#c29f56",
-      "#a89088"
+      "#fa5246",
+      "#fa5246",
+      "#f59c28",
+      "#fde678"
     ]
   },
   "ageLabels": [

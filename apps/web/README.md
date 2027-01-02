@@ -159,15 +159,18 @@ guide uses the agency components. The public site's Atlas reference is at
 
 Use the generated semantic tokens in `src/tokens.css`. After editing the
 shared [token source](../../docs/design-system/tokens.json), regenerate with
-`node scripts/theme.mjs` from this directory. Use Inter for UI and numbers,
-Newsreader for headings and FIMRA Mono for IDs, coordinates, timestamps as
-data and codes. Keep explanatory prose within 62 characters per line. Allow
+`node scripts/theme.mjs` from this directory. The app takes the public site's
+look from the `look` group, which also writes the site's `look/tokens.css`.
+Use IBM Plex Sans for text, headings and numbers, and FIMRA Mono for IDs,
+coordinates, timestamps as data and codes. Keep explanatory prose within 62 characters per line. Allow
 Hindi controls to wrap and retain normal tracking.
 
-Use petrol for actions, fire colours for map or chart data and copper for the
-bow-tie swath logo. The MapLibre and chart palettes are generated alongside
-the theme. Use a flat 1 px divider on cards, a 4 px radius on controls, 6 px
-on cards and tables, and 10 px on dialogs and sheets. Shadows belong to
+Use the dark button for the one main action in a view, blue for links, fire
+colours only for hotspot age and copper only for the logo. Hotspot age uses the
+site's groups: last 24 hours, 1 to 3 days and up to 7 days. The MapLibre and
+chart palettes are generated alongside the theme. Use a white ground, 1 px
+dividers and no cards inside cards, an 8 px radius on controls, cards and
+tables, and 10 px on dialogs and sheets. Shadows belong to
 floating surfaces. Interactive targets are at least 44 × 44 CSS pixels.
 
 Use agency terms such as cases, routing, units and beats. Describe satellite
