@@ -359,7 +359,7 @@ type publishedPlace struct {
 func (f *publicFeed) syncObservations(ctx context.Context, db ingestDB, checkpoint publicMapCheckpoint, coverage ingestCoverage) error {
 	type product struct{ source, name string }
 	batches := make(map[product][]firms.Observation)
-	var places []publishedPlace
+	places := []publishedPlace{}
 	start := checkpoint.MapAsOf.Add(-24 * time.Hour)
 	err := f.readLines(ctx, checkpoint.Observations, 32<<20, func(line []byte) error {
 		var row publishedObservation

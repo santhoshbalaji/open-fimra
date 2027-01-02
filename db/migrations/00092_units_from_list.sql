@@ -300,13 +300,13 @@ $$;
 CREATE OR REPLACE FUNCTION alert_route(m detection_matches)
 RETURNS TABLE(queue text, hierarchy_id uuid, unit_path ltree)
 LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN m.triage_reason IS NOT NULL OR beat.path IS NULL THEN 'triage'
-                WHEN m.forest_class = 'near_edge' AND w.review_near_edge THEN 'edge_review'
-                ELSE 'unit' END, beat.hierarchy_id, beat.path
+    SELECT route.queue, CASE WHEN route.queue <> 'triage' THEN beat.hierarchy_id END,
+           CASE WHEN route.queue <> 'triage' THEN beat.path END
     FROM workspaces w
     LEFT JOIN LATERAL (
         -- A unit chosen from district lists can be at any level. A case that
-        -- needs a unit waits at the unit that covers all its choices.
+        -- needs a unit has none; its match keeps the unit that covers all its
+        -- choices, whose officers see it.
         SELECT h.id AS hierarchy_id, p.path::ltree AS path
         FROM hierarchies h LEFT JOIN hierarchy_levels l ON l.hierarchy_id = h.id AND l.slug = 'beat'
         CROSS JOIN LATERAL jsonb_array_elements_text(m.beat_paths -> h.id::text) p(path)
@@ -314,6 +314,11 @@ LANGUAGE sql STABLE AS $$
             ELSE m.triage_reason IS NULL AND l.depth IS NOT NULL END
         ORDER BY l.depth DESC NULLS LAST, h.id, p.path LIMIT 1
     ) beat ON true
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN m.triage_reason IS NOT NULL OR beat.path IS NULL THEN 'triage'
+                    WHEN m.forest_class = 'near_edge' AND w.review_near_edge THEN 'edge_review'
+                    ELSE 'unit' END AS queue
+    ) route
     WHERE w.id = m.workspace_id AND m.forest_class IN ('inside', 'near_edge');
 $$;
 -- +goose StatementEnd

@@ -497,13 +497,13 @@ func (a api) changeUnit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in unitChange
-	if !decodeJSON(w, r, 16<<10, &in) {
+	closing := strings.HasSuffix(r.URL.Path, "/close")
+	if !closing && !decodeJSON(w, r, 16<<10, &in) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	caller := ctx.Value(identityKey{}).(identity)
-	closing := strings.HasSuffix(r.URL.Path, "/close")
 	var tree unitTree
 	err := pgx.BeginFunc(ctx, a.reader, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT 1 FROM workspace_setup WHERE workspace_id = $1 FOR UPDATE", s.workspaceID); err != nil {
@@ -652,7 +652,7 @@ func moveUnit(ctx context.Context, tx pgx.Tx, s setupContext, t unitTree, unit l
 		if table == "units" {
 			column, current = "path", " AND valid_to IS NULL"
 		}
-		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = $3::ltree || subpath(%[2]s, nlevel($2::ltree))
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = $3::ltree || CASE WHEN nlevel(%[2]s) > nlevel($2::ltree) THEN subpath(%[2]s, nlevel($2::ltree)) ELSE '' END
 			WHERE hierarchy_id = $1 AND %[2]s <@ $2::ltree%s`, table, column, current), s.hierarchyID, unit.Path, target); err != nil {
 			return fmt.Errorf("move %s: %w", table, err)
 		}

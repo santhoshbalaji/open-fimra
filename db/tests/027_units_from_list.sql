@@ -43,7 +43,10 @@ BEGIN
         SELECT * INTO m FROM classify_detection(ws,d,at,ST_SetSRID(ST_Point(10,10),4326));
         ASSERT m.forest_class = 'inside', r.key || ': a Fire Map hotspot is in tree cover without a tree cover map';
         ASSERT m.triage_reason IS NOT DISTINCT FROM r.reason, r.key || ': triage reason ' || coalesce(m.triage_reason,'none');
-        ASSERT (SELECT (queue, unit_path::text) = (r.queue, r.path) FROM alert_route(m)),
+        -- A case that needs a unit has none; it waits where its choices meet.
+        ASSERT m.beat_paths->>(h::text) = jsonb_build_array(r.path)::text, r.key || ': waits at ' || coalesce(m.beat_paths::text, '-');
+        ASSERT (SELECT (queue, coalesce(unit_path::text, m.beat_paths->(h::text)->>0)) = (r.queue, r.path)
+                AND (queue = 'triage') = (unit_path IS NULL) FROM alert_route(m)),
             r.key || ': routed to ' || (SELECT queue || ' ' || coalesce(unit_path::text,'-') FROM alert_route(m));
         ASSERT m.boundary_snapshot->>'unitsFrom' = 'districts', r.key || ': the snapshot says how the unit was chosen';
     END LOOP;

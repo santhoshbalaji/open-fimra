@@ -20,6 +20,17 @@ import (
 
 var officialSources = map[string]string{"fsi": "Forest Survey of India"}
 
+const officialMessageSQL = `
+INSERT INTO detections (source, product, source_key, observed_at, geom, raw, workspace_id)
+VALUES ($2, $3, $4, $5, ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($6::text)), 4326), $7, $1)`
+
+const officialRouteSQL = `
+WITH inserted AS (
+    SELECT id, observed_at, geom FROM detections
+    WHERE workspace_id = $1 AND (source, product, source_key, observed_at) = ($2, $3, $4, $5)
+      AND geom = ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($6::text)), 4326) AND raw = $7::jsonb
+),` + manualRouteSQL
+
 type officialMessage struct {
 	Source     string    `json:"source"`
 	Number     string    `json:"number"`
@@ -114,8 +125,13 @@ func (a api) addOfficialMessage(w http.ResponseWriter, r *http.Request) {
 		var inWorkspace bool
 		var forestClass *string
 		var routed *int64
-		// An official message always opens a case, also outside tree cover.
-		if err := tx.QueryRow(ctx, manualReportSQL, workspaceID, in.Source, "official-message", key, in.ReceivedAt,
+		// The matching reads the message's district, so the record is saved
+		// first. An official message always opens a case, also outside tree cover.
+		if _, err := tx.Exec(ctx, officialMessageSQL, workspaceID, in.Source, "official-message", key, in.ReceivedAt,
+			string(point), raw); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, officialRouteSQL, workspaceID, in.Source, "official-message", key, in.ReceivedAt,
 			string(point), raw, true, nil).Scan(&inWorkspace, &forestClass, &routed); err != nil {
 			return err
 		}
