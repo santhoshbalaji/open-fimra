@@ -236,6 +236,11 @@ func (f *publicFeed) applyEvents(ctx context.Context, db ingestDB, file, epoch s
 		if _, err := tx.Exec(ctx, publicEventLock); err != nil {
 			return err
 		}
+		// The whole country arrives on the first read. Without counts for the new
+		// table the database compares every event with every other one.
+		if _, err := tx.Exec(ctx, "ANALYZE public_event_updates"); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, applyPublicEventsSQL, batch == nil, clearMissing); err != nil {
 			return err
 		}

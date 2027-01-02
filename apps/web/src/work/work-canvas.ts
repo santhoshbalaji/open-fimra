@@ -13,11 +13,13 @@ export interface Dot {
 }
 export interface MapCase { id: string; longitude: number; latitude: number; age: number; large: boolean; shown: boolean }
 export interface Pixel extends PixelSize { chosen: boolean }
+export interface Place { name: string; longitude: number; latitude: number }
 export interface LayerChoice { id: string; label: string; layers: string[] }
 
 const empty: FeatureCollection = { type: 'FeatureCollection', features: [] };
 const point = (coordinates: [number, number], properties = {}): Feature<Point> =>
   ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates } });
+const namePaint = () => ({ 'text-color': look('map-line'), 'text-halo-color': look('map-edge'), 'text-halo-width': 1.5 });
 const ages = (): ExpressionSpecification => ['match', ['get', 'age'], 0, look('fire'), 1, look('fire-days'), look('fire-week')];
 const steady: ExpressionSpecification = ['==', ['get', 'forest_class'], 'fixed_heat_source'];
 const dotSize: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 3, 2.6, 5, 3.6, 9, 6];
@@ -52,13 +54,14 @@ function referenceLayers(info: WorkspaceMap): { layers: LayerSpecification[]; ch
     layers.push({ id, type: 'symbol', source: 'reference', 'source-layer': 'unit_labels', minzoom: Math.min(12, 4 + level.depth * 1.5),
       filter: ['all', ['==', ['get', 'hierarchy'], level.hierarchy], ['==', ['get', 'depth'], level.depth]],
       layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 12 },
-      paint: { 'text-color': look('map-line'), 'text-halo-color': look('map-edge'), 'text-halo-width': 1.5 } });
+      paint: namePaint() });
   }
   choices.push({ id: 'names', label: 'Place names', layers: layers.filter(layer => layer.id.startsWith('name-')).map(layer => layer.id) });
   return { layers, choices };
 }
 
-const indiaChoices: LayerChoice[] = [{ id: 'trees', label: 'Tree cover', layers: [] }, { id: 'districts', label: 'District borders', layers: [] }];
+const indiaChoices: LayerChoice[] = [{ id: 'trees', label: 'Tree cover', layers: [] }, { id: 'districts', label: 'District borders', layers: [] },
+  { id: 'names', label: 'Place names', layers: ['india-names'] }];
 const waits = [1_500, 6_000];
 
 /** Read the public map's picture tiles through the department's own server. */
@@ -141,15 +144,15 @@ export class WorkCanvas {
   }
 
   /** A department without a state map of its own sees its state on the public map's pictures. */
-  setIndia(address: string, state: string): void {
+  setIndia(address: string, state: string): boolean {
     const map = this.map;
-    if (state === this.state) return;
+    if (state === this.state) return false;
     this.state = state;
-    for (const id of ['india-base', 'india-focus', 'india-lines']) {
+    for (const id of ['india-base', 'india-focus', 'india-lines', 'india-names']) {
       if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(id)) map.removeSource(id);
     }
-    if (!state) return;
+    if (!state) return false;
     const india = openIndiaMap(pictureFiles(address, this.request), () => this.events.failed('reference'));
     const tone = (name: string) => readColour(look(name));
     addProtocol('fimra-india', async ({ url }) => {
@@ -169,7 +172,16 @@ export class WorkCanvas {
     add('base', 12, 512);
     add('focus', 7, 256, ['interpolate', ['linear'], ['zoom'], 9, 1, 10.5, 0]);
     add('lines', 12, 512);
+    map.addSource('india-names', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'india-names', type: 'symbol', source: 'india-names', minzoom: 6,
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 12 }, paint: namePaint() }, 'pixels');
     this.showPicture(this.pictureShown);
+    return true;
+  }
+
+  setDistricts(places: Place[]): void {
+    this.map.getSource<GeoJSONSource>('india-names')?.setData({ type: 'FeatureCollection',
+      features: places.map(({ name, longitude, latitude }) => point([longitude, latitude], { name })) });
   }
 
   private indiaTiles(kind: string): string {
@@ -206,7 +218,7 @@ export class WorkCanvas {
   }
 
   hide(hidden: ReadonlySet<string>): void {
-    const redraw = indiaChoices.some(choice => hidden.has(choice.id) !== this.hidden.has(choice.id));
+    const redraw = ['trees', 'districts'].some(id => hidden.has(id) !== this.hidden.has(id));
     this.hidden = hidden;
     if (redraw) this.redrawIndia();
     for (const choice of this.choices) {
@@ -273,6 +285,11 @@ export class WorkCanvas {
     map.setPaintProperty('here', 'circle-color', look('here'));
     map.setPaintProperty('here', 'circle-stroke-color', look('map-edge'));
     this.redrawIndia();
+    if (map.getLayer('india-names')) {
+      const names = namePaint();
+      map.setPaintProperty('india-names', 'text-color', names['text-color']);
+      map.setPaintProperty('india-names', 'text-halo-color', names['text-halo-color']);
+    }
     const tiles = this.tiles;
     this.tiles = '';
     this.setDots(tiles);

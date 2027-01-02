@@ -273,6 +273,82 @@ func pmtilesID(z uint8, x, y uint32) uint64 {
 	return id
 }
 
+// landFeed is the public Fire Map for a member of the workspace, or nil after
+// an answer was written. state is the workspace's state.
+func (a api) landFeed(w http.ResponseWriter, r *http.Request) (feed *publicFeed, state string) {
+	err := a.reader.QueryRow(r.Context(), `SELECT COALESCE(w.settings->>'stateCode', '')`+memberWorkspace,
+		r.Context().Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug")).Scan(&state)
+	if err == nil {
+		feed, err = a.placesOn(r.Context())
+	}
+	switch {
+	case err != nil:
+		a.referenceError(w, err)
+	case feed == nil:
+		writeError(w, http.StatusNotFound, "Map pictures from fimra.cloud are off.")
+	}
+	return feed, state
+}
+
+func (a api) landError(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		a.logger.Warn("Could not read a map picture from the Fire Map", "error", err)
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeError(w, http.StatusServiceUnavailable, "The map picture could not be read from fimra.cloud.")
+}
+
+type districtName struct {
+	Name      string  `json:"name"`
+	Longitude float64 `json:"longitude"`
+	Latitude  float64 `json:"latitude"`
+}
+
+// districtNames lists where to write each district's name in one state.
+func (f *publicFeed) districtNames(ctx context.Context, state string) ([]districtName, error) {
+	file, err := f.landFile(ctx, "labels")
+	if err != nil {
+		return nil, err
+	}
+	var labels struct {
+		Districts [][]any `json:"districts"`
+	}
+	if err := f.immutableJSON(ctx, file, &labels); err != nil {
+		return nil, err
+	}
+	names := []districtName{}
+	for _, row := range labels.Districts {
+		if len(row) < 5 || fmt.Sprint(row[4]) != state {
+			continue
+		}
+		name, _ := row[1].(string)
+		lng, okLng := row[2].(float64)
+		lat, okLat := row[3].(float64)
+		if plainText(name, 120) && okLng && okLat {
+			names = append(names, districtName{name, lng, lat})
+		}
+	}
+	return names, nil
+}
+
+// landDistricts serves the district names of the workspace's state for the map.
+func (a api) landDistricts(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	feed, state := a.landFeed(w, r.WithContext(ctx))
+	if feed == nil {
+		return
+	}
+	names, err := feed.districtNames(ctx, state)
+	if err != nil {
+		a.landError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Add("Vary", "Authorization")
+	writeJSON(w, http.StatusOK, names)
+}
+
 // landPicture serves one picture tile of the public map to a member.
 func (a api) landPicture(w http.ResponseWriter, r *http.Request) {
 	z, x, y, ok := tileCoordinates(r, ".webp")
@@ -283,28 +359,13 @@ func (a api) landPicture(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	var id string
-	if err := a.reader.QueryRow(ctx, `SELECT w.id::text`+memberWorkspace,
-		ctx.Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug")).Scan(&id); err != nil {
-		a.referenceError(w, err)
-		return
-	}
-	feed, err := a.placesOn(ctx)
-	if err != nil {
-		a.referenceError(w, err)
-		return
-	}
+	feed, _ := a.landFeed(w, r.WithContext(ctx))
 	if feed == nil {
-		writeError(w, http.StatusNotFound, "Map pictures from fimra.cloud are off.")
 		return
 	}
 	data, err := feed.landTile(ctx, kind, uint8(z), uint32(x), uint32(y))
 	if err != nil {
-		if r.Context().Err() == nil {
-			a.logger.Warn("Could not read a map picture from the Fire Map", "error", err)
-		}
-		w.Header().Set("Cache-Control", "private, no-store")
-		writeError(w, http.StatusServiceUnavailable, "The map picture could not be read from fimra.cloud.")
+		a.landError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, max-age=86400")

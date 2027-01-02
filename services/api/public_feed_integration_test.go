@@ -356,6 +356,26 @@ func TestPublicFeedIntegration(t *testing.T) {
 		t.Fatalf("scoped recovery changed an absent event: %+v", links)
 	}
 
+	// A new department reads every fire in the country at once. Joining them
+	// one by one took minutes.
+	const countryCheckpoint = "v/country/events/changes/checkpoint.json"
+	jsonFile(countryCheckpoint, map[string]any{"schema_version": 1, "epoch": "country", "cursor": "20000",
+		"agency_events": "agency-events.ndjson.gz", "scope_limited": true})
+	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	country := make([]any, 20_000)
+	for i := range country {
+		id := "IN-2026-E" + strings.Repeat("A", 22) + string([]byte{letters[i>>10&31], letters[i>>5&31], letters[i&31]})
+		country[i] = event(id, 1, strconv.Itoa(i+1), "Seen in the last pass", inputs[0].source+":"+inputs[0].product+":country-"+strconv.Itoa(i), 80, 20)
+	}
+	linesFile("v/country/events/changes/agency-events.ndjson.gz", country...)
+	jsonFile(eventPointer, map[string]any{"schema_version": 1, "epoch": "country", "floor": "20000", "cursor": "20000",
+		"dossier": "https://fire-map.example.invalid/fires/", "checkpoints": []map[string]string{{"file": countryCheckpoint}}})
+	started := time.Now()
+	poll()
+	if took := time.Since(started); took > 30*time.Second {
+		t.Fatalf("the first read of the whole country took %s", took)
+	}
+
 	checkpoint(now.Add(-2 * time.Hour))
 	if err := feed.poll(ctx, tx, now); err == nil || feed.preferred(ctx, tx) {
 		t.Fatalf("stale feed should allow direct polling: %v", err)

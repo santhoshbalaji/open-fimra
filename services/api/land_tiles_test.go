@@ -52,7 +52,11 @@ func TestLandTile(t *testing.T) {
 	asked := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/"+landIndexFile {
-			_, _ = w.Write([]byte(`{"base":"v/map/base.pmtiles"}`))
+			_, _ = w.Write([]byte(`{"base":"v/map/base.pmtiles","labels":"v/map/labels.json"}`))
+			return
+		}
+		if r.URL.Path == "/v/map/labels.json" {
+			_, _ = w.Write([]byte(`{"districts":[[7,"North Hills",76.5,10.1,32],[8,"Elsewhere",80,20,21]]}`))
 			return
 		}
 		asked++
@@ -78,5 +82,9 @@ func TestLandTile(t *testing.T) {
 	}
 	if _, err := feed.landTile(context.Background(), "canopy", 1, 0, 0); err == nil {
 		t.Error("a list without the file must fail")
+	}
+	names, err := feed.districtNames(context.Background(), "32")
+	if err != nil || len(names) != 1 || names[0] != (districtName{"North Hills", 76.5, 10.1}) {
+		t.Errorf("district names: %v, %v", names, err)
 	}
 }
