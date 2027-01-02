@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from osgeo import ogr
 from shapely.geometry import Point, Polygon, box
 
-from checks import Parent, Review, hierarchy_paths, review_layer, unit_topology
+from checks import ListedUnit, Parent, Review, hierarchy_paths, match_listed, review_layer, unit_topology
 from source import Feature, ImportErrorWithProblem, archive_source, coordinate_system, read_source, square_metres, transform_to
 
 
@@ -120,6 +120,21 @@ class ReviewTests(unittest.TestCase):
                          ("B16", "R2", "root.r2", "root.r2.b16"))
         self.assertEqual([p.kind for p in problems], ["missing_code", "missing_parent_code"])
         self.assertTrue(all(p.blocks_publish and p.feature_ref == "feature:1" for p in problems))
+
+    def test_listed_units_keep_their_place_by_code_or_name(self):
+        listed = [ListedUnit("D1", "Hill Division", "root.d1"), ListedUnit("lake", "Lake Division", "root.lake"),
+                  ListedUnit("plain", "Plain Division", "root.plain")]
+        units = [Feature(1, box(86, 16, 86.01, 16.01), 0, "D1", "Hill", None),
+                 Feature(2, box(86.01, 16, 86.02, 16.01), 0, "L9", "Lake  division", None)]
+        parents = [Parent("ROOT", "root", box(86, 16, 86.02, 16.01))]
+        problems = []
+        for unit in units:
+            unit.parent_code = "ROOT"
+        hierarchy_paths(units, 1, parents, problems, self.area_of)
+        match_listed(units, listed, problems)
+        self.assertEqual([(unit.code, unit.path) for unit in units], [("D1", "root.d1"), ("lake", "root.lake")])
+        self.assertEqual([(p.kind, p.feature_ref, p.blocks_publish) for p in problems],
+                         [("listed_by_name", "feature:2", False), ("listed_unit_closes", "unit:root.plain", False)])
 
     def test_duplicate_paths_are_blocking(self):
         units = [Feature(i, box(86, 16, 86.01, 16.01), 0, code, code, None)

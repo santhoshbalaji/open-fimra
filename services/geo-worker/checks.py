@@ -118,6 +118,45 @@ def hierarchy_paths(features, depth, parents, problems, area_of):
             feature.path = None
 
 
+@dataclass
+class ListedUnit:
+    code: str
+    name: str
+    path: str
+
+
+def match_listed(features, listed, problems):
+    """Keep the units typed as a list when a map of their level arrives.
+
+    A map unit with the same path is the same unit. Otherwise one listed unit
+    with the same name under the same parent is, and keeps its code, so its
+    people and cases stay with it. Listed units the map leaves out close.
+    """
+    def fold(name):
+        return " ".join((name or "").casefold().split())
+
+    paths = {unit.path for unit in listed}
+    taken = {feature.path for feature in features if feature.path}
+    by_name = defaultdict(list)
+    for unit in listed:
+        if unit.path not in taken:
+            by_name[(unit.path.rpartition(".")[0], fold(unit.name))].append(unit)
+    for feature in features:
+        if not feature.path or feature.path in paths:
+            continue
+        matches = by_name.get((feature.path.rpartition(".")[0], fold(feature.name)), [])
+        if len(matches) == 1 and matches[0].path not in taken:
+            unit = matches[0]
+            problems.append(Problem("listed_by_name", feature.ref,
+                                    f"This is the listed unit {unit.name}. It keeps the code {unit.code}, its people and its cases.", False))
+            feature.code, feature.path = unit.code, unit.path
+            taken.add(unit.path)
+    for unit in listed:
+        if unit.path not in taken:
+            problems.append(Problem("listed_unit_closes", f"unit:{unit.path}",
+                                    f"The listed unit {unit.name} is not in this map file. Publishing closes it.", False))
+
+
 def unit_topology(features, footprints, problems, area_of, *, require_coverage=True):
     if not features:
         return
