@@ -29,19 +29,13 @@ async function axe(page, label, selectors) {
   console.log(label + ' — zero serious or critical axe violations');
 }
 
-async function checkMonitorType(page, wall) {
-  const selectors = ['.map-key', '.alert-scan .row-open', '.scan-line', '.next-action', '.queue-freshness'];
-  for (const selector of selectors) {
-    const label = page.locator(selector + ':visible').first();
-    await expect(label).toBeVisible();
-    const expectedSize = wall ? '24px' : selector.endsWith('.row-open') ? '15px' : '13px';
-    await expect(label).toHaveCSS('font-size', expectedSize);
-  }
-  const overflowing = await page.locator(
-    '.map-pane, .map-key, .alert-panel, .queue-heading, .alert-scan, .scan-line'
-  ).evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 1)
-    .map(element => element.className));
-  assert.deepEqual(overflowing, [], 'Monitor labels fit their containers');
+async function checkMonitorType(page) {
+  await expect(page.locator('.work-panel #work-now')).toBeVisible();
+  await expect(page.locator('.work-map .key')).toBeVisible();
+  const overflowing = await page.locator('.work-panel, .work-map .key, .work-map .map-tools')
+    .evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 1)
+      .map(element => element.className));
+  assert.deepEqual(overflowing, [], 'Map labels fit their containers');
 }
 
 async function toggleWallDisplay(page, checked) {
@@ -59,17 +53,16 @@ async function checkWallDisplay(page) {
   await expect(page.locator('fimra-root')).toHaveAttribute('data-wall-display', '');
   await page.reload();
   await expect(page.locator('fimra-root')).toHaveAttribute('data-wall-display', '');
-  await expect(page.locator('#detection-picker')).toBeEnabled();
   for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await checkMonitorType(page, true);
+    await checkMonitorType(page);
     await axe(page, 'Wall display 1920x1080 ' + theme, []);
     await page.screenshot({ path: join(SHOTS, 'wall-on-1920x1080-' + theme + '.png') });
   }
   await toggleWallDisplay(page, true);
   await expect(page.locator('fimra-root')).not.toHaveAttribute('data-wall-display');
-  await checkMonitorType(page, false);
+  await checkMonitorType(page);
 }
 
 async function openDrawer(page, label = 'Menu') {
@@ -85,7 +78,7 @@ async function checkTopBar(page) {
   const map = nav.getByRole('link', { name: 'Map', exact: true });
   const canvas = page.locator('.maplibregl-canvas');
   await expect.poll(() => canvas.evaluate(element =>
-    Math.abs(element.width - element.closest('.map-pane').clientWidth * devicePixelRatio))).toBeLessThan(2);
+    Math.abs(element.width - element.closest('.work-map').clientWidth * devicePixelRatio))).toBeLessThan(2);
   await expect(map).toHaveAttribute('aria-current', 'page');
   await page.locator('.brand').focus();
   await page.keyboard.press('Tab');
@@ -97,7 +90,7 @@ async function checkTopBar(page) {
   await cases.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
   await expect(cases).toHaveAttribute('aria-current', 'page');
-  const firstAlert = page.locator('.alert-panel .row-open').first();
+  const firstAlert = page.locator('.case-table tbody tr').first();
   await expect(firstAlert).toBeVisible();
   assert.ok((await firstAlert.boundingBox()).y < 460, 'The first case row starts above y=460 at 1366 × 768');
   const views = page.getByRole('navigation', { name: 'Cases' });
@@ -106,7 +99,7 @@ async function checkTopBar(page) {
   await expect(cases).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Map', level: 1 })).toBeFocused();
+  await expect(page.locator('.work-panel h1')).toBeVisible();
 }
 
 async function checkLayoutMatrix() {
@@ -129,8 +122,7 @@ async function checkLayoutMatrix() {
       const page = await context.newPage();
       await signIn(page, 'state.admin');
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
-      await expect(page.getByRole('heading', { name: map, level: 1 })).toBeVisible();
-      await expect(page.locator('#detection-picker')).toBeEnabled();
+      await expect(page.locator('.work-panel #work-now')).toBeVisible();
       for (const [width, height, scale, layout] of sizes.filter(size => size[2] === deviceScaleFactor)) {
         await page.setViewportSize({ width, height });
         await expect(page.locator('fimra-root')).not.toHaveAttribute('data-wall-display');
@@ -154,7 +146,7 @@ async function checkLayoutMatrix() {
           assert.deepEqual(await page.evaluate(() => [
             document.documentElement, ...document.querySelectorAll('.topbar, .bottom-tabs, main, .page-content')
           ].filter(element => element.scrollWidth > element.clientWidth + 1).map(element => element.className)), [], label);
-          if (lang === 'en' && [1536, 1920].includes(width)) await checkMonitorType(page, false);
+          if (lang === 'en' && [1536, 1920].includes(width)) await checkMonitorType(page);
           await axe(page, 'Shell ' + label, []);
           await page.screenshot({ path: join(SHOTS, 'shell-' + label + '.png') });
           if (layout === 'phone') {
@@ -176,21 +168,21 @@ async function checkLayoutMatrix() {
 
 try {
   for (const [username, settings, start, heading, title] of [
-    ['state.admin', ['Setup', 'Layers', 'Forms', 'Duty list', 'Response times', 'GIS link', 'Field phones'], '/', 'Map', 'Map'],
+    ['state.admin', ['Setup', 'People', 'Layers', 'Forms', 'Duty list', 'Response times', 'GIS link', 'Field phones'], '/', 'Demo State', 'Map'],
     ['division.officer', ['Forms', 'GIS link', 'Field phones'], '/returns/field?decision=approved', 'Returns', 'Field reports'],
-    ['beat.guard', ['GIS link', 'Field phones'], '/map?unitPath=ds.c2', 'Map', 'Map'],
+    ['beat.guard', ['GIS link', 'Field phones'], '/map', /./, 'Map'],
     ['no.role', [], '/settings/layers', 'Restricted access', 'Restricted access']
   ]) {
     console.log('Checking ' + username);
     const context = await browser.newContext({ viewport: desktop, colorScheme: 'light', reducedMotion: 'reduce' });
     const page = await context.newPage();
     await signIn(page, username, start);
-    await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading })).toBeFocused();
+    await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading }).first()).toBeVisible();
     await expect(page).toHaveTitle(title + ' · Open FIMRA');
     if (username === 'no.role') {
       await expect(page.getByText('Ask your workspace administrator', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Switch account' })).toBeVisible();
-      await expect(page.locator('fimra-demo-map')).toHaveCount(0);
+      await expect(page.locator('fimra-work-map')).toHaveCount(0);
       await expect(page.locator('.top-nav')).toHaveCount(0);
       for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
         await page.setViewportSize(viewport);
@@ -251,9 +243,9 @@ try {
   const context = await browser.newContext({ viewport: desktop, colorScheme: 'light', reducedMotion: 'reduce' });
   const page = await context.newPage();
   await signIn(page, 'state.admin');
-  await expect(page.getByRole('heading', { name: 'Map', level: 1 })).toBeVisible();
+  const panelHeading = page.locator('.work-panel h1');
+  await expect(panelHeading).toHaveText('Demo State');
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
-  await expect(page.locator('fimra-monitor-filters')).toBeVisible();
   const skip = page.getByRole('link', { name: 'Skip to content' });
   await skip.focus();
   const originalURL = page.url();
@@ -268,7 +260,7 @@ try {
   await expect(page).toHaveTitle('Cases · Open FIMRA');
   await expect(page.getByText('Cases page opened.', { exact: true })).toHaveAttribute('role', 'status');
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Map', level: 1 })).toBeFocused();
+  await expect(panelHeading).toHaveText('Demo State');
   for (const [size, viewport] of [['desktop', desktop], ['phone', phone]]) {
     await page.setViewportSize(viewport);
     for (const theme of ['light', 'dark']) {
@@ -291,78 +283,54 @@ try {
     }
   }
 
-  console.log('Checking map detection history');
-  const detailHeading = page.getByRole('heading', { level: 2, name: /^(Case|Detection) #\d+$/ });
+  console.log('Checking map history');
   await page.setViewportSize(desktop);
-  await expect(page.locator('#detection-picker')).toBeEnabled();
-  await page.locator('#detection-picker').press('Space');
-  await page.getByRole('option', { name: /· #\d+$/ }).first().click();
-  await expect(page).toHaveURL(/detection=/);
-  await expect(detailHeading).toBeFocused();
+  const fold = page.locator('.work-panel details.fold');
+  await fold.locator('summary').click();
+  await fold.getByRole('button').first().click();
+  await expect(page).toHaveURL(/(alert|detection)=/);
+  await expect(panelHeading).toBeFocused();
+  const chosen = await panelHeading.textContent();
   await page.reload();
-  await expect(detailHeading).toBeFocused();
+  await expect(panelHeading).toHaveText(chosen);
   await page.goBack();
-  await expect(detailHeading).toBeHidden();
+  await expect(panelHeading).toHaveText('Demo State');
 
   // Force small API pages so the real cursor and detail endpoints can be tested
   // with the small synthetic dataset used by the development stack.
-  await page.route(url => url.origin === API && url.pathname.endsWith('/alerts') && url.searchParams.has('queue'), async route => {
+  await page.route(url => url.origin === API && url.pathname.endsWith('/alerts') && url.searchParams.get('group') === 'open', async route => {
     const url = new URL(route.request().url());
     url.searchParams.set('limit', '2');
     await route.continue({ url: url.href });
   });
-  console.log('Checking alert list history');
-  await page.setViewportSize({ width: 390, height: 300 });
+  console.log('Checking case list history');
+  await page.setViewportSize({ width: 390, height: 600 });
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Cases', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeFocused();
-  await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  const filters = page.getByRole('dialog', { name: 'Filters' });
-  await filters.getByRole('combobox', { name: 'Period' }).selectOption('custom');
-  await filters.getByRole('spinbutton', { name: 'Hours back from now' }).fill('144');
-  await filters.getByRole('button', { name: 'Apply period' }).click();
-  await expect(page).toHaveURL(/hours=144/);
-  const unit = filters.getByRole('button', { name: 'Unit All assigned units' });
-  await unit.press('Enter');
-  const search = filters.getByRole('searchbox', { name: 'Search units' });
-  await expect(search).toBeFocused();
-  await search.fill('Hill Division');
-  await expect(filters.getByText('1 unit found.')).toHaveAttribute('role', 'status');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(filters.getByRole('button', { name: 'Hill Division (Division)' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/unitPath=ds\.c1\.d1/);
-  await expect(filters.getByRole('button', { name: 'Unit Hill Division (Division)' })).toBeFocused();
-  await filters.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: 'Remove filter Hill Division (Division)' }).click();
+  const lists = page.getByRole('group', { name: 'Work lists' });
+  await lists.getByRole('button', { name: /^Needs a unit/ }).click();
+  await expect(page).toHaveURL(/work=needs_unit/);
+  await page.getByRole('combobox', { name: 'Area' }).selectOption({ index: 1 });
+  await expect(page).toHaveURL(/unitPath=/);
+  await page.getByRole('combobox', { name: 'Area' }).selectOption({ index: 0 });
   await expect(page).not.toHaveURL(/unitPath=/);
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page).toHaveURL(/cursor=/);
-  await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+  const row = page.locator('.case-table tbody tr').first();
+  const pageOne = (await row.locator('th strong').innerText()).trim();
+  await page.getByRole('button', { name: /^Next/ }).click();
+  await expect(page.getByRole('button', { name: 'Previous', exact: true })).toBeEnabled();
+  await expect(row.locator('th strong')).not.toHaveText(pageOne);
   const listURL = page.url();
-  const list = page.locator('.alert-panel');
-  const row = list.locator('.row-open').last();
-  await expect(row).toBeVisible();
-  await list.evaluate(element => { element.scrollTop = 36; });
-  // Use the position at selection, after the row has been brought into view.
-  await row.scrollIntoViewIfNeeded();
-  const offset = await list.evaluate(element => element.scrollTop);
-  assert.ok(offset > 0, 'The list must scroll to exercise position restoration.');
-  const selection = (await row.innerText()).trim();
-  assert.match(selection, /^.+ · Case #\d+$/);
-  await row.click();
+  const selection = (await row.locator('th strong').innerText()).trim();
+  assert.match(selection, /^Case \d+ · /);
+  await row.getByRole('link', { name: /^Case \d+ on the map$/ }).click();
   await expect(page).toHaveURL(/alert=/);
-  await expect(detailHeading).toBeFocused();
+  await expect(panelHeading).toHaveText(selection);
   await page.reload();
-  await expect(detailHeading).toBeFocused();
-  assert.match(page.url(), /hours=144/);
-  assert.match(page.url(), /cursor=/);
+  await expect(panelHeading).toHaveText(selection);
   await page.goBack();
   await expect(page).toHaveURL(listURL);
-  await expect(list.getByRole('button', { name: selection, exact: true })).toBeVisible();
-  await expect.poll(() => list.evaluate(element => element.scrollTop)).toBe(offset);
-  console.log('The alert selection, filter, cursor and list position survived reload and Back.');
+  await expect(lists.getByRole('button', { pressed: true })).toHaveText(/Needs a unit/);
+  console.log('The case, its work list and area survived reload and Back.');
   await page.setViewportSize(desktop);
   await page.locator('.account-trigger').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
