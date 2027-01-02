@@ -230,6 +230,37 @@ SELECT id, 'd0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-0000
 		t.Fatal("the reset password did not ask for a new one")
 	}
 
+	// An account shared with a workspace the caller does not administer is not theirs to change.
+	var elsewhere string
+	if err := pool.QueryRow(ctx, `WITH w AS (
+    INSERT INTO workspaces (slug, name) VALUES ($1, 'Other test workspace') RETURNING id
+), h AS (
+    INSERT INTO hierarchies (workspace_id, slug, name, kind) SELECT id, 'territorial', 'Territorial', 'territorial' FROM w RETURNING id, workspace_id
+), l AS (
+    INSERT INTO hierarchy_levels (hierarchy_id, depth, slug, labels) SELECT id, 0, 'state', '{"en":"State"}' FROM h
+), u AS (
+    INSERT INTO units (hierarchy_id, depth, code, name, path) SELECT id, 0, 'OS', 'Other State', 'os' FROM h
+), a AS (
+    INSERT INTO role_assignments (user_id, workspace_id, hierarchy_id, unit_path, role_slug)
+    SELECT $2::uuid, workspace_id, id, 'os', 'state_admin' FROM h
+) SELECT id::text FROM w`, "people-"+lower, bina.Person.ID).Scan(&elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM hierarchies WHERE workspace_id = $1::uuid`, elsewhere); err != nil {
+			t.Error(err)
+		}
+		if _, err := pool.Exec(context.Background(), `DELETE FROM workspaces WHERE id = $1::uuid`, elsewhere); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, action := range []string{"reset", "stop"} {
+		send("POST", base+"/"+bina.Person.ID+"/"+action, adminToken, nil, 403, nil)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM role_assignments WHERE workspace_id = $1::uuid`, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+
 	// Stopping refuses the API at once and the sign-in pages; starting again lets the person back in.
 	send("POST", base+"/"+bina.Person.ID+"/sign-out", adminToken, nil, 409, nil)
 	var stopped person

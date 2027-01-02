@@ -212,12 +212,16 @@ func (k *accounts) setEnabled(ctx context.Context, subject string, enabled bool)
 	return k.update(ctx, subject, func(user map[string]any) { user["enabled"] = enabled })
 }
 
-// resetPassword sets a new temporary password. It also clears a lock from
-// too many wrong tries, so the person can sign in with it at once.
+// resetPassword sets a new temporary password and signs the account out
+// everywhere, because the old password may be known to someone else. It also
+// clears a lock from too many wrong tries, so the person can sign in at once.
 func (k *accounts) resetPassword(ctx context.Context, subject, password string) error {
 	route := "/users/" + url.PathEscape(subject)
 	if _, err := k.call(ctx, http.MethodPut, route+"/reset-password",
 		keycloakCredential{Type: "password", Value: password, Temporary: true}, nil); err != nil {
+		return err
+	}
+	if err := k.endSessions(ctx, subject); err != nil {
 		return err
 	}
 	_, err := k.call(ctx, http.MethodDelete, "/attack-detection/brute-force/users/"+url.PathEscape(subject), nil, nil)

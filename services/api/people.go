@@ -555,6 +555,9 @@ type target struct {
 	// otherAdmins counts the other active state administrators at the root.
 	otherAdmins int
 	stopped     bool
+	// elsewhere means the person also has a role in a workspace the caller
+	// does not administer, so the shared account is not theirs to change.
+	elsewhere bool
 }
 
 func lockTarget(ctx context.Context, tx pgx.Tx, p peopleContext, id string) (target, error) {
@@ -573,14 +576,19 @@ WITH admins AS (
     WHERE a.workspace_id = $1 AND a.role_slug = 'state_admin'
 )
 SELECT u.id::text, u.oidc_subject, u.id = $3, EXISTS (SELECT FROM admins WHERE user_id = u.id),
-       (SELECT count(*) FROM admins WHERE user_id <> u.id), u.stopped_at IS NOT NULL
+       (SELECT count(*) FROM admins WHERE user_id <> u.id), u.stopped_at IS NOT NULL,
+       EXISTS (SELECT FROM role_assignments o WHERE o.user_id = u.id AND o.workspace_id <> $1 AND NOT EXISTS (
+           SELECT FROM role_assignments mine
+           JOIN units root ON (root.hierarchy_id, root.current_path) = (mine.hierarchy_id, mine.unit_path) AND root.depth = 0
+           WHERE mine.user_id = $3 AND mine.workspace_id = o.workspace_id AND mine.role_slug = 'state_admin'))
 FROM users u WHERE u.id = $2::uuid AND EXISTS (SELECT FROM role_assignments a WHERE a.user_id = u.id AND a.workspace_id = $1)
-FOR UPDATE OF u`, p.workspaceID, id, p.callerID).Scan(&t.id, &t.subject, &t.self, &t.rootAdmin, &t.otherAdmins, &t.stopped)
+FOR UPDATE OF u`, p.workspaceID, id, p.callerID).Scan(&t.id, &t.subject, &t.self, &t.rootAdmin, &t.otherAdmins, &t.stopped, &t.elsewhere)
 	return t, err
 }
 
 var (
 	errOwnAccount = problem(http.StatusForbidden, "You cannot stop, reset or change the role of your own account here. Ask another state administrator.")
+	errElsewhere  = problem(http.StatusForbidden, "This person also works in another workspace, so the account cannot be changed here. Their role and unit here can.")
 	errLastAdmin  = problem(http.StatusConflict, "This is the only active state administrator. Add a second one first.")
 )
 
@@ -643,6 +651,9 @@ func (a api) changePerson(w http.ResponseWriter, r *http.Request) {
 			details["role"], details["unitPath"] = role, *in.UnitPath
 		}
 		if in.Name != nil {
+			if t.elsewhere {
+				return errElsewhere
+			}
 			name := strings.Join(strings.Fields(*in.Name), " ")
 			if !plainText(name, 120) {
 				return problem(http.StatusUnprocessableEntity, "Write the person's name, in at most 120 characters.")
@@ -701,6 +712,9 @@ func (a api) personAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if t.self {
 			return errOwnAccount
+		}
+		if t.elsewhere {
+			return errElsewhere
 		}
 		switch action {
 		case "reset":

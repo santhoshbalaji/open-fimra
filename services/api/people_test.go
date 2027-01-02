@@ -286,6 +286,7 @@ func TestAccountsClient(t *testing.T) {
 		"GET /admin/realms/r/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11", "PUT /admin/realms/r/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11",
 		"GET /admin/realms/r/users?exact=true&briefRepresentation=true&username=asha.example",
 		"PUT /admin/realms/r/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11/reset-password",
+		"POST /admin/realms/r/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11/logout",
 		"DELETE /admin/realms/r/attack-detection/brute-force/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11",
 		"POST /admin/realms/r/users/missing/logout", "DELETE /admin/realms/r/users/0b5c7a3e-3c1d-4f7e-9a51-6d2f0c8b9e11",
 	}
