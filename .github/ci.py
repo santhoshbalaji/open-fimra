@@ -43,7 +43,7 @@ JOBS = {
     "web": ["apps/web", "apps/site/src/tokens.css", "apps/site/src/fonts", "apps/site/public/fonts", "apps/mobile/lib",
             "docs/design-system", "packages", "services/api/testdata", "services/geo-worker/situation-report-symbols.json"],
     "form-schema": ["packages", "apps/web/package.json", "apps/web/pnpm-*"],
-    "api": [*API, "db/migrations", "seed"],
+    "api": [*API, "db/migrations", "seed", "deploy/compose/keycloak"],
     "api-integration": [*API, *STACK, *SIGN_IN, "services/geo-worker/Dockerfile",
                         "services/geo-worker/publication_rows.py"],
     "layer-import": [*API, *STACK, *GEO_WORKER],
