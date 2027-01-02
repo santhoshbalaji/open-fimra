@@ -78,8 +78,8 @@ export class Incidents {
   readonly now = input.required<number>();
 
   protected readonly navigation = inject(ShellNavigation);
-  protected readonly alertLink = (id: string) => this.navigation.href('/monitor/alerts', { alert: id });
-  protected readonly incidentLink = (id: string) => this.navigation.href('/monitor/incidents', { incident: id });
+  protected readonly alertLink = (id: string) => this.navigation.href('/cases', { alert: id });
+  protected readonly incidentLink = (id: string) => this.navigation.href('/cases/incidents', { incident: id });
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);

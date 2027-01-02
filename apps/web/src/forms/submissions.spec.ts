@@ -41,7 +41,7 @@ describe('Field reports queue', () => {
     TestBed.configureTestingModule({ providers: [
       provideSpartanHlm(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: AuthService, useValue: { sessionEnded: vi.fn() } },
-      { provide: ShellNavigation, useValue: { query, update: setParams, href: () => '/monitor/alerts' } },
+      { provide: ShellNavigation, useValue: { query, update: setParams, href: () => '/cases' } },
       { provide: WEB_CONFIG, useValue: { apiBaseUrl: 'https://api.test' } },
       { provide: WorkspaceService, useValue: {
         current: signal({ slug: 'demo', name: 'Demo State' }),

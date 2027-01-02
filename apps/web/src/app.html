@@ -1,9 +1,5 @@
 <a class="shell-button skip-link" href="#task" (click)="skipToContent($event)">{{ msg('Skip to content') }}</a>
 <fimra-live-status class="sr-only" [message]="routeAnnouncement()" />
-<aside class="independence-strip" [attr.aria-label]="msg('Public safety notice')">
-  <p>{{ msg('Independent satellite monitor. Not an official government service.') }}</p>
-  <span>{{ msg('Emergency') }} <a href="tel:112">112</a></span>
-</aside>
 @if (demo) {
   <aside class="demo-notice" aria-label="Demo environment notice">
     <p>Shared demo. Use made-up details. People with the same role can edit entries. Data resets nightly.</p>
@@ -13,119 +9,93 @@
     </div>
   </aside>
 }
+@let phone = layout.phone();
 @if (auth.user(); as user) {
   @let name = user.profile.name || user.profile.preferred_username || user.profile.email || msg('User');
   @if (workspace.current(); as current) {
-    <header class="topbar bg-card" [class.drawer-layout]="sidebar.drawer()">
-      @if (sidebar.drawer()) {
-        <button data-variant="outline" class="shell-button destination-drawer" aria-haspopup="dialog" #menu (click)="drawerRequest.set({ trigger: menu })">{{ msg('Menu') }}</button>
-        @if (drawerRequest(); as request) {
-          @defer (on immediate) {
-            <fimra-shell-drawer [request]="request" [scope]="current.name + ' · ' + scope()" [links]="links"
-                                (destinationClosed)="focusPage()" />
-          }
+    <header class="topbar" [class.phone-bar]="phone">
+      <a class="brand" [routerLink]="navigation.href(home())" [attr.aria-label]="msg('Open FIMRA home')">
+        @if (phone) {
+          <img [src]="'logo/mark-' + appearance.theme() + '.svg'" width="28" height="28" alt="">
+        } @else {
+          <img [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="">
         }
+      </a>
+      <p class="workspace-name" [title]="current.name + (scope() ? ' · ' + scope() : '')">{{ current.name }}</p>
+      @if (!phone) {
+        <nav class="top-nav" [attr.aria-label]="msg('Pages')">
+          @for (item of topMenu(); track item.name) {
+            <a [routerLink]="navigation.href(item.path)"
+               [attr.aria-current]="navigation.section()?.name === item.name ? 'page' : null">{{ msg(item.label) }}</a>
+          }
+        </nav>
       }
-      @if (sidebar.drawer()) {
-        <img class="compact-logo" [src]="'logo/mark-' + appearance.theme() + '.svg'"
-             width="24" height="24" alt="Open FIMRA">
-      } @else {
-        <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
-      }
-      <div class="workspace">
-        <p class="workspace-name" [title]="current.name">{{ current.name }}</p>
-        <p class="workspace-scope" [title]="scope()">{{ scope() || msg('Assigned units') }}</p>
-      </div>
       <div class="header-actions">
-        <button #search data-variant="ghost" class="shell-button search-trigger" (click)="openPalette(search)"
-                [title]=" msg('Search destinations') " aria-keyshortcuts="Control+K Meta+K">
-          <span>{{ msg('Search') }}</span><kbd>⌘/Ctrl K</kbd>
-        </button>
-        <button data-variant="ghost" class="shell-button theme-trigger" (click)="appearance.toggle()"
-                [attr.aria-label]=" msg('Dark theme') " [attr.aria-pressed]="appearance.theme() === 'dark'">
-          <svg [fimraIcon]="appearance.theme() === 'dark' ? 'sun' : 'moon'" aria-hidden="true"></svg>
+        <button #search type="button" class="tool-button search-trigger" (click)="openPalette(search)"
+                [attr.aria-label]="phone ? msg('Search') : null" aria-keyshortcuts="Control+K Meta+K">
+          <svg fimraIcon="search" aria-hidden="true"></svg>
+          @if (!phone) { <span>{{ msg('Search') }}</span> }
         </button>
         @if (current.kind !== 'national') {
           @defer (on idle) { <fimra-export-tray /> }
           @defer (on idle) { <fimra-notifications (openNotice)="openNotice($event)" /> }
         }
-        @defer (on immediate) { <fimra-shell-account [name]="name" /> }
-        @placeholder { <span class="user-trigger user-name">{{ name }}</span> }
+        @if (phone) {
+          <button #menu type="button" class="tool-button menu-trigger" aria-haspopup="dialog" [attr.aria-label]="msg('Menu')"
+                  (click)="drawerRequest.set({ trigger: menu })">
+            <svg fimraIcon="menu" aria-hidden="true"></svg>
+          </button>
+          @if (drawerRequest(); as request) {
+            @defer (on immediate) {
+              <fimra-shell-drawer [request]="request" [name]="name" [links]="drawerLinks()" (destinationClosed)="focusPage()" />
+            }
+          }
+        } @else {
+          @defer (on immediate) { <fimra-shell-account [name]="name" /> }
+          @placeholder { <span class="tool-button account-trigger"><span class="user-name">{{ name }}</span></span> }
+        }
       </div>
     </header>
     @if (auth.error()) { <p role="alert" class="shell-message">{{ msg(auth.error() || '') }}</p> }
   }
-  <ng-template #links let-close="close" let-rail="rail">
-    @for (group of navigation.grouped(); track group.name) {
-      <div class="destination-group" role="group" [attr.aria-label]="msg(group.name)">
-        @if (group.name !== 'Dashboard' || !close) {
-          <span class="destination-label" aria-hidden="true">{{ msg(group.name) }}</span>
-        }
-        @for (item of group.items; track item.path) {
-          <a class="shell-button destination-link" data-variant="ghost" [routerLink]="navigation.href(item.path)"
-             (click)="close?.(item.path, $event)" [attr.aria-current]="navigation.path() === item.path ? 'page' : null"
-             [attr.aria-label]="rail ? msg(item.name) : null"
-             fimraSidebarTooltip>
-            <svg [fimraIcon]="item.icon" aria-hidden="true"></svg>
-            <span class="destination-name" [attr.role]="rail ? 'tooltip' : null">{{ msg(item.name) }}</span>
-          </a>
-        }
-      </div>
-    }
-  </ng-template>
   @let destination = navigation.destination();
-  <div class="shell-layout">
-    @if (workspace.current() && !sidebar.drawer()) {
-      @let collapsed = sidebar.collapsed();
-      @let toggleLabel = collapsed ? msg('Expand sidebar') : msg('Collapse sidebar');
-      <nav class="shell-sidebar" [class.sidebar-collapsed]="collapsed" [attr.aria-label]="msg('Destinations')">
-        <button type="button" class="shell-button sidebar-toggle" data-variant="ghost" (click)="sidebar.toggle()"
-                [attr.aria-label]="toggleLabel" [attr.aria-expanded]="!collapsed" aria-controls="sidebar-destinations"
-                aria-keyshortcuts="Alt+Shift+S" fimraSidebarTooltip>
-          <svg [fimraIcon]="collapsed ? 'panel-left-open' : 'panel-left-close'" aria-hidden="true"></svg>
-          <span class="destination-name" [attr.role]="collapsed ? 'tooltip' : null">{{ toggleLabel }}</span>
-        </button>
-        <div id="sidebar-destinations">
-          <ng-container *ngTemplateOutlet="links; context: { close: null, rail: collapsed }" />
-        </div>
-      </nav>
-    }
-    <main id="task" tabindex="-1" [class.welcome]="(!workspace.current() || !destination) && !showBootstrap()"
-          [class.page-frame]="!!workspace.current() && !!destination" [class.page-full]="destination?.group === 'Monitor'">
-      @if (workspace.failed()) {
+  @let subnav = navigation.siblings();
+  <main id="task" tabindex="-1" [class.welcome]="(!workspace.current() || !destination) && !showBootstrap()"
+        [class.page-frame]="!!workspace.current() && !!destination" [class.page-full]="fullPage()"
+        [class.settings-frame]="destination?.section === 'Settings'">
+    @if (workspace.failed()) {
+      <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
+      <h1>{{ msg('Workspace unavailable') }}</h1>
+      <p>{{ msg('Open FIMRA could not load your workspace.') }}</p>
+      <button class="shell-button" (click)="workspace.reload()">{{ msg('Try again') }}</button>
+    } @else if (!workspace.loaded()) {
+      <img [src]="'logo/mark-animated-' + appearance.theme() + '.svg'" width="64" height="64" alt="">
+      <h1 data-working>{{ msg('Loading your workspace') }}</h1>
+      <fimra-live-status class="sr-only" [message]=" msg('Loading your workspace') " />
+      <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
+    } @else if (showBootstrap()) {
+      @defer (on immediate) { <fimra-bootstrap /> }
+    } @else if (!workspace.current() || navigation.path() === '/restricted') {
+      @if (!workspace.current()) {
         <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
-        <h1>{{ msg('Workspace unavailable') }}</h1>
-        <p>{{ msg('Open FIMRA could not load your workspace.') }}</p>
-        <button class="shell-button" (click)="workspace.reload()">{{ msg('Retry') }}</button>
-      } @else if (!workspace.loaded()) {
-        <img [src]="'logo/mark-animated-' + appearance.theme() + '.svg'" width="64" height="64" alt="">
-        <h1>{{ msg('Loading your workspace') }}</h1>
-        <fimra-live-status class="sr-only" [message]=" msg('Loading your workspace') " />
-        <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
-      } @else if (showBootstrap()) {
-        @defer (on immediate) { <fimra-bootstrap /> }
-      } @else if (!workspace.current() || navigation.path() === '/restricted') {
-        @if (!workspace.current()) {
-          <img class="logo" [src]="'logo/lockup-' + appearance.theme() + '.svg'" width="249" height="48" alt="Open FIMRA">
-        }
-        <fimra-page-header [title]=" msg('Restricted access') " />
-        <p>{{ msg('Signed in as') }} <strong>{{ name }}</strong>@if (user.profile.email && user.profile.email !== name) { ({{ user.profile.email }})}.</p>
-        <p>{{ msg('Ask your workspace administrator to assign a role for the area you work in.') }}</p>
-        <div class="welcome-actions">
-          <button class="shell-button" (click)="auth.signOut(true)">{{ msg('Switch account') }}</button>
-          <button class="shell-button" data-variant="outline" (click)="auth.signOut()">{{ msg('Sign out') }}</button>
-        </div>
-        @if (auth.error() && !workspace.current()) { <p role="alert">{{ msg(auth.error() || '') }}</p> }
-      } @else if (!navigation.destination()) {
-        <h1>{{ msg('Opening your workspace') }}</h1>
-        <fimra-live-status class="sr-only" [message]=" msg('Opening your workspace') " />
-        <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
       }
-      @if (workspace.current()) {
-        @if (destination) {
-          <fimra-page-header class="shell-page-header" [class.monitor-header]="showFilters()"
-                             [title]="msg(destination.name)" [breadcrumbs]="breadcrumbs()"
-                             [scope]="showFilters() ? '' : scope() || msg('Assigned units')">
+      <fimra-page-header [title]=" msg('Restricted access') " />
+      <p>{{ msg('Signed in as') }} <strong>{{ name }}</strong>@if (user.profile.email && user.profile.email !== name) { ({{ user.profile.email }})}.</p>
+      <p>{{ msg('Ask your workspace administrator to assign a role for the area you work in.') }}</p>
+      <div class="welcome-actions">
+        <button class="shell-button" (click)="auth.signOut(true)">{{ msg('Switch account') }}</button>
+        <button class="shell-button" data-variant="outline" (click)="auth.signOut()">{{ msg('Sign out') }}</button>
+      </div>
+      @if (auth.error() && !workspace.current()) { <p role="alert">{{ msg(auth.error() || '') }}</p> }
+    } @else if (!navigation.destination()) {
+      <h1 data-working>{{ msg('Opening your workspace') }}</h1>
+      <fimra-live-status class="sr-only" [message]=" msg('Opening your workspace') " />
+      <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
+    }
+    @if (workspace.current()) {
+      @if (destination) {
+        <div class="shell-page-header" [class.monitor-header]="showFilters()">
+          <fimra-page-header [title]="msg(pageTitle())" [scope]="showFilters() ? '' : scope() || msg('Assigned units')">
             @if (headerSlots()?.pageFreshness?.(); as freshness) {
               <ng-container pageFreshness [ngTemplateOutlet]="freshness" />
             }
@@ -141,15 +111,42 @@
               <ng-container pagePrimary [ngTemplateOutlet]="primary" />
             }
           </fimra-page-header>
+          @if (subnav.length > 1 && destination.section !== 'Settings') {
+            <nav class="page-tabs" [class.page-switch]="destination.section === 'Cases'" [attr.aria-label]="msg(pageTitle())">
+              @for (item of subnav; track item.path) {
+                <a [routerLink]="navigation.href(item.path)" [attr.aria-current]="item.path === destination.path ? 'page' : null">{{ msg(item.name) }}</a>
+              }
+            </nav>
+          }
+        </div>
+      }
+      @let phoneLists = destination?.path === '/settings/devices';
+      <div class="page-body">
+        @if (destination?.section === 'Settings' && subnav.length > 1) {
+          <nav class="settings-list" [attr.aria-label]="msg('Settings sections')">
+            @for (item of subnav; track item.path) {
+              <a [routerLink]="navigation.href(item.path)" [attr.aria-current]="item.path === destination?.path ? 'page' : null">{{ msg(item.name) }}</a>
+            }
+          </nav>
         }
-        @let phoneLists = destination?.path === '/settings/devices';
-        <div class="page-content" [class.settings-content]="destination?.group === 'Settings'" [attr.tabindex]="phoneLists ? 0 : null"
+        <div class="page-content" [class.settings-content]="destination?.section === 'Settings'" [attr.tabindex]="phoneLists ? 0 : null"
              [attr.role]="phoneLists ? 'region' : null" [attr.aria-label]="phoneLists ? msg('Phone lists') : null">
           <router-outlet (activate)="screenOpened($event)" (deactivate)="headerSlots.set(null)" />
         </div>
+      </div>
+    }
+  </main>
+  <ng-container *ngTemplateOutlet="notice" />
+  @if (phone && workspace.current() && phoneTabs().length) {
+    <nav class="bottom-tabs" [attr.aria-label]="msg('Pages')">
+      @for (item of phoneTabs(); track item.name) {
+        <a [routerLink]="navigation.href(item.path)" [attr.aria-current]="navigation.section()?.name === item.name ? 'page' : null">
+          <svg [fimraIcon]="item.icon" aria-hidden="true"></svg>
+          <span>{{ msg(item.label) }}</span>
+        </a>
       }
-    </main>
-  </div>
+    </nav>
+  }
   @defer (when paletteOpen()) {
     <fimra-shell-palette [open]="paletteOpen()" (closed)="closePalette()" (reselected)="focusPage()" />
   }
@@ -162,7 +159,7 @@
         <p>{{ msg(auth.error() || '') }}</p>
         <button class="shell-button" (click)="auth.signIn()">{{ msg('Retry sign-in') }}</button>
       } @else if (auth.opening()) {
-        <h1 id="sign-in-title">{{ msg('Opening sign-in') }}</h1>
+        <h1 id="sign-in-title" data-working>{{ msg('Opening sign-in') }}</h1>
         <fimra-live-status class="sr-only" [message]=" msg('Opening sign-in') " />
         <button class="shell-button" data-variant="outline" (click)="reload()">{{ msg('Reload') }}</button>
       } @else if (auth.signedOut()) {
@@ -190,6 +187,14 @@
       }
     </section>
   </main>
+  <ng-container *ngTemplateOutlet="notice" />
 }
+
+<ng-template #notice>
+  <footer class="independence-strip" [attr.aria-label]="msg('Public safety notice')">
+    <p>{{ msg('Independent satellite monitor. Not an official government service.') }}</p>
+    <span>{{ msg('Emergency') }} <a href="tel:112">112</a></span>
+  </footer>
+</ng-template>
 
 @defer (on idle) { <hlm-toaster [theme]="appearance.theme()" /> }

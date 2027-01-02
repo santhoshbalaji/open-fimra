@@ -44,16 +44,16 @@ function visibleLabel(value: string) {
   host: { class: 'inline-flex max-w-full align-middle' },
   styles: `
     .status-pill {
-      border-radius: var(--radius-pill);
+      border-radius: var(--radius-tag);
       overflow-wrap: normal;
-      padding: var(--space-4) var(--space-8);
+      padding: 2px var(--space-8);
       background: var(--color-surface-subtle);
       color: var(--color-text-secondary);
     }
-    [data-tone=urgent] { color: var(--color-danger); background: var(--atlas-error-background); }
-    [data-tone=active] { color: var(--color-action); background: var(--color-selected); }
-    [data-tone=success] { color: var(--color-success-text); background: var(--atlas-success-background); }
-    [data-tone=warning] { color: var(--color-warning-text); background: var(--atlas-warning-background); }
+    /* Strong colour belongs to hotspot age, so urgency shows in weight, a line and the icon. */
+    [data-tone=urgent] { color: var(--color-text); box-shadow: inset 0 0 0 var(--rule) var(--color-text); background: var(--color-canvas); }
+    [data-tone=active], [data-tone=warning] { color: var(--color-text); }
+    [data-tone=success] { color: var(--color-success-text); }
     svg { stroke-width: 2.5; inline-size: .875rem; block-size: .875rem; }
   `,
   template: `

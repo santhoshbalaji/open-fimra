@@ -171,7 +171,7 @@ func (c *smtpChannel) email(m notificationMessage) string {
 	if m.alertID != nil {
 		q.Set("alert", strconv.FormatInt(*m.alertID, 10))
 	} else if m.dailyDay != nil {
-		link.Path = strings.TrimRight(link.Path, "/") + "/reports/daily"
+		link.Path = strings.TrimRight(link.Path, "/") + "/returns/daily"
 		q.Set("day", *m.dailyDay)
 		q.Set("unit", *m.dailyUnit)
 	} else {

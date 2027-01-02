@@ -1,4 +1,4 @@
-<div class="report-page mx-auto grid max-w-[1100px] grid-cols-[minmax(0,1fr)] gap-4 p-4 sm:p-6 lg:p-8">
+<div class="report-page grid max-w-[1100px] grid-cols-[minmax(0,1fr)] gap-4 px-(--page-gutter) py-6">
 @if (!loading() && !report()) {
 <div class="report-controls grid gap-4 rounded-card border border-border bg-card p-4 shadow-panel">
   @if (!navigation) { <h1 id="report-title" class="text-display">{{ msg('Situation report') }}</h1> }
@@ -133,8 +133,8 @@
         </ul>
         @if (mapAges().length) {
           <ul class="report-legend flex flex-wrap gap-x-4 gap-y-1 text-label" [attr.aria-label]=" msg('Observation age at the end of the period') ">
-            @for (age of mapAges(); track age) {
-              <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', $index)" /></svg>{{ age }}</li>
+            @for (age of mapAges(); track age.band) {
+              <li><svg viewBox="-9 -9 18 18" aria-hidden="true"><g [fimraReportSymbol]="alertSymbol('inside', age.band)" /></svg>{{ msg(age.label) }}</li>
             }
           </ul>
         }

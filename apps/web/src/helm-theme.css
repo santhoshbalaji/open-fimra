@@ -12,9 +12,9 @@
   --primary: var(--atlas-action);
   --primary-foreground: var(--atlas-action-text);
   --secondary: var(--color-selected);
-  --secondary-foreground: var(--color-action);
+  --secondary-foreground: var(--color-text);
   --accent: var(--color-selected);
-  --accent-foreground: var(--color-action);
+  --accent-foreground: var(--color-text);
   --muted: var(--color-canvas);
   --muted-foreground: var(--color-text-secondary);
   --destructive: var(--color-danger);
@@ -152,4 +152,13 @@ label[data-slot=label]:has(hlm-checkbox, hlm-switch, hlm-radio) { min-height: va
 
 @layer base {
   :where([data-slot]) { border-color: var(--color-divider); }
+}
+/* No cards inside cards: an inner card keeps only a dividing line. */
+[data-slot=card] [data-slot=card]:not(dl) {
+  border: 0;
+  border-block-start: var(--rule) solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
 }

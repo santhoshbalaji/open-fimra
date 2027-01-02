@@ -147,15 +147,15 @@ describe('Incidents', () => {
     detail();
     const incidentActions = el.querySelector('[aria-labelledby=incident-actions]')! as HTMLElement;
     const memberActions = el.querySelector('[aria-labelledby=member-alerts]')! as HTMLElement;
-    expect(incidentActions.querySelector('a')?.getAttribute('href')).toBe('/monitor/map?incident=7');
+    expect(incidentActions.querySelector('a')?.getAttribute('href')).toBe('/map?incident=7');
     expect(button('Acknowledge', incidentActions)).toBeDefined();
     expect(button('Acknowledge', memberActions)).toBeUndefined();
     expect(memberActions.textContent).not.toContain('Case #202');
     expect(memberActions.querySelector('a')).toBeNull();
     click(button('Case #201', memberActions));
     expect(query().get('member')).toBe('201');
-    expect(memberActions.querySelector('a')?.getAttribute('href')).toBe('/monitor/map?incident=7&alert=201');
-    expect(memberActions.querySelector('a:nth-of-type(2)')?.getAttribute('href')).toBe('/monitor/alerts?alert=201');
+    expect(memberActions.querySelector('a')?.getAttribute('href')).toBe('/map?incident=7&alert=201');
+    expect(memberActions.querySelector('a:nth-of-type(2)')?.getAttribute('href')).toBe('/cases?alert=201');
     http.verify();
   });
 

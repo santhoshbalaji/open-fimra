@@ -29,7 +29,7 @@ try {
     report = await response.json();
     await route.fulfill({ response });
   });
-  await page.goto(WEB + '/reports/situation?period=hours&reportHours=168');
+  await page.goto(WEB + '/returns/situation?period=hours&reportHours=168');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.locator('#username').fill('state.admin');
   await page.locator('#password').fill('demo');
@@ -112,7 +112,7 @@ try {
   await expect(page.locator('#report-unit')).toBeFocused();
   await expect(page.getByRole('spinbutton', { name: 'Hours before now' })).toHaveValue('168');
 
-  await page.goto(WEB + '/reports/daily?workspace=demo');
+  await page.goto(WEB + '/returns/daily?workspace=demo');
   await expect(page.getByRole('heading', { name: 'Daily situation return', level: 1 })).toBeVisible();
   await expect(page.getByRole('row', { name: /Hill Division.*Nil return/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Valley Division.*Reporting gap/ })).toBeVisible();

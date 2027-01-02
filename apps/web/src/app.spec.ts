@@ -32,7 +32,7 @@ describe('App shell', () => {
       loaded: signal(true), failed: signal(false), canManageLayers: signal(false), canDesignForms: signal(false),
       workspaces: signal([]), jurisdictions: signal([['ds.c1.d1', 'Demo division']]),
       allowsScope: (path: string) => path === 'ds.c1.d1' || path.startsWith('ds.c1.d1.'),
-      bootstrapAvailable: signal(false)
+      bootstrapAvailable: signal(false), setupPending: signal(false), roles: signal([])
     };
     const auth = {
       user: signal<{profile: {name: string; email: string}} | null>({profile: {name: 'Demo Officer', email: 'officer@example.invalid'}}),
@@ -41,7 +41,7 @@ describe('App shell', () => {
     };
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: 'monitor/map', component: Screen }], withDisabledInitialNavigation()),
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(['map', 'cases', 'returns/daily', 'returns/field'].map(path => ({ path, component: Screen })), withDisabledInitialNavigation()),
         {provide: WEB_CONFIG, useValue: {apiBaseUrl: 'https://api.test', demo}},
         {provide: AuthService, useValue: auth},
         {provide: ThemeService, useValue: {theme: signal('light')}},
@@ -62,9 +62,9 @@ describe('App shell', () => {
 
   it('renders a screen’s freshness and actions in the shared page header', async () => {
     const {fixture, page} = open();
-    await TestBed.inject(Router).navigateByUrl('/monitor/map?workspace=demo');
+    await TestBed.inject(Router).navigateByUrl('/map?workspace=demo');
     fixture.detectChanges();
-    const header = page.querySelector('main > fimra-page-header');
+    const header = page.querySelector('main .shell-page-header fimra-page-header');
     expect(header?.querySelector('h1')?.textContent).toBe('Map');
     expect(header?.textContent).toContain('Updated just now');
     expect(header?.textContent).toContain('Page action');
@@ -97,28 +97,40 @@ describe('App shell', () => {
     expect(wallDisplay.enabled()).toBe(true);
   });
 
-  it('reads and saves the low-bandwidth preference through the labelled switch', async () => {
-    localStorage.setItem('fimra.lowBandwidth', 'true');
+  it('shows the five pages in the top bar and the notice with Emergency 112 on every page', async () => {
     const {fixture, page} = open();
-    await TestBed.inject(Router).navigateByUrl('/monitor/map?workspace=demo');
+    await TestBed.inject(Router).navigateByUrl('/returns/field?workspace=demo');
     fixture.detectChanges();
-    expect(page.querySelector('button[role=switch]')).toBeNull();
-    for (const block of await fixture.getDeferBlocks()) {
-      if (!page.querySelector('button[role=switch]')) await block.render(DeferBlockState.Complete);
-    }
-    const toggle = page.querySelector<HTMLButtonElement>('button[role=switch]')!;
-    expect(page.querySelector('label[for="' + toggle.id + '"]')?.textContent).toContain('Low bandwidth');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    toggle.click();
+    const menu = page.querySelector('header.topbar nav.top-nav')!;
+    expect([...menu.querySelectorAll('a')].map(link => link.textContent.trim())).toEqual(['Map', 'Cases', 'Returns', 'Preparation', 'Dashboard']);
+    expect(menu.querySelector('[aria-current=page]')?.textContent.trim()).toBe('Returns');
+    expect(page.querySelector('.shell-page-header h1')?.textContent).toBe('Returns');
+    const tabs = page.querySelector('nav.page-tabs')!;
+    expect([...tabs.querySelectorAll('a')].map(link => link.textContent.trim())).toEqual(['Daily', 'Field reports', 'Situation']);
+    expect(tabs.querySelector('[aria-current=page]')?.textContent.trim()).toBe('Field reports');
+    expect(page.querySelector('.independence-strip')?.textContent).toContain('Not an official government service.');
+    expect(page.querySelector<HTMLAnchorElement>('.independence-strip a')?.href).toBe('tel:112');
+    expect(page.querySelector('.bottom-tabs')).toBeNull();
+  });
+
+  it('gives a phone four bottom tabs and keeps the rest in the menu', async () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    const {fixture, page} = open();
+    await TestBed.inject(Router).navigateByUrl('/cases?workspace=demo');
     fixture.detectChanges();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(localStorage.getItem('fimra.lowBandwidth')).toBe('false');
+    expect(page.querySelector('nav.top-nav')).toBeNull();
+    const tabs = page.querySelector('nav.bottom-tabs')!;
+    expect([...tabs.querySelectorAll('a')].map(link => link.textContent.trim())).toEqual(['Map', 'Cases', 'Returns', 'Dashboard']);
+    expect(tabs.querySelector('[aria-current=page]')?.textContent.trim()).toBe('Cases');
+    expect(page.querySelector('.independence-strip')?.nextElementSibling).toBe(tabs);
+    expect(page.querySelector('button.menu-trigger')?.getAttribute('aria-label')).toBe('Menu');
   });
 
   it('resolves a legacy scope and offers only units that can be selected', async () => {
     const {fixture, page} = open();
     const router = TestBed.inject(Router);
-    await router.navigateByUrl('/monitor/map?workspace=demo&hours=53&unitPath=ds.c1.d1.r1');
+    await router.navigateByUrl('/map?workspace=demo&hours=53&unitPath=ds.c1.d1.r1');
     fixture.detectChanges();
     for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);
     TestBed.inject(HttpTestingController).expectOne(request => request.url.endsWith('/situation-report/units')).flush({
@@ -168,12 +180,28 @@ describe('App shell', () => {
     expect(page.querySelector('.demo-notice')).toBe(notice);
   });
 
+  it('keeps low bandwidth, theme and sign-out in the person menu', async () => {
+    localStorage.setItem('fimra.lowBandwidth', 'true');
+    const {fixture, page} = open();
+    for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);
+    page.querySelector<HTMLButtonElement>('button.account-trigger')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role^=menuitem]')]
+      .find(element => element.textContent.trim() === name)!;
+    for (const name of ['Dark theme', 'Low bandwidth', 'Wall display', 'Switch account', 'Sign out']) expect(item(name)).toBeTruthy();
+    const lowBandwidth = item('Low bandwidth');
+    expect(lowBandwidth.getAttribute('aria-checked')).toBe('true');
+    lowBandwidth.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('fimra.lowBandwidth')).toBe('false');
+  });
+
   it('includes the whole visible name in the account label', async () => {
     const {fixture, page} = open();
     for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);
     const account = page.querySelector('button.account-trigger')!;
     expect(account.getAttribute('aria-label')).toContain(account.querySelector('.user-name')?.textContent);
     expect(account.querySelector('.user-name')?.textContent).toBe('Demo Officer');
-    expect(account.querySelector('.account-initials')?.textContent).toBe('DO');
   });
 });

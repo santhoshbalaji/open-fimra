@@ -53,11 +53,11 @@ try {
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
 
   const screens = [
-    ['map', '/monitor/map', 'नक्शा'],
-    ['alerts', '/monitor/alerts', 'मामले'],
-    ['incidents', '/monitor/incidents', 'घटनाएँ'],
-    ['field-reports', '/reports/field', 'फ़ील्ड रिपोर्टें'],
-    ['situation', '/reports/situation', 'स्थिति रिपोर्ट'],
+    ['map', '/map', 'नक्शा'],
+    ['alerts', '/cases', 'मामले'],
+    ['incidents', '/cases/incidents', 'घटनाएँ'],
+    ['field-reports', '/returns/field', 'फ़ील्ड रिपोर्टें'],
+    ['situation', '/returns/situation', 'स्थिति रिपोर्ट'],
     ['dashboard', '/dashboard', 'डैशबोर्ड'],
     ['forms', '/settings/forms', 'फ़ॉर्म के नमूने'],
     ['layers', '/settings/layers', 'परतें'],
@@ -89,7 +89,7 @@ try {
   assert.ok(alerts.ok());
   const { items } = await alerts.json();
   assert.ok(items.length, 'Seed a routed alert for the dispatch walkthrough');
-  await page.goto(WEB + '/monitor/alerts?alert=' + items[0].id);
+  await page.goto(WEB + '/cases?alert=' + items[0].id);
   await expect(page.getByText(/मुख्य इकाई: .*सहायक इकाइयाँ: .*नियम:/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'ज़िम्मेदारी सौंपें', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'सहायता माँगें', exact: true }).click();

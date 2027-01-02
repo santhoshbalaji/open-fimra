@@ -21,7 +21,7 @@ import { Workflow } from './workflow';
 import { AlertQueue, AlertRow, alertRowLabel, alertSortLabels, queueLabels, type AlertAssignment, type SupportRequest } from './alert-queue';
 import { AuthService } from './auth';
 import { WEB_CONFIG } from './config';
-import { ageLabels, classes, confidenceLabel, sourceLabel, Detection, detectionAge, detectionLayer, ForestClass, iconName, incidentOffset, mapRequest, placesOf, readDetection, shortClasses, symbolImage, tileErrorStatus, tileUrl, triageReasons } from './detections';
+import { ageKey, ageLabels, classes, confidenceLabel, sourceLabel, Detection, detectionAge, detectionLayer, ForestClass, iconName, incidentOffset, mapRequest, placesOf, readDetection, shortClasses, symbolImage, tileErrorStatus, tileUrl, triageReasons } from './detections';
 import { ExportDialog } from './export-dialog';
 import type { IncidentFocus, IncidentRow } from './incidents';
 import { AlertReports } from './forms/alert-reports';
@@ -78,7 +78,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   readonly linkedMessage = signal('');
   private readonly alertId = computed(() => recordId(this.navigation.query().get('alert')));
   private readonly detectionId = computed(() => recordId(this.navigation.query().get('detection')));
-  private readonly incidentId = computed(() => this.navigation.path() === '/monitor/map' ? recordId(this.navigation.query().get('incident')) : '');
+  private readonly incidentId = computed(() => this.navigation.path() === '/map' ? recordId(this.navigation.query().get('incident')) : '');
   private readonly geography = signal<{ endpoint: string; info: WorkspaceMap } | null>(null);
   readonly workspace = inject(WorkspaceService);
   readonly classes = classes;
@@ -90,12 +90,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
   });
   readonly keyAges = computed(() => {
     if (!this.keyClasses().some(cls => cls === 'inside' || cls === 'near_edge')) return [];
-    return ageLabels.slice(0, this.hours() <= 6 ? 1 : this.hours() <= 24 ? 2 : this.hours() <= 72 ? 3 : 4)
-      .map((label, i) => ({
-        step: i,
-        label: i === 3 && this.hours() > 168 ? translate('3 days or more') : label,
-        short: ['<6h', '6–24h', '1–3d', this.hours() > 168 ? '3d+' : '3–7d'][i]
-      }));
+    return ageKey(this.hours()).map(group => ({ step: group.band, label: group.label, short: group.short }));
   });
   readonly reasons = triageReasons;
   readonly overlayKindLabels = overlayKindLabels;
@@ -195,7 +190,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
     return alert && endpoint ? endpoint + '/' + alert.id : '';
   });
   readonly hours = this.queue.hours;
-  readonly alertsView = computed(() => this.navigation.path() === '/monitor/alerts');
+  readonly alertsView = computed(() => this.navigation.path() === '/cases');
   readonly incidentFocus = signal<IncidentFocus | null>(null);
   readonly filters = inject(DashboardFilters);
   readonly visible = signal<Detection[]>([]);
@@ -391,7 +386,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
       this.fittedWorkspace = geography.endpoint;
     });
     effect(() => {
-      const id = this.navigation.path() === '/monitor/map' ? recordId(this.navigation.query().get('possibleFire')) : '';
+      const id = this.navigation.path() === '/map' ? recordId(this.navigation.query().get('possibleFire')) : '';
       const key = id && this.workspace.current()?.slug + ':' + id;
       if (!key) {
         this.followedWatch = '';
@@ -903,7 +898,7 @@ export class DemoMap implements AfterViewInit, OnDestroy {
 
   protected mapLink(mapOnly = true): UrlTree {
     const alert = this.queue.pinned();
-    const tree = this.navigation.href('/monitor/map', {
+    const tree = this.navigation.href('/map', {
       alert: alert?.id ?? null, detection: alert ? null : this.selected()?.id
     });
     return new UrlTree(tree.root, tree.queryParams, mapOnly ? 'map' : null);

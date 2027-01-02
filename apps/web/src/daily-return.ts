@@ -57,7 +57,7 @@ function coverageText(coverage: Coverage): string {
     @if (view()?.coverage; as coverage) {
       @if (coverage.expected) {
         <div class="rounded-card border border-border bg-card p-3">
-          <a class="text-action-link" routerLink="/reports/daily" [queryParams]="{ workspace: workspace.current()?.slug, day: view()?.day }">
+          <a class="text-action-link" routerLink="/returns/daily" [queryParams]="{ workspace: workspace.current()?.slug, day: view()?.day }">
             {{ msg('Daily return coverage') }}
           </a>
           <p>{{ summary(coverage) }}</p>

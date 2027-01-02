@@ -10,7 +10,7 @@
           @if (record.id === selected()) {
             <h2 class="text-lg font-semibold">{{ kindName(record.kind) }}</h2>
             @if (record.incidentId) {
-              <a class="text-action-link" [routerLink]="navigation.href('/monitor/incidents', { incident: record.incidentId })">{{ msg('Incident #{0}', [record.incidentId]) }}</a>
+              <a class="text-action-link" [routerLink]="navigation.href('/cases/incidents', { incident: record.incidentId })">{{ msg('Incident #{0}', [record.incidentId]) }}</a>
             }
             @if (record.summary) {
               <h3 class="mt-4 font-medium">{{ msg('Approved summary') }}</h3>
@@ -26,7 +26,7 @@
                 <h3 class="font-medium">{{ msg('Linked cases') }}</h3>
                 <ul class="mb-3">
                   @for (id of record.alerts; track id) {
-                    <li><a class="text-action-link" [routerLink]="navigation.href('/monitor/alerts', { alert: id })">{{ msg('Case #{0}', [id]) }}</a></li>
+                    <li><a class="text-action-link" [routerLink]="navigation.href('/cases', { alert: id })">{{ msg('Case #{0}', [id]) }}</a></li>
                   }
                 </ul>
               }
@@ -133,7 +133,7 @@
         <button hlmBtn type="button" (click)="openCreate()">{{ msg('New record') }}</button>
         @if (incident()) {
           <span>{{ msg('Incident #{0}', [incident()]) }}</span>
-          <a hlmBtn variant="outline" [routerLink]="navigation.href('/reports/operations', { operationCase: null })">{{ msg('All records') }}</a>
+          <a hlmBtn variant="outline" [routerLink]="navigation.href('/preparation', { operationCase: null })">{{ msg('All records') }}</a>
         }
       </div>
       <fimra-state-region [state]="pageState()" (retry)="reload()">

@@ -81,7 +81,7 @@ describe('Detection map', () => {
       { provide: ThemeService, useValue: { theme: signal('light') } },
       { provide: ShellNavigation, useFactory: () => {
         const router = TestBed.inject(Router);
-        return { url: signal('/monitor/map'), path: signal('/monitor/map'), query, update,
+        return { url: signal('/map'), path: signal('/map'), query, update,
           href: (path: string, queryParams: object) => router.createUrlTree([path], { queryParams }) };
       } }
     ] });

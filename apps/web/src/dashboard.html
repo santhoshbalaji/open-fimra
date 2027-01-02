@@ -1,4 +1,4 @@
-<section class="mx-auto grid max-w-7xl min-w-0 content-start gap-4 p-4 sm:p-6 lg:p-8" [attr.aria-label]=" msg('Control-room dashboard') ">
+<section class="grid min-w-0 content-start gap-4 px-(--page-gutter) py-6" [attr.aria-label]=" msg('Control-room dashboard') ">
   <fimra-page-header [title]=" msg('Control-room dashboard') " [scope]="'Jurisdiction: ' + scope()">
     <p pageFreshness class="mt-1 text-body text-text-secondary">
       @if (lastUpdate(); as updated) {

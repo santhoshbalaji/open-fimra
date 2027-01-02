@@ -70,7 +70,7 @@ async function checkMapRoundTrip(page, row, size) {
     link.press('Enter')
   ]);
   assert.equal(selected.status(), 200, 'The selected member alert must load');
-  await expect(page).toHaveURL(url => url.pathname === '/monitor/map'
+  await expect(page).toHaveURL(url => url.pathname === '/map'
     && url.searchParams.get('alert') === memberId && url.searchParams.get('incident') === incidentID);
   const alertTitle = 'Case #' + memberId;
   if (size === 'phone') {
@@ -165,7 +165,7 @@ try {
     step = `${user} — sign in and load incidents`;
     const context = await browser.newContext({ viewport: viewport.desktop, reducedMotion: 'reduce' });
     const page = await context.newPage();
-    await page.goto(WEB + '/monitor/incidents?hours=168');
+    await page.goto(WEB + '/cases/incidents?hours=168');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.locator('#username').fill(user);
     await page.locator('#password').fill('demo');

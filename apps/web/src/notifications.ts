@@ -20,7 +20,7 @@ export function notificationURL(link: NotificationLink): URL {
   const url = new URL(document.baseURI);
   const params = new URLSearchParams({ workspace: link.workspace });
   if (link.dailyDay && link.dailyUnit) {
-    url.pathname = url.pathname.replace(/\/$/, '') + '/reports/daily';
+    url.pathname = url.pathname.replace(/\/$/, '') + '/returns/daily';
     params.set('day', link.dailyDay);
     params.set('unit', link.dailyUnit);
   } else if (link.alert) params.set('alert', link.alert);

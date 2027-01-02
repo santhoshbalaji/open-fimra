@@ -6,20 +6,13 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { firstValueFrom } from 'rxjs';
 import { WEB_CONFIG } from '../config';
 import { translate } from '../language';
-import { ShellNavigation } from '../shell-navigation';
+import { ShellNavigation, nationalViews } from '../shell-navigation';
 import { StateRegion, type DataState } from '../ui/state-region';
 import { WorkspaceService } from '../workspace';
 import { workspaceFormat } from '../workspace-format';
 import { NationalIncidentForm } from './national-incident-form';
 import { nationalWriteError } from './national-write-error';
 
-const views = [
-  { id: 'ministry', label: 'National forest ministry', roles: ['national_ministry'] },
-  { id: 'survey', label: 'Forest Survey of India', roles: ['national_survey'] },
-  { id: 'submissions', label: 'State submissions', roles: ['national_nodal'] },
-  { id: 'incidents', label: 'Major incidents and assistance', roles: ['national_disaster', 'national_nodal'] },
-  { id: 'public', label: 'Public aggregates', roles: ['national_public'] },
-] as const;
 
 type Status = 'reported' | 'zero' | 'not_reported' | 'incomplete';
 interface Portal { roles: string[]; submittingStates: string[] }
@@ -95,7 +88,7 @@ export class NationalPortal {
   protected readonly portal = httpResource<Portal>(() => this.base());
   protected readonly choices = computed(() => {
     const roles = this.portal.hasValue() ? this.portal.value().roles : [];
-    return views.filter(view => view.roles.some(role => roles.includes(role)));
+    return nationalViews.filter(view => view.page === this.navigation.path() && view.roles.some(role => roles.includes(role)));
   });
   protected readonly selected = computed(() => this.choices().find(view => view.id === this.navigation.query().get('view')) ?? this.choices()[0]);
   protected readonly rows = httpResource<Row[]>(() => {
@@ -150,7 +143,7 @@ export class NationalPortal {
   }
 
   protected choose(view: string) {
-    return this.navigation.href('/national', { view });
+    return this.navigation.href(this.navigation.path() === '/national' ? '/national' : '/national/returns', { view });
   }
 
   protected retry(): void {

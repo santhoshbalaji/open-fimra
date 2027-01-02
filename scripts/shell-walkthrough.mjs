@@ -214,8 +214,8 @@ async function checkSidebarMatrix() {
 try {
   for (const [username, extra, start, heading] of [
     ['state.admin', ['State return', 'Layers', 'Form templates', 'Setup', 'Duty roster', 'Incident response'], '/', 'Map'],
-    ['division.officer', ['Form templates'], '/reports/field?decision=approved', 'Field reports'],
-    ['beat.guard', [], '/monitor/map?unitPath=ds.c2', 'Map'],
+    ['division.officer', ['Form templates'], '/returns/field?decision=approved', 'Field reports'],
+    ['beat.guard', [], '/map?unitPath=ds.c2', 'Map'],
     ['no.role', [], '/settings/layers', 'Restricted access']
   ]) {
     console.log('Checking ' + username);

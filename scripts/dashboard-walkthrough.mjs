@@ -110,7 +110,7 @@ try {
       const target = new URL(await link.getAttribute('href'), WEB);
       const fieldReports = label.trim() === 'Awaiting review';
       const overdue = label.trim() === 'Overdue cases';
-      assert.equal(target.pathname, fieldReports ? '/reports/field' : '/monitor/alerts');
+      assert.equal(target.pathname, fieldReports ? '/returns/field' : '/cases');
       for (const [key, value] of Object.entries({ workspace: 'demo', hours: '144', class: 'inside', unitPath: 'ds.c1' })) {
         assert.equal(target.searchParams.get(key), overdue && key !== 'workspace' ? null : value, label);
       }

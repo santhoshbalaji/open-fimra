@@ -5,7 +5,7 @@ import { Title } from '@angular/platform-browser';
 import { RedirectCommand, Router, TitleStrategy, type CanActivateFn, type Route, type RouterStateSnapshot, type Routes } from '@angular/router';
 import { filter, map, take } from 'rxjs';
 import { AuthService } from './auth';
-import { allowedParams, allowsDestination, destinationAt, homePath, recordId, submissionId, type DestinationPath } from './shell-navigation';
+import { allowedParams, allowsDestination, destinationAt, destinations, homePath, movedPaths, recordId, submissionId, type DestinationPath } from './shell-navigation';
 import { WorkspaceService } from './workspace';
 
 @Component({ template: '' })
@@ -70,9 +70,14 @@ export const shellGuard: CanActivateFn = (route, state) => {
       if (!workspace.current()) return route.data['landing'] === true || redirect('/');
       if (path === '/restricted') return true;
       let target: DestinationPath;
+      const section = route.data['section'];
       if (route.data['landing']) {
-        target = recordId(route.queryParamMap.get('alert')) ? '/monitor/alerts' :
+        target = recordId(route.queryParamMap.get('alert')) ? '/cases' :
           input['view'] === 'feed-health' ? '/dashboard' : homePath(workspace);
+      } else if (section) {
+        const first = destinations.find(item => item.section === section && allowsDestination(workspace, item));
+        if (!first) return redirect('/restricted');
+        target = first.path;
       } else {
         target = path as DestinationPath;
       }
@@ -94,18 +99,19 @@ function destinationRoute(path: DestinationPath, loadComponent: Route['loadCompo
 export const shellRoutes: Routes = [
   { path: '', component: Landing, pathMatch: 'full', data: { landing: true }, canActivate: [shellGuard], runGuardsAndResolvers: 'always' },
   { path: 'restricted', title: 'Restricted access', component: Landing },
-  { matcher: segments => segments.length === 2 && segments[0].path === 'monitor' &&
-      ['map', 'alerts'].includes(segments[1].path) ? { consumed: segments } : null,
+  // One map screen serves both pages, so moving between them keeps the map.
+  { matcher: segments => segments.length === 1 && ['map', 'cases'].includes(segments[0].path) ? { consumed: segments } : null,
     title: route => destinationAt('/' + route.url.join('/'))!.name,
     canActivate: [shellGuard], runGuardsAndResolvers: 'always',
     loadComponent: () => import('./demo-map').then(module => module.DemoMap) },
-  destinationRoute('/monitor/incidents', () => import('./shell-incidents').then(module => module.IncidentScreen)),
-  destinationRoute('/reports/field', () => import('./shell-field-reports').then(module => module.FieldReportScreen)),
-  destinationRoute('/reports/operations', () => import('./operations-records').then(module => module.OperationsRecords)),
-  destinationRoute('/reports/daily', () => import('./daily-return').then(module => module.DailyReturnView)),
-  destinationRoute('/reports/state', () => import('./state-return').then(module => module.StateReturnView)),
-  destinationRoute('/reports/situation', () => import('./situation-report').then(module => module.SituationReportView)),
+  destinationRoute('/cases/incidents', () => import('./shell-incidents').then(module => module.IncidentScreen)),
+  destinationRoute('/returns/field', () => import('./shell-field-reports').then(module => module.FieldReportScreen)),
+  destinationRoute('/returns/daily', () => import('./daily-return').then(module => module.DailyReturnView)),
+  destinationRoute('/returns/state', () => import('./state-return').then(module => module.StateReturnView)),
+  destinationRoute('/returns/situation', () => import('./situation-report').then(module => module.SituationReportView)),
+  destinationRoute('/preparation', () => import('./operations-records').then(module => module.OperationsRecords)),
   destinationRoute('/national', () => import('./national/national-portal').then(module => module.NationalPortal)),
+  destinationRoute('/national/returns', () => import('./national/national-portal').then(module => module.NationalPortal)),
   destinationRoute('/dashboard', () => import('./dashboard').then(module => module.Dashboard)),
   destinationRoute('/settings/layers', () => import('./layers').then(module => module.Layers)),
   {
@@ -117,5 +123,12 @@ export const shellRoutes: Routes = [
   destinationRoute('/settings/duty', () => import('./duty-roster').then(module => module.DutyRoster)),
   destinationRoute('/settings/incident-response', () => import('./incident-response-settings').then(module => module.IncidentResponseSettings)),
   destinationRoute('/settings/devices', () => import('./devices').then(module => module.Devices)),
+  ...['returns', 'settings'].map(path => ({
+    path, component: Landing, data: { section: path === 'returns' ? 'Returns' : 'Settings' },
+    canActivate: [shellGuard], runGuardsAndResolvers: 'always' as const
+  })),
+  ...Object.entries(movedPaths).map(([path, target]): Route => ({
+    path, redirectTo: ({ queryParams, fragment }) => inject(Router).createUrlTree([target], { queryParams, fragment: fragment ?? undefined })
+  })),
   { path: '**', redirectTo: '' }
 ];
