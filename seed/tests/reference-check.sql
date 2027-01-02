@@ -82,7 +82,7 @@ BEGIN
           WHERE a.workspace_id = ws AND (u.username, a.role_slug) IN (
             ('state.admin', 'state_admin'), ('division.officer', 'division_officer'),
             ('beat.guard', 'field_staff'), ('beat.alternate', 'field_staff'), ('duty.officer', 'field_staff'),
-            ('range.officer', 'field_staff'), ('section.forester', 'field_staff'), ('squad.leader', 'field_staff'),
+            ('range.officer', 'range_officer'), ('section.forester', 'field_staff'), ('squad.leader', 'field_staff'),
             ('division.delegate', 'division_officer'), ('circle.reviewer', 'division_officer'),
             ('river.officer', 'division_officer'),
             ('community.caller', 'community_caller'), ('district.liaison', 'district_liaison')

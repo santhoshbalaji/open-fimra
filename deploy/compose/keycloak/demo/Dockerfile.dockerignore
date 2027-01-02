@@ -1,7 +1,9 @@
 *
 !deploy/compose/keycloak/demo/open-fimra-demo-realm.json
-!deploy/compose/keycloak/demo/theme/
-!deploy/compose/keycloak/demo/theme/**
+!deploy/compose/keycloak/theme/
+!deploy/compose/keycloak/theme/**
 !apps/site/src/tokens.css
-!apps/site/src/fonts/inter-latin.woff2
-!apps/site/src/fonts/newsreader-latin.woff2
+!apps/site/src/look/tokens.css
+!apps/site/src/fonts/ibm-plex-sans-latin.woff2
+!apps/site/public/media/lockup-light.svg
+!apps/site/public/media/lockup-dark.svg

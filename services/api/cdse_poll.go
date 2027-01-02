@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,11 +49,11 @@ func addCDSEJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	if !enabled {
 		return periodic, nil
 	}
-	accessKey, err := cdseCredential("FIMRA_CDSE_S3_ACCESS_KEY")
+	accessKey, err := secretSetting("FIMRA_CDSE_S3_ACCESS_KEY")
 	if err != nil {
 		return nil, err
 	}
-	secretKey, err := cdseCredential("FIMRA_CDSE_S3_SECRET_KEY")
+	secretKey, err := secretSetting("FIMRA_CDSE_S3_SECRET_KEY")
 	if err != nil {
 		return nil, err
 	}
@@ -68,24 +66,6 @@ func addCDSEJobs(pool *pgxpool.Pool, workers *river.Workers, queues map[string]r
 	return append(periodic, settings.job(cdsePollArgs{}, river.InsertOpts{
 		Queue: queue, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByQueue: true},
 	})), nil
-}
-
-func cdseCredential(name string) (string, error) {
-	value, file := os.Getenv(name), os.Getenv(name+"_FILE")
-	if value != "" && file != "" {
-		return "", fmt.Errorf("set only one of %s and %s_FILE", name, name)
-	}
-	if file != "" {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return "", fmt.Errorf("could not read %s_FILE", name)
-		}
-		value = strings.TrimSpace(string(data))
-	}
-	if value == "" || strings.ContainsAny(value, " \t\r\n\x00") {
-		return "", fmt.Errorf("%s or %s_FILE must provide a non-empty key without whitespace", name, name)
-	}
-	return value, nil
 }
 
 func pollCDSE(ctx context.Context, db ingestDB, client *cdse.Client, now time.Time) error {

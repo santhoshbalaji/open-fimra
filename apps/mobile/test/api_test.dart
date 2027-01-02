@@ -142,6 +142,17 @@ void main() {
       expect(guardProfile.roleAssignments.single.roleLabel, 'Field staff');
       expect(guardProfile.roleAssignments.single.unit.bounds, const Bounds(86.195, 16.302, 86.262, 16.39));
     });
+
+    test('names the range officer role in plain words', () {
+      const unit = Unit(code: 'R1', name: 'Range 1', levelSlug: 'range', path: 'ds.c1.d1.r1');
+      const grant = RoleAssignment(
+        workspace: Workspace(slug: 'demo', name: 'Demo State'),
+        hierarchy: 'territorial',
+        role: 'range_officer',
+        unit: unit,
+      );
+      expect(grant.roleLabel, 'Range officer');
+    });
   });
 
   group('configuration', () {

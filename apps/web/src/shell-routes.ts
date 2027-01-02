@@ -113,6 +113,7 @@ export const shellRoutes: Routes = [
     canDeactivate: [(screen: { confirmLeaving(): boolean | Promise<boolean> }) => screen.confirmLeaving()]
   },
   destinationRoute('/settings/setup', () => import('./shell-setup').then(module => module.SetupScreen)),
+  destinationRoute('/settings/people', () => import('./people').then(module => module.People)),
   destinationRoute('/settings/gis', () => import('./access-keys').then(module => module.AccessKeys)),
   destinationRoute('/settings/duty', () => import('./duty-roster').then(module => module.DutyRoster)),
   destinationRoute('/settings/incident-response', () => import('./incident-response-settings').then(module => module.IncidentResponseSettings)),

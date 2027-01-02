@@ -56,14 +56,14 @@ func (a api) deviceGate(next http.Handler) http.Handler {
 		if caller.SessionID != "" {
 			session = &caller.SessionID
 		}
-		if !device.Valid && session == nil {
-			next.ServeHTTP(w, r)
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
+		// A stopped account is refused at once, before its last token expires.
 		var action *string
-		if err := a.reader.QueryRow(ctx, "SELECT device_contact($1, $2, $3)", caller.Subject, device, session).Scan(&action); err != nil {
+		if err := a.reader.QueryRow(ctx, `SELECT CASE
+    WHEN EXISTS (SELECT FROM users WHERE oidc_subject = $1 AND stopped_at IS NOT NULL) THEN 'stopped'
+    WHEN $2::uuid IS NOT NULL OR $3::text IS NOT NULL THEN device_contact($1, $2, $3) END`,
+			caller.Subject, device, session).Scan(&action); err != nil {
 			a.deviceError(w, err)
 			return
 		}
@@ -85,6 +85,9 @@ func writeDeviceAction(w http.ResponseWriter, action string) bool {
 	case "revoked":
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "device_revoked",
 			"error": "This phone was removed from your account. Sign in again to add it back."})
+	case "stopped":
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "account_stopped",
+			"error": "Your account is stopped. Ask your administrator."})
 	default:
 		return false
 	}

@@ -459,8 +459,9 @@ The image override selects native PostGIS on an arm64 Mac running OrbStack.
 An amd64 host can omit it and use the official image. Leave
 `FIMRA_DEMO_ORIGIN` unset for `https://app.fimra.cloud`. For a disposable
 local smoke test, set it to `http://127.0.0.1:18305` before first start.
-Keycloak imports its exact callback and sign-out URLs on first start with
-a fresh volume.
+Keycloak imports its exact callback and sign-out URLs, the sign-in rules and
+the notice on the sign-in page on first start with a fresh volume. A realm
+that already exists keeps its earlier rules.
 
 Route the `app.fimra.cloud` Cloudflare Tunnel hostname to
 `http://127.0.0.1:18305` and preserve the public Host header. Use HTTPS at

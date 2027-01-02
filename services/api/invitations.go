@@ -29,12 +29,6 @@ const (
 	invitationCleanup    = "invitation_cleanup"
 )
 
-var invitationRoles = map[string]string{
-	"state_admin":      "State administrator",
-	"division_officer": "Division officer",
-	"field_staff":      "Field staff",
-}
-
 type invitationRequest struct {
 	Email    string `json:"email"`
 	Role     string `json:"role"`
@@ -142,8 +136,8 @@ func (a api) createInvitation(w http.ResponseWriter, r *http.Request, s setupCon
 		writeError(w, http.StatusBadRequest, "Enter one plain email address, such as officer@example.invalid.")
 		return
 	}
-	if _, known := invitationRoles[req.Role]; !known {
-		writeError(w, http.StatusBadRequest, "Choose the state administrator, division officer or field staff role.")
+	if _, known := roleLabels[req.Role]; !known {
+		writeError(w, http.StatusBadRequest, "Choose a role from the list.")
 		return
 	}
 	if !unitPrefix.MatchString(req.UnitPath) {
@@ -308,7 +302,7 @@ func (w *invitationEmailWorker) Work(ctx context.Context, job *river.Job[invitat
 	if err != nil {
 		return fmt.Errorf("read the invitation: %w", err)
 	}
-	m.roleLabel = invitationRoles[role]
+	m.roleLabel = roleLabels[role]
 	status, sendErr := w.sender.sendInvitation(ctx, m)
 	final := status == "delivered" || status == "failed" || status == "uncertain" || job.Attempt >= job.MaxAttempts
 	if !final {

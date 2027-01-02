@@ -1,0 +1,291 @@
+<div class="people grid gap-4 px-(--page-gutter) pb-12">
+  @if (slips().length) {
+    <section class="slips grid gap-3" aria-labelledby="slips-heading">
+      <div class="slips-controls grid gap-3">
+        <h2 id="slips-heading" class="text-subhead font-semibold">{{ msg('First passwords') }}</h2>
+        <div hlmAlert class="slips-once">
+          <p hlmAlertDescription>{{ msg('These passwords are shown only once. Print the slips or copy the message now, then close this.') }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" hlmBtn (click)="print()">{{ msg('Print slips') }}</button>
+          <button type="button" hlmBtn variant="outline" (click)="closeSlips()">{{ msg('Close') }}</button>
+        </div>
+      </div>
+      <ul class="slip-sheet">
+        @for (slip of slips(); track slip.userId) {
+          <li class="slip">
+            <p class="slip-brand">Open FIMRA</p>
+            <p class="slip-name">{{ slip.name }}</p>
+            @if (slip.unit) { <p class="slip-unit">{{ slip.unit }}</p> }
+            <dl>
+              <dt>{{ msg('Address') }}</dt><dd>{{ address }}</dd>
+              <dt>{{ msg('User ID') }}</dt><dd class="slip-secret">{{ slip.userId }}</dd>
+              <dt>{{ msg('First password') }}</dt><dd class="slip-secret">{{ slip.password }}</dd>
+            </dl>
+            <ol>
+              <li>{{ msg('Open the address above, or the Open FIMRA app on your phone.') }}</li>
+              <li>{{ msg('Sign in with your user ID and this first password.') }}</li>
+              <li>{{ msg('Choose your own password. Keep it to yourself.') }}</li>
+            </ol>
+            <button type="button" hlmBtn size="sm" variant="outline" class="slip-copy" (click)="copy(slip)"
+              [attr.aria-label]="msg('Copy the message for {0}', [slip.name])">
+              {{ copied() === slip.userId ? msg('Copied') : msg('Copy message') }}
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (readError()) {
+    <p role="alert">{{ msg(readError()) }}</p>
+    <button class="justify-self-start" type="button" hlmBtn variant="outline" (click)="retry()">{{ msg('Try again') }}</button>
+  } @else if (page(); as data) {
+    <div class="people-screen grid gap-4">
+      <p class="max-w-prose text-muted-foreground">
+        {{ msg('Add the people who use Open FIMRA, with a user ID and a first password to hand over. No email is needed.') }}
+      </p>
+      @if (!data.accounts) {
+        <div hlmAlert>
+          <p hlmAlertDescription>{{ msg('Accounts are managed in the sign-in server by your technical administrator. Give people a role with an invitation in Setup.') }}</p>
+        </div>
+      } @else if (data.activeAdmins === 1) {
+        <div hlmAlert>
+          <p hlmAlertDescription>{{ msg('You are the only state administrator. Add a second one, so that someone can reset your password.') }}</p>
+        </div>
+      }
+      @if (error()) { <p role="alert" class="text-danger">{{ msg(error()) }}</p> }
+
+      @if (data.accounts) {
+        <div class="flex flex-wrap gap-2">
+          <button type="button" hlmBtn [attr.aria-expanded]="adding() === 'one'" (click)="open('one')">{{ msg('Add person') }}</button>
+          <button type="button" hlmBtn variant="outline" [attr.aria-expanded]="adding() === 'sheet'" (click)="open('sheet')">{{ msg('Add from Excel') }}</button>
+        </div>
+      }
+
+      @if (adding() === 'one') {
+        <section hlmCard aria-labelledby="add-heading">
+          <div hlmCardHeader><h2 hlmCardTitle id="add-heading">{{ msg('Add person') }}</h2></div>
+          <form hlmCardContent class="grid gap-3" (submit)="addOne($event)">
+            <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+              <label class="grid min-w-0 content-start gap-1">{{ msg('Name') }}
+                <input hlmInput name="name" maxlength="120" required autocomplete="off">
+              </label>
+              <label class="grid min-w-0 content-start gap-1">{{ msg('User ID (optional)') }}
+                <input hlmInput name="userId" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z][a-z0-9.]{2,39}">
+                <span class="text-sm text-muted-foreground">{{ msg('Leave empty to make one from the name, such as asha.example.') }}</span>
+              </label>
+              <label class="grid min-w-0 content-start gap-1">{{ msg('Role') }}
+                <select hlmInput name="role" required>
+                  @for (role of data.roles; track role.slug) { <option [value]="role.slug">{{ roleName(role.slug) }}</option> }
+                </select>
+              </label>
+              <label class="grid min-w-0 content-start gap-1">{{ msg('Unit') }}
+                <select hlmInput name="unitPath" required>
+                  @for (unit of data.units; track unit.path) { <option [value]="unit.path">{{ unitLabel(unit) }}</option> }
+                </select>
+              </label>
+              <label class="grid min-w-0 content-start gap-1">{{ msg('Phone (optional)') }}
+                <input hlmInput name="phone" type="tel" maxlength="20" autocomplete="off">
+              </label>
+            </div>
+            @if (addProblems().length) {
+              <ul role="alert" class="list-disc ps-5 text-danger">
+                @for (problem of addProblems(); track problem) { <li>{{ msg(problem) }}</li> }
+              </ul>
+            }
+            <button class="justify-self-start" type="submit" hlmBtn [busy]="busy()">{{ msg('Add person') }}</button>
+          </form>
+        </section>
+      }
+
+      @if (adding() === 'sheet') {
+        <section hlmCard aria-labelledby="sheet-heading">
+          <div hlmCardHeader>
+            <h2 hlmCardTitle id="sheet-heading">{{ msg('Add from Excel') }}</h2>
+            <p hlmCardDescription>{{ msg('Fill in the template, one person per row, up to {0} rows. The second sheet lists the roles and units.', [data.maxRows]) }}</p>
+          </div>
+          <form hlmCardContent class="grid gap-3" (submit)="check($event)">
+            <button class="justify-self-start" type="button" hlmBtn variant="outline" (click)="downloadTemplate()">{{ msg('Download the template') }}</button>
+            <label class="grid min-w-0 gap-1">{{ msg('Excel or CSV file') }}
+              <input hlmInput name="file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            </label>
+            <label class="grid min-w-0 gap-1">{{ msg('Or paste rows from a sheet') }}
+              <textarea hlmTextarea name="text" rows="4" spellcheck="false"
+                [placeholder]="msg('Name, User ID, Role, Unit, Phone')"></textarea>
+            </label>
+            <button class="justify-self-start" type="submit" hlmBtn [busy]="busy()">{{ msg('Check the rows') }}</button>
+          </form>
+          @if (checked(); as rows) {
+            <div hlmCardContent class="grid gap-3">
+              <p role="status">{{ msg('{0} of {1} rows are ready to add.', [goodRows().length, rows.length]) }}</p>
+              <div hlmTableContainer class="rounded-control border border-border" tabindex="0" role="region" [attr.aria-label]="msg('Checked rows')">
+                <table hlmTable class="checked-rows">
+                  <thead hlmTHead>
+                    <tr hlmTr>
+                      <th hlmTh scope="col">{{ msg('Row') }}</th><th hlmTh scope="col">{{ msg('Name') }}</th>
+                      <th hlmTh scope="col">{{ msg('User ID') }}</th><th hlmTh scope="col">{{ msg('Role and unit') }}</th>
+                      <th hlmTh scope="col">{{ msg('Check') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody hlmTBody>
+                    @for (row of rows; track row.row) {
+                      <tr hlmTr [class.has-problems]="row.problems.length">
+                        <td hlmTd class="tabular-nums">{{ row.row }}</td>
+                        <td hlmTd class="whitespace-normal">{{ row.name }}</td>
+                        <td hlmTd>{{ row.userId }}</td>
+                        <td hlmTd class="whitespace-normal">{{ row.role ? roleName(row.role) : '' }}{{ row.unitName ? ' · ' + row.unitName : '' }}</td>
+                        <td hlmTd class="whitespace-normal">
+                          @if (row.problems.length) {
+                            <ul class="row-problems">@for (problem of row.problems; track problem) { <li>{{ msg(problem) }}</li> }</ul>
+                          } @else { {{ msg('Ready') }} }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              @if (goodRows().length) {
+                <button class="justify-self-start" type="button" hlmBtn [busy]="busy()" (click)="addChecked()">
+                  {{ goodRows().length === 1 ? msg('Add 1 person') : msg('Add {0} people', [goodRows().length]) }}
+                </button>
+              } @else {
+                <p>{{ msg('Fix the rows in the sheet and check it again.') }}</p>
+              }
+            </div>
+          }
+          @if (skipped().length) {
+            <div hlmCardContent>
+              <p role="alert">{{ msg('These rows were not added:') }}</p>
+              <ul class="list-disc ps-5">
+                @for (row of skipped(); track row.row) { <li>{{ msg('Row {0}: {1}', [row.row, msg(row.problems[0] ?? '')]) }}</li> }
+              </ul>
+            </div>
+          }
+        </section>
+      }
+
+      <section hlmCard aria-labelledby="people-heading">
+        <div hlmCardHeader>
+          <h2 hlmCardTitle id="people-heading">{{ msg('Everyone in this workspace') }}</h2>
+        </div>
+        <div hlmCardContent class="grid gap-3">
+          <div class="grid min-w-0 gap-3 sm:grid-cols-3">
+            <label class="grid min-w-0 gap-1">{{ msg('Search') }}
+              <input hlmInput type="search" [value]="search()" (input)="search.set($any($event.target).value)" autocomplete="off">
+            </label>
+            <label class="grid min-w-0 gap-1">{{ msg('Role') }}
+              <select hlmInput [value]="roleFilter()" (change)="roleFilter.set($any($event.target).value)">
+                <option value="">{{ msg('All roles') }}</option>
+                @for (role of data.roles; track role.slug) { <option [value]="role.slug">{{ roleName(role.slug) }}</option> }
+              </select>
+            </label>
+            <label class="grid min-w-0 gap-1">{{ msg('Unit') }}
+              <select hlmInput [value]="unitFilter()" (change)="unitFilter.set($any($event.target).value)">
+                <option value="">{{ msg('All units') }}</option>
+                @for (unit of data.units; track unit.path) { <option [value]="unit.path">{{ unitLabel(unit) }}</option> }
+              </select>
+            </label>
+          </div>
+          @if (shown().length) {
+            <div hlmTableContainer class="rounded-control border border-border" tabindex="0" role="region" [attr.aria-label]="msg('People table')">
+              <table hlmTable class="people-list">
+                <caption class="sr-only">{{ msg('People') }}</caption>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col">{{ msg('Name') }}</th><th hlmTh scope="col" class="max-sm:hidden">{{ msg('Role and unit') }}</th>
+                    <th hlmTh scope="col" class="max-sm:hidden">{{ msg('Sign-in') }}</th>
+                    <th hlmTh scope="col"><span class="sr-only">{{ msg('Actions') }}</span></th>
+                  </tr>
+                </thead>
+                <tbody hlmTBody>
+                  @for (person of shown(); track person.id) {
+                    <tr hlmTr>
+                      <td hlmTd class="whitespace-normal">{{ person.name }}
+                        <span class="block text-xs text-muted-foreground">{{ person.userId }}{{ person.phone ? ' · ' + person.phone : '' }}</span>
+                        @for (role of person.roles; track role.role + role.unitPath) {
+                          <span class="block text-xs sm:hidden">{{ roleName(role.role) }} · {{ role.unitName }}</span>
+                        }
+                        @if (person.stopped) { <span hlmBadge variant="outline" class="mt-1 sm:hidden">{{ msg('Stopped') }}</span> }
+                      </td>
+                      <td hlmTd class="whitespace-normal max-sm:hidden">
+                        @for (role of person.roles; track role.role + role.unitPath) {
+                          <span class="block">{{ roleName(role.role) }} · {{ role.unitName }}</span>
+                        }
+                      </td>
+                      <td hlmTd class="whitespace-normal max-sm:hidden">
+                        @if (person.stopped) { <span hlmBadge variant="outline">{{ msg('Stopped') }}</span> }
+                        @else { {{ signedIn(person) }} }
+                      </td>
+                      <td hlmTd class="person-actions text-right">
+                        @if (person.self) {
+                          <span class="text-sm text-muted-foreground">{{ msg('Your account') }}</span>
+                        } @else if (data.accounts) {
+                          <span class="inline-flex flex-wrap justify-end gap-1">
+                            <button type="button" hlmBtn size="sm" variant="outline" [disabled]="busy()"
+                              [attr.aria-label]="msg('Change {0}', [person.name])" (click)="editing.set(person)">{{ msg('Change') }}</button>
+                            <button #reset type="button" hlmBtn size="sm" variant="outline" [disabled]="busy()"
+                              [attr.aria-label]="msg('Reset the password of {0}', [person.name])" (click)="act(person, 'reset', reset)">{{ msg('Reset password') }}</button>
+                            @if (person.stopped) {
+                              <button type="button" hlmBtn size="sm" variant="outline" [disabled]="busy()"
+                                [attr.aria-label]="msg('Start the account of {0}', [person.name])" (click)="act(person, 'start', $any($event.target))">{{ msg('Start') }}</button>
+                              <button #signOut type="button" hlmBtn size="sm" variant="ghost" [disabled]="busy()"
+                                [attr.aria-label]="msg('End the sessions of {0}', [person.name])" (click)="act(person, 'sign-out', signOut)">{{ msg('End sessions') }}</button>
+                            } @else {
+                              <button #stop type="button" hlmBtn size="sm" variant="ghost" [disabled]="busy()"
+                                [attr.aria-label]="msg('Stop the account of {0}', [person.name])" (click)="act(person, 'stop', stop)">{{ msg('Stop') }}</button>
+                            }
+                          </span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <fimra-empty-state [heading]="msg('Nobody matches')" [detail]="msg('Change the search or the filters.')" />
+          }
+        </div>
+      </section>
+    </div>
+  } @else {
+    <fimra-state-region [state]="loadingState" />
+  }
+</div>
+
+<hlm-dialog [state]="editing() ? 'open' : 'closed'" (closed)="editing.set(null)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-lg">
+    @if (editing(); as person) {
+      <form class="grid gap-4" (submit)="change($event, person)">
+        <hlm-dialog-header>
+          <h3 hlmDialogTitle class="text-title">{{ msg('Change {0}', [person.name]) }}</h3>
+          <p hlmDialogDescription>{{ msg('A new role and unit replace the ones this person has now.') }}</p>
+        </hlm-dialog-header>
+        <label class="grid gap-1">{{ msg('Name') }}<input hlmInput name="name" maxlength="120" required [value]="person.name"></label>
+        <label class="grid gap-1">{{ msg('Phone (optional)') }}<input hlmInput name="phone" type="tel" maxlength="20" [value]="person.phone ?? ''"></label>
+        @if (page(); as data) {
+          <label class="grid gap-1">{{ msg('Role') }}
+            <select hlmInput name="role">
+              @for (role of data.roles; track role.slug) {
+                <option [value]="role.slug" [selected]="role.slug === person.roles[0]?.role">{{ roleName(role.slug) }}</option>
+              }
+            </select>
+          </label>
+          <label class="grid gap-1">{{ msg('Unit') }}
+            <select hlmInput name="unitPath">
+              @for (unit of data.units; track unit.path) {
+                <option [value]="unit.path" [selected]="unit.path === person.roles[0]?.unitPath">{{ unitLabel(unit) }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (error()) { <p role="alert" class="text-danger">{{ msg(error()) }}</p> }
+        <hlm-dialog-footer>
+          <button type="button" hlmBtn variant="outline" (click)="editing.set(null)">{{ msg('Cancel') }}</button>
+          <button type="submit" hlmBtn [busy]="busy()">{{ msg('Save') }}</button>
+        </hlm-dialog-footer>
+      </form>
+    }
+  </hlm-dialog-content>
+</hlm-dialog>

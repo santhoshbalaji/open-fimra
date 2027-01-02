@@ -1,0 +1,34 @@
+.slip-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; }
+.slip {
+  display: grid; align-content: start; gap: 6px; padding: 16px;
+  border: 1px dashed var(--color-text-secondary); border-radius: var(--radius-control);
+  background: var(--color-card); color: var(--color-text);
+}
+.slip-brand { font-size: var(--text-label); font-weight: 600; color: var(--color-text-secondary); }
+.slip-name { font-size: var(--text-subhead); font-weight: 600; overflow-wrap: anywhere; }
+.slip-unit { color: var(--color-text-secondary); }
+.slip dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin-block: 4px; }
+.slip dt { color: var(--color-text-secondary); }
+.slip dd { overflow-wrap: anywhere; }
+.slip-secret { font-family: var(--font-mono); font-size: 1.125rem; font-weight: 600; letter-spacing: .04em; }
+.slip ol { list-style: decimal; padding-inline-start: 1.25rem; font-size: var(--text-body); }
+.slip-copy { justify-self: start; margin-block-start: 4px; }
+.row-problems { list-style: disc; padding-inline-start: 1rem; }
+.checked-rows tr.has-problems td { font-weight: 600; }
+.checked-rows tr.has-problems td:first-child { box-shadow: inset 3px 0 0 var(--color-text); }
+
+/* Printing shows only the slips: eight to an A4 page, with lines to cut along. */
+@media print {
+  .people > :not(.slips), .slips-controls, .slip-copy { display: none; }
+  .people { padding: 0; }
+  .slip-sheet { grid-template-columns: 1fr 1fr; gap: 0; }
+  .slip {
+    height: 67mm; overflow: hidden; break-inside: avoid; border-radius: 0; padding: 4mm 5mm;
+    font-size: 9pt; line-height: 1.3; gap: 1mm;
+  }
+  .slip-brand { font-size: 8pt; }
+  .slip-name { font-size: 12pt; }
+  .slip dl { margin-block: 1mm; }
+  .slip-secret { font-size: 12pt; }
+  .slip ol { font-size: 8.5pt; }
+}

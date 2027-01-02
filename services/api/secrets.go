@@ -340,3 +340,22 @@ func rotateSecrets(ctx context.Context, db ingestDB, c *settingsCipher) (int, er
 	})
 	return rotated, err
 }
+
+// secretSetting reads a secret from name or from the file named in name_FILE.
+func secretSetting(name string) (string, error) {
+	value, file := os.Getenv(name), os.Getenv(name+"_FILE")
+	if value != "" && file != "" {
+		return "", fmt.Errorf("set only one of %s and %s_FILE", name, name)
+	}
+	if file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return "", fmt.Errorf("could not read %s_FILE", name)
+		}
+		value = strings.TrimSpace(string(data))
+	}
+	if value == "" || strings.ContainsAny(value, " \t\r\n\x00") {
+		return "", fmt.Errorf("%s or %s_FILE must provide a non-empty value without whitespace", name, name)
+	}
+	return value, nil
+}

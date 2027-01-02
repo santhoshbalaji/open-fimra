@@ -25,11 +25,11 @@ func TestCDSECredentials(t *testing.T) {
 	if err := os.WriteFile(os.Getenv(key+"_FILE"), []byte("fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := cdseCredential(key); value != "fixture" || err != nil {
+	if value, err := secretSetting(key); value != "fixture" || err != nil {
 		t.Fatalf("could not read fixture credential: %v", err)
 	}
 	t.Setenv(key, "fixture-inline")
-	if _, err := cdseCredential(key); err == nil || strings.Contains(err.Error(), "fixture-inline") {
+	if _, err := secretSetting(key); err == nil || strings.Contains(err.Error(), "fixture-inline") {
 		t.Fatalf("expected redacted credential conflict, got %v", err)
 	}
 }

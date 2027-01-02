@@ -26,7 +26,7 @@ The development stack binds to 127.0.0.1 only:
 | PostgreSQL with PostGIS | `127.0.0.1:15432`, database `fimra` | `fimra` / `fimra-dev` |
 | Keycloak admin console | <http://127.0.0.1:18180> | `admin` / `admin-dev` |
 
-On first start Keycloak imports the development realm `open-fimra` from [deploy/compose/keycloak](deploy/compose/keycloak/open-fimra-realm.json). It has four clients:
+On first start Keycloak imports the development realm `open-fimra` from [deploy/compose/keycloak](deploy/compose/keycloak/open-fimra-realm.json). It has five clients:
 
 | Client | Use |
 |---|---|
@@ -34,8 +34,11 @@ On first start Keycloak imports the development realm `open-fimra` from [deploy/
 | `open-fimra-mobile` | The field app: public client, authorisation code with a required S256 proof key and no password sign-in. It returns to `org.openfimra.field:/callback`, and to `/auth.html` on ports 4300 through 4309 on both loopback names for the browser test build only. |
 | `open-fimra-api` | The core API, as the token audience |
 | `open-fimra-dev-cli` | Password sign-in for local tests only. A real installation never has this client. |
+| `open-fimra-accounts` | The core API's own client for adding people, with only the user management roles. See [People](services/api/README.md#people). |
 
-It also has demo users `state.admin`, `division.officer`, `beat.guard` and `no.role`, all with the password `demo` and fixed user IDs ending `…a1` to `…a4`. They are made up.
+It also has demo users `state.admin`, `division.officer`, `beat.guard` and `no.role`, all with the password `demo` and fixed user IDs ending `…a1` to `…a4`. They are made up. The realm's rules ask for passwords of at least 10 characters and pause sign-in for 5 minutes after 5 wrong tries, so the import file keeps these short passwords already hashed.
+
+The sign-in pages use the `fimra` theme in [deploy/compose/keycloak/theme](deploy/compose/keycloak/theme), built on the public site's colours, font and logo. In development Keycloak reads them from the repository without caching, so a reload shows a change. The public demo image copies the same files.
 
 These defaults are for local development only. `make dev-down` stops the stack and keeps its data; `make dev-reset` deletes the data too.
 
