@@ -86,7 +86,7 @@ api-run backfill-firms: export FIMRA_FIRMS_MAP_KEY := $(FIMRA_FIRMS_MAP_KEY)
 api-run: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
 api-run: export FIMRA_PUBLIC_FEED_BASE_URL := $(or $(FIMRA_PUBLIC_FEED_BASE_URL),off)
 # Tests bring their own made-up Fire Map and never read fimra.cloud.
-api-test-integration wizard-test-integration wizard-walkthrough: export FIMRA_PUBLIC_FEED_BASE_URL := off
+api-test-integration geo-test-integration wizard-test-integration wizard-walkthrough: export FIMRA_PUBLIC_FEED_BASE_URL := off
 api-run: export FIMRA_PUBLIC_FEED_POLL_INTERVAL := $(FIMRA_PUBLIC_FEED_POLL_INTERVAL)
 api-run: export FIMRA_PUBLIC_FEED_STALE_AFTER := $(FIMRA_PUBLIC_FEED_STALE_AFTER)
 api-run: export FIMRA_NOAA_NODD_ENABLED := $(FIMRA_NOAA_NODD_ENABLED)
