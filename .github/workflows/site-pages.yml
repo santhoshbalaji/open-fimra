@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - apps/site/**
+      - packages/india-map/**
       - packages/map-symbols/**
+      - packages/satellite-pictures/**
       - docs/design-system/tokens.json
       - tools/reference-data/tree-cover-area.csv
       - .github/workflows/site-pages.yml

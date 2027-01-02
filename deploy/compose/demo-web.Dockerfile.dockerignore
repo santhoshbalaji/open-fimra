@@ -2,9 +2,13 @@
 !apps/web/**
 !apps/site/public/fonts/**
 !apps/site/src/fonts/**
+!apps/site/src/tokens.css
+!apps/site/src/look/tokens.css
 !docs/design-system/*.json
 !docs/design-system/logo/**
+!packages/india-map/**
 !packages/map-symbols/**
+!packages/satellite-pictures/**
 !packages/form-schema/ts/**
 !packages/form-schema/form.schema.json
 !services/geo-worker/situation-report-symbols.json
