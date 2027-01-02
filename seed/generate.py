@@ -406,7 +406,7 @@ def outputs():
         ("duty.officer", "field_staff", units[5][0]["path"]),
         ("circle.reviewer", "division_officer", units[1][0]["path"]),
         ("division.delegate", "division_officer", units[2][1]["path"]),
-        ("range.officer", "field_staff", units[3][1]["path"]),
+        ("range.officer", "range_officer", units[3][1]["path"]),
         ("section.forester", "field_staff", "ds.c2.d4.r8.s01"),
         ("beat.alternate", "field_staff", units[5][4]["path"]),
         ("squad.leader", "field_staff", "dr.w1"),

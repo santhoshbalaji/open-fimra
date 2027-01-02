@@ -1,9 +1,8 @@
 -- The field reports a caller may see, newest first. A submission is seen
 -- through its alert, with the alert queue's rule in alerts.sql: the alert's
 -- own routing snapshot under a grant, and review queues only for grants at
--- division level or above. A supervising officer on the alert (a state
--- administrator, or a division officer at division level or above) can
--- approve or return it, as in alert_roles().
+-- division level or above. may_review_report() says who can approve or
+-- return it.
 -- $1 subject, $2 workspace slug, $3 hours, $4 queue, $5 alert step, $6 forest class,
 -- $7 unit path prefix (or NULL), $8 form key, $9 decision (pending, approved,
 -- returned or ''), $10 alert ID (or NULL), $11 cursor time, $12 cursor ID,
@@ -53,9 +52,7 @@ details AS (
            u.display_name AS submitted_by, p.received_at AS received_time, s.device_time,
            p.decision, ap.decided_at, au.display_name AS decided_by, ap.note AS decision_note,
            EXISTS (
-               SELECT 1 FROM grants g WHERE g.workspace_id = a.workspace_id
-                 AND (g.role_slug = 'state_admin' OR (g.role_slug = 'division_officer' AND g.can_review))
-                 AND alert_path_visible(a.queue, a.hierarchy_unit_paths, g.can_review, g.hierarchy_id, g.unit_path, g.depth)
+               SELECT 1 FROM alert_roles($1, $2, a.id) r WHERE may_review_report(r.role_slug, r.officer, r.user_id, s.user_id)
            ) AS can_approve
     FROM page p
     JOIN submissions s ON s.id = p.id

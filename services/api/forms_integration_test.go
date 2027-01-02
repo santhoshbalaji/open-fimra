@@ -47,7 +47,7 @@ func TestFormsIntegration(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	tokens := map[string]string{}
-	for _, user := range []string{"state.admin", "division.officer", "beat.guard", "no.role"} {
+	for _, user := range []string{"state.admin", "division.officer", "range.officer", "beat.guard", "no.role"} {
 		tokens[user] = demoToken(t, client, provider.Endpoint().TokenURL, user)
 	}
 
@@ -219,6 +219,16 @@ ORDER BY a.id LIMIT 1`, source).Scan(&a.id, &a.lon, &a.lat)
 WHERE workspace_id = 'd0000000-0000-4000-8000-000000000001' AND role_slug = 'field_staff'`); err != nil {
 		t.Fatal(err)
 	}
+	// The range officer of the beat guard's range, as in the operations seed.
+	if _, err := tx.Exec(ctx, `WITH u AS (
+    INSERT INTO users (oidc_subject, username, display_name)
+    VALUES ('d0000000-0000-4000-8000-0000000000b4', 'range.officer', 'Demo Range Officer')
+    ON CONFLICT (oidc_subject) DO UPDATE SET username = EXCLUDED.username RETURNING id)
+INSERT INTO role_assignments (user_id, workspace_id, hierarchy_id, unit_path, role_slug)
+SELECT id, 'd0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000010', 'ds.c1.d1.r2', 'range_officer' FROM u
+ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	advance := func(a alertRow, user string, steps ...string) {
 		t.Helper()
 		for _, step := range steps {
@@ -381,7 +391,7 @@ WHERE submission_id = $1 AND field = 'site_photos'`, stored.ID).Scan(&linked); e
 		}
 		return page.Counts, page.Items
 	}
-	for user, approve := range map[string]bool{"state.admin": true, "division.officer": true, "beat.guard": false} {
+	for user, approve := range map[string]bool{"state.admin": true, "division.officer": true, "range.officer": true, "beat.guard": false} {
 		counts, items := listSubmissions(user, "?form=first-report&decision=pending", 200)
 		if len(items) != 1 || items[0].ID != stored.ID || items[0].AlertID != alertA.id || items[0].CanApprove != approve || counts["pending"] != 1 {
 			t.Fatalf("submissions list as %s: %v %+v", user, counts, items)
@@ -444,16 +454,42 @@ FROM form_views.`+pgx.Identifier{view}.Sanitize()+` WHERE _submission_id = $1`, 
 	call("POST", approval, "beat.guard", map[string]string{"decision": "approved"}, 403)
 	call("POST", approval, "no.role", map[string]string{"decision": "approved"}, 404)
 	call("POST", approval, "division.officer", map[string]string{"decision": "returned"}, 422)
-	decided := call("POST", approval, "division.officer", map[string]string{"decision": "approved", "note": "Checked by radio."}, 200)
+	// The range officer of Range 2 reviews the beat guard's report; moved to another range, it cannot see it.
+	moveRangeOfficer := func(path string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, `UPDATE role_assignments SET unit_path = $1
+WHERE role_slug = 'range_officer' AND user_id = (SELECT id FROM users WHERE username = 'range.officer')`, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moveRangeOfficer("ds.c1.d1.r1")
+	call("POST", approval, "range.officer", map[string]string{"decision": "approved"}, 404)
+	moveRangeOfficer("ds.c1.d1.r2")
+	decided := call("POST", approval, "range.officer", map[string]string{"decision": "approved", "note": "Checked by radio."}, 200)
 	if !has(decided.body, `"decision":"approved"`) {
 		t.Fatalf("approval: %s", decided.body)
 	}
-	call("POST", approval, "division.officer", map[string]string{"decision": "approved", "note": "Checked by radio."}, 200)
+	call("POST", approval, "range.officer", map[string]string{"decision": "approved", "note": "Checked by radio."}, 200)
 	call("POST", approval, "state.admin", map[string]string{"decision": "returned", "note": "Recount the teams."}, 409)
 	if counts, items := listSubmissions("division.officer", "?decision=approved", 200); len(items) != 1 || items[0].Decision != "approved" ||
 		counts["approved"] != 1 || counts["pending"] != 0 {
 		t.Fatalf("approved list: %v %+v", counts, items)
 	}
+	// A range officer works like field staff, but never reviews its own report.
+	upload("5ca1ab1e-0000-4000-8000-0000000000c1", "range.officer", "ridge.jpg", "image/jpeg", append(bytes.Clone(photo), 'r'), 201)
+	upload("5ca1ab1e-0000-4000-8000-0000000000c2", "range.officer", "ridge.png", "image/png", append(bytes.Clone(signature), 'r'), 201)
+	own := map[string]any{}
+	for k, v := range values {
+		own[k] = v
+	}
+	own["site_photos"] = []string{"5ca1ab1e-0000-4000-8000-0000000000c1"}
+	own["reporter_signature"] = "5ca1ab1e-0000-4000-8000-0000000000c2"
+	call("POST", submissions, "range.officer", map[string]any{"id": "5ca1ab1e-0000-4000-8000-0000000000c3",
+		"form": "first-report", "version": 1, "values": own}, 201)
+	if got := call("GET", "/submissions/5ca1ab1e-0000-4000-8000-0000000000c3", "range.officer", nil, 200); !has(got.body, `"canApprove":false`) {
+		t.Fatalf("a range officer may approve its own report: %s", got.body)
+	}
+	call("POST", "/submissions/5ca1ab1e-0000-4000-8000-0000000000c3/approval", "range.officer", map[string]string{"decision": "approved"}, 403)
 
 	// A returned report no longer counts: the step waits for a new one.
 	advance(alertB, "state.admin", append(toExtinguished, "first_report")...)
@@ -506,8 +542,8 @@ WHERE workspace_id = 'd0000000-0000-4000-8000-000000000001' AND action IN ('form
   AND occurred_at >= now() GROUP BY action) x`).Scan(&audit); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"form.publish": 3, "form.assign": 1, "submission.create": 3, "submission.approve": 1,
-		"submission.return": 1, "attachment.upload": 6, "attachment.download": 3}
+	want := map[string]int{"form.publish": 3, "form.assign": 1, "submission.create": 4, "submission.approve": 1,
+		"submission.return": 1, "attachment.upload": 8, "attachment.download": 3}
 	for action, n := range want {
 		if audit[action] != n {
 			t.Errorf("audit %s: %d rows, want %d (all: %v)", action, audit[action], n, audit)
