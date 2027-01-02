@@ -207,6 +207,11 @@ func TestUnitsFromListIntegration(t *testing.T) {
 	}
 
 	step("first case with only a state chosen", func(t *testing.T) {
+		var status fireDataStatus
+		call(http.MethodGet, "/fire-data", "", http.StatusOK, &status)
+		if !status.On || status.Late || status.NewestAt != nil {
+			t.Fatalf("before the first read nothing is late: %+v", status)
+		}
 		first := point(40.31, -30.21, now.Add(-20*time.Minute), "9701")
 		publish(now, first)
 		if err := poll(); err != nil || !feed.preferred(ctx, tx) {

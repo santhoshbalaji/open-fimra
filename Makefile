@@ -85,6 +85,8 @@ api-run: export FIMRA_EXPORT_TTL := $(FIMRA_EXPORT_TTL)
 api-run backfill-firms: export FIMRA_FIRMS_MAP_KEY := $(FIMRA_FIRMS_MAP_KEY)
 api-run: export FIMRA_INGEST_BOUNDS := $(FIMRA_INGEST_BOUNDS)
 api-run: export FIMRA_PUBLIC_FEED_BASE_URL := $(or $(FIMRA_PUBLIC_FEED_BASE_URL),off)
+# Tests bring their own made-up Fire Map and never read fimra.cloud.
+api-test-integration wizard-test-integration wizard-walkthrough: export FIMRA_PUBLIC_FEED_BASE_URL := off
 api-run: export FIMRA_PUBLIC_FEED_POLL_INTERVAL := $(FIMRA_PUBLIC_FEED_POLL_INTERVAL)
 api-run: export FIMRA_PUBLIC_FEED_STALE_AFTER := $(FIMRA_PUBLIC_FEED_STALE_AFTER)
 api-run: export FIMRA_NOAA_NODD_ENABLED := $(FIMRA_NOAA_NODD_ENABLED)
@@ -371,7 +373,7 @@ wizard-test-integration: mail-up ## Take an empty, migrated database to a workin
 WALKTHROUGH_SHOTS ?= $(HOME)/open-fimra-screenshots/first-run-wizard
 WALK_DB ?= fimra_walkthrough
 .PHONY: wizard-walkthrough
-wizard-walkthrough: mail-up web-build ## Drive the wizard in headless Chromium on a fresh database and save screenshots outside the repository
+wizard-walkthrough: mail-up web-build ## Drive the wizard in headless Chromium and WebKit on a fresh database and save screenshots outside the repository
 	$(GEO_COMPOSE) build geo-worker
 	$(call recreate-db,$(WALK_DB))
 	WEB_PORT=$(WEB_PORT) WALK_DB="$(WALK_DB)" \

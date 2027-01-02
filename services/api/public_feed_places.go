@@ -298,7 +298,12 @@ func (a api) fireDataState(ctx context.Context, subject, slug string) (fireDataS
 	if a.now != nil {
 		now = a.now()
 	}
-	status.Late = status.On && (status.NewestAt == nil || now.Sub(*status.NewestAt) > a.fireMap.stale)
+	// Before the first read nothing is late yet, unless that read failed.
+	if status.NewestAt == nil {
+		status.Late = status.On && status.FailedAt != nil
+	} else {
+		status.Late = status.On && now.Sub(*status.NewestAt) > a.fireMap.stale
+	}
 	return status, nil
 }
 

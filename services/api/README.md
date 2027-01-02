@@ -1598,7 +1598,8 @@ checks it once a minute and reloads visible reference tiles when it changes.
 
 The agency API reads the public Fire Map at fimra.cloud from the first start,
 with no key and no setting. Set `off` for an installation that must send no
-request to it; `make api-run` uses `off` unless the URL is set.
+request to it; `make api-run` uses `off` unless the URL is set, and the
+integration tests and walkthroughs always use `off` with a made-up Fire Map.
 
 ```dotenv
 FIMRA_PUBLIC_FEED_BASE_URL=https://fire-map-data.example.invalid/published/
@@ -1610,7 +1611,8 @@ A root state administrator can also turn it off and on under **Settings**
 (`GET` and `PUT /api/v1/workspaces/{slug}/fire-data`, body `{"on": false}`).
 Off stops every request, also for the list of states and districts. Every member
 can read the time of the newest data, the last try, the last failure and
-whether the data is late (older than `FIMRA_PUBLIC_FEED_STALE_AFTER`).
+whether the data is late: older than `FIMRA_PUBLIC_FEED_STALE_AFTER`, or none
+yet after a failed read.
 
 Each request sends only `User-Agent: Open-FIMRA-agency`. The snapshot pointer
 is asked for again with its ETag, and the files it names are read once, since
