@@ -315,6 +315,10 @@ func TestWizardIntegration(t *testing.T) {
 		// The division officer is invited before any map file exists.
 		call("state.admin", http.MethodPost, base+"/invitations", invites[0], http.StatusCreated, nil)
 		call("state.admin", http.MethodPost, base+"/setup/steps/units", map[string]string{"status": "done"}, http.StatusOK, &state)
+		// Units from a list have no map file and still count.
+		if state.Levels[0].Units != 1 || state.Levels[1].Units != 1 || state.Levels[2].Units != 3 {
+			t.Fatalf("units on each level: %+v", state.Levels)
+		}
 	})
 
 	upload := func(layer setupLayer, name string, data []byte) draftResponse {

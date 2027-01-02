@@ -174,7 +174,7 @@ func (a api) bootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case req.Mode == "national":
-		writeError(w, http.StatusBadRequest, "National mode is not available yet. Phase 1 supports one state per installation.")
+		writeError(w, http.StatusBadRequest, "National mode is not available yet. One installation serves one state.")
 		return
 	case req.Mode != "state":
 		writeError(w, http.StatusBadRequest, "Choose state mode.")
@@ -429,7 +429,7 @@ func (a api) loadSetupState(ctx context.Context, s setupContext) (setupState, er
 
 	rows, err := a.pool.Query(ctx, `
 		SELECT hl.depth, hl.slug, hl.labels, (SELECT count(*) FROM units u WHERE u.hierarchy_id = hl.hierarchy_id
-			AND u.depth = hl.depth AND u.valid_to IS NULL AND u.layer_version_id IS NOT NULL), hl.optional
+			AND u.depth = hl.depth AND u.valid_to IS NULL), hl.optional
 		FROM hierarchy_levels hl WHERE hl.hierarchy_id = $1 ORDER BY hl.depth
 	`, s.hierarchyID)
 	if err != nil {

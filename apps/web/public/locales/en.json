@@ -927,7 +927,7 @@
   "None": "None",
   "Not added": "Not added",
   "Not available yet": "Not available yet",
-  "Not available yet. Phase 1 supports one state per installation.": "Not available yet. Phase 1 supports one state per installation.",
+  "Not available yet. One installation serves one state.": "Not available yet. One installation serves one state.",
   "Not later than now": "Not later than now",
   "Not later than today": "Not later than today",
   "Not put on {0}: {1}": "Not put on {0}: {1}",

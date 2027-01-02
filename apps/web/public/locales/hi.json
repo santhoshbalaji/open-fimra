@@ -927,7 +927,7 @@
   "None": "कोई नहीं",
   "Not added": "नहीं जोड़ा गया",
   "Not available yet": "अभी उपलब्ध नहीं है",
-  "Not available yet. Phase 1 supports one state per installation.": "अभी उपलब्ध नहीं है। इस इंस्टॉलेशन में एक राज्य इस्तेमाल कर सकते हैं।",
+  "Not available yet. One installation serves one state.": "अभी उपलब्ध नहीं है। इस इंस्टॉलेशन में एक राज्य इस्तेमाल कर सकते हैं।",
   "Not later than now": "अभी के समय तक",
   "Not later than today": "आज तक",
   "Not put on {0}: {1}": "{0} में नहीं लगाया गया: {1}",

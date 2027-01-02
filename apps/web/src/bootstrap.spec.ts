@@ -70,7 +70,7 @@ describe('Bootstrap', () => {
     expect((fixture.nativeElement.querySelector('input[value=state]') as HTMLInputElement).checked).toBe(true);
     expect(national.closest('label')?.textContent).toContain('Not available yet');
     expect(document.getElementById(national.getAttribute('aria-describedby') ?? '')?.textContent)
-      .toContain('Phase 1 supports one state per installation');
+      .toContain('One installation serves one state');
   });
 
   it('hides the setup code until it is shown', () => {
