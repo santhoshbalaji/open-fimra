@@ -404,7 +404,7 @@ export function bindSatellite(map: PictureMap, control: HTMLElement, { below = "
     const near = wide.near();
     control.hidden = !near;
     details.hidden = background === "map";
-    for (const choice of choices) choice.checked = readBackground(choice.value) === background;
+    for (const choice of choices) choice.checked = readBackground(choice.value, detailedKey) === background;
     if (background !== "detailed") clearDetailed();
     if (background === "map") {
       token++;
