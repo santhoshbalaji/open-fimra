@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionWords, caseMessage, clock, dueWords, pastPeriods, readWindow, seasonOf, windowBounds } from './work';
+import { actionWords, caseMessage, clock, dueWords, pastPeriods, pixelOutline, readWindow, seasonOf, windowBounds } from './work';
 
 describe('work helpers', () => {
   const now = new Date('2027-03-18T09:00:00Z');
@@ -56,5 +56,13 @@ describe('work helpers', () => {
       'Next step: Record arrival',
       'https://example.test/map?alert=257'
     ]);
+  });
+
+  it('outlines a 375 m pixel as about 375 m of ground', () => {
+    const ring = pixelOutline({ longitude: 86.5, latitude: 16.4, scan: 375, track: 375 });
+    const [[west, south], [east], , [, north]] = ring;
+    expect((east - west) * 111_320 * Math.cos(16.4 * Math.PI / 180)).toBeCloseTo(375, 0);
+    expect((north - south) * 110_574).toBeCloseTo(375, 0);
+    expect(ring.at(-1)).toEqual(ring[0]);
   });
 });

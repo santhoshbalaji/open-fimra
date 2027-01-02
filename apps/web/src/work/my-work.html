@@ -2,7 +2,6 @@
 <section class="my-work" [attr.aria-label]="msg('My work')">
   <header>
     <h2 class="title">{{ msg('My work') }}</h2>
-    <p class="muted">{{ area() }}</p>
     <p class="strip"><span>{{ msg('Last updated {0}', [updated()]) }}</span>
       <button type="button" class="link-button" (click)="data.refresh()">{{ msg('Update now') }}</button></p>
   </header>

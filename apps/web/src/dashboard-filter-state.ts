@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { classes, type ForestClass } from './detection-classes';
+import type { ForestClass } from './detection-classes';
 
 const storageKey = 'fimra.lowBandwidth';
 export const defaultDashboardHours = 168;

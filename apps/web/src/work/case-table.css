@@ -1,5 +1,5 @@
 :host { display: block; }
-.case-table { display: grid; gap: var(--space-12); padding-block-end: var(--space-24); }
+.case-table { display: grid; gap: var(--space-12); padding: 0 var(--page-gutter) var(--space-24); }
 .stamp { margin: 0; color: var(--color-text-secondary); font-size: var(--type-meta-size); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); border-block-end: var(--rule) solid var(--color-divider); }
 .tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-20); }

@@ -1,6 +1,7 @@
 import { GeoJSONSource, Map as LibreMap, setWorkerUrl, type ExpressionSpecification, type LayerSpecification, type MapGeoJSONFeature, type RequestParameters } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point, Polygon } from 'geojson';
 import type { WorkspaceMap } from '../map-style';
+import { pixelOutline, type PixelSize } from './work';
 
 /** The public map's colours, read from the page so light and dark follow the theme. */
 export const look = (name: string) => getComputedStyle(document.documentElement).getPropertyValue('--look-' + name).trim();
@@ -10,7 +11,7 @@ export interface Dot {
   beat: string; range: string; satellite: string; longitude: number; latitude: number;
 }
 export interface MapCase { id: string; longitude: number; latitude: number; age: number; large: boolean; shown: boolean }
-export interface Pixel { longitude: number; latitude: number; scan: number; track: number; chosen: boolean }
+export interface Pixel extends PixelSize { chosen: boolean }
 export interface LayerChoice { id: string; label: string; layers: string[] }
 
 const empty: FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -19,6 +20,9 @@ const point = (coordinates: [number, number], properties = {}): Feature<Point> =
 const ages = (): ExpressionSpecification => ['match', ['get', 'age'], 0, look('fire'), 1, look('fire-days'), look('fire-week')];
 const steady: ExpressionSpecification = ['==', ['get', 'forest_class'], 'fixed_heat_source'];
 const dotSize: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 3, 2.6, 5, 3.6, 9, 6];
+// MapLibre allows a zoom curve only at the top, so steady heat's larger ring sits inside each step.
+const dotOrRing: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'],
+  3, ['case', steady, 2.9, 2.6], 5, ['case', steady, 4, 3.6], 9, ['case', steady, 6.6, 6]];
 
 /** Reference layers: land, tree cover, known heat sources and the department's own borders and names. */
 function referenceLayers(info: WorkspaceMap): { layers: LayerSpecification[]; choices: LayerChoice[] } {
@@ -80,9 +84,9 @@ export class WorkCanvas {
     });
     map.once('load', () => {
       for (const id of ['cases', 'pixels', 'chosen', 'here']) map.addSource(id, { type: 'geojson', data: empty });
-      map.addLayer({ id: 'pixels', type: 'fill', source: 'pixels', paint: { 'fill-color': look('fire'), 'fill-opacity': ['case', ['get', 'chosen'], 0.45, 0.12] } });
-      map.addLayer({ id: 'pixel-lines', type: 'line', source: 'pixels',
-        paint: { 'line-color': ['case', ['get', 'chosen'], look('map-line'), look('fire')], 'line-width': ['case', ['get', 'chosen'], 1.5, 0.8] } });
+      // Outlines only: an area is never filled with a fire colour.
+      map.addLayer({ id: 'pixels', type: 'line', source: 'pixels',
+        paint: { 'line-color': look('map-line'), 'line-width': ['case', ['get', 'chosen'], 2, 1], 'line-opacity': ['case', ['get', 'chosen'], 1, 0.45] } });
       map.addLayer({ id: 'case-dots', type: 'circle', source: 'cases', filter: ['get', 'shown'], layout: { visibility: 'none' },
         paint: { 'circle-radius': dotSize, 'circle-color': ages(), 'circle-stroke-color': look('map-edge'), 'circle-stroke-width': 0.8 } });
       map.addLayer({ id: 'large', type: 'circle', source: 'cases', filter: ['get', 'large'],
@@ -145,7 +149,7 @@ export class WorkCanvas {
     map.addSource('detections', { type: 'vector', tiles: [url] });
     map.addLayer({ id: 'dots', type: 'circle', source: 'detections', 'source-layer': 'detections',
       layout: { 'circle-sort-key': ['get', 'observed_at'] },
-      paint: { 'circle-radius': ['case', steady, ['*', 1.1, dotSize], dotSize],
+      paint: { 'circle-radius': dotOrRing,
         'circle-color': ['case', steady, look('map-edge'), ages()],
         'circle-stroke-color': ['case', steady, look('steady'), look('map-edge')],
         'circle-stroke-width': ['case', steady, 2, 0.8] } }, 'case-dots');
@@ -175,13 +179,8 @@ export class WorkCanvas {
 
   /** Satellite pixels as outlines on the ground: they show where heat was seen, not how large a fire is. */
   setPixels(pixels: Pixel[]): void {
-    const features = pixels.map((pixel): Feature<Polygon> => {
-      const dx = pixel.scan / 2 / (111.32 * Math.cos(pixel.latitude * Math.PI / 180));
-      const dy = pixel.track / 2 / 110.57;
-      const [x, y] = [pixel.longitude, pixel.latitude];
-      return { type: 'Feature', properties: { chosen: pixel.chosen },
-        geometry: { type: 'Polygon', coordinates: [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]] } };
-    });
+    const features = pixels.map((pixel): Feature<Polygon> => ({ type: 'Feature', properties: { chosen: pixel.chosen },
+      geometry: { type: 'Polygon', coordinates: [pixelOutline(pixel)] } }));
     this.map.getSource<GeoJSONSource>('pixels')?.setData({ type: 'FeatureCollection', features });
   }
 
@@ -190,8 +189,7 @@ export class WorkCanvas {
     const map = this.map;
     if (!map.getLayer('chosen')) return;
     map.setPaintProperty('sea', 'background-color', look('map-sea'));
-    map.setPaintProperty('pixels', 'fill-color', look('fire'));
-    map.setPaintProperty('pixel-lines', 'line-color', ['case', ['get', 'chosen'], look('map-line'), look('fire')]);
+    map.setPaintProperty('pixels', 'line-color', look('map-line'));
     map.setPaintProperty('case-dots', 'circle-color', ages());
     map.setPaintProperty('case-dots', 'circle-stroke-color', look('map-edge'));
     map.setPaintProperty('large', 'circle-stroke-color', look('map-line'));

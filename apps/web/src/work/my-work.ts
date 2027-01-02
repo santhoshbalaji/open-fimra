@@ -7,7 +7,6 @@ import { casePlace, type AlertPage, type AlertRow } from '../cases';
 import { ShellNavigation } from '../shell-navigation';
 import { Icon } from '../ui/icon';
 import { StateRegion, type DataState } from '../ui/state-region';
-import { WorkspaceService } from '../workspace';
 import { WorkData } from './work-data';
 import { actionWords, clock, dueWords } from './work';
 
@@ -23,7 +22,6 @@ export class MyWork {
   protected readonly msg = translate;
   protected readonly data = inject(WorkData);
   protected readonly navigation = inject(ShellNavigation);
-  private readonly workspace = inject(WorkspaceService);
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   protected readonly dueWords = dueWords;
@@ -34,7 +32,6 @@ export class MyWork {
   protected readonly now = signal(Date.now());
   protected readonly state = computed<DataState>(() => this.failed() ? { kind: 'error', heading: translate('Could not load your cases') }
     : this.rows() ? { kind: 'ready' } : { kind: 'loading', heading: translate('Loading cases…') });
-  protected readonly area = computed(() => this.workspace.jurisdictions().map(([, name]) => name).join(', '));
   protected readonly updated = computed(() => clock(new Date(this.data.asked())));
   /** Cases another unit asked this one to help with. */
   protected readonly helping = computed(() => (this.rows() ?? []).filter(row => row.support_requests?.length));

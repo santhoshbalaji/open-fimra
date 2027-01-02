@@ -24,7 +24,7 @@ fimra-work-map { display: block; block-size: 100%; }
 
 .segments { display: grid; grid-template-columns: 1fr 1fr; padding: var(--space-4); border: var(--rule) solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .segments button { min-block-size: var(--target-web); border: 0; border-radius: var(--radius-control); background: none; color: var(--color-text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
-.segments [aria-pressed=true] { background: var(--look-button); color: var(--look-button-ink); }
+.segments [aria-pressed=true], .segments [aria-pressed=true]:hover { background: var(--look-button); color: var(--look-button-ink); }
 .time-tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-16); border-block-end: var(--rule) solid var(--color-divider); }
 .time-tabs button {
   display: inline-flex; align-items: center; gap: var(--space-4); min-block-size: var(--target-web); padding: 0;
@@ -104,7 +104,7 @@ fimra-workflow.case-next { margin: 0; }
   border: 0; border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); box-shadow: var(--look-shadow); font: inherit; font-weight: 500;
 }
 .work-map button.float { cursor: pointer; }
-.work-map button.float[aria-pressed=true], .work-map button.float[aria-expanded=true] { background: var(--look-button); color: var(--look-button-ink); }
+.work-map button.float:is([aria-pressed=true], [aria-expanded=true]), .work-map button.float:is([aria-pressed=true], [aria-expanded=true]):hover { background: var(--look-button); color: var(--look-button-ink); }
 .work-map svg { inline-size: 1.125rem; block-size: 1.125rem; flex: none; }
 .map-tools { position: absolute; inset-block-start: var(--space-16); inset-inline-end: var(--space-16); display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-8); max-inline-size: calc(100% - 2 * var(--space-16)); }
 .map-tools .menu { flex-basis: 100%; display: grid; gap: var(--space-4); max-inline-size: 18rem; margin-inline-start: auto; padding: var(--space-12) var(--space-16); }
@@ -139,8 +139,8 @@ fimra-workflow.case-next { margin: 0; }
 .swatch.steady { background: var(--look-map-edge); border: 2px solid var(--look-steady); }
 .swatch.ring { inline-size: 0.875rem; block-size: 0.875rem; border-radius: 50%; border: 2px solid var(--look-map-line); }
 .swatch.tree { background: var(--look-map-tree); }
-.swatch.pixel { background: color-mix(in srgb, var(--look-fire) 12%, transparent); border: 1px solid var(--look-fire); }
-.swatch.pixel.chosen { background: color-mix(in srgb, var(--look-fire) 45%, transparent); border-color: var(--look-map-line); }
+.swatch.pixel { border: 1px solid color-mix(in srgb, var(--look-map-line) 45%, transparent); }
+.swatch.pixel.chosen { border: 2px solid var(--look-map-line); }
 .stepper { padding: 0 var(--space-4) !important; }
 .stepper p { display: grid; min-inline-size: 11rem; margin: 0; }
 .stepper small { color: var(--color-text-secondary); font-size: var(--type-meta-size); }
@@ -157,14 +157,26 @@ fimra-workflow.case-next { margin: 0; }
 /* Phone: the map on top, shorter, and the work list below it. */
 @media (max-width: 47.99rem) {
   .work-page { display: flex; flex-direction: column; block-size: auto; }
-  .work-map { order: -1; flex: none; block-size: 46dvh; min-block-size: 16rem; }
-  .work-panel { overflow: visible; padding: var(--space-16); border: 0; }
+  /* A shorter map than the approved picture, so the work list starts higher. */
+  .work-map { order: -1; flex: none; block-size: 31dvh; min-block-size: 15rem; }
+  .work-panel { overflow: visible; gap: var(--space-8); padding: var(--space-12) var(--space-16) var(--space-16); border: 0; }
+  .panel-head { gap: var(--space-8); }
+  .work-map .float .words { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .work-panel h1 { font-size: var(--type-heading-size); }
   .big strong { font-size: 2.5rem; }
   .map-tools { inset-block-start: var(--space-8); inset-inline-end: var(--space-8); gap: var(--space-4); }
-  .map-tools > .float { padding-inline: var(--space-12); }
+  .map-tools > .float { padding-inline: var(--space-8); }
   .map-corner { inset-inline-end: var(--space-8); inset-block-end: var(--space-24); gap: var(--space-8); }
-  .map-corner > .float:first-child { padding-inline: var(--space-12); }
+  .map-corner > .float:first-child { justify-content: center; padding-inline: var(--space-8); }
+  /* As in the approved phone picture: the map is short, and the panel title leads back to the whole area. */
+  .map-corner .zoom .whole { display: none; }
+  /* Left of the three map buttons; the picture's notes wrap. */
+  .satellite { inset-block-start: var(--space-8); inset-inline-start: var(--space-8); max-inline-size: calc(100% - 11.5rem); }
+  /* The short map has room for the picture's notes or the key, not both. */
+  .work-map:has([data-satellite-details]:not([hidden])) .key { display: none; }
+  /* A case has no work list below, so its map is taller and the pass stepper stands in for the key. */
+  .one-case .work-map { block-size: 44dvh; }
+  .one-case .key { display: none; }
   .map-foot { inset-inline: var(--space-8) 4rem; inset-block-end: var(--space-24); }
   .work-map .key { padding: var(--space-4) var(--space-8); }
   .key p { display: none; }

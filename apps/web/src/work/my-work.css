@@ -1,5 +1,5 @@
 :host { display: block; }
-.my-work { display: grid; gap: var(--space-16); max-inline-size: 48rem; padding: var(--space-16) var(--page-gutter, var(--space-16)) var(--space-32); }
+.my-work { display: grid; gap: var(--space-16); max-inline-size: 48rem; padding-block: var(--space-16) var(--space-32); }
 .title { font-size: var(--type-heading-size); }
 h2 { margin: 0; font-size: var(--type-subhead-size); font-weight: 600; }
 p { margin: 0; }

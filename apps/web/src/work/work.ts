@@ -136,3 +136,13 @@ export function caseMessage(item: CaseMessage, link: string): string {
   lines.push(translate('Next step: {0}', [item.next]), link);
   return lines.join('\n');
 }
+
+/** A satellite pixel's size in metres across and along the satellite's path. */
+export interface PixelSize { longitude: number; latitude: number; scan: number; track: number }
+
+/** The ground a pixel covers, as a closed ring of longitude and latitude. */
+export function pixelOutline({ longitude: x, latitude: y, scan, track }: PixelSize): [number, number][] {
+  const dx = scan / 2 / (111_320 * Math.cos(y * Math.PI / 180));
+  const dy = track / 2 / 110_574;
+  return [[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]];
+}

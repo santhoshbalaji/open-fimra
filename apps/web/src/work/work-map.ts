@@ -293,7 +293,8 @@ export class WorkMap implements AfterViewInit, OnDestroy {
     if (row.longitude == null || row.latitude == null || !this.canvas) return;
     const at: [number, number] = [row.longitude, row.latitude];
     this.canvas.choose(at);
-    this.canvas.map.easeTo({ center: at, zoom: Math.max(this.canvas.map.getZoom(), 11), duration: 0 });
+    // Close enough to see each satellite pixel's outline.
+    this.canvas.map.easeTo({ center: at, zoom: Math.max(this.canvas.map.getZoom(), 13), duration: 0 });
   }
 
   protected setWindow(key: WindowKey): void {

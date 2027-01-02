@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { translate } from '../language';
+import { roleName } from '../roles';
 import type { CaseLead } from '../cases';
 import { LiveStatus } from '../ui/live-status';
 
@@ -31,7 +32,7 @@ const kinds = { duty: 'On duty now', help: 'Units asked for help', unit: 'Everyo
               <label class="person">
                 <input type="radio" name="lead" [value]="person.id" [checked]="chosen() === person.id" (change)="chosen.set(person.id)" />
                 <span><strong>{{ person.name }}</strong>
-                  <small>{{ person.role }}@if (person.role && person.unit) { · }{{ person.unit }}@if (person.openCases) { · {{ msg('{0} open', [person.openCases]) }}}</small></span>
+                  <small>{{ person.role && roleName(person.role) }}@if (person.role && person.unit) { · }{{ person.unit }}@if (person.openCases) { · {{ msg('{0} open', [person.openCases]) }}}</small></span>
               </label>
             }
           </fieldset>
@@ -49,6 +50,7 @@ const kinds = { duty: 'On duty now', help: 'Units asked for help', unit: 'Everyo
 })
 export class LeadChooser {
   protected readonly msg = translate;
+  protected readonly roleName = roleName;
   /** The case's address: …/alerts/{id}. */
   readonly url = input.required<string>();
   readonly saved = output<CaseLead>();
@@ -63,7 +65,7 @@ export class LeadChooser {
   protected readonly onDuty = computed(() => this.people()?.some(person => person.kind === 'duty') ?? false);
   protected readonly shown = computed(() => {
     const words = this.search().trim().toLowerCase();
-    return (this.people() ?? []).filter(person => !words || `${person.name} ${person.unit} ${person.role}`.toLowerCase().includes(words));
+    return (this.people() ?? []).filter(person => !words || `${person.name} ${person.unit} ${person.role && roleName(person.role)}`.toLowerCase().includes(words));
   });
   protected readonly groups = computed(() => (Object.keys(kinds) as Person['kind'][])
     .map(kind => ({ kind, title: kinds[kind], people: this.shown().filter(person => person.kind === kind) }))
