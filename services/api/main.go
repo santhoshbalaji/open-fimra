@@ -298,12 +298,19 @@ func agencyRuntime(ctx context.Context, pool *pgxpool.Pool, cfg config, logger *
 	if err != nil {
 		return nil, nil, err
 	}
+	people, err := readAccounts(cfg.discoveryURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	if people == nil {
+		logger.Info("Accounts are managed in the sign-in server. Set FIMRA_ACCOUNTS_CLIENT_ID and its secret to add people in the app.")
+	}
 
 	if pollSettings.enabled && cfg.firmsMapKey == "" {
 		logger.Info("FIMRA_FIRMS_MAP_KEY is empty, so FIRMS polling requires a key saved in installation settings")
 	}
 
 	return newHandler(pool, auth, logger, cfg.corsOrigins, cfg.uploadDir, jobs,
-		withExports(cfg.exportDir, cfg.exportTTL), withSetup(setup, secrets, keys), withAttachments(attachments, maxAttachment), withPush(push),
+		withExports(cfg.exportDir, cfg.exportTTL), withSetup(setup, secrets, keys), withAttachments(attachments, maxAttachment), withPush(push), withAccounts(people),
 		func(a *api) { a.feedbackChoices = choices }), jobs, nil
 }

@@ -59,7 +59,7 @@ var reportLabels = map[string]map[string]string{
 	"forestClasses": {"inside": "Inside tree cover", "near_edge": "Near the edge of tree cover", "outside": "Outside tree cover",
 		"fixed_heat_source": "Suspected fixed heat source"},
 	"queues": {"unit": "Unit", "edge_review": "Edge review", "triage": "Triage"},
-	"roles":  {"state_admin": "State administrator", "division_officer": "Division officer", "field_staff": "Field staff"},
+	"roles":  roleLabels,
 }
 
 // reportNotes explain the numbers. The web page and the PDF print them as they are.

@@ -31,6 +31,8 @@ type api struct {
 	push            pushSettings
 	feedbackChoices feedbackChoices
 	feedbackSenders map[string]feedbackSender
+	// accounts is nil when accounts are managed in the sign-in server itself.
+	accounts *accounts
 	// now is the clock for feed health. It is nil outside tests.
 	now func() time.Time
 }
@@ -166,6 +168,13 @@ func (a api) handler(auth authenticator, origins string) http.Handler {
 	authed.Post("/api/v1/workspaces/{slug}/exports", a.createExport)
 	authed.Get("/api/v1/workspaces/{slug}/exports/{id}", a.exportStatus)
 	authed.Get("/api/v1/workspaces/{slug}/exports/{id}/file", a.exportFile)
+	authed.Get("/api/v1/workspaces/{slug}/people", a.people)
+	authed.Post("/api/v1/workspaces/{slug}/people", a.addOnePerson)
+	authed.Post("/api/v1/workspaces/{slug}/people/check", a.peopleCheck)
+	authed.Post("/api/v1/workspaces/{slug}/people/batch", a.peopleBatch)
+	authed.Get("/api/v1/workspaces/{slug}/people/template/{format}", a.peopleTemplate)
+	authed.Put("/api/v1/workspaces/{slug}/people/{id}", a.changePerson)
+	authed.Post("/api/v1/workspaces/{slug}/people/{id}/{action}", a.personAction)
 	authed.Get("/api/v1/devices", a.devices)
 	authed.Put("/api/v1/devices/{id}", a.devices)
 	authed.Delete("/api/v1/devices/{id}", a.devices)
@@ -289,6 +298,10 @@ type meSetup struct {
 	BootstrapAvailable bool     `json:"bootstrapAvailable"`
 	Unfinished         []string `json:"unfinished"`
 	Claimed            int      `json:"claimedInvitations"`
+}
+
+func withAccounts(k *accounts) func(*api) {
+	return func(a *api) { a.accounts = k }
 }
 
 func withSetup(guard *setupGuard, secrets *settingsCipher, keys *firmsKeys) func(*api) {

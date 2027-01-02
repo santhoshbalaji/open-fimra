@@ -1534,15 +1534,49 @@ To rotate the settings key, set the new key in `FIMRA_SETTINGS_KEY` and list the
 
 ### Invitations
 
-Officers' accounts live in the agency's identity provider, so the wizard does not create them. An invitation is a pending grant keyed by email address.
+An invitation is a pending grant keyed by email address, for people whose accounts live in the agency's own identity provider. To add people without email, see [People](#people).
 
-- `GET`, `POST` and `DELETE /api/v1/workspaces/{slug}/invitations[/{id}]` list, create and revoke invitations. `POST` takes `email`, `role` (`state_admin`, `division_officer` or `field_staff`) and `unitPath`. The list shows addresses masked, such as `d…@example.invalid`.
+- `GET`, `POST` and `DELETE /api/v1/workspaces/{slug}/invitations[/{id}]` list, create and revoke invitations. `POST` takes `email`, `role` (any role in [People](#people)) and `unitPath`. The list shows addresses masked, such as `d…@example.invalid`.
 - Invitations expire after 14 days.
 - On each `GET /api/v1/me`, a token with a **verified** email claim matching an invitation turns it into a role grant. Unverified addresses claim nothing.
 - An invited address is personal data. The invitation is deleted when it is claimed or expires; an hourly job and each list request remove expired ones. Audit entries name the invitation, role and unit, never the address. The address is not logged and not stored in the job queue.
 - With email on, a River job sends one invitation email. It reads the address from the invitation when it sends, so a revoked or claimed invitation sends nothing.
 
 `make wizard-test-integration` checks all of this on a fresh database with only migrations applied. It claims the install, picks a preset, uploads the demo source files through the import and publish endpoints, saves a FIRMS key, invites the demo officers, polls a fake FIRMS server and checks what each officer's alert queue shows. It also checks that a second claim fails, that expired and unverified invitations grant nothing, and that no key or address reaches the logs, API answers, audit log or job queue.
+
+
+### People
+
+The state administrator at the workspace root adds people with a name, a user ID, a role, a unit and an optional phone number. No email is needed. The API makes the account in Keycloak through the admin REST API and the role here, so it works at the first sign-in.
+
+| Role | What it can do |
+| --- | --- |
+| `state_admin` | Manages access and settings. At the root it also sets up the workspace and manages people. |
+| `division_officer` | Coordinates fire response in its unit and below, with the review queues. |
+| `range_officer` | Everything field staff can do in its unit and below, plus accepting and assigning cases there and approving or returning field reports from there, never its own. |
+| `field_staff` | Reports and follows up on fires in its unit. |
+| `district_liaison` | Reads shared operational information in its unit. |
+| `community_caller` | Reports a fire in its unit. |
+
+`may_review_report()` in the database is the one rule for who may approve or return a field report.
+
+- `GET /api/v1/workspaces/{slug}/people` lists people with their roles and units, whether they are stopped, and `lastSeenAt` (empty until the first sign-in). It also returns the units, the roles, `accounts` (whether accounts are managed here), `activeAdmins` and `maxRows`.
+- `POST .../people` adds one person: `name`, `role` (slug or plain name), `unitPath` and optional `userId` and `phone`. An empty user ID gets one from the name, such as `asha.example`, unused here and in the realm. The answer has the first password.
+- `POST .../people/check` reads an `.xlsx` or CSV upload (`file`), pasted text (`{"text": ...}`) or rows (`{"rows": [...]}`) and returns each row with its problems in plain words. Nothing is saved. `POST .../people/batch` adds the rows without problems and returns the added people with their first passwords and the skipped rows. Up to 500 rows; uploads are limited to 2 MB, and each part of a workbook to 8 MB unpacked.
+- `GET .../people/template/xlsx` and `.../template/csv` download the sheet to fill in. The workbook has a second sheet with the roles and units.
+- `PUT .../people/{id}` changes `name`, `phone`, or `role` and `unitPath` together. A new role replaces the person's roles in the workspace.
+- `POST .../people/{id}/reset`, `/stop`, `/start` and `/sign-out` reset the password, stop or start the account, and end a stopped account's sessions.
+
+First passwords are 12 letters and digits without look-alikes, such as `k7mp-2wqa-9tcx`. Keycloak asks for a new one at the first sign-in. The API returns each password once and never stores, logs or audits it. If the role cannot be saved, the new Keycloak account is removed again. Nobody can stop, reset or change the role of their own account here, and the last active state administrator cannot be stopped or demoted. A stopped account gets `401` with code `account_stopped` on its next call, whatever token it holds. Every change is in the audit log as `person.*`.
+
+Accounts are managed here only when the API has its own confidential Keycloak client with the service account roles `manage-users`, `view-users` and `query-users` from `realm-management`, and nothing more:
+
+| Setting | Meaning |
+| --- | --- |
+| `FIMRA_ACCOUNTS_CLIENT_ID` | The client, `open-fimra-accounts` in the development realm |
+| `FIMRA_ACCOUNTS_CLIENT_SECRET` or `FIMRA_ACCOUNTS_CLIENT_SECRET_FILE` | Its secret |
+
+Without them, the People page says that accounts are managed in the sign-in server, and invitations work as before. `TestPeopleIntegration` in `make api-test-integration` copies the development realm into a throwaway one, adds people, signs them in through the real sign-in pages with the phone app's client, and resets, stops and starts them.
 
 
 ### Workspace map

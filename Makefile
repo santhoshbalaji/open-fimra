@@ -38,6 +38,8 @@ FIMRA_DATABASE_URL ?= $(if $(filter public,$(FIMRA_PROFILE)),,$(DATABASE_URL))
 FIMRA_KEYCLOAK_PORT ?= 18180
 FIMRA_OIDC_ISSUER ?= http://127.0.0.1:$(FIMRA_KEYCLOAK_PORT)/realms/open-fimra
 FIMRA_OIDC_AUDIENCE ?= open-fimra-api
+FIMRA_ACCOUNTS_CLIENT_ID ?= open-fimra-accounts
+FIMRA_ACCOUNTS_CLIENT_SECRET ?= accounts-dev
 FIMRA_UPLOAD_DIR ?= .geo-uploads
 FIMRA_MAILPIT_HTTP_PORT ?= 18025
 FIMRA_MAILPIT_SMTP_PORT ?= 11025
@@ -120,6 +122,9 @@ api-run: export FIMRA_WEB_URL := $(FIMRA_WEB_URL)
 api-run: export FIMRA_PUSH_SERVERS := $(FIMRA_PUSH_SERVERS)
 api-run: export FIMRA_PUSH_FCM_CREDENTIALS_FILE := $(FIMRA_PUSH_FCM_CREDENTIALS_FILE)
 api-run: export FIMRA_SETUP_CODE := $(FIMRA_SETUP_CODE)
+api-run: export FIMRA_ACCOUNTS_CLIENT_ID := $(FIMRA_ACCOUNTS_CLIENT_ID)
+api-run: export FIMRA_ACCOUNTS_CLIENT_SECRET := $(FIMRA_ACCOUNTS_CLIENT_SECRET)
+api-run: export FIMRA_ACCOUNTS_CLIENT_SECRET_FILE := $(FIMRA_ACCOUNTS_CLIENT_SECRET_FILE)
 api-run: export FIMRA_SOURCE_FEEDBACK_CHOICES := $(FIMRA_SOURCE_FEEDBACK_CHOICES)
 api-run: export FIMRA_ATTACHMENT_STORE := $(FIMRA_ATTACHMENT_STORE)
 api-run: export FIMRA_ATTACHMENT_MAX_MB := $(FIMRA_ATTACHMENT_MAX_MB)
@@ -134,6 +139,10 @@ api-run backfill-firms rotate-settings-key: export FIMRA_SETTINGS_OLD_KEYS := $(
 api-test-integration: export FIMRA_TEST_MAILPIT_URL := http://127.0.0.1:$(FIMRA_MAILPIT_HTTP_PORT)
 api-test-integration: export FIMRA_TEST_MAILPIT_SMTP := 127.0.0.1:$(FIMRA_MAILPIT_SMTP_PORT)
 api-test-integration: export FIMRA_TEST_PUSH_URL := http://127.0.0.1:$(FIMRA_NTFY_PORT)
+# The people test copies the development realm into a throwaway one through the Keycloak administrator.
+api-test-integration: export FIMRA_TEST_KEYCLOAK_URL := http://127.0.0.1:$(FIMRA_KEYCLOAK_PORT)
+api-test-integration: export FIMRA_TEST_KEYCLOAK_ADMIN := $(or $(FIMRA_KEYCLOAK_ADMIN),admin)
+api-test-integration: export FIMRA_TEST_KEYCLOAK_ADMIN_PASSWORD := $(or $(FIMRA_KEYCLOAK_ADMIN_PASSWORD),admin-dev)
 # The GIS link test reads the API with ogrinfo in the geo worker's GDAL base image.
 GDAL_IMAGE ?= $(shell sed -n 's/^FROM \(ghcr.io\/osgeo\/gdal:[^ ]*\).*/\1/p' services/geo-worker/Dockerfile)
 api-test-integration: export FIMRA_GIS_OGR_IMAGE := $(GDAL_IMAGE)
@@ -277,7 +286,7 @@ api-test: ## Run the core API unit tests
 	cd services/api && go test ./...
 
 api-test-integration: mail-up push-up ## Test the core API against the migrated development stack
-	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestIngestCoverageIntegration|TestInstallationIngestIntegration|TestIngestAcrossMonthlyPartitions|TestDetectionCopyWindowIsOneSetting|TestDetectionCopies|TestDetectionCopiesInOneBatch|TestDetectionCopiesDoNotDependOnArrival|TestRecountCopies|TestDetectionCopyMovesInAnAgency|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestAbandonedPollRunsIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestPublicFeedIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration)$$' -count=1 -v .
+	cd services/api && FIMRA_API_INTEGRATION=1 go test -run '^(TestIntegration|TestCoreLoopIntegration|TestIngestCoverageIntegration|TestInstallationIngestIntegration|TestIngestAcrossMonthlyPartitions|TestDetectionCopyWindowIsOneSetting|TestDetectionCopies|TestDetectionCopiesInOneBatch|TestDetectionCopiesDoNotDependOnArrival|TestRecountCopies|TestDetectionCopyMovesInAnAgency|TestInstallationMatchRetry|TestBackfillIntegration|TestFeedHealthIntegration|TestAbandonedPollRunsIntegration|TestCDSEIntegration|TestNotificationsIntegration|TestNotificationEmailIntegration|TestGISLinkIntegration|TestIncidentsIntegration|TestPublicFeedIntegration|TestDatabaseIntegration|TestFormsIntegration|TestFormTemplatesIntegration|TestDevicesIntegration|TestDispatchIntegration|TestIncidentResponseIntegration|TestOperationsRecordsIntegration|TestResponseFormsIntegration|TestDemoReplayIntegration|TestLSASAFIntegration|TestPeopleIntegration)$$' -count=1 -v .
 
 .PHONY: public-feed-test-integration public-profile-test-integration
 public-feed-test-integration: export FIMRA_DATABASE_URL := $(FIMRA_DATABASE_URL)
