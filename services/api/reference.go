@@ -37,8 +37,13 @@ func (a api) referenceError(w http.ResponseWriter, err error) {
 func (a api) workspaceMap(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	pictures, err := a.placesOn(ctx)
+	if err != nil {
+		a.referenceError(w, err)
+		return
+	}
 	var info json.RawMessage
-	err := a.reader.QueryRow(ctx, `SELECT jsonb_build_object(
+	err = a.reader.QueryRow(ctx, `SELECT jsonb_build_object(
         'version', `+publishedReferenceVersion+`,
         'boundary', CASE WHEN w.boundary IS NOT NULL THEN ARRAY[ST_XMin(w.boundary), ST_YMin(w.boundary),
             ST_XMax(w.boundary), ST_YMax(w.boundary)] END,
@@ -50,8 +55,12 @@ func (a api) workspaceMap(w http.ResponseWriter, r *http.Request) {
         'levels', COALESCE((SELECT jsonb_agg(jsonb_build_object('hierarchy', h.slug, 'depth', l.depth,
             'slug', l.slug, 'labels', l.labels, 'optional', l.optional) ORDER BY h.slug, l.depth)
             FROM hierarchies h JOIN hierarchy_levels l ON l.hierarchy_id = h.id
-            WHERE h.workspace_id = w.id), '[]'))`+memberWorkspace,
-		r.Context().Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug")).Scan(&info)
+            WHERE h.workspace_id = w.id), '[]'),
+        -- Without a state map of its own, a department sees its state on the public map's pictures.
+        'pictureState', (SELECT w.settings->>'stateCode' WHERE $3 AND NOT EXISTS (
+            SELECT FROM hierarchies h JOIN units u ON u.hierarchy_id = h.id
+            WHERE h.workspace_id = w.id AND u.depth = 0 AND u.geom IS NOT NULL)))`+memberWorkspace,
+		r.Context().Value(identityKey{}).(identity).Subject, chi.URLParam(r, "slug"), pictures != nil).Scan(&info)
 	if err != nil {
 		a.referenceError(w, err)
 		return
@@ -61,7 +70,7 @@ func (a api) workspaceMap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a api) referenceTile(w http.ResponseWriter, r *http.Request) {
-	z, x, y, ok := tileCoordinates(r)
+	z, x, y, ok := tileCoordinates(r, ".mvt")
 	if !ok {
 		writeError(w, 400, "Invalid tile coordinates.")
 		return

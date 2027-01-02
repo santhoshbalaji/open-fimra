@@ -1,6 +1,7 @@
 import type { IndiaMap } from "../../lib/fire-map/publication";
 import { onTheme, rgb } from "./colours";
-import { openIndiaMap, placeSize, placeZoom } from "./tiles";
+import { openIndiaMap, placeSize, placeZoom } from "../../../../../packages/india-map/tiles";
+import { publicFiles } from "./archives";
 import { india as bounds } from "./view";
 
 const world = 512;
@@ -30,7 +31,7 @@ async function drawTiles(ctx: CanvasRenderingContext2D, frame: Frame, z: number,
 
 /** Draw the states for the high-months chart without loading the interactive map. */
 export function openPicture(host: HTMLElement, files: IndiaMap, states: () => ReadonlySet<number>) {
-  const india = openIndiaMap(async () => files, () => {}, 96);
+  const india = openIndiaMap(publicFiles(async () => files), () => {}, 96);
   const surface = document.createElement("canvas");
   let turn = 0;
 

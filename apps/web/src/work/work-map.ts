@@ -23,7 +23,7 @@ import { Workflow } from '../workflow';
 import { workspaceFormat } from '../workspace-format';
 import { WorkspaceService } from '../workspace';
 import { CasePanel, type Pass } from './case-panel';
-import { WorkCanvas, type Dot } from './work-canvas';
+import { WorkCanvas, type Dot, type Place } from './work-canvas';
 import { WorkData } from './work-data';
 import { bucketWords, clock, dueWords, monthName, pastPeriods, seasonName, workBuckets, type WindowKey, type WorkBucket } from './work';
 
@@ -161,6 +161,7 @@ export class WorkMap implements AfterViewInit, OnDestroy {
       if (!this.ready() || !info || !this.canvas) return;
       untracked(() => {
         this.canvas!.recolour();
+        if (this.canvas!.setIndia(this.data.endpoint() + '/tiles/land/', info.pictureState ?? '')) this.loadDistricts();
         this.canvas!.setReference(this.data.endpoint() + '/tiles/reference/{z}/{x}/{y}.mvt?v=' + encodeURIComponent(info.version), info, this.hidden());
         this.layerChoices.set(this.canvas!.choices);
         this.fit();
@@ -236,8 +237,19 @@ export class WorkMap implements AfterViewInit, OnDestroy {
       import('../../../../packages/satellite-pictures/satellite-map'), import('maplibre-gl')]);
     this.picture = bindSatellite(this.canvas.map, control, { below: this.canvas.firstLine, protocol: addProtocol });
     for (const input of Array.from(control.querySelectorAll<HTMLInputElement>('input'))) {
-      input.addEventListener('change', () => this.picture?.set(readBackground(input.value, '')));
+      input.addEventListener('change', () => {
+        const background = readBackground(input.value, '');
+        this.picture?.set(background);
+        this.canvas?.showPicture(background !== 'map');
+      });
     }
+  }
+
+  private loadDistricts(): void {
+    this.http.get<Place[]>(this.data.endpoint() + '/map/districts').subscribe({
+      next: places => this.canvas?.setDistricts(places),
+      error: () => undefined
+    });
   }
 
   private fit(): void {
@@ -249,7 +261,8 @@ export class WorkMap implements AfterViewInit, OnDestroy {
     if (!bounds) return;
     this.fitted = key;
     const width = this.container().nativeElement.clientWidth;
-    map.fitBounds(bounds, { padding: width < 500 ? 16 : Math.min(60, width * 0.08), duration: 0 });
+    // On a phone the key and the buttons take the lower and right edges.
+    map.fitBounds(bounds, { padding: width < 500 ? { top: 12, left: 12, right: 56, bottom: 84 } : Math.min(60, width * 0.08), duration: 0 });
   }
 
   protected home(): void {

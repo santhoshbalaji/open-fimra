@@ -8,7 +8,8 @@ import { cameraBounds, maxZoom } from "../../lib/fire-map/map-camera";
 import { satelliteZoom } from "../../../../../packages/satellite-pictures/satellite";
 import type { Cell } from "./cells";
 import { css, mapColours, nameFont, writeName } from "./colours";
-import { openIndiaMap, type IndiaTiles, type TileView } from "./tiles";
+import { openIndiaMap, type IndiaTiles, type TileView } from "../../../../../packages/india-map/tiles";
+import { publicFiles } from "./archives";
 import { boundsOf, closeZoom, fineCellZoom, outlineFor, shortName, type Bounds, type Labels, type Mark } from "./view";
 
 /** The tree cover file starts at zoom 3. The map rounds to the nearest zoom, so tree cover shows from here on, and so do the names. */
@@ -80,7 +81,7 @@ export async function makeMap(container: HTMLElement, files: () => Promise<India
   hover: (text: string | null, x: number, y: number, middle?: Cell["middle"]) => void;
   trouble: () => void;
 }) {
-  const india = openIndiaMap(files, options.trouble);
+  const india = openIndiaMap(publicFiles(files), options.trouble);
   const tiles = serveTiles(india);
   let trees = true, districts = true;
   let satellite = false;

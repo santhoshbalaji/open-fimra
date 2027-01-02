@@ -1,14 +1,8 @@
-import type { MapColours, Rgb } from "./tiles";
+import { readColour, type MapColours } from "../../../../../packages/india-map/tiles";
 
 export const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--look-${name}`).trim();
 
-export function rgb(name: string): Rgb {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
-  ctx.fillStyle = css(name);
-  ctx.fillRect(0, 0, 1, 1);
-  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  return [r, g, b];
-}
+export const rgb = (name: string) => readColour(css(name));
 
 export const mapColours = (): MapColours => ({
   sea: rgb("map-sea"), land: rgb("map-land"), india: rgb("map-india"), tree: rgb("map-tree"), line: rgb("map-line"), edge: rgb("map-edge"),

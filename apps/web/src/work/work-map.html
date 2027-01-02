@@ -203,7 +203,7 @@
         <svg fimraIcon="layers" aria-hidden="true"></svg><span class="words">{{ msg('Layers') }}</span></button>
       @if (menu() === 'filters') {
         <fieldset class="float menu">
-          <legend>{{ msg('Land') }}</legend>
+          <legend class="sr-only">{{ msg('Land') }}</legend><strong aria-hidden="true">{{ msg('Land') }}</strong>
           <label><input type="radio" name="land" [checked]="data.land() === 'tree'" (change)="setFilter('land', null)" />{{ msg('Tree cover and its edge') }}</label>
           <label><input type="radio" name="land" [checked]="data.land() === 'all'" (change)="setFilter('land', 'all')" />{{ msg('All land') }}</label>
           <label><input type="checkbox" [checked]="data.steady()" (change)="setFilter('steady', data.steady() ? '0' : null)" />{{ msg('Show steady heat') }}</label>
@@ -211,7 +211,7 @@
       }
       @if (menu() === 'layers') {
         <fieldset class="float menu">
-          <legend>{{ msg('Layers') }}</legend>
+          <legend class="sr-only">{{ msg('Layers') }}</legend><strong aria-hidden="true">{{ msg('Layers') }}</strong>
           @for (choice of layerChoices(); track choice.id) {
             <label><input type="checkbox" [checked]="!hidden().has(choice.id)" (change)="toggleLayer(choice.id)" />{{ msg(choice.label) }}</label>
           }
@@ -257,6 +257,6 @@
     </div>
     @if (failed()) { <p class="float map-problem" role="status">{{ failed() }}</p> }
     <fimra-live-status class="sr-only" [message]="notice()" />
-    <p class="credit">{{ msg('Boundaries: your department') }}</p>
+    <p class="credit">{{ geography()?.pictureState ? msg('Boundaries: Survey of India') : msg('Boundaries: your department') }}</p>
   </section>
 </div>

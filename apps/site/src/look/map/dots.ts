@@ -1,4 +1,4 @@
-import { handOver } from "./hand-over.ts";
+import { handOver } from "../../../../../packages/india-map/tiles.ts";
 import { boxNames, type Dots, type MonthBox, type Months } from "../../lib/fire-map/months.ts";
 
 /** The width of the world at zoom 0, as MapLibre counts it. */

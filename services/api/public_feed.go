@@ -50,6 +50,8 @@ type publicFeed struct {
 	etag       string
 	checkpoint publicMapCheckpoint
 	files      map[string][]byte
+
+	land landTiles
 }
 
 func publicFeedBaseURL() (*url.URL, error) {
